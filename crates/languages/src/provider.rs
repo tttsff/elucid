@@ -163,7 +163,7 @@ mod tests {
         assert_eq!(grammar.origin, UcmOrigin::Grammar);
         assert!(grammar.languages.contains(&"typescript"));
         assert!(grammar.capabilities.symbols);
-        assert!(!grammar.capabilities.calls);
+        assert!(grammar.capabilities.calls);
     }
 
     #[test]

@@ -1,7 +1,11 @@
 use crate::provider::{LanguageProvider, ProviderCapabilities, ProviderInfo};
-use crate::{ProviderError, ProviderOutput, SourceFile};
-use engine_ucm::{UcmConfidence, UcmNode, UcmNodeId, UcmNodeKind, UcmOrigin};
+use crate::{ProviderError, ProviderOutput, ProviderReference, SourceFile};
+use engine_ucm::{UcmConfidence, UcmEdge, UcmEdgeKind, UcmNode, UcmNodeId, UcmNodeKind, UcmOrigin};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use tree_sitter::{Language, Node, Parser};
+
+const LANGUAGES: &[&str] = &["typescript", "tsx", "javascript", "python", "java"];
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct GrammarProvider;
@@ -9,7 +13,7 @@ pub struct GrammarProvider;
 impl GrammarProvider {
     pub fn new() -> Result<Self, ProviderError> {
         let mut parser = Parser::new();
-        for language_id in ["typescript", "tsx", "javascript"] {
+        for language_id in LANGUAGES {
             let language = language_for(language_id).ok_or_else(|| {
                 ProviderError::Language(format!("missing built-in grammar for {language_id}"))
             })?;
@@ -27,20 +31,20 @@ impl LanguageProvider for GrammarProvider {
             id: "tree-sitter",
             version: env!("CARGO_PKG_VERSION"),
             origin: UcmOrigin::Grammar,
-            languages: vec!["typescript", "tsx", "javascript"],
+            languages: LANGUAGES.to_vec(),
             capabilities: ProviderCapabilities {
                 structure: true,
                 symbols: true,
-                references: false,
-                calls: false,
+                references: true,
+                calls: true,
                 types: true,
-                docs: false,
+                docs: true,
             },
         }
     }
 
     fn supports(&self, file: &SourceFile<'_>) -> bool {
-        matches!(file.language, "typescript" | "tsx" | "javascript")
+        language_for(file.language).is_some()
     }
 
     fn extract(&self, file: &SourceFile<'_>) -> Result<ProviderOutput, ProviderError> {
@@ -54,12 +58,12 @@ impl LanguageProvider for GrammarProvider {
             .parse(file.text, None)
             .ok_or_else(|| ProviderError::ParseFailed(file.relative_path.to_owned()))?;
 
-        let mut nodes = Vec::new();
-        collect_declarations(tree.root_node(), file, &mut nodes);
+        let mut extraction = Extraction::new(file);
+        extraction.visit(tree.root_node(), None, false, None);
         Ok(ProviderOutput {
-            nodes,
-            edges: Vec::new(),
-            references: Vec::new(),
+            nodes: extraction.nodes,
+            edges: extraction.edges,
+            references: extraction.references,
         })
     }
 }
@@ -69,61 +73,998 @@ fn language_for(language_id: &str) -> Option<Language> {
         "typescript" => Some(tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()),
         "tsx" => Some(tree_sitter_typescript::LANGUAGE_TSX.into()),
         "javascript" => Some(tree_sitter_javascript::LANGUAGE.into()),
+        "python" => Some(tree_sitter_python::LANGUAGE.into()),
+        "java" => Some(tree_sitter_java::LANGUAGE.into()),
         _ => None,
     }
 }
 
-fn collect_declarations(node: Node<'_>, file: &SourceFile<'_>, nodes: &mut Vec<UcmNode>) {
-    if let Some(kind) = declaration_kind(node.kind())
-        && let Some(name_node) = node.child_by_field_name("name")
-        && let Ok(name) = name_node.utf8_text(file.text.as_bytes())
-    {
+struct SymbolFrame {
+    id: UcmNodeId,
+    kind: UcmNodeKind,
+    qualified_name: String,
+}
+
+struct Extraction<'a> {
+    file: &'a SourceFile<'a>,
+    file_id: UcmNodeId,
+    nodes: Vec<UcmNode>,
+    edges: Vec<UcmEdge>,
+    references: Vec<ProviderReference>,
+    call_targets: BTreeSet<usize>,
+}
+
+impl<'a> Extraction<'a> {
+    fn new(file: &'a SourceFile<'a>) -> Self {
+        Self {
+            file,
+            file_id: UcmNodeId(format!("file:{}", file.relative_path)),
+            nodes: Vec::new(),
+            edges: Vec::new(),
+            references: Vec::new(),
+            call_targets: BTreeSet::new(),
+        }
+    }
+
+    fn visit(
+        &mut self,
+        node: Node<'_>,
+        parent_field: Option<&str>,
+        suppress_refs: bool,
+        current: Option<&SymbolFrame>,
+    ) {
+        if self.handle_special(node) {
+            return;
+        }
+
+        if let Some((callee, name)) = self.call_callee(node) {
+            let from = current
+                .map(|frame| frame.id.clone())
+                .unwrap_or_else(|| self.file_id.clone());
+            let position = callee.start_position();
+            self.call_targets.insert(callee.start_byte());
+            self.references.push(ProviderReference {
+                from,
+                name,
+                kind: UcmEdgeKind::Calls,
+                file: self.file.relative_path.to_owned(),
+                line: to_u32(position.row + 1),
+                column: to_u32(position.column + 1),
+            });
+        }
+
+        let next_frame = self.declaration(node, current);
+
+        if !suppress_refs
+            && self.is_reference_identifier(node)
+            && self.reference_field(parent_field)
+            && !self.call_targets.contains(&node.start_byte())
+            && let Some(name) = self.node_text(node)
+        {
+            let from = current
+                .map(|frame| frame.id.clone())
+                .unwrap_or_else(|| self.file_id.clone());
+            let position = node.start_position();
+            self.references.push(ProviderReference {
+                from,
+                name,
+                kind: UcmEdgeKind::References,
+                file: self.file.relative_path.to_owned(),
+                line: to_u32(position.row + 1),
+                column: to_u32(position.column + 1),
+            });
+        }
+
+        let context = next_frame.as_ref().or(current);
+        for index in 0..node.child_count() {
+            let Some(child) = node.child(index) else {
+                continue;
+            };
+            let field = node.field_name_for_child(index);
+            let child_suppress = suppress_refs
+                || matches!(field, Some("parameters" | "parameter" | "type_parameters"));
+            self.visit(child, field, child_suppress, context);
+        }
+    }
+
+    fn declaration(
+        &mut self,
+        node: Node<'_>,
+        current: Option<&SymbolFrame>,
+    ) -> Option<SymbolFrame> {
+        let kind = self.declaration_kind(node, current)?;
+        let name_node = node.child_by_field_name("name")?;
+        let name = self.node_text(name_node)?;
+        if name.is_empty() {
+            return None;
+        }
+        let qualified_name = match current {
+            Some(parent) => format!("{}.{}", parent.qualified_name, name),
+            None => name.clone(),
+        };
+        let line = to_u32(node.start_position().row + 1);
+        let mut attributes = BTreeMap::new();
+        if let Some(signature) = self.signature(node) {
+            attributes.insert("signature".to_owned(), Value::String(signature));
+        }
+        if let Some(doc) = self.doc_for_declaration(node) {
+            attributes.insert("doc".to_owned(), Value::String(doc));
+        }
+        let id = UcmNodeId(format!(
+            "grammar:{}:{}:{}:{}",
+            self.file.relative_path,
+            node_kind_key(kind),
+            qualified_name,
+            line
+        ));
         let start = node.start_position();
         let end = node.end_position();
-        nodes.push(UcmNode {
-            id: UcmNodeId(format!(
-                "grammar:{}:{}",
-                file.relative_path,
-                node.start_byte()
-            )),
+        self.nodes.push(UcmNode {
+            id: id.clone(),
             kind,
-            name: name.to_owned(),
-            qualified_name: None,
-            file: file.relative_path.to_owned(),
+            name,
+            qualified_name: Some(qualified_name.clone()),
+            file: self.file.relative_path.to_owned(),
             start_line: to_u32(start.row + 1),
             start_column: to_u32(start.column + 1),
             end_line: to_u32(end.row + 1),
             end_column: to_u32(end.column + 1),
-            language: file.language.to_owned(),
+            language: self.file.language.to_owned(),
             origin: UcmOrigin::Grammar,
             confidence: UcmConfidence::Syntactic,
-            attributes: Default::default(),
+            attributes,
+        });
+
+        let (from, edge_kind) = match current {
+            Some(parent) => (parent.id.clone(), UcmEdgeKind::Contains),
+            None => (self.file_id.clone(), UcmEdgeKind::Defines),
+        };
+        self.edges.push(UcmEdge {
+            from,
+            to: id.clone(),
+            kind: edge_kind,
+            origin: UcmOrigin::Grammar,
+            confidence: UcmConfidence::Syntactic,
+            attributes: BTreeMap::new(),
+        });
+
+        Some(SymbolFrame {
+            id,
+            kind,
+            qualified_name,
+        })
+    }
+
+    fn declaration_kind(
+        &self,
+        node: Node<'_>,
+        current: Option<&SymbolFrame>,
+    ) -> Option<UcmNodeKind> {
+        let in_type = current.is_some_and(|frame| frame.kind == UcmNodeKind::Type);
+        match self.file.language {
+            "typescript" | "tsx" | "javascript" => match node.kind() {
+                "function_declaration"
+                | "generator_function_declaration"
+                | "function_signature" => Some(UcmNodeKind::Function),
+                "method_definition" | "abstract_method_signature" | "method_signature" => {
+                    Some(UcmNodeKind::Method)
+                }
+                "class_declaration"
+                | "abstract_class_declaration"
+                | "interface_declaration"
+                | "type_alias_declaration"
+                | "enum_declaration" => Some(UcmNodeKind::Type),
+                "variable_declarator" if self.is_function_variable(node) => {
+                    Some(UcmNodeKind::Function)
+                }
+                _ => None,
+            },
+            "python" => match node.kind() {
+                "function_definition" => Some(if in_type {
+                    UcmNodeKind::Method
+                } else {
+                    UcmNodeKind::Function
+                }),
+                "class_definition" => Some(UcmNodeKind::Type),
+                _ => None,
+            },
+            "java" => match node.kind() {
+                "class_declaration"
+                | "interface_declaration"
+                | "enum_declaration"
+                | "record_declaration"
+                | "annotation_type_declaration" => Some(UcmNodeKind::Type),
+                "method_declaration" | "constructor_declaration" => Some(UcmNodeKind::Method),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn is_function_variable(&self, node: Node<'_>) -> bool {
+        let Some(name) = node.child_by_field_name("name") else {
+            return false;
+        };
+        if name.kind() != "identifier" {
+            return false;
+        }
+        node.child_by_field_name("value")
+            .is_some_and(|value| matches!(value.kind(), "arrow_function" | "function_expression"))
+    }
+
+    fn signature(&self, node: Node<'_>) -> Option<String> {
+        let mut end = node.end_byte();
+        if let Some(body) = node.child_by_field_name("body") {
+            end = body.start_byte();
+        } else if node.kind() == "variable_declarator"
+            && let Some(value) = node.child_by_field_name("value")
+            && let Some(body) = value.child_by_field_name("body")
+        {
+            end = body.start_byte();
+        }
+        let signature = self.file.text.get(node.start_byte()..end)?.trim();
+        if signature.is_empty() {
+            None
+        } else {
+            Some(signature.chars().take(1024).collect())
+        }
+    }
+
+    fn doc_for_declaration(&self, node: Node<'_>) -> Option<String> {
+        let anchor = self.doc_anchor(node);
+        let mut next_start_row = anchor.start_position().row;
+        let mut cursor = anchor.prev_named_sibling();
+        let mut comments = Vec::new();
+        while let Some(sibling) = cursor {
+            if !sibling.kind().contains("comment") {
+                break;
+            }
+            if sibling.end_position().row + 1 < next_start_row {
+                break;
+            }
+            if let Some(text) = self.node_text(sibling) {
+                comments.push(text);
+            }
+            next_start_row = sibling.start_position().row;
+            cursor = sibling.prev_named_sibling();
+        }
+        comments.reverse();
+        let doc = comments.join("\n");
+        let doc = doc.trim();
+        if doc.is_empty() {
+            None
+        } else {
+            Some(doc.chars().take(4096).collect())
+        }
+    }
+
+    fn doc_anchor<'tree>(&self, node: Node<'tree>) -> Node<'tree> {
+        let mut anchor = node;
+        while let Some(parent) = anchor.parent() {
+            if matches!(
+                parent.kind(),
+                "export_statement"
+                    | "lexical_declaration"
+                    | "variable_declaration"
+                    | "decorated_definition"
+            ) {
+                anchor = parent;
+            } else {
+                break;
+            }
+        }
+        anchor
+    }
+
+    fn handle_special(&mut self, node: Node<'_>) -> bool {
+        match self.file.language {
+            "typescript" | "tsx" | "javascript" => match node.kind() {
+                "import_statement" => {
+                    if let Some(source) = node.child_by_field_name("source")
+                        && let Some(name) = self.unquoted(source)
+                    {
+                        self.add_import(node, name);
+                    }
+                    true
+                }
+                "export_statement" if node.child_by_field_name("source").is_some() => {
+                    if let Some(source) = node.child_by_field_name("source")
+                        && let Some(name) = self.unquoted(source)
+                    {
+                        self.add_import(node, name);
+                    }
+                    true
+                }
+                _ => false,
+            },
+            "python" => match node.kind() {
+                "import_statement" => {
+                    self.python_import_statement(node);
+                    true
+                }
+                "import_from_statement" => {
+                    self.python_import_from_statement(node);
+                    true
+                }
+                _ => false,
+            },
+            "java" => match node.kind() {
+                "package_declaration" => true,
+                "import_declaration" => {
+                    if let Some(name) = self.java_import_name(node) {
+                        self.add_import(node, name);
+                    }
+                    true
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn python_import_statement(&mut self, node: Node<'_>) {
+        let mut added = false;
+        for index in 0..node.child_count() {
+            let Some(child) = node.child(index) else {
+                continue;
+            };
+            let is_name = node.field_name_for_child(index) == Some("name");
+            if !is_name {
+                continue;
+            }
+            let name_node = if child.kind() == "aliased_import" {
+                child.child_by_field_name("name").unwrap_or(child)
+            } else {
+                child
+            };
+            if let Some(name) = self.node_text(name_node) {
+                self.add_import(node, name);
+                added = true;
+            }
+        }
+        if !added && let Some(text) = self.node_text(node) {
+            for spec in python_import_fallback(&text) {
+                self.add_import(node, spec);
+            }
+        }
+    }
+
+    fn python_import_from_statement(&mut self, node: Node<'_>) {
+        let module = node
+            .child_by_field_name("module_name")
+            .and_then(|module| self.node_text(module))
+            .or_else(|| {
+                let text = self.node_text(node)?;
+                python_from_fallback(&text)
+            });
+        if let Some(module) = module {
+            self.add_import(node, module);
+        }
+    }
+
+    fn java_import_name(&self, node: Node<'_>) -> Option<String> {
+        let text = self.node_text(node)?;
+        java_import_fallback(&text)
+    }
+
+    fn add_import(&mut self, node: Node<'_>, name: String) {
+        let position = node.start_position();
+        self.references.push(ProviderReference {
+            from: self.file_id.clone(),
+            name,
+            kind: UcmEdgeKind::Imports,
+            file: self.file.relative_path.to_owned(),
+            line: to_u32(position.row + 1),
+            column: to_u32(position.column + 1),
         });
     }
 
-    for index in 0..node.child_count() {
-        if let Some(child) = node.child(index) {
-            collect_declarations(child, file, nodes);
+    fn call_callee<'n>(&self, node: Node<'n>) -> Option<(Node<'n>, String)> {
+        match self.file.language {
+            "typescript" | "tsx" | "javascript" => {
+                if node.kind() != "call_expression" {
+                    return None;
+                }
+                let function = node.child_by_field_name("function")?;
+                match function.kind() {
+                    "identifier" => Some((function, self.node_text(function)?)),
+                    "member_expression" => {
+                        let property = function.child_by_field_name("property")?;
+                        if matches!(
+                            property.kind(),
+                            "property_identifier" | "private_property_identifier"
+                        ) {
+                            Some((property, self.node_text(property)?))
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            "python" => {
+                if node.kind() != "call" {
+                    return None;
+                }
+                let function = node.child_by_field_name("function")?;
+                match function.kind() {
+                    "identifier" => Some((function, self.node_text(function)?)),
+                    "attribute" => {
+                        let attribute = function.child_by_field_name("attribute")?;
+                        Some((attribute, self.node_text(attribute)?))
+                    }
+                    _ => None,
+                }
+            }
+            "java" => {
+                if node.kind() != "method_invocation" {
+                    return None;
+                }
+                let name = node.child_by_field_name("name")?;
+                Some((name, self.node_text(name)?))
+            }
+            _ => None,
         }
+    }
+
+    fn is_reference_identifier(&self, node: Node<'_>) -> bool {
+        match self.file.language {
+            "typescript" | "tsx" | "javascript" => {
+                matches!(node.kind(), "identifier" | "type_identifier")
+            }
+            "python" => node.kind() == "identifier",
+            "java" => matches!(node.kind(), "identifier" | "type_identifier"),
+            _ => false,
+        }
+    }
+
+    fn reference_field(&self, field: Option<&str>) -> bool {
+        !matches!(
+            field,
+            Some("name" | "property" | "attribute" | "field" | "key" | "label" | "left" | "alias")
+        )
+    }
+
+    fn node_text(&self, node: Node<'_>) -> Option<String> {
+        node.utf8_text(self.file.text.as_bytes())
+            .ok()
+            .map(str::to_owned)
+    }
+
+    fn unquoted(&self, node: Node<'_>) -> Option<String> {
+        let text = self.node_text(node)?;
+        Some(unquote(&text))
     }
 }
 
-fn declaration_kind(kind: &str) -> Option<UcmNodeKind> {
+fn unquote(text: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.len() >= 2 {
+        let first = trimmed.as_bytes()[0];
+        let last = trimmed.as_bytes()[trimmed.len() - 1];
+        if (first == b'"' && last == b'"')
+            || (first == b'\'' && last == b'\'')
+            || (first == b'`' && last == b'`')
+        {
+            return trimmed[1..trimmed.len() - 1].to_owned();
+        }
+    }
+    trimmed.to_owned()
+}
+
+fn python_import_fallback(text: &str) -> Vec<String> {
+    let spec = text.trim().strip_prefix("import").unwrap_or(text).trim();
+    spec.split(',')
+        .filter_map(|part| {
+            let base = part.trim().split(" as ").next()?.trim();
+            (!base.is_empty()).then(|| base.to_owned())
+        })
+        .collect()
+}
+
+fn python_from_fallback(text: &str) -> Option<String> {
+    let rest = text.trim().strip_prefix("from")?.trim();
+    let module = rest.split(" import ").next()?.trim();
+    (!module.is_empty()).then(|| module.to_owned())
+}
+
+fn java_import_fallback(text: &str) -> Option<String> {
+    let rest = text.trim().strip_prefix("import")?.trim_start();
+    let rest = if let Some(after) = rest.strip_prefix("static")
+        && after.chars().next().is_some_and(char::is_whitespace)
+    {
+        after.trim_start()
+    } else {
+        rest
+    };
+    let rest = rest.strip_suffix(';').unwrap_or(rest).trim();
+    (!rest.is_empty()).then(|| rest.to_owned())
+}
+
+fn node_kind_key(kind: UcmNodeKind) -> &'static str {
     match kind {
-        "function_declaration" | "generator_function_declaration" | "function_signature" => {
-            Some(UcmNodeKind::Function)
-        }
-        "method_definition" | "abstract_method_signature" | "method_signature" => {
-            Some(UcmNodeKind::Method)
-        }
-        "class_declaration"
-        | "abstract_class_declaration"
-        | "interface_declaration"
-        | "type_alias_declaration" => Some(UcmNodeKind::Type),
-        _ => None,
+        UcmNodeKind::File => "file",
+        UcmNodeKind::Module => "module",
+        UcmNodeKind::Namespace => "namespace",
+        UcmNodeKind::Type => "type",
+        UcmNodeKind::Function => "function",
+        UcmNodeKind::Method => "method",
+        UcmNodeKind::Field => "field",
+        UcmNodeKind::DocSection => "doc_section",
+        UcmNodeKind::ConfigEntity => "config_entity",
+        UcmNodeKind::Other => "other",
     }
 }
 
 fn to_u32(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ProviderOutput, ProviderReference, SourceFile};
+    use engine_ucm::{UcmEdgeKind, UcmNode, UcmNodeId, UcmNodeKind};
+
+    fn extract(path: &'static str, language: &'static str, text: &'static str) -> ProviderOutput {
+        let provider = GrammarProvider::new().unwrap();
+        provider
+            .extract(&SourceFile {
+                relative_path: path,
+                language,
+                text,
+                file_hash: "hash",
+            })
+            .unwrap()
+    }
+
+    fn node<'a>(output: &'a ProviderOutput, name: &str, kind: UcmNodeKind) -> &'a UcmNode {
+        output
+            .nodes
+            .iter()
+            .find(|node| node.name == name && node.kind == kind)
+            .unwrap_or_else(|| panic!("missing {kind:?} named {name}"))
+    }
+
+    fn has_edge(output: &ProviderOutput, from: &str, to: &UcmNodeId, kind: UcmEdgeKind) -> bool {
+        output
+            .edges
+            .iter()
+            .any(|edge| edge.from.0 == from && &edge.to == to && edge.kind == kind)
+    }
+
+    fn reference<'a>(
+        output: &'a ProviderOutput,
+        name: &str,
+        kind: UcmEdgeKind,
+    ) -> &'a ProviderReference {
+        output
+            .references
+            .iter()
+            .find(|reference| reference.name == name && reference.kind == kind)
+            .unwrap_or_else(|| panic!("missing {kind:?} reference named {name}"))
+    }
+
+    #[test]
+    fn typescript_extracts_outline_imports_calls_and_references() {
+        let output = extract(
+            "web/src/orders.ts",
+            "typescript",
+            r#"import { loadOrder } from "./api";
+import type { Order } from "./types";
+
+export function App() {
+  const client = new Client();
+  loadOrder();
+  client.render();
+}
+
+class Client {
+  render(value: Order) {
+    return value;
+  }
+}
+
+interface Props {
+  id: number;
+}
+
+type Result = { ok: boolean };
+"#,
+        );
+
+        let app = node(&output, "App", UcmNodeKind::Function);
+        assert_eq!(app.id.0, "grammar:web/src/orders.ts:function:App:4");
+        assert_eq!(app.qualified_name.as_deref(), Some("App"));
+        assert_eq!(app.start_line, 4);
+        assert!(
+            app.attributes
+                .get("signature")
+                .and_then(|value| value.as_str())
+                .is_some_and(|signature| signature.contains("function App()"))
+        );
+
+        let client = node(&output, "Client", UcmNodeKind::Type);
+        assert_eq!(client.qualified_name.as_deref(), Some("Client"));
+        let render = node(&output, "render", UcmNodeKind::Method);
+        assert_eq!(render.qualified_name.as_deref(), Some("Client.render"));
+        assert_eq!(
+            render.id.0,
+            "grammar:web/src/orders.ts:method:Client.render:11"
+        );
+        let props = node(&output, "Props", UcmNodeKind::Type);
+        assert_eq!(props.qualified_name.as_deref(), Some("Props"));
+        let result = node(&output, "Result", UcmNodeKind::Type);
+        assert_eq!(result.qualified_name.as_deref(), Some("Result"));
+
+        let file = "file:web/src/orders.ts";
+        assert!(has_edge(&output, file, &app.id, UcmEdgeKind::Defines));
+        assert!(has_edge(&output, file, &client.id, UcmEdgeKind::Defines));
+        assert!(has_edge(
+            &output,
+            &client.id.0,
+            &render.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(&output, file, &props.id, UcmEdgeKind::Defines));
+        assert!(has_edge(&output, file, &result.id, UcmEdgeKind::Defines));
+
+        let api_import = reference(&output, "./api", UcmEdgeKind::Imports);
+        assert_eq!(api_import.from.0, file);
+        assert_eq!(api_import.file, "web/src/orders.ts");
+        let types_import = reference(&output, "./types", UcmEdgeKind::Imports);
+        assert_eq!(types_import.from.0, file);
+
+        let load_order = reference(&output, "loadOrder", UcmEdgeKind::Calls);
+        assert_eq!(load_order.from, app.id);
+        let render_call = reference(&output, "render", UcmEdgeKind::Calls);
+        assert_eq!(render_call.from, app.id);
+
+        let client_ref = reference(&output, "Client", UcmEdgeKind::References);
+        assert_eq!(client_ref.from, app.id);
+    }
+
+    #[test]
+    fn tsx_extracts_a_jsx_call_from_the_enclosing_function() {
+        let output = extract(
+            "web/src/View.tsx",
+            "tsx",
+            r#"import { useEffect } from "react";
+
+export function View() {
+  return <button onClick={() => useEffect(() => {}, [])}>Go</button>;
+}
+"#,
+        );
+
+        let view = node(&output, "View", UcmNodeKind::Function);
+        assert_eq!(view.id.0, "grammar:web/src/View.tsx:function:View:3");
+        assert!(has_edge(
+            &output,
+            "file:web/src/View.tsx",
+            &view.id,
+            UcmEdgeKind::Defines
+        ));
+        assert_eq!(
+            reference(&output, "react", UcmEdgeKind::Imports).from.0,
+            "file:web/src/View.tsx"
+        );
+        let call = reference(&output, "useEffect", UcmEdgeKind::Calls);
+        assert_eq!(call.from, view.id);
+    }
+
+    #[test]
+    fn javascript_extracts_outline_imports_and_calls() {
+        let output = extract(
+            "server/run.js",
+            "javascript",
+            r#"import { make } from "./factory.js";
+
+export function run() {
+  return make();
+}
+
+class Store {
+  get(id) {
+    return id;
+  }
+}
+"#,
+        );
+
+        let run = node(&output, "run", UcmNodeKind::Function);
+        assert_eq!(run.id.0, "grammar:server/run.js:function:run:3");
+        let store = node(&output, "Store", UcmNodeKind::Type);
+        assert_eq!(store.qualified_name.as_deref(), Some("Store"));
+        let get = node(&output, "get", UcmNodeKind::Method);
+        assert_eq!(get.qualified_name.as_deref(), Some("Store.get"));
+        assert_eq!(get.id.0, "grammar:server/run.js:method:Store.get:8");
+
+        assert!(has_edge(
+            &output,
+            "file:server/run.js",
+            &run.id,
+            UcmEdgeKind::Defines
+        ));
+        assert!(has_edge(
+            &output,
+            "file:server/run.js",
+            &store.id,
+            UcmEdgeKind::Defines
+        ));
+        assert!(has_edge(
+            &output,
+            &store.id.0,
+            &get.id,
+            UcmEdgeKind::Contains
+        ));
+        assert_eq!(
+            reference(&output, "./factory.js", UcmEdgeKind::Imports)
+                .from
+                .0,
+            "file:server/run.js"
+        );
+        assert_eq!(reference(&output, "make", UcmEdgeKind::Calls).from, run.id);
+    }
+
+    #[test]
+    fn python_extracts_outline_imports_calls_and_signatures() {
+        let output = extract(
+            "app/service.py",
+            "python",
+            r#"from order_store import OrderStore
+import os
+
+class OrderService:
+    def fetch(self, order_id):
+        store = OrderStore()
+        return load(store, order_id)
+
+def load(store, order_id):
+    return store.get(order_id)
+"#,
+        );
+
+        let service = node(&output, "OrderService", UcmNodeKind::Type);
+        assert_eq!(service.id.0, "grammar:app/service.py:type:OrderService:4");
+        assert_eq!(service.qualified_name.as_deref(), Some("OrderService"));
+        let fetch = node(&output, "fetch", UcmNodeKind::Method);
+        assert_eq!(fetch.qualified_name.as_deref(), Some("OrderService.fetch"));
+        assert_eq!(
+            fetch.id.0,
+            "grammar:app/service.py:method:OrderService.fetch:5"
+        );
+        assert!(
+            fetch
+                .attributes
+                .get("signature")
+                .and_then(|value| value.as_str())
+                .is_some_and(|signature| signature.contains("def fetch(self, order_id)"))
+        );
+        let load = node(&output, "load", UcmNodeKind::Function);
+        assert_eq!(load.qualified_name.as_deref(), Some("load"));
+        assert_eq!(load.id.0, "grammar:app/service.py:function:load:9");
+
+        assert!(has_edge(
+            &output,
+            "file:app/service.py",
+            &service.id,
+            UcmEdgeKind::Defines
+        ));
+        assert!(has_edge(
+            &output,
+            &service.id.0,
+            &fetch.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            "file:app/service.py",
+            &load.id,
+            UcmEdgeKind::Defines
+        ));
+
+        assert_eq!(
+            reference(&output, "order_store", UcmEdgeKind::Imports)
+                .from
+                .0,
+            "file:app/service.py"
+        );
+        assert_eq!(
+            reference(&output, "os", UcmEdgeKind::Imports).from.0,
+            "file:app/service.py"
+        );
+
+        assert_eq!(
+            reference(&output, "OrderStore", UcmEdgeKind::Calls).from,
+            fetch.id
+        );
+        assert_eq!(
+            reference(&output, "load", UcmEdgeKind::Calls).from,
+            fetch.id
+        );
+        assert_eq!(reference(&output, "get", UcmEdgeKind::Calls).from, load.id);
+    }
+
+    #[test]
+    fn java_extracts_outline_imports_calls_and_references() {
+        let output = extract(
+            "src/main/java/com/example/OrderController.java",
+            "java",
+            r#"package com.example;
+
+import java.util.List;
+import static com.example.Util.helper;
+
+public class OrderController extends BaseController implements Handler {
+    public List<String> loadOrders(int id) {
+        return helper(id);
+    }
+
+    public void save() {
+        Util.helper();
+    }
+}
+"#,
+        );
+
+        let class = node(&output, "OrderController", UcmNodeKind::Type);
+        assert_eq!(
+            class.id.0,
+            "grammar:src/main/java/com/example/OrderController.java:type:OrderController:6"
+        );
+        assert_eq!(class.qualified_name.as_deref(), Some("OrderController"));
+        let load_orders = node(&output, "loadOrders", UcmNodeKind::Method);
+        assert_eq!(
+            load_orders.qualified_name.as_deref(),
+            Some("OrderController.loadOrders")
+        );
+        let save = node(&output, "save", UcmNodeKind::Method);
+        assert_eq!(
+            save.id.0,
+            "grammar:src/main/java/com/example/OrderController.java:method:OrderController.save:11"
+        );
+        assert!(
+            load_orders
+                .attributes
+                .get("signature")
+                .and_then(|value| value.as_str())
+                .is_some_and(
+                    |signature| signature.contains("public List<String> loadOrders(int id)")
+                )
+        );
+
+        let file = "file:src/main/java/com/example/OrderController.java";
+        assert!(has_edge(&output, file, &class.id, UcmEdgeKind::Defines));
+        assert!(has_edge(
+            &output,
+            &class.id.0,
+            &load_orders.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &class.id.0,
+            &save.id,
+            UcmEdgeKind::Contains
+        ));
+
+        assert_eq!(
+            reference(&output, "java.util.List", UcmEdgeKind::Imports)
+                .from
+                .0,
+            file
+        );
+        assert_eq!(
+            reference(&output, "com.example.Util.helper", UcmEdgeKind::Imports)
+                .from
+                .0,
+            file
+        );
+
+        assert_eq!(
+            reference(&output, "helper", UcmEdgeKind::Calls).from,
+            load_orders.id
+        );
+        let helper_calls = output
+            .references
+            .iter()
+            .filter(|reference| reference.kind == UcmEdgeKind::Calls && reference.name == "helper")
+            .count();
+        assert_eq!(helper_calls, 2);
+
+        let base_ref = reference(&output, "BaseController", UcmEdgeKind::References);
+        assert_eq!(base_ref.from, class.id);
+    }
+
+    #[test]
+    fn captures_adjacent_doc_comments_for_wrapped_and_plain_declarations() {
+        let output = extract(
+            "src/docs.ts",
+            "typescript",
+            r#"/** Load an order. */
+export function load() {
+  return true;
+}
+
+/** Store an order. */
+class Store {}
+
+// Not attached to a declaration because a blank line follows.
+
+function separate() {}
+"#,
+        );
+
+        let load = node(&output, "load", UcmNodeKind::Function);
+        assert!(
+            load.attributes
+                .get("doc")
+                .and_then(|value| value.as_str())
+                .is_some_and(|doc| doc.contains("Load an order."))
+        );
+        let store = node(&output, "Store", UcmNodeKind::Type);
+        assert!(
+            store
+                .attributes
+                .get("doc")
+                .and_then(|value| value.as_str())
+                .is_some_and(|doc| doc.contains("Store an order."))
+        );
+        let separate = node(&output, "separate", UcmNodeKind::Function);
+        assert!(!separate.attributes.contains_key("doc"));
+
+        let java = extract(
+            "src/Orders.java",
+            "java",
+            r#"/** Creates orders. */
+public class Orders {
+    /** Loads orders. */
+    public void load() {}
+}
+"#,
+        );
+        let class = node(&java, "Orders", UcmNodeKind::Type);
+        assert!(
+            class
+                .attributes
+                .get("doc")
+                .and_then(|value| value.as_str())
+                .is_some_and(|doc| doc.contains("Creates orders."))
+        );
+        let method = node(&java, "load", UcmNodeKind::Method);
+        assert!(
+            method
+                .attributes
+                .get("doc")
+                .and_then(|value| value.as_str())
+                .is_some_and(|doc| doc.contains("Loads orders."))
+        );
+    }
+
+    #[test]
+    fn typescript_captures_arrow_function_variables() {
+        let output = extract(
+            "src/load.ts",
+            "typescript",
+            r#"const load = async () => {
+  return fetch();
+};
+"#,
+        );
+
+        let load = node(&output, "load", UcmNodeKind::Function);
+        assert_eq!(load.id.0, "grammar:src/load.ts:function:load:1");
+        assert_eq!(load.qualified_name.as_deref(), Some("load"));
+        assert!(has_edge(
+            &output,
+            "file:src/load.ts",
+            &load.id,
+            UcmEdgeKind::Defines
+        ));
+        assert_eq!(
+            reference(&output, "fetch", UcmEdgeKind::Calls).from,
+            load.id
+        );
+    }
 }

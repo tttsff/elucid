@@ -99,8 +99,6 @@ type Result = { ok: boolean };
         };
         assert!(provider.supports(&tsx));
         let output = provider.extract(&tsx).unwrap();
-        assert!(output.edges.is_empty());
-        assert!(output.references.is_empty());
 
         let app = node(&output.nodes, "App", UcmNodeKind::Function);
         assert_eq!(app.start_line, 3);
@@ -135,8 +133,6 @@ class Store {
         };
         assert!(provider.supports(&js));
         let output = provider.extract(&js).unwrap();
-        assert!(output.edges.is_empty());
-        assert!(output.references.is_empty());
 
         let add = node(&output.nodes, "add", UcmNodeKind::Function);
         assert_eq!(add.start_line, 1);
@@ -155,15 +151,15 @@ class Store {
         let info = provider.info();
         assert_eq!(info.id, "tree-sitter");
         assert_eq!(info.origin, UcmOrigin::Grammar);
-        for language in ["typescript", "tsx", "javascript"] {
+        for language in ["typescript", "tsx", "javascript", "python", "java"] {
             assert!(info.languages.contains(&language), "{language}");
         }
         assert!(info.capabilities.structure);
         assert!(info.capabilities.symbols);
         assert!(info.capabilities.types);
-        assert!(!info.capabilities.references);
-        assert!(!info.capabilities.calls);
-        assert!(!info.capabilities.docs);
+        assert!(info.capabilities.references);
+        assert!(info.capabilities.calls);
+        assert!(info.capabilities.docs);
     }
 
     #[test]
