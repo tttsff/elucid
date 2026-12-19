@@ -303,6 +303,19 @@ async fn proxy_websocket(state: PreviewState, request: Request) -> Response {
         Ok(upgrade) => upgrade,
         Err(rejection) => return rejection.into_response(),
     };
+    let offered_protocols = parts
+        .headers
+        .get("sec-websocket-protocol")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| {
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|protocol| !protocol.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     let target = current_target(&state);
     let target_authority = target.strip_prefix("http://").unwrap_or(target.as_str());
     let path_and_query = parts
@@ -364,6 +377,12 @@ async fn proxy_websocket(state: PreviewState, request: Request) -> Response {
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned)
     {
+        if !offered_protocols
+            .iter()
+            .any(|offered| offered.eq_ignore_ascii_case(&protocol))
+        {
+            return bad_gateway();
+        }
         return upgrade
             .protocols([protocol])
             .on_upgrade(move |client| bridge_websocket(client, upstream));
