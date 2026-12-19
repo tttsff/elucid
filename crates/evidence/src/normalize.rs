@@ -163,6 +163,11 @@ fn span_to_step(
 
     let start_nanos = parse_nanos(&span.start_time_unix_nano)?;
     let end_nanos = parse_nanos(&span.end_time_unix_nano)?;
+    if end_nanos < start_nanos {
+        return Err(EvidenceError::InvalidField(
+            "span end time precedes its start time".into(),
+        ));
+    }
     let start_ms = start_nanos / 1_000_000;
     let end_ms = end_nanos / 1_000_000;
     let started_at_ms = i64::try_from(start_ms).map_err(|_| {
