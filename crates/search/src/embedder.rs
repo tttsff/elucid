@@ -35,7 +35,7 @@ pub struct EmbeddingInput<'a> {
 /// The provider boundary for semantic search. Implementations return
 /// L2-normalized vectors of `info().dimension` dimensions and never perform
 /// network calls during inference.
-pub trait Embedder: Send {
+pub trait Embedder: Send + Sync {
     fn info(&self) -> EmbeddingModelInfo;
     fn embed_query(&mut self, query: &str) -> Result<Vec<f32>, SearchError>;
     fn embed_documents(

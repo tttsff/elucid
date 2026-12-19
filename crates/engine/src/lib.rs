@@ -2,6 +2,7 @@ mod engine;
 mod error;
 mod index;
 mod pipeline;
+mod search;
 mod structure;
 
 #[cfg(test)]
@@ -13,6 +14,7 @@ pub use engine_languages::lsp::{LanguageServerState, LanguageServerStatus};
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use error::EngineError;
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
+pub use search::{EmbeddingJobStatus, SearchStatus};
 pub use structure::{StructureFile, StructureOverview};
 
 #[cfg(test)]

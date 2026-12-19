@@ -4,6 +4,7 @@ use crate::index::{
     build_index_report,
 };
 use crate::pipeline::run_pipeline;
+use crate::search::{EmbeddingJobStatus, SearchRuntime, SearchStatus};
 use crate::structure::{
     StructureOverview, build_file_outline, build_structure_overview, build_symbol_context,
 };
@@ -22,14 +23,15 @@ use engine_languages::lsp::{
 };
 use engine_launch::{ProcessSpec, RunningProcess, cleanup_stale_sessions, start_process};
 use engine_search::{
-    DEFAULT_SEARCH_LIMIT, LexicalCandidate, MAX_SEARCH_LIMIT, SearchChunk, SearchError, SearchFile,
-    SearchMode, SearchRequest, SearchResponse, build_chunks, exact_results, fts_query, fuse_hybrid,
-    resolve_mode,
+    DEFAULT_SEARCH_LIMIT, Embedder, EmbeddingInput, ExactVectorIndex, LexicalCandidate,
+    MAX_SEARCH_LIMIT, ModelAssetState, ModelFiles, SearchChunk, SearchError, SearchFile,
+    SearchMode, SearchRequest, SearchResponse, SemanticCandidate, VectorIndex, build_chunks,
+    exact_results, fts_query, fuse_hybrid, resolve_mode,
 };
-use engine_store::{Store, StoreError};
+use engine_store::{SearchCoverage, Store, StoreError};
 use engine_ucm::{SymbolContext, UcmNode};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -45,6 +47,9 @@ const CHANNEL_CAPACITY: usize = 256;
 const PROCESS_STOP_GRACE: Duration = Duration::from_secs(5);
 const PIPELINE_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const WATCHER_DEBOUNCE: Duration = Duration::from_millis(250);
+const SEARCH_MODEL_DIRECTORY_SETTING: &str = "search_model_directory";
+const EMBEDDING_BATCH_SIZE: usize = 16;
+const EMBEDDING_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,6 +101,7 @@ struct EngineInner {
     data_dir: PathBuf,
     state: Mutex<EngineState>,
     index: Arc<StdMutex<IndexRuntime>>,
+    search: Arc<SearchRuntime>,
     commit_lock: tokio::sync::Mutex<()>,
     #[cfg(test)]
     commit_gate: StdMutex<Option<Arc<CommitGate>>>,
@@ -168,6 +174,12 @@ impl CommitGate {
     }
 }
 
+impl Drop for EngineInner {
+    fn drop(&mut self) {
+        self.search.wake_idle();
+    }
+}
+
 struct ActiveSession {
     session_id: SessionId,
     process: RunningProcess,
@@ -183,6 +195,34 @@ impl Engine {
     pub fn new(data_dir: &Path) -> Result<Self, EngineError> {
         std::fs::create_dir_all(data_dir)?;
         let store = Arc::new(Store::open(data_dir)?);
+        let files = Arc::new(ModelFiles::new(
+            data_dir.join("models").join("embeddinggemma-2"),
+        ));
+        if let Some(directory) = store.search_setting(SEARCH_MODEL_DIRECTORY_SETTING)?
+            && let Err(error) = files.use_directory(Path::new(&directory))
+        {
+            eprintln!("engine: persisted search model directory {directory} is invalid: {error}");
+        }
+        let search = Arc::new(SearchRuntime::new_gemma(files));
+        Self::from_store(data_dir, store, search)
+    }
+
+    pub fn new_with_embedder(
+        data_dir: &Path,
+        embedder: Arc<dyn Embedder>,
+    ) -> Result<Self, EngineError> {
+        std::fs::create_dir_all(data_dir)?;
+        let store = Arc::new(Store::open(data_dir)?);
+        let info = embedder.info();
+        let search = Arc::new(SearchRuntime::new_injected(embedder, info));
+        Self::from_store(data_dir, store, search)
+    }
+
+    fn from_store(
+        data_dir: &Path,
+        store: Arc<Store>,
+        search: Arc<SearchRuntime>,
+    ) -> Result<Self, EngineError> {
         let report = cleanup_stale_sessions(data_dir);
         if !report.removed.is_empty() || !report.skipped.is_empty() {
             eprintln!(
@@ -191,7 +231,6 @@ impl Engine {
                 report.skipped.len()
             );
         }
-
         Ok(Self {
             inner: Arc::new(EngineInner {
                 store,
@@ -201,6 +240,7 @@ impl Engine {
                     session: None,
                 }),
                 index: Arc::new(StdMutex::new(IndexRuntime::new())),
+                search,
                 commit_lock: tokio::sync::Mutex::new(()),
                 #[cfg(test)]
                 commit_gate: StdMutex::new(None),
@@ -848,7 +888,9 @@ impl Engine {
         let (effective, normalized) = resolve_mode(&raw_query, request.mode)
             .map_err(|error| EngineError::Search(error.to_string()))?;
         let store = Arc::clone(&self.inner.store);
+        let search = Arc::clone(&self.inner.search);
         let mut response = tokio::task::spawn_blocking(move || {
+            let mut warnings = Vec::new();
             let (results, semantic_used) = match effective {
                 SearchMode::Hybrid => {
                     let lexical = match fts_query(&normalized) {
@@ -869,8 +911,66 @@ impl Engine {
                             .collect::<Vec<_>>(),
                         None => Vec::new(),
                     };
-                    let results = fuse_hybrid(&normalized, &lexical, &[], limit);
-                    (results, false)
+                    let semantic = if !search.assets_ready() {
+                        warnings.push(
+                            "semantic search is unavailable: the search model is not ready; showing BM25 results"
+                                .to_owned(),
+                        );
+                        (Vec::new(), false)
+                    } else {
+                        match search.try_embed_query(&normalized) {
+                            Ok(Some(query_vector)) => {
+                                let info = search.model_info();
+                                let chunks = store.load_search_chunks(&root)?;
+                                let records = store.load_search_vectors(&root, &info)?;
+                                let chunks_by_id = chunks
+                                    .into_iter()
+                                    .map(|chunk| (chunk.id.clone(), chunk))
+                                    .collect::<HashMap<_, _>>();
+                                let current = records
+                                    .into_iter()
+                                    .filter(|record| {
+                                        chunks_by_id.get(&record.chunk_id).is_some_and(|chunk| {
+                                            chunk.content_hash == record.content_hash
+                                        })
+                                    })
+                                    .collect::<Vec<_>>();
+                                let index = ExactVectorIndex::new(current);
+                                let semantic = index
+                                    .search(
+                                        &query_vector,
+                                        limit
+                                            .saturating_mul(4)
+                                            .max(limit)
+                                            .min(MAX_SEARCH_LIMIT.saturating_mul(4)),
+                                    )
+                                    .into_iter()
+                                    .filter_map(|(chunk_id, score)| {
+                                        chunks_by_id.get(&chunk_id).map(|chunk| SemanticCandidate {
+                                            chunk: chunk.clone(),
+                                            score,
+                                        })
+                                    })
+                                    .collect::<Vec<_>>();
+                                (semantic, true)
+                            }
+                            Ok(None) => {
+                                warnings.push(
+                                    "semantic search is busy embedding chunks; showing BM25 results"
+                                        .to_owned(),
+                                );
+                                (Vec::new(), false)
+                            }
+                            Err(error) => {
+                                warnings.push(format!(
+                                    "semantic query embedding failed: {error}; showing BM25 results"
+                                ));
+                                (Vec::new(), false)
+                            }
+                        }
+                    };
+                    let results = fuse_hybrid(&normalized, &lexical, &semantic.0, limit);
+                    (results, semantic.1)
                 }
                 SearchMode::Literal | SearchMode::Regex => {
                     let chunks = store.load_search_chunks(&root)?;
@@ -879,13 +979,6 @@ impl Engine {
                     (results, false)
                 }
             };
-            let mut warnings = Vec::new();
-            if effective == SearchMode::Hybrid {
-                warnings.push(
-                    "semantic search is unavailable without a loaded embedding model; showing BM25 results"
-                        .to_owned(),
-                );
-            }
             warnings.extend(diagnostics);
             Ok::<_, EngineError>(SearchResponse {
                 query: raw_query.clone(),
@@ -900,7 +993,125 @@ impl Engine {
         })
         .await??;
         response.took_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        ensure_idle_task(&self.inner);
         Ok(response)
+    }
+
+    pub async fn search_status(&self) -> Result<SearchStatus, EngineError> {
+        let (root, indexed, revision) = {
+            let state = self.inner.state.lock().await;
+            match state.project.as_ref() {
+                Some(active) => (
+                    Some(active.files.root.clone()),
+                    active.indexed_at_ms.is_some(),
+                    active.indexed_at_ms,
+                ),
+                None => (None, false, None),
+            }
+        };
+        let indexing = self.index_status().state == IndexRunState::Running;
+        let model = self.inner.search.model_status();
+        let model_loaded = self.inner.search.model_loaded();
+        let job = self.inner.search.job_snapshot();
+        let info = self.inner.search.model_info();
+        let coverage = if let Some(root) = &root {
+            let store = Arc::clone(&self.inner.store);
+            let root = root.clone();
+            tokio::task::spawn_blocking(move || store.search_coverage(&root, &info)).await??
+        } else {
+            SearchCoverage {
+                total_chunks: 0,
+                embedded_chunks: 0,
+            }
+        };
+        let message = search_status_message(
+            &model,
+            job.running,
+            job.error.as_deref(),
+            model_loaded,
+            root.is_some(),
+        );
+        Ok(SearchStatus {
+            project_root: root.map(|path| path.to_string_lossy().into_owned()),
+            indexed,
+            indexing,
+            revision,
+            chunks: coverage.total_chunks,
+            embedded_chunks: coverage.embedded_chunks,
+            model,
+            model_loaded,
+            embedding: EmbeddingJobStatus {
+                running: job.running,
+                pending: job.pending,
+                error: job.error,
+                embedded: coverage.embedded_chunks,
+                total: coverage.total_chunks,
+            },
+            message,
+        })
+    }
+
+    pub async fn prepare_search_model(&self) -> Result<SearchStatus, EngineError> {
+        let search = Arc::clone(&self.inner.search);
+        tokio::task::spawn_blocking(move || search.ensure_ready())
+            .await?
+            .map_err(search_error)?;
+        schedule_embedding_job(Arc::clone(&self.inner));
+        self.wait_for_embedding().await?;
+        self.search_status().await
+    }
+
+    pub async fn use_search_model_directory(
+        &self,
+        directory: &Path,
+    ) -> Result<SearchStatus, EngineError> {
+        let search = Arc::clone(&self.inner.search);
+        let directory = directory.to_path_buf();
+        let verify_directory = directory.clone();
+        tokio::task::spawn_blocking(move || search.use_directory(&verify_directory))
+            .await?
+            .map_err(search_error)?;
+        self.inner.search.unload();
+        let store = Arc::clone(&self.inner.store);
+        let setting = directory.to_string_lossy().into_owned();
+        tokio::task::spawn_blocking(move || {
+            store.set_search_setting(SEARCH_MODEL_DIRECTORY_SETTING, Some(&setting))
+        })
+        .await??;
+        schedule_embedding_job(Arc::clone(&self.inner));
+        self.search_status().await
+    }
+
+    pub fn search_model_dir(&self) -> Option<PathBuf> {
+        self.inner.search.model_dir()
+    }
+
+    pub async fn unload_search_model(&self) -> Result<(), EngineError> {
+        self.inner.search.unload();
+        Ok(())
+    }
+
+    pub fn set_search_idle_timeout(&self, timeout: Duration) {
+        self.inner.search.set_idle_timeout(timeout);
+    }
+
+    async fn wait_for_embedding(&self) -> Result<(), EngineError> {
+        let deadline = Instant::now() + EMBEDDING_WAIT_TIMEOUT;
+        loop {
+            let status = self.search_status().await?;
+            if !status.embedding.running
+                && !status.embedding.pending
+                && (status.embedding.error.is_some() || status.embedded_chunks >= status.chunks)
+            {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(EngineError::Search(
+                    "timed out waiting for search embeddings".into(),
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     pub async fn read_source(&self, relative_path: &str) -> Result<SourceContent, EngineError> {
@@ -1297,6 +1508,7 @@ async fn run_index_job(
     drop(runtime);
     drop(state);
     drop(commit_guard);
+    schedule_embedding_job(Arc::clone(&inner));
     if let Some((next_job, next_policy, next_lsp)) = next {
         spawn_index_worker(
             Arc::clone(&inner),
@@ -1307,6 +1519,210 @@ async fn run_index_job(
             next_lsp,
         );
     }
+}
+
+fn search_status_message(
+    model: &engine_search::ModelAssetStatus,
+    running: bool,
+    error: Option<&str>,
+    loaded: bool,
+    has_project: bool,
+) -> Option<String> {
+    if let Some(error) = error {
+        return Some(format!("embedding failed: {error}"));
+    }
+    match model.state {
+        ModelAssetState::Missing => {
+            Some("the search model is not prepared; hybrid search uses BM25 only".into())
+        }
+        ModelAssetState::Failed => Some(
+            model
+                .error
+                .clone()
+                .unwrap_or_else(|| "the search model failed to prepare".into()),
+        ),
+        ModelAssetState::Downloading | ModelAssetState::Verifying => {
+            Some("the search model is being prepared".into())
+        }
+        ModelAssetState::Ready => {
+            if running {
+                Some("embedding search chunks".into())
+            } else if loaded {
+                Some("search model loaded".into())
+            } else if !has_project {
+                Some("search model ready; open a project to embed chunks".into())
+            } else {
+                Some("search model ready; it loads on demand".into())
+            }
+        }
+    }
+}
+
+fn ensure_idle_task(inner: &Arc<EngineInner>) {
+    if !inner.search.model_loaded() || inner.search.idle_running() {
+        return;
+    }
+    inner.search.mark_idle_running(true);
+    let weak = Arc::downgrade(inner);
+    let notify = Arc::clone(&inner.search.idle_notify);
+    tokio::spawn(async move {
+        loop {
+            let wait = {
+                let Some(inner) = weak.upgrade() else {
+                    break;
+                };
+                if !inner.search.model_loaded() {
+                    break;
+                }
+                let timeout = inner.search.idle_timeout();
+                let elapsed = inner.search.idle_elapsed();
+                if elapsed >= timeout {
+                    inner.search.unload();
+                    break;
+                }
+                timeout - elapsed
+            };
+            tokio::select! {
+                _ = tokio::time::sleep(wait) => {}
+                _ = notify.notified() => {}
+            }
+        }
+        if let Some(inner) = weak.upgrade() {
+            inner.search.mark_idle_running(false);
+        }
+    });
+}
+
+fn schedule_embedding_job(inner: Arc<EngineInner>) {
+    if !inner.search.assets_ready() {
+        return;
+    }
+    if inner.search.begin_job() {
+        tokio::spawn(run_embedding_job(inner));
+    }
+}
+
+async fn run_embedding_job(inner: Arc<EngineInner>) {
+    loop {
+        if !inner.search.assets_ready() {
+            inner.search.finish_job();
+            break;
+        }
+        let root = {
+            let state = inner.state.lock().await;
+            match state.project.as_ref() {
+                Some(active) => active.files.root.clone(),
+                None => {
+                    inner.search.finish_job();
+                    break;
+                }
+            }
+        };
+        let info = inner.search.model_info();
+        let store = Arc::clone(&inner.store);
+        let query_root = root.clone();
+        let missing = match tokio::task::spawn_blocking(move || {
+            store.chunks_missing_vectors(&query_root, &info)
+        })
+        .await
+        {
+            Ok(Ok(missing)) => missing,
+            Ok(Err(error)) => {
+                inner
+                    .search
+                    .fail_job(format!("could not read chunks missing vectors: {error}"));
+                break;
+            }
+            Err(error) => {
+                inner
+                    .search
+                    .fail_job(format!("embedding lookup task failed: {error}"));
+                break;
+            }
+        };
+        if missing.is_empty() {
+            if inner.search.finish_job() {
+                continue;
+            }
+            break;
+        }
+        let batch = missing
+            .into_iter()
+            .take(EMBEDDING_BATCH_SIZE)
+            .collect::<Vec<_>>();
+        let chunk_ids = batch
+            .iter()
+            .map(|chunk| chunk.id.clone())
+            .collect::<Vec<_>>();
+        let content_hashes = batch
+            .iter()
+            .map(|chunk| (chunk.id.clone(), chunk.content_hash.clone()))
+            .collect::<Vec<_>>();
+        let search = Arc::clone(&inner.search);
+        let vectors = match tokio::task::spawn_blocking(move || {
+            let inputs = batch
+                .iter()
+                .map(|chunk| EmbeddingInput {
+                    title: &chunk.title,
+                    text: &chunk.document,
+                })
+                .collect::<Vec<_>>();
+            search.embed_documents(&inputs)
+        })
+        .await
+        {
+            Ok(Ok(vectors)) => vectors,
+            Ok(Err(error)) => {
+                inner
+                    .search
+                    .fail_job(format!("embedding search chunks failed: {error}"));
+                break;
+            }
+            Err(error) => {
+                inner
+                    .search
+                    .fail_job(format!("embedding task failed: {error}"));
+                break;
+            }
+        };
+        let active_root = {
+            let state = inner.state.lock().await;
+            state
+                .project
+                .as_ref()
+                .map(|active| active.files.root.clone())
+        };
+        if active_root.as_deref() != Some(root.as_path()) {
+            continue;
+        }
+        let records = chunk_ids.into_iter().zip(vectors).collect::<Vec<_>>();
+        let save_root = root.clone();
+        let save_store = Arc::clone(&inner.store);
+        let save_info = inner.search.model_info();
+        match tokio::task::spawn_blocking(move || {
+            save_store.save_search_vectors(&save_root, &save_info, &records, &content_hashes)
+        })
+        .await
+        {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                inner
+                    .search
+                    .fail_job(format!("could not store search vectors: {error}"));
+                break;
+            }
+            Err(error) => {
+                inner
+                    .search
+                    .fail_job(format!("vector store task failed: {error}"));
+                break;
+            }
+        }
+        if inner.search.consume_pending() {
+            continue;
+        }
+    }
+    ensure_idle_task(&inner);
 }
 
 async fn finish_pipeline(mut pipeline: JoinHandle<()>) -> Result<(), EngineError> {
