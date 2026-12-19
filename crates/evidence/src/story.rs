@@ -1,11 +1,11 @@
-use engine_domain::{Action, SpanId, Step, Story, StoryStep};
+use engine_domain::{Action, SpanId, Step, Story, StoryStep, TraceId};
 use std::collections::HashMap;
 
 pub fn build_story(action: &Action, steps: &[Step]) -> Story {
-    let index_by_id: HashMap<SpanId, usize> = steps
+    let index_by_id: HashMap<(TraceId, SpanId), usize> = steps
         .iter()
         .enumerate()
-        .map(|(index, step)| (step.id.clone(), index))
+        .map(|(index, step)| ((step.trace_id.clone(), step.id.clone()), index))
         .collect();
     let mut children = vec![Vec::new(); steps.len()];
     let mut roots = Vec::new();
@@ -14,7 +14,7 @@ pub fn build_story(action: &Action, steps: &[Step]) -> Story {
         let parent = step
             .parent_id
             .as_ref()
-            .and_then(|parent| index_by_id.get(parent))
+            .and_then(|parent| index_by_id.get(&(step.trace_id.clone(), parent.clone())))
             .copied()
             .filter(|parent| *parent != index);
         match parent {
