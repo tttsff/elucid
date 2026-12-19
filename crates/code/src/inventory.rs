@@ -66,11 +66,8 @@ impl ProjectFiles {
         let source = Path::new(decoded.as_ref());
         let is_absolute = source.is_absolute();
         let candidate = if is_absolute {
-            if let Ok(relative) = source.strip_prefix(&self.root) {
-                normalize_relative_path(&relative.to_string_lossy(), false)?
-            } else {
-                normalize_relative_path(decoded.as_ref(), true)?
-            }
+            let relative = source.strip_prefix(&self.root).ok()?;
+            normalize_relative_path(&relative.to_string_lossy(), false)?
         } else {
             normalize_relative_path(decoded.as_ref(), true)?
         };
