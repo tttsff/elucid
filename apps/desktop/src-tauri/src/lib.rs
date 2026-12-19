@@ -1,0 +1,64 @@
+mod commands;
+
+use engine::Engine;
+use std::io;
+use tauri::{Manager, RunEvent, Window, WindowEvent};
+
+pub fn run() -> tauri::Result<()> {
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            let engine = initialize_engine(app)?;
+            app.manage(engine);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::open_project,
+            commands::start_manual,
+            commands::stop_session,
+            commands::list_actions,
+            commands::get_story,
+            commands::read_source,
+            commands::open_external,
+        ])
+        .on_window_event(handle_window_event)
+        .build(tauri::generate_context!())?;
+
+    app.run(handle_run_event);
+    Ok(())
+}
+
+fn initialize_engine<R: tauri::Runtime>(app: &tauri::App<R>) -> io::Result<Engine> {
+    let data_dir = app.path().app_data_dir().map_err(|error| {
+        io::Error::other(format!(
+            "could not resolve the Engine application data directory: {error}"
+        ))
+    })?;
+    Engine::new(&data_dir).map_err(|error| {
+        io::Error::other(format!(
+            "could not initialize Engine at {}: {error}",
+            data_dir.display()
+        ))
+    })
+}
+
+fn handle_window_event<R: tauri::Runtime>(window: &Window<R>, event: &WindowEvent) {
+    if matches!(event, WindowEvent::CloseRequested { .. })
+        && let Some(engine) = window.try_state::<Engine>()
+    {
+        stop_engine(engine.inner());
+    }
+}
+
+fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: RunEvent) {
+    if matches!(event, RunEvent::ExitRequested { .. })
+        && let Some(engine) = app_handle.try_state::<Engine>()
+    {
+        stop_engine(engine.inner());
+    }
+}
+
+fn stop_engine(engine: &Engine) {
+    if let Err(error) = tauri::async_runtime::block_on(engine.stop_session()) {
+        eprintln!("engine-desktop: failed to stop the active session during shutdown: {error}");
+    }
+}

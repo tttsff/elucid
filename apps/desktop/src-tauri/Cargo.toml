@@ -1,0 +1,27 @@
+[package]
+name = "engine-desktop"
+version = "0.1.0"
+edition = "2024"
+description = "Tauri desktop shell for Engine"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+engine = { path = "../../../crates/engine" }
+engine-domain = { path = "../../../crates/domain" }
+open = "5"
+tauri = { version = "2.13", features = [] }
+url = "2"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+default = ["custom-protocol"]
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[lints]
+workspace = true
