@@ -1,13 +1,23 @@
 use super::protocol::{read_message, write_message};
 use lsp_types::{
-    CallHierarchyClientCapabilities, ClientCapabilities, ClientInfo,
-    DocumentSymbolClientCapabilities, GeneralClientCapabilities, GotoCapability,
-    HoverClientCapabilities, InitializeParams, InitializeResult, MarkupKind, PositionEncodingKind,
-    ReferenceClientCapabilities, TextDocumentClientCapabilities,
-    TextDocumentSyncClientCapabilities, WorkspaceClientCapabilities, WorkspaceFolder,
-    WorkspaceSymbolClientCapabilities,
+    CallHierarchyClientCapabilities, CallHierarchyIncomingCall, CallHierarchyIncomingCallsParams,
+    CallHierarchyItem, CallHierarchyOutgoingCall, CallHierarchyOutgoingCallsParams,
+    CallHierarchyPrepareParams, CallHierarchyServerCapability, ClientCapabilities, ClientInfo,
+    DocumentSymbol, DocumentSymbolClientCapabilities, DocumentSymbolParams, DocumentSymbolResponse,
+    GeneralClientCapabilities, GotoCapability, GotoDefinitionParams, GotoDefinitionResponse, Hover,
+    HoverClientCapabilities, HoverParams, HoverProviderCapability, InitializeParams,
+    InitializeResult, Location, MarkupKind, OneOf, Position, PositionEncodingKind, Range,
+    ReferenceClientCapabilities, ReferenceContext, ReferenceParams, ServerCapabilities,
+    SymbolInformation, SymbolKind, TextDocumentClientCapabilities, TextDocumentIdentifier,
+    TextDocumentPositionParams, TextDocumentSyncClientCapabilities,
+    TypeDefinitionProviderCapability, Uri, WorkspaceClientCapabilities, WorkspaceFolder,
+    WorkspaceSymbolClientCapabilities, WorkspaceSymbolParams, WorkspaceSymbolResponse,
     notification::{Exit, Initialized, Notification},
-    request::{Initialize, Request, Shutdown},
+    request::{
+        CallHierarchyIncomingCalls, CallHierarchyOutgoingCalls, CallHierarchyPrepare,
+        DocumentSymbolRequest, GotoDefinition, GotoTypeDefinition, HoverRequest, Initialize,
+        References, Request, Shutdown, WorkspaceSymbolRequest,
+    },
 };
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
@@ -77,6 +87,60 @@ impl Default for LspLimits {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LspCapabilities {
+    pub document_symbols: bool,
+    pub workspace_symbols: bool,
+    pub references: bool,
+    pub definition: bool,
+    pub call_hierarchy: bool,
+    pub type_definition: bool,
+    pub hover: bool,
+}
+
+impl LspCapabilities {
+    pub fn from_server(capabilities: &ServerCapabilities) -> Self {
+        Self {
+            document_symbols: supports_one_of(capabilities.document_symbol_provider.as_ref()),
+            workspace_symbols: supports_one_of(capabilities.workspace_symbol_provider.as_ref()),
+            references: supports_one_of(capabilities.references_provider.as_ref()),
+            definition: supports_one_of(capabilities.definition_provider.as_ref()),
+            call_hierarchy: supports_call_hierarchy(capabilities.call_hierarchy_provider.as_ref()),
+            type_definition: supports_type_definition(
+                capabilities.type_definition_provider.as_ref(),
+            ),
+            hover: supports_hover(capabilities.hover_provider.as_ref()),
+        }
+    }
+}
+
+fn supports_one_of<T>(value: Option<&OneOf<bool, T>>) -> bool {
+    matches!(value, Some(OneOf::Left(true)) | Some(OneOf::Right(_)))
+}
+
+fn supports_call_hierarchy(value: Option<&CallHierarchyServerCapability>) -> bool {
+    matches!(
+        value,
+        Some(CallHierarchyServerCapability::Simple(true))
+            | Some(CallHierarchyServerCapability::Options(_))
+    )
+}
+
+fn supports_type_definition(value: Option<&TypeDefinitionProviderCapability>) -> bool {
+    matches!(
+        value,
+        Some(TypeDefinitionProviderCapability::Simple(true))
+            | Some(TypeDefinitionProviderCapability::Options(_))
+    )
+}
+
+fn supports_hover(value: Option<&HoverProviderCapability>) -> bool {
+    matches!(
+        value,
+        Some(HoverProviderCapability::Simple(true)) | Some(HoverProviderCapability::Options(_))
+    )
+}
+
 #[derive(Debug, Error)]
 pub enum LspError {
     #[error("could not start language server: {0}")]
@@ -101,6 +165,8 @@ pub enum LspError {
     NotificationNotAllowed(String),
     #[error("unsupported LSP position encoding: {0}")]
     UnsupportedEncoding(String),
+    #[error("language server client is not initialized")]
+    NotInitialized,
 }
 
 enum ReaderEvent {
@@ -119,6 +185,7 @@ pub(crate) struct LspClient {
     stderr_thread: Option<JoinHandle<()>>,
     timeouts: LspTimeouts,
     next_id: i64,
+    capabilities: Option<LspCapabilities>,
     failed: Option<String>,
     shutdown_done: bool,
 }
@@ -203,6 +270,7 @@ impl LspClient {
             stderr_thread: Some(stderr_thread),
             timeouts,
             next_id: 1,
+            capabilities: None,
             failed: None,
             shutdown_done: false,
         })
@@ -223,8 +291,158 @@ impl LspClient {
             self.fail(reason.clone());
             return Err(LspError::UnsupportedEncoding(encoding.as_str().to_owned()));
         }
+        self.capabilities = Some(LspCapabilities::from_server(&result.capabilities));
         self.notify::<Initialized>(lsp_types::InitializedParams {})?;
         Ok(result)
+    }
+
+    pub(crate) fn capabilities(&self) -> Option<LspCapabilities> {
+        self.capabilities
+    }
+
+    pub(crate) fn document_symbols(
+        &mut self,
+        uri: &Uri,
+    ) -> Result<Option<DocumentSymbolResponse>, LspError> {
+        if !self.require_initialized()?.document_symbols {
+            return Ok(None);
+        }
+        let params = DocumentSymbolParams {
+            text_document: TextDocumentIdentifier { uri: uri.clone() },
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        };
+        self.request::<DocumentSymbolRequest>(params)
+    }
+
+    pub(crate) fn workspace_symbols(
+        &mut self,
+        query: &str,
+    ) -> Result<Option<WorkspaceSymbolResponse>, LspError> {
+        if !self.require_initialized()?.workspace_symbols {
+            return Ok(None);
+        }
+        let params = WorkspaceSymbolParams {
+            query: query.to_owned(),
+            partial_result_params: Default::default(),
+            work_done_progress_params: Default::default(),
+        };
+        self.request::<WorkspaceSymbolRequest>(params)
+    }
+
+    pub(crate) fn definition(
+        &mut self,
+        uri: &Uri,
+        position: Position,
+    ) -> Result<Option<GotoDefinitionResponse>, LspError> {
+        if !self.require_initialized()?.definition {
+            return Ok(None);
+        }
+        let params = GotoDefinitionParams {
+            text_document_position_params: text_document_position(uri, position),
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        };
+        self.request::<GotoDefinition>(params)
+    }
+
+    pub(crate) fn references(
+        &mut self,
+        uri: &Uri,
+        position: Position,
+    ) -> Result<Option<Vec<Location>>, LspError> {
+        if !self.require_initialized()?.references {
+            return Ok(None);
+        }
+        let params = ReferenceParams {
+            text_document_position: text_document_position(uri, position),
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+            context: ReferenceContext {
+                include_declaration: false,
+            },
+        };
+        self.request::<References>(params)
+    }
+
+    pub(crate) fn type_definition(
+        &mut self,
+        uri: &Uri,
+        position: Position,
+    ) -> Result<Option<GotoDefinitionResponse>, LspError> {
+        if !self.require_initialized()?.type_definition {
+            return Ok(None);
+        }
+        let params = GotoDefinitionParams {
+            text_document_position_params: text_document_position(uri, position),
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        };
+        self.request::<GotoTypeDefinition>(params)
+    }
+
+    pub(crate) fn hover(
+        &mut self,
+        uri: &Uri,
+        position: Position,
+    ) -> Result<Option<Hover>, LspError> {
+        if !self.require_initialized()?.hover {
+            return Ok(None);
+        }
+        let params = HoverParams {
+            text_document_position_params: text_document_position(uri, position),
+            work_done_progress_params: Default::default(),
+        };
+        self.request::<HoverRequest>(params)
+    }
+
+    pub(crate) fn prepare_call_hierarchy(
+        &mut self,
+        uri: &Uri,
+        position: Position,
+    ) -> Result<Option<Vec<CallHierarchyItem>>, LspError> {
+        if !self.require_initialized()?.call_hierarchy {
+            return Ok(None);
+        }
+        let params = CallHierarchyPrepareParams {
+            text_document_position_params: text_document_position(uri, position),
+            work_done_progress_params: Default::default(),
+        };
+        self.request::<CallHierarchyPrepare>(params)
+    }
+
+    pub(crate) fn incoming_calls(
+        &mut self,
+        item: &CallHierarchyItem,
+    ) -> Result<Option<Vec<CallHierarchyIncomingCall>>, LspError> {
+        if !self.require_initialized()?.call_hierarchy {
+            return Ok(None);
+        }
+        let params = CallHierarchyIncomingCallsParams {
+            item: item.clone(),
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        };
+        self.request::<CallHierarchyIncomingCalls>(params)
+    }
+
+    pub(crate) fn outgoing_calls(
+        &mut self,
+        item: &CallHierarchyItem,
+    ) -> Result<Option<Vec<CallHierarchyOutgoingCall>>, LspError> {
+        if !self.require_initialized()?.call_hierarchy {
+            return Ok(None);
+        }
+        let params = CallHierarchyOutgoingCallsParams {
+            item: item.clone(),
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        };
+        self.request::<CallHierarchyOutgoingCalls>(params)
+    }
+
+    fn require_initialized(&self) -> Result<LspCapabilities, LspError> {
+        self.capabilities.ok_or(LspError::NotInitialized)
     }
 
     pub(crate) fn request<R: Request>(&mut self, params: R::Params) -> Result<R::Result, LspError> {
@@ -577,15 +795,172 @@ fn client_capabilities() -> ClientCapabilities {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LspSymbol {
+    pub uri: Uri,
+    pub name: String,
+    pub kind: SymbolKind,
+    pub range: Range,
+    pub selection_range: Range,
+    pub container_name: Option<String>,
+    pub detail: Option<String>,
+}
+
+pub(crate) fn normalize_document_symbols(
+    uri: &Uri,
+    response: Option<DocumentSymbolResponse>,
+) -> Vec<LspSymbol> {
+    let mut symbols = Vec::new();
+    match response {
+        Some(DocumentSymbolResponse::Nested(nested)) => {
+            flatten_document_symbols(uri, nested, None, &mut symbols);
+        }
+        Some(DocumentSymbolResponse::Flat(info)) => {
+            symbols.extend(info.into_iter().map(symbol_from_information));
+        }
+        None => {}
+    }
+    sort_symbols(&mut symbols);
+    symbols
+}
+
+fn flatten_document_symbols(
+    uri: &Uri,
+    children: Vec<DocumentSymbol>,
+    parent: Option<&str>,
+    out: &mut Vec<LspSymbol>,
+) {
+    for symbol in children {
+        let name = symbol.name;
+        let qualified = parent
+            .map(|parent| format!("{parent}.{name}"))
+            .unwrap_or_else(|| name.clone());
+        out.push(LspSymbol {
+            uri: uri.clone(),
+            name: name.clone(),
+            kind: symbol.kind,
+            range: symbol.range,
+            selection_range: symbol.selection_range,
+            container_name: parent.map(str::to_owned),
+            detail: symbol.detail,
+        });
+        if let Some(children) = symbol.children {
+            flatten_document_symbols(uri, children, Some(&qualified), out);
+        }
+    }
+}
+
+fn symbol_from_information(info: SymbolInformation) -> LspSymbol {
+    LspSymbol {
+        uri: info.location.uri,
+        name: info.name,
+        kind: info.kind,
+        range: info.location.range,
+        selection_range: info.location.range,
+        container_name: info.container_name,
+        detail: None,
+    }
+}
+
+pub(crate) fn normalize_workspace_symbols(
+    response: Option<WorkspaceSymbolResponse>,
+) -> Vec<LspSymbol> {
+    let mut symbols = Vec::new();
+    match response {
+        Some(WorkspaceSymbolResponse::Flat(info)) => {
+            symbols.extend(info.into_iter().map(symbol_from_information));
+        }
+        Some(WorkspaceSymbolResponse::Nested(items)) => {
+            for item in items {
+                if let OneOf::Left(location) = item.location {
+                    symbols.push(LspSymbol {
+                        uri: location.uri,
+                        name: item.name,
+                        kind: item.kind,
+                        range: location.range,
+                        selection_range: location.range,
+                        container_name: item.container_name,
+                        detail: None,
+                    });
+                }
+            }
+        }
+        None => {}
+    }
+    sort_symbols(&mut symbols);
+    symbols
+}
+
+pub(crate) fn normalize_definition_response(
+    response: Option<GotoDefinitionResponse>,
+) -> Vec<Location> {
+    let mut locations = match response {
+        None => Vec::new(),
+        Some(GotoDefinitionResponse::Scalar(location)) => vec![location],
+        Some(GotoDefinitionResponse::Array(locations)) => locations,
+        Some(GotoDefinitionResponse::Link(links)) => links
+            .into_iter()
+            .map(|link| Location {
+                uri: link.target_uri,
+                range: link.target_selection_range,
+            })
+            .collect(),
+    };
+    locations.sort_by(|left, right| {
+        left.uri
+            .as_str()
+            .cmp(right.uri.as_str())
+            .then_with(|| location_order(&left.range, &right.range))
+    });
+    locations
+}
+
+fn location_order(left: &Range, right: &Range) -> std::cmp::Ordering {
+    (
+        left.start.line,
+        left.start.character,
+        left.end.line,
+        left.end.character,
+    )
+        .cmp(&(
+            right.start.line,
+            right.start.character,
+            right.end.line,
+            right.end.character,
+        ))
+}
+
+fn sort_symbols(symbols: &mut [LspSymbol]) {
+    symbols.sort_by(|left, right| {
+        left.uri
+            .as_str()
+            .cmp(right.uri.as_str())
+            .then_with(|| location_order(&left.range, &right.range))
+            .then_with(|| left.name.cmp(&right.name))
+            .then_with(|| left.container_name.cmp(&right.container_name))
+    });
+}
+
+fn text_document_position(uri: &Uri, position: Position) -> TextDocumentPositionParams {
+    TextDocumentPositionParams {
+        text_document: TextDocumentIdentifier { uri: uri.clone() },
+        position,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use lsp_types::{
-        DocumentSymbolParams, PartialResultParams, TextDocumentIdentifier, WorkDoneProgressParams,
+        DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionResponse, HoverContents,
+        Location, OneOf, PartialResultParams, Position, Range, ServerCapabilities, SymbolKind,
+        TextDocumentIdentifier, Uri, WorkDoneProgressParams, WorkspaceSymbol,
+        WorkspaceSymbolResponse,
     };
     use serde_json::json;
     use std::fs;
     use std::path::{Path, PathBuf};
+    use std::str::FromStr;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
     use tempfile::tempdir;
@@ -614,6 +989,26 @@ mod tests {
     fn unique_path(dir: &Path, name: &str) -> PathBuf {
         let index = NEXT_LOG.fetch_add(1, Ordering::SeqCst);
         dir.join(format!("{name}-{index}"))
+    }
+
+    fn write_fixture(root: &Path) {
+        fs::create_dir_all(root.join("web/src")).unwrap();
+        fs::write(
+            root.join("web/src/orders.ts"),
+            include_str!("../../../../fixtures/lsp-provider/web/src/orders.ts"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("web/src/shipping.ts"),
+            include_str!("../../../../fixtures/lsp-provider/web/src/shipping.ts"),
+        )
+        .unwrap();
+    }
+
+    fn file_uri_for(root: &Path, relative: &str) -> Uri {
+        let root = root.canonicalize().unwrap();
+        let url = url::Url::from_file_path(root.join(relative)).unwrap();
+        Uri::from_str(url.as_str()).unwrap()
     }
 
     fn document_symbol_params(root: &Path) -> DocumentSymbolParams {
@@ -827,6 +1222,295 @@ mod tests {
         assert!(
             matches!(&error, LspError::Spawn(_)),
             "unexpected error: {error:?}"
+        );
+    }
+    #[test]
+    fn capabilities_reflect_boolean_and_object_server_shapes() {
+        let capabilities: ServerCapabilities = serde_json::from_value(json!({
+            "documentSymbolProvider": false,
+            "workspaceSymbolProvider": {"workDoneProgress": true},
+            "referencesProvider": true,
+            "definitionProvider": {"workDoneProgress": true},
+            "typeDefinitionProvider": false,
+            "hoverProvider": {"workDoneProgress": true},
+            "callHierarchyProvider": false
+        }))
+        .unwrap();
+        let parsed = LspCapabilities::from_server(&capabilities);
+        assert!(!parsed.document_symbols);
+        assert!(parsed.workspace_symbols);
+        assert!(parsed.references);
+        assert!(parsed.definition);
+        assert!(!parsed.type_definition);
+        assert!(parsed.hover);
+        assert!(!parsed.call_hierarchy);
+
+        assert!(
+            serde_json::from_value::<ServerCapabilities>(
+                json!({"documentSymbolProvider": "not-a-capability"})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn normalizes_nested_flat_and_location_link_shapes() {
+        let uri = Uri::from_str("file:///repo/web/src/App.tsx").unwrap();
+        let nested: DocumentSymbolResponse = serde_json::from_value(json!([{
+            "name": "Client",
+            "kind": 5,
+            "range": {"start": {"line": 0, "character": 0}, "end": {"line": 3, "character": 1}},
+            "selectionRange": {"start": {"line": 0, "character": 6}, "end": {"line": 0, "character": 12}},
+            "children": [{
+                "name": "load",
+                "kind": 6,
+                "range": {"start": {"line": 1, "character": 2}, "end": {"line": 2, "character": 3}},
+                "selectionRange": {"start": {"line": 1, "character": 2}, "end": {"line": 1, "character": 6}}
+            }]
+        }]))
+        .unwrap();
+        let symbols = normalize_document_symbols(&uri, Some(nested));
+        assert_eq!(symbols.len(), 2);
+        assert_eq!(symbols[0].name, "Client");
+        assert_eq!(symbols[1].name, "load");
+        assert_eq!(symbols[1].container_name.as_deref(), Some("Client"));
+
+        let flat: DocumentSymbolResponse = serde_json::from_value(json!([{
+            "name": "App",
+            "kind": 12,
+            "location": {
+                "uri": "file:///repo/web/src/App.tsx",
+                "range": {"start": {"line": 4, "character": 0}, "end": {"line": 6, "character": 1}}
+            }
+        }]))
+        .unwrap();
+        let symbols = normalize_document_symbols(&uri, Some(flat));
+        assert_eq!(symbols[0].name, "App");
+        assert_eq!(symbols[0].range.start.line, 4);
+
+        let workspace = WorkspaceSymbolResponse::Nested(vec![
+            WorkspaceSymbol {
+                name: "App".into(),
+                kind: SymbolKind::FUNCTION,
+                tags: None,
+                container_name: None,
+                location: OneOf::Left(Location {
+                    uri: uri.clone(),
+                    range: Range::new(Position::new(4, 0), Position::new(4, 3)),
+                }),
+                data: None,
+            },
+            WorkspaceSymbol {
+                name: "FileOnly".into(),
+                kind: SymbolKind::FILE,
+                tags: None,
+                container_name: None,
+                location: OneOf::Right(lsp_types::WorkspaceLocation { uri: uri.clone() }),
+                data: None,
+            },
+        ]);
+        let symbols = normalize_workspace_symbols(Some(workspace));
+        assert_eq!(symbols.len(), 1);
+        assert_eq!(symbols[0].name, "App");
+
+        let linked: GotoDefinitionResponse = serde_json::from_value(json!([{
+            "originSelectionRange": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 4}},
+            "targetUri": "file:///repo/web/src/App.tsx",
+            "targetRange": {"start": {"line": 4, "character": 0}, "end": {"line": 6, "character": 1}},
+            "targetSelectionRange": {"start": {"line": 4, "character": 9}, "end": {"line": 4, "character": 12}}
+        }]))
+        .unwrap();
+        let locations = normalize_definition_response(Some(linked));
+        assert_eq!(locations.len(), 1);
+        assert_eq!(locations[0].uri.as_str(), uri.as_str());
+        assert_eq!(locations[0].range.start.line, 4);
+        assert_eq!(locations[0].range.start.character, 9);
+    }
+
+    #[test]
+    fn typed_queries_read_the_fixture_and_send_only_read_only_methods() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("project");
+        write_fixture(&root);
+        let methods = unique_path(dir.path(), "methods.log");
+        let mut client = start(
+            &root,
+            &["--mode", "full", "--log-methods", methods.to_str().unwrap()],
+            LspTimeouts::default(),
+        );
+        let initialized = client.initialize().unwrap();
+        assert!(initialized.capabilities.document_symbol_provider.is_some());
+        let capabilities = client.capabilities().expect("client capabilities");
+        assert!(
+            capabilities.document_symbols
+                && capabilities.workspace_symbols
+                && capabilities.definition
+                && capabilities.references
+                && capabilities.type_definition
+                && capabilities.hover
+                && capabilities.call_hierarchy
+        );
+        let orders = file_uri_for(&root, "web/src/orders.ts");
+        let shipping = file_uri_for(&root, "web/src/shipping.ts");
+
+        let response = client.document_symbols(&orders).unwrap();
+        let symbols = normalize_document_symbols(&orders, response);
+        let names = symbols
+            .iter()
+            .map(|symbol| symbol.name.as_str())
+            .collect::<Vec<_>>();
+        assert!(names.contains(&"Order"), "{names:?}");
+        assert!(names.contains(&"sendOrder"), "{names:?}");
+        assert_eq!(
+            symbols
+                .iter()
+                .find(|symbol| symbol.name == "sendOrder")
+                .unwrap()
+                .range
+                .start
+                .line,
+            4
+        );
+
+        let response = client.workspace_symbols("send").unwrap();
+        let symbols = normalize_workspace_symbols(response);
+        assert!(symbols.iter().any(|symbol| symbol.name == "sendOrder"));
+
+        let definition = client.definition(&shipping, Position::new(3, 9)).unwrap();
+        let locations = normalize_definition_response(definition);
+        assert_eq!(locations.len(), 1, "{locations:?}");
+        assert_eq!(locations[0].uri.as_str(), orders.as_str());
+        assert_eq!(locations[0].range.start.line, 4);
+
+        let references = client
+            .references(&orders, Position::new(4, 16))
+            .unwrap()
+            .expect("references response");
+        assert!(
+            references
+                .iter()
+                .any(|location| location.uri.as_str() == shipping.as_str()
+                    && location.range.start.line == 3),
+            "{references:?}"
+        );
+        assert!(
+            !references
+                .iter()
+                .any(|location| location.uri.as_str() == orders.as_str()
+                    && location.range.start.line == 4),
+            "declaration should be excluded: {references:?}"
+        );
+
+        let type_definition = client
+            .type_definition(&orders, Position::new(4, 16))
+            .unwrap();
+        let locations = normalize_definition_response(type_definition);
+        assert_eq!(locations[0].uri.as_str(), orders.as_str());
+        assert_eq!(locations[0].range.start.line, 0);
+
+        let hover = client
+            .hover(&orders, Position::new(4, 16))
+            .unwrap()
+            .expect("hover response");
+        match hover.contents {
+            HoverContents::Markup(markup) => {
+                assert!(markup.value.contains("Hover for sendOrder"), "{markup:?}");
+            }
+            other => panic!("unexpected hover contents: {other:?}"),
+        }
+
+        let ship_items = client
+            .prepare_call_hierarchy(&shipping, Position::new(2, 16))
+            .unwrap()
+            .expect("shipOrder hierarchy");
+        let ship_order = ship_items
+            .iter()
+            .find(|item| item.name == "shipOrder")
+            .cloned()
+            .expect("shipOrder item");
+        let outgoing = client
+            .outgoing_calls(&ship_order)
+            .unwrap()
+            .expect("outgoing");
+        assert!(outgoing.iter().any(|call| call.to.name == "sendOrder"));
+
+        let send_items = client
+            .prepare_call_hierarchy(&orders, Position::new(4, 16))
+            .unwrap()
+            .expect("sendOrder hierarchy");
+        let send_order = send_items
+            .iter()
+            .find(|item| item.name == "sendOrder")
+            .cloned()
+            .expect("sendOrder item");
+        let incoming = client
+            .incoming_calls(&send_order)
+            .unwrap()
+            .expect("incoming");
+        assert!(incoming.iter().any(|call| call.from.name == "shipOrder"));
+
+        client.shutdown().unwrap();
+        let logged = read_lines(&methods);
+        for method in [
+            "initialize",
+            "initialized",
+            "textDocument/documentSymbol",
+            "workspace/symbol",
+            "textDocument/definition",
+            "textDocument/references",
+            "textDocument/typeDefinition",
+            "textDocument/hover",
+            "textDocument/prepareCallHierarchy",
+            "callHierarchy/outgoingCalls",
+            "callHierarchy/incomingCalls",
+            "shutdown",
+            "exit",
+        ] {
+            assert!(
+                logged.contains(&method.to_owned()),
+                "{method} missing: {logged:?}"
+            );
+        }
+        for forbidden in [
+            "textDocument/rename",
+            "textDocument/formatting",
+            "workspace/executeCommand",
+            "workspace/applyEdit",
+        ] {
+            assert!(
+                !logged.contains(&forbidden.to_owned()),
+                "unexpected method {forbidden}: {logged:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_references_capability_suppresses_the_request() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("project");
+        write_fixture(&root);
+        let methods = unique_path(dir.path(), "methods.log");
+        let mut client = start(
+            &root,
+            &[
+                "--mode",
+                "no-references",
+                "--log-methods",
+                methods.to_str().unwrap(),
+            ],
+            LspTimeouts::default(),
+        );
+        client.initialize().unwrap();
+        let capabilities = client.capabilities().unwrap();
+        assert!(!capabilities.references);
+        let orders = file_uri_for(&root, "web/src/orders.ts");
+        let references = client.references(&orders, Position::new(4, 16)).unwrap();
+        assert!(references.is_none());
+        client.shutdown().unwrap();
+        let logged = read_lines(&methods);
+        assert!(
+            !logged.contains(&"textDocument/references".to_owned()),
+            "{logged:?}"
         );
     }
 }

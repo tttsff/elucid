@@ -3,9 +3,13 @@ mod catalog;
 mod client;
 mod command;
 #[allow(dead_code)]
+mod position;
+#[allow(dead_code)]
 mod protocol;
 mod settings;
 mod status;
+#[allow(dead_code)]
+mod uri;
 
 pub use catalog::{LspServerDescriptor, catalog, descriptor};
 pub use client::{LspError, LspLimits, LspTimeouts};

@@ -5,10 +5,12 @@
 //! the product or linked into the Tauri application.
 
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::exit;
+use url::Url;
 
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -97,6 +99,8 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
     let mut writer = stdout.lock();
     let mut edit_request_id: Option<Value> = None;
     let mut edit_request_sent = false;
+    let mut project_root = std::env::current_dir().ok();
+    let mut open_documents: HashMap<String, String> = HashMap::new();
 
     loop {
         let message = match read_message(&mut reader)? {
@@ -116,6 +120,9 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
             match method {
                 "initialize" => {
                     let params = message.get("params").cloned().unwrap_or(Value::Null);
+                    if let Some(root) = root_from_initialize(&params) {
+                        project_root = Some(root);
+                    }
                     if let Some(path) = &config.root_log {
                         let root_uri = params.get("rootUri").cloned().unwrap_or(Value::Null);
                         let workspace_folders = params
@@ -170,6 +177,44 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
                         edit_request_sent = true;
                     }
                 }
+                "textDocument/didOpen" => {
+                    if let Some(document) = message
+                        .get("params")
+                        .and_then(|params| params.get("textDocument"))
+                        && let (Some(uri), Some(text)) = (
+                            document.get("uri").and_then(Value::as_str),
+                            document.get("text").and_then(Value::as_str),
+                        )
+                    {
+                        open_documents.insert(uri.to_owned(), text.to_owned());
+                    }
+                }
+                "textDocument/didChange" => {
+                    if let Some(params) = message.get("params")
+                        && let Some(uri) = params
+                            .get("textDocument")
+                            .and_then(|document| document.get("uri"))
+                            .and_then(Value::as_str)
+                        && let Some(text) = params
+                            .get("contentChanges")
+                            .and_then(Value::as_array)
+                            .and_then(|changes| changes.first())
+                            .and_then(|change| change.get("text"))
+                            .and_then(Value::as_str)
+                    {
+                        open_documents.insert(uri.to_owned(), text.to_owned());
+                    }
+                }
+                "textDocument/didClose" => {
+                    if let Some(uri) = message
+                        .get("params")
+                        .and_then(|params| params.get("textDocument"))
+                        .and_then(|document| document.get("uri"))
+                        .and_then(Value::as_str)
+                    {
+                        open_documents.remove(uri);
+                    }
+                }
                 "shutdown" if id.is_some() => {
                     respond(&mut writer, id, Value::Null)?;
                 }
@@ -190,16 +235,23 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
                         )?;
                         continue;
                     }
+                    let params = message.get("params").cloned().unwrap_or(Value::Null);
+                    let root = project_root.clone().unwrap_or_else(|| PathBuf::from("."));
+                    let analyzed = analyzed_documents(&root, &open_documents);
                     let result = match method {
-                        "textDocument/documentSymbol" => json!([]),
-                        "workspace/symbol" => json!([]),
-                        "textDocument/references" => json!([]),
-                        "textDocument/definition"
-                        | "textDocument/typeDefinition"
-                        | "textDocument/hover"
-                        | "textDocument/prepareCallHierarchy"
-                        | "callHierarchy/incomingCalls"
-                        | "callHierarchy/outgoingCalls" => Value::Null,
+                        "textDocument/documentSymbol" => {
+                            document_symbols_result(&analyzed, &params)
+                        }
+                        "workspace/symbol" => workspace_symbols_result(&analyzed, &params),
+                        "textDocument/definition" => definition_result(&analyzed, &params, mode),
+                        "textDocument/references" => references_result(&analyzed, &params),
+                        "textDocument/typeDefinition" => type_definition_result(&analyzed, &params),
+                        "textDocument/hover" => hover_result(&analyzed, &params),
+                        "textDocument/prepareCallHierarchy" => {
+                            prepare_call_hierarchy_result(&analyzed, &params)
+                        }
+                        "callHierarchy/incomingCalls" => incoming_calls_result(&analyzed, &params),
+                        "callHierarchy/outgoingCalls" => outgoing_calls_result(&analyzed, &params),
                         _ => {
                             respond_error(
                                 &mut writer,
@@ -231,6 +283,566 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
             edit_request_id = None;
         }
     }
+}
+
+#[derive(Debug, Clone)]
+struct Document {
+    uri: String,
+    path: PathBuf,
+    text: String,
+}
+
+#[derive(Debug, Clone)]
+struct Declaration {
+    name: String,
+    kind: u32,
+    line: u32,
+    start_character: u32,
+    end_character: u32,
+    end_line: u32,
+    end_line_character: u32,
+    is_function: bool,
+}
+
+#[derive(Debug, Clone)]
+struct AnalyzedDocument {
+    document: Document,
+    declarations: Vec<Declaration>,
+}
+
+const KIND_CLASS: u32 = 5;
+const KIND_INTERFACE: u32 = 11;
+const KIND_FUNCTION: u32 = 12;
+
+fn root_from_initialize(params: &Value) -> Option<PathBuf> {
+    let uri = params
+        .get("workspaceFolders")
+        .and_then(Value::as_array)
+        .and_then(|folders| folders.first())
+        .and_then(|folder| folder.get("uri"))
+        .and_then(Value::as_str)
+        .or_else(|| params.get("rootUri").and_then(Value::as_str))?;
+    Url::parse(uri).ok()?.to_file_path().ok()
+}
+
+fn uri_to_path(uri: &str) -> Option<PathBuf> {
+    Url::parse(uri).ok()?.to_file_path().ok()
+}
+
+fn path_to_uri(path: &Path) -> Option<String> {
+    Url::from_file_path(path).ok().map(|url| url.to_string())
+}
+
+fn collect_ts_files(directory: &Path, paths: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        if file_type.is_dir() {
+            collect_ts_files(&path, paths);
+        } else if file_type.is_file() && path.extension().is_some_and(|ext| ext == "ts") {
+            paths.push(path);
+        }
+    }
+}
+
+fn analyzed_documents(root: &Path, open: &HashMap<String, String>) -> Vec<AnalyzedDocument> {
+    let mut paths = Vec::new();
+    collect_ts_files(root, &mut paths);
+    paths.sort();
+    let mut documents = Vec::new();
+    for path in paths {
+        let Some(uri) = path_to_uri(&path) else {
+            continue;
+        };
+        let text = open
+            .get(&uri)
+            .cloned()
+            .or_else(|| fs::read_to_string(&path).ok());
+        let Some(text) = text else {
+            continue;
+        };
+        let declarations = analyze(&text);
+        documents.push(AnalyzedDocument {
+            document: Document { uri, path, text },
+            declarations,
+        });
+    }
+    documents
+}
+
+fn declaration_prefix(line: &str) -> Option<(&'static str, u32, bool)> {
+    const PREFIXES: &[(&str, u32, bool)] = &[
+        ("export interface ", KIND_INTERFACE, false),
+        ("interface ", KIND_INTERFACE, false),
+        ("export class ", KIND_CLASS, false),
+        ("class ", KIND_CLASS, false),
+        ("export function ", KIND_FUNCTION, true),
+        ("function ", KIND_FUNCTION, true),
+    ];
+    PREFIXES
+        .iter()
+        .copied()
+        .find(|(prefix, _, _)| line.starts_with(prefix))
+}
+
+fn find_block_end(lines: &[&str], start: usize) -> usize {
+    for (index, line) in lines.iter().enumerate().skip(start + 1) {
+        if line.trim() == "}" {
+            return index;
+        }
+    }
+    lines.len().saturating_sub(1)
+}
+
+fn analyze(text: &str) -> Vec<Declaration> {
+    let lines = text.lines().collect::<Vec<_>>();
+    let mut declarations = Vec::new();
+    for (line_index, line) in lines.iter().enumerate() {
+        let Some((prefix, kind, is_function)) = declaration_prefix(line) else {
+            continue;
+        };
+        let rest = &line[prefix.len()..];
+        let name = rest
+            .chars()
+            .take_while(|character| is_identifier_char(*character))
+            .collect::<String>();
+        if name.is_empty() {
+            continue;
+        }
+        let start_character = utf16_len(&line[..prefix.len()]);
+        let end_character = start_character + utf16_len(&name);
+        let end_line = find_block_end(&lines, line_index);
+        let end_line_character = utf16_len(lines[end_line]);
+        declarations.push(Declaration {
+            name,
+            kind,
+            line: line_index as u32,
+            start_character,
+            end_character,
+            end_line: end_line as u32,
+            end_line_character,
+            is_function,
+        });
+    }
+    declarations
+}
+
+fn utf16_len(text: &str) -> u32 {
+    u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX)
+}
+
+fn is_identifier_char(character: char) -> bool {
+    character.is_alphanumeric() || character == '_' || character == '$'
+}
+
+fn tokens_in_line(line: &str) -> Vec<(u32, u32, &str)> {
+    let mut tokens = Vec::new();
+    let mut units = 0_u32;
+    let mut token_start: Option<(usize, u32)> = None;
+    for (byte_index, character) in line.char_indices() {
+        let character_units = character.len_utf16() as u32;
+        if is_identifier_char(character) {
+            token_start.get_or_insert((byte_index, units));
+        } else if let Some((start_byte, start_units)) = token_start.take() {
+            tokens.push((start_units, units, &line[start_byte..byte_index]));
+        }
+        units += character_units;
+    }
+    if let Some((start_byte, start_units)) = token_start {
+        tokens.push((start_units, units, &line[start_byte..]));
+    }
+    tokens
+}
+
+fn word_at(text: &str, position: (u32, u32)) -> Option<String> {
+    let line = text.lines().nth(position.0 as usize)?;
+    tokens_in_line(line)
+        .into_iter()
+        .find(|(start, end, _)| position.1 >= *start && position.1 < *end)
+        .map(|(_, _, token)| token.to_owned())
+}
+
+fn occurrences(text: &str, name: &str) -> Vec<(u32, u32, u32)> {
+    let mut found = Vec::new();
+    for (line_index, line) in text.lines().enumerate() {
+        for (start, end, token) in tokens_in_line(line) {
+            if token == name {
+                found.push((line_index as u32, start, end));
+            }
+        }
+    }
+    found
+}
+
+fn body_occurrences(
+    document: &AnalyzedDocument,
+    declaration: &Declaration,
+    name: &str,
+) -> Vec<(u32, u32, u32)> {
+    let lines = document.document.text.lines().collect::<Vec<_>>();
+    let mut found = Vec::new();
+    for line_index in (declaration.line as usize + 1)..(declaration.end_line as usize) {
+        let Some(line) = lines.get(line_index) else {
+            continue;
+        };
+        for (start, end, token) in tokens_in_line(line) {
+            if token == name {
+                found.push((line_index as u32, start, end));
+            }
+        }
+    }
+    found
+}
+
+fn find_document_by_uri<'a>(
+    analyzed: &'a [AnalyzedDocument],
+    uri: &str,
+) -> Option<&'a AnalyzedDocument> {
+    let path = uri_to_path(uri)?;
+    analyzed
+        .iter()
+        .find(|document| document.document.path == path)
+}
+
+fn find_declaration_in_document<'a>(
+    document: &'a AnalyzedDocument,
+    name: &str,
+) -> Option<&'a Declaration> {
+    document
+        .declarations
+        .iter()
+        .find(|declaration| declaration.name == name)
+}
+
+fn find_declaration<'a>(
+    analyzed: &'a [AnalyzedDocument],
+    name: &str,
+) -> Option<(&'a AnalyzedDocument, &'a Declaration)> {
+    for document in analyzed {
+        if let Some(declaration) = find_declaration_in_document(document, name) {
+            return Some((document, declaration));
+        }
+    }
+    None
+}
+
+fn find_item_declaration<'a>(
+    analyzed: &'a [AnalyzedDocument],
+    item: &Value,
+) -> Option<(&'a AnalyzedDocument, &'a Declaration)> {
+    let uri = item.get("uri").and_then(Value::as_str)?;
+    let name = item.get("name").and_then(Value::as_str)?;
+    let document = find_document_by_uri(analyzed, uri)?;
+    let declaration = find_declaration_in_document(document, name)?;
+    Some((document, declaration))
+}
+
+fn range_json(start_line: u32, start_character: u32, end_line: u32, end_character: u32) -> Value {
+    json!({
+        "start": {"line": start_line, "character": start_character},
+        "end": {"line": end_line, "character": end_character},
+    })
+}
+
+fn full_range_json(declaration: &Declaration) -> Value {
+    range_json(
+        declaration.line,
+        0,
+        declaration.end_line,
+        declaration.end_line_character,
+    )
+}
+
+fn selection_range_json(declaration: &Declaration) -> Value {
+    range_json(
+        declaration.line,
+        declaration.start_character,
+        declaration.line,
+        declaration.end_character,
+    )
+}
+
+fn location_json(uri: &str, line: u32, start: u32, end: u32) -> Value {
+    json!({
+        "uri": uri,
+        "range": range_json(line, start, line, end),
+    })
+}
+
+fn declaration_location_json(uri: &str, declaration: &Declaration) -> Value {
+    location_json(
+        uri,
+        declaration.line,
+        declaration.start_character,
+        declaration.end_character,
+    )
+}
+
+fn document_symbol_json(declaration: &Declaration) -> Value {
+    json!({
+        "name": declaration.name,
+        "kind": declaration.kind,
+        "range": full_range_json(declaration),
+        "selectionRange": selection_range_json(declaration),
+    })
+}
+
+fn symbol_information_json(uri: &str, declaration: &Declaration) -> Value {
+    json!({
+        "name": declaration.name,
+        "kind": declaration.kind,
+        "location": {
+            "uri": uri,
+            "range": full_range_json(declaration),
+        },
+    })
+}
+
+fn call_item_json(uri: &str, declaration: &Declaration) -> Value {
+    json!({
+        "name": declaration.name,
+        "kind": declaration.kind,
+        "uri": uri,
+        "range": full_range_json(declaration),
+        "selectionRange": selection_range_json(declaration),
+    })
+}
+
+fn params_uri(params: &Value) -> Option<&str> {
+    params
+        .get("textDocument")
+        .and_then(|document| document.get("uri"))
+        .and_then(Value::as_str)
+}
+
+fn params_position(params: &Value) -> Option<(u32, u32)> {
+    let position = params.get("position")?;
+    Some((
+        u32::try_from(position.get("line")?.as_u64()?).ok()?,
+        u32::try_from(position.get("character")?.as_u64()?).ok()?,
+    ))
+}
+
+fn document_for_position<'a>(
+    analyzed: &'a [AnalyzedDocument],
+    params: &Value,
+) -> Option<(&'a AnalyzedDocument, (u32, u32))> {
+    let document = find_document_by_uri(analyzed, params_uri(params)?)?;
+    let position = params_position(params)?;
+    Some((document, position))
+}
+
+fn document_symbols_result(analyzed: &[AnalyzedDocument], params: &Value) -> Value {
+    let Some(document) = params_uri(params).and_then(|uri| find_document_by_uri(analyzed, uri))
+    else {
+        return json!([]);
+    };
+    Value::Array(
+        document
+            .declarations
+            .iter()
+            .map(document_symbol_json)
+            .collect(),
+    )
+}
+
+fn workspace_symbols_result(analyzed: &[AnalyzedDocument], params: &Value) -> Value {
+    let query = params
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_lowercase();
+    let mut symbols = Vec::new();
+    for document in analyzed {
+        for declaration in &document.declarations {
+            if query.is_empty() || declaration.name.to_lowercase().contains(&query) {
+                symbols.push(symbol_information_json(&document.document.uri, declaration));
+            }
+        }
+    }
+    Value::Array(symbols)
+}
+
+fn definition_result(analyzed: &[AnalyzedDocument], params: &Value, mode: Mode) -> Value {
+    let Some((document, position)) = document_for_position(analyzed, params) else {
+        return Value::Null;
+    };
+    let Some(word) = word_at(&document.document.text, position) else {
+        return Value::Null;
+    };
+    let Some((target_document, target)) = find_declaration(analyzed, &word) else {
+        return Value::Null;
+    };
+    if mode == Mode::OutsideDefinition {
+        return json!({
+            "uri": "file:///engine-lsp-test-outside/not-in-project.ts",
+            "range": range_json(0, 0, 0, 1),
+        });
+    }
+    declaration_location_json(&target_document.document.uri, target)
+}
+
+fn references_result(analyzed: &[AnalyzedDocument], params: &Value) -> Value {
+    let Some((document, position)) = document_for_position(analyzed, params) else {
+        return json!([]);
+    };
+    let Some(word) = word_at(&document.document.text, position) else {
+        return json!([]);
+    };
+    let include_declaration = params
+        .get("context")
+        .and_then(|context| context.get("includeDeclaration"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let mut locations = Vec::new();
+    for candidate in analyzed {
+        for (line, start, end) in occurrences(&candidate.document.text, &word) {
+            let is_declaration = candidate.declarations.iter().any(|declaration| {
+                declaration.name == word
+                    && declaration.line == line
+                    && declaration.start_character == start
+            });
+            if !include_declaration && is_declaration {
+                continue;
+            }
+            locations.push(location_json(&candidate.document.uri, line, start, end));
+        }
+    }
+    Value::Array(locations)
+}
+
+fn function_return_type(line: &str) -> Option<String> {
+    let close = line.rfind(')')?;
+    let after = line[close + 1..].trim_start();
+    let rest = after.strip_prefix(':')?.trim_start();
+    let name = rest
+        .chars()
+        .take_while(|character| is_identifier_char(*character))
+        .collect::<String>();
+    if name.is_empty() { None } else { Some(name) }
+}
+
+fn type_definition_result(analyzed: &[AnalyzedDocument], params: &Value) -> Value {
+    let Some((document, position)) = document_for_position(analyzed, params) else {
+        return Value::Null;
+    };
+    let Some(word) = word_at(&document.document.text, position) else {
+        return Value::Null;
+    };
+    let Some(declaration) = find_declaration_in_document(document, &word) else {
+        return Value::Null;
+    };
+    let type_name = if declaration.is_function {
+        let Some(line) = document
+            .document
+            .text
+            .lines()
+            .nth(declaration.line as usize)
+        else {
+            return Value::Null;
+        };
+        function_return_type(line)
+    } else if matches!(declaration.kind, KIND_CLASS | KIND_INTERFACE) {
+        Some(declaration.name.clone())
+    } else {
+        None
+    };
+    let Some(type_name) = type_name else {
+        return Value::Null;
+    };
+    let Some((type_document, type_declaration)) = find_declaration(analyzed, &type_name) else {
+        return Value::Null;
+    };
+    declaration_location_json(&type_document.document.uri, type_declaration)
+}
+
+fn hover_result(analyzed: &[AnalyzedDocument], params: &Value) -> Value {
+    let Some((document, position)) = document_for_position(analyzed, params) else {
+        return Value::Null;
+    };
+    let Some(word) = word_at(&document.document.text, position) else {
+        return Value::Null;
+    };
+    json!({
+        "contents": {
+            "kind": "markdown",
+            "value": format!("Hover for {word}"),
+        }
+    })
+}
+
+fn prepare_call_hierarchy_result(analyzed: &[AnalyzedDocument], params: &Value) -> Value {
+    let Some((document, position)) = document_for_position(analyzed, params) else {
+        return json!([]);
+    };
+    let Some(word) = word_at(&document.document.text, position) else {
+        return json!([]);
+    };
+    let Some(declaration) = find_declaration_in_document(document, &word) else {
+        return json!([]);
+    };
+    json!([call_item_json(&document.document.uri, declaration)])
+}
+
+fn incoming_calls_result(analyzed: &[AnalyzedDocument], params: &Value) -> Value {
+    let Some(item) = params.get("item") else {
+        return json!([]);
+    };
+    let Some(name) = item.get("name").and_then(Value::as_str) else {
+        return json!([]);
+    };
+    let mut calls = Vec::new();
+    for document in analyzed {
+        for declaration in &document.declarations {
+            if !declaration.is_function {
+                continue;
+            }
+            let found = body_occurrences(document, declaration, name);
+            if found.is_empty() {
+                continue;
+            }
+            calls.push(json!({
+                "from": call_item_json(&document.document.uri, declaration),
+                "fromRanges": found.into_iter().map(|(line, start, end)| {
+                    location_json(&document.document.uri, line, start, end)["range"].clone()
+                }).collect::<Vec<_>>(),
+            }));
+        }
+    }
+    Value::Array(calls)
+}
+
+fn outgoing_calls_result(analyzed: &[AnalyzedDocument], params: &Value) -> Value {
+    let Some(item) = params.get("item") else {
+        return json!([]);
+    };
+    let Some((caller_document, caller)) = find_item_declaration(analyzed, item) else {
+        return json!([]);
+    };
+    let mut calls = Vec::new();
+    for document in analyzed {
+        for declaration in &document.declarations {
+            if !declaration.is_function {
+                continue;
+            }
+            let found = body_occurrences(caller_document, caller, &declaration.name);
+            if found.is_empty() {
+                continue;
+            }
+            calls.push(json!({
+                "to": call_item_json(&document.document.uri, declaration),
+                "fromRanges": found.into_iter().map(|(line, start, end)| {
+                    location_json(&caller_document.document.uri, line, start, end)["range"].clone()
+                }).collect::<Vec<_>>(),
+            }));
+        }
+    }
+    Value::Array(calls)
 }
 
 fn respond(writer: &mut impl Write, id: Option<Value>, result: Value) -> Result<(), String> {
