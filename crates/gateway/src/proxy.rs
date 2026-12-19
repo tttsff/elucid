@@ -211,7 +211,11 @@ async fn proxy_fallback(State(state): State<PreviewState>, request: Request) -> 
     let response_headers = upstream.headers().clone();
     let is_html = is_html_response(&response_headers, status);
     let document_request = is_document_request(&method, &headers);
-    let injectable = is_html && method != Method::HEAD;
+    let encoded = response_headers
+        .get(header::CONTENT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| !value.eq_ignore_ascii_case("identity"));
+    let injectable = is_html && method != Method::HEAD && !encoded;
 
     let outgoing_body = if injectable {
         let body = match upstream.bytes().await {
@@ -242,6 +246,9 @@ async fn proxy_fallback(State(state): State<PreviewState>, request: Request) -> 
         };
         if !is_html && document_request {
             set_injection(&state, RecorderInjection::NonHtml);
+        } else if is_html && encoded && document_request {
+            // We could not inject into a compressed body; keep it decodable by the browser.
+            set_injection(&state, RecorderInjection::Failed);
         }
         body.to_vec()
     };
@@ -258,7 +265,11 @@ async fn proxy_fallback(State(state): State<PreviewState>, request: Request) -> 
             continue;
         }
         if strip_html_headers && REMOVED_HTML_HEADERS.contains(&name.as_str()) {
-            continue;
+            if encoded && (name == header::CONTENT_ENCODING || name == header::CONTENT_LENGTH) {
+                // The body was not decoded or rewritten, so its encoding stays intact.
+            } else {
+                continue;
+            }
         }
         if name.as_str().starts_with("access-control-") {
             continue;
