@@ -2531,7 +2531,14 @@ mod tests {
         assert!(!content.contains("abcdefghijklmnop"), "{content}");
         assert!(content.contains("[redacted]"), "{content}");
         let binary = step.values.iter().find(|value| value.binary).unwrap();
-        assert_eq!(binary.hash, "");
+        assert_eq!(binary.hash.len(), 64);
+        assert!(
+            binary
+                .hash
+                .chars()
+                .all(|character| character.is_ascii_hexdigit())
+        );
+        assert!(store.load_payload(&binary.hash).unwrap().is_none());
         assert_eq!(binary.size, 4096);
         assert_eq!(binary.media_type.as_deref(), Some("image/png"));
         let oversized = step

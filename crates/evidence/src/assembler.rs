@@ -536,12 +536,18 @@ impl ActionAssembler {
     ) -> Result<(), EvidenceError> {
         for value in values {
             let binary = value.binary || !is_text_media(value.media_type.as_deref());
+            let original_content_len = value.content.as_ref().map_or(0, String::len);
             let mut content = if binary {
                 String::new()
             } else {
                 value.content.unwrap_or_default()
             };
-            let actual_size = u64::try_from(content.len()).unwrap_or(u64::MAX);
+            let actual_size = u64::try_from(if binary {
+                original_content_len
+            } else {
+                content.len()
+            })
+            .unwrap_or(u64::MAX);
             let original_size = value.size.unwrap_or(actual_size).max(actual_size);
             let mut truncated =
                 value.truncated || value.size.is_some_and(|size| size > actual_size);
@@ -561,7 +567,19 @@ impl ActionAssembler {
             let label = value.label.map(|label| redact_text(&label).0);
             let bytes = stored.into_bytes();
             let hash = if binary {
-                String::new()
+                // Binary payloads are not stored; give each metadata ref a distinct
+                // derived identifier so it is not confused with a missing payload.
+                sha256_hex(
+                    format!(
+                        "binary:{}:{}:{}:{}:{}",
+                        value.size.unwrap_or_default(),
+                        value.media_type.as_deref().unwrap_or_default(),
+                        label.as_deref().unwrap_or_default(),
+                        truncated,
+                        original_content_len
+                    )
+                    .as_bytes(),
+                )
             } else {
                 sha256_hex(&bytes)
             };
