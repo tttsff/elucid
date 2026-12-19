@@ -2,6 +2,7 @@ use engine::{Engine, EngineError, IndexRunState, IndexStatus, ManualStart};
 use engine_domain::{
     Action, ActionKind, ActionStatus, SourceResolution, StepKind, StepStatus, Story,
 };
+use engine_launch::PlanSource;
 use engine_ucm::UcmNodeKind;
 use std::fs;
 use std::net::TcpListener;
@@ -565,4 +566,180 @@ async fn fixture_click_produces_complete_story() {
         .await
         .expect("an inactive engine should allow reopening the project");
     wait_for_index(engine).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn detected_plan_starts_web_sql_with_an_allocated_port_and_complete_story() {
+    let fixture_root = fixture_root();
+    let dir = tempdir().expect("temp data directory");
+    let data_dir = dir.path().join("data");
+    let engine = Engine::new(&data_dir).expect("engine should initialize");
+    let guard = EngineGuard::new(engine);
+    let engine = guard.engine();
+
+    engine
+        .open_project(&fixture_root)
+        .await
+        .expect("fixture project should open");
+    assert_eq!(wait_for_index(engine).await.state, IndexRunState::Ready);
+
+    let view = engine.run_plan_view().await.expect("run plan view");
+    assert!(view.saved.is_none(), "a fresh fixture has no saved plan");
+    let detected = view.detected.expect("detection should run");
+    assert!(
+        !detected.candidates.is_empty(),
+        "the fixture should produce detected plans"
+    );
+    let candidate = detected
+        .candidates
+        .into_iter()
+        .find(|plan| {
+            plan.source == PlanSource::GenericLauncher
+                && plan.nodes.iter().any(|node| {
+                    node.command.program == "npm" && node.command.args == ["run", "start"]
+                })
+        })
+        .expect("web-sql should produce an npm run start candidate");
+    assert!(
+        candidate.nodes.iter().any(|node| {
+            node.evidence
+                .iter()
+                .any(|evidence| evidence.path == "package.json")
+        }),
+        "detected candidate must carry package.json evidence"
+    );
+    assert!(
+        candidate.preview.is_some(),
+        "the fixture plan has a preview"
+    );
+
+    let preferred = candidate
+        .nodes
+        .iter()
+        .flat_map(|node| node.ports.iter())
+        .map(|port| port.preferred)
+        .next()
+        .expect("the fixture plan has a port");
+    // Hold the preferred port when possible so the assertion below proves the
+    // session uses a supervisor-allocated alternative rather than the default.
+    let held = TcpListener::bind(("127.0.0.1", preferred)).ok();
+
+    let saved = engine
+        .save_run_plan(candidate)
+        .await
+        .expect("plan save should succeed");
+    assert!(saved.confirmation_required);
+    let confirmed = engine
+        .confirm_run_plan()
+        .await
+        .expect("plan confirmation should succeed");
+    assert!(!confirmed.confirmation_required);
+    let info = engine
+        .start_plan()
+        .await
+        .expect("confirmed plan should start");
+    assert!(
+        info.preview_url.starts_with("http://127.0.0.1:"),
+        "unexpected preview URL: {}",
+        info.preview_url
+    );
+    let allocated = info
+        .nodes
+        .iter()
+        .flat_map(|node| node.ports.values().copied())
+        .next()
+        .expect("the session node should report its allocated port");
+    if held.is_some() {
+        assert_ne!(
+            allocated, preferred,
+            "the session must not reuse the held preferred port"
+        );
+    }
+    assert_eq!(
+        info.capabilities.preview.state, "available",
+        "the plan preview must be reported as available"
+    );
+
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(1))
+        .build()
+        .expect("preview polling client");
+    wait_for_preview(&client, &info.preview_url)
+        .await
+        .unwrap_or_else(|error| {
+            panic!(
+                "preview {} did not answer 2xx within 10 s: {error}",
+                info.preview_url
+            )
+        });
+
+    let click_root = fixture_root.clone();
+    let click_url = info.preview_url.clone();
+    let click_output = tokio::task::spawn_blocking(move || {
+        Command::new("node")
+            .arg("e2e/click.mjs")
+            .arg(&click_url)
+            .current_dir(&click_root)
+            .output()
+    })
+    .await
+    .expect("browser click task should run")
+    .expect("browser click command should launch");
+    let stdout = String::from_utf8_lossy(&click_output.stdout);
+    let stderr = String::from_utf8_lossy(&click_output.stderr);
+    assert!(
+        click_output.status.success(),
+        "browser click failed with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        click_output.status
+    );
+    assert!(
+        stdout.contains("ok"),
+        "browser click did not report ok\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+
+    let wait_deadline = Instant::now() + Duration::from_secs(15);
+    let action = loop {
+        let actions = engine.actions().expect("read actions");
+        if let Some(completed) = actions.iter().find(|candidate| {
+            candidate.status == ActionStatus::Completed && candidate.label.starts_with("Click ")
+        }) {
+            let story = engine
+                .story(&completed.id)
+                .expect("read story")
+                .expect("completed action should have a story");
+            if story_has_all_kinds(&story) {
+                break completed.clone();
+            }
+        }
+        if Instant::now() >= wait_deadline {
+            panic!("timed out waiting for the detected-plan click action");
+        }
+        sleep(Duration::from_millis(100)).await;
+    };
+    sleep(Duration::from_millis(300)).await;
+    let actions = engine.actions().expect("read actions after story");
+    let story = engine
+        .story(&action.id)
+        .expect("read final story")
+        .expect("final story should exist");
+    let failures = collect_story_failures(&actions, &action, &story);
+    if !failures.is_empty() {
+        panic!(
+            "detected-plan flow checks failed:\n{}\nstory:\n{}",
+            failures.join("\n"),
+            describe_story(&story)
+        );
+    }
+
+    engine.stop_session().await.expect("session should stop");
+    let sessions_dir = data_dir.join("sessions");
+    let remaining = fs::read_dir(&sessions_dir)
+        .map(|entries| entries.filter_map(Result::ok).count())
+        .unwrap_or(0);
+    assert_eq!(
+        remaining, 0,
+        "detected-plan stop should remove every session record"
+    );
 }

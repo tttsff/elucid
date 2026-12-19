@@ -296,3 +296,58 @@ async fn terminal_commands_use_session_env_and_record_command_process_actions() 
         Err(engine::EngineError::SessionNotActive)
     ));
 }
+
+#[tokio::test]
+async fn stopping_a_session_terminates_an_in_flight_terminal_command() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    let data = dir.path().join("data");
+    project(&root);
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&root).await.unwrap();
+    wait_for_index(&engine).await;
+    engine
+        .start_manual(ManualStart {
+            program: "sleep".into(),
+            args: vec!["30".into()],
+            port: 8787,
+        })
+        .await
+        .unwrap();
+    let terminal_engine = engine.clone();
+    let handle = tokio::spawn(async move {
+        terminal_engine
+            .run_terminal_command(engine::TerminalCommand {
+                program: "sleep".into(),
+                args: vec!["30".into()],
+            })
+            .await
+    });
+    let sessions = data.join("sessions");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let terminal_record = std::fs::read_dir(&sessions).is_ok_and(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .any(|entry| entry.file_name().to_string_lossy().contains("-terminal-"))
+        });
+        if terminal_record {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "terminal process was not recorded"
+        );
+        sleep(Duration::from_millis(20)).await;
+    }
+
+    engine.stop_session().await.unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(10), handle)
+        .await
+        .expect("stop must terminate the terminal process group")
+        .expect("terminal task should not panic");
+    let remaining = std::fs::read_dir(&sessions)
+        .map(|entries| entries.filter_map(Result::ok).count())
+        .unwrap_or(0);
+    assert_eq!(remaining, 0, "terminal and node records must be removed");
+}

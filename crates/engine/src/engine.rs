@@ -1485,6 +1485,7 @@ impl Engine {
             pipeline,
             ..
         } = session;
+        let data_dir = self.inner.data_dir.clone();
         let mut first_error = None;
 
         match tokio::task::spawn_blocking(move || supervisor.stop(PROCESS_STOP_GRACE)).await {
@@ -1496,6 +1497,23 @@ impl Engine {
             Err(error) => {
                 eprintln!("engine: session {session_id} supervisor stop task failed: {error}");
                 first_error = Some(EngineError::Task(error));
+            }
+        }
+
+        // A terminal command is not a supervised plan node. Its session
+        // record is still Engine-owned; clean any verified records that
+        // remain after the supervisor has stopped its own nodes.
+        match tokio::task::spawn_blocking(move || cleanup_stale_sessions(&data_dir)).await {
+            Ok(report) => {
+                if !report.removed.is_empty() {
+                    eprintln!(
+                        "engine: cleaned {} session-owned record(s) after stop",
+                        report.removed.len()
+                    );
+                }
+            }
+            Err(error) => {
+                eprintln!("engine: post-stop session-record cleanup task failed: {error}");
             }
         }
 

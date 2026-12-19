@@ -25,3 +25,7 @@ node e2e/recorder.mjs http://127.0.0.1:<preview-port>/
 It asserts the raw recorder contract for input grouping, SPA navigation, WebSocket open/message/close, console/window/unhandled errors, XHR and same-origin traceparent, no cross-origin traceparent, and the `pagehide` flush of `action_ended`. The Rust engine test runs the same script and additionally verifies the stored Actions, Steps, source resolution and malformed-event rejection.
 
 The initial page load is not turned into a synthetic Action; a full navigation from the same preview origin does create a Load Action in the new document. Input sessions group focus/input/change/submit under one Action label and never capture values by default.
+
+## Engine end-to-end
+
+`crates/engine/tests/generic_browser_e2e.rs` opens this fixture, saves and confirms the detected `npm run start` candidate, starts it through `start_plan`, waits for the preview, and runs `e2e/recorder.mjs` through the Engine preview proxy. It then verifies the grouped input, navigation, WebSocket, console/window/rejection/XHR/cross-origin/full-load Actions and Steps with source resolution, and posts a malformed browser event to prove the pipeline survives it. The test requires `npm ci`, `npm run build` and Playwright Chromium as described above; it is part of `cargo test --workspace` and CI.
