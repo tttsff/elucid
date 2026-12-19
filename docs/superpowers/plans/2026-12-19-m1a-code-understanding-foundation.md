@@ -4,6 +4,8 @@
 
 **Goal:** Account for every file in an opened project, build a polyglot Universal Code Model (UCM) from bundled grammar/text providers without a runtime or framework adapter, and answer deterministic code-navigation queries.
 
+> **Execution status (2026-12-19):** Tasks 1-8 are complete. This plan is only M1A; M1B-M1D remain required before M1 is complete. See the [repository README](../../../README.md) for current boundaries and follow-ups.
+
 **Architecture:** The scanner enumerates the canonical project root, classifies and decodes files, and runs a provider registry. Grammar providers are data-driven tree-sitter syntax packs that emit neutral definitions/imports/call candidates; the text provider guarantees a file fact for every decodable file. A project assembler resolves candidates by name, records unresolved facts, and feeds an extended UCM graph with provenance, confidence, attributes and deterministic merge rules; a query module provides the navigation primitives. Persistence/background jobs, LSP, search/embeddings and UI integration are follow-up plans that build on these library contracts.
 
 **Tech Stack:** Rust 2024, tree-sitter 0.27 with bundled grammar crates, `ignore` 0.4, `encoding_rs` + `chardetng`, sha2, serde/serde_json. Runtime/test environment: Rust 1.100.1, Node 24 where UI is involved.
@@ -86,10 +88,10 @@ pub fn binary_reason(bytes: &[u8]) -> Option<FileReason>;
 - Decoding prefers UTF-8, strips a UTF-8 BOM, handles BOM-marked UTF-16LE/BE, then uses `chardetng` to choose an encoding and decodes with replacement. `had_errors` records replacement. The original bytes are never modified.
 
 **Steps:**
-- [ ] Write failing tests in `accounting.rs` for: UTF-8 BOM removal, UTF-16LE/BE BOM decode, invalid UTF-8 replacement, legacy-encoding detection (e.g. Windows-1252 `café`), empty input, NUL/control-heavy binary, media/archive/compiled extensions, and the 2 MiB default cap.
-- [ ] Run `cargo test -p engine-code accounting` and confirm the API is missing/fails.
-- [ ] Implement the types and functions above. Keep extension lists in private data tables, not scattered branches.
-- [ ] Run the tests, `cargo fmt --all`, then commit: `feat: classify and decode project file content`.
+- [x] Write failing tests in `accounting.rs` for: UTF-8 BOM removal, UTF-16LE/BE BOM decode, invalid UTF-8 replacement, legacy-encoding detection (e.g. Windows-1252 `café`), empty input, NUL/control-heavy binary, media/archive/compiled extensions, and the 2 MiB default cap.
+- [x] Run `cargo test -p engine-code accounting` and confirm the API is missing/fails.
+- [x] Implement the types and functions above. Keep extension lists in private data tables, not scattered branches.
+- [x] Run the tests, `cargo fmt --all`, then commit: `feat: classify and decode project file content`.
 
 ## Task 2: UCM neutral schema and deterministic merge
 
@@ -130,9 +132,9 @@ impl UcmGraph {
 - `insert_node` deduplicates by `UcmNodeId`. The higher confidence wins; equal confidence keeps the existing fact. Every losing fact is retained as a JSON object under the winner's `ucm.conflicts` with its `origin`, `confidence`, and attributes (strip any nested `ucm.conflicts` to avoid recursion). `insert_edge` deduplicates by `(from, to, kind)` with the same rule. `normalize` sorts nodes by ID and edges by `(from, to, kind)`; it must be idempotent.
 
 **Steps:**
-- [ ] Write failing tests for: new edge kinds/namespace serialize as snake_case; higher-confidence duplicate replaces fields while retaining the loser in `ucm.conflicts`; lower/equal-confidence duplicate keeps the first and records the new conflict; duplicate edges dedupe; `normalize` sorts deterministically and is idempotent.
-- [ ] Implement the schema and merge methods; update every existing UCM constructor with empty attributes.
-- [ ] Run `cargo test --workspace` (or the affected crates) and `cargo fmt --all`; commit: `feat: add provenance-aware UCM merge and attributes`.
+- [x] Write failing tests for: new edge kinds/namespace serialize as snake_case; higher-confidence duplicate replaces fields while retaining the loser in `ucm.conflicts`; lower/equal-confidence duplicate keeps the first and records the new conflict; duplicate edges dedupe; `normalize` sorts deterministically and is idempotent.
+- [x] Implement the schema and merge methods; update every existing UCM constructor with empty attributes.
+- [x] Run `cargo test --workspace` (or the affected crates) and `cargo fmt --all`; commit: `feat: add provenance-aware UCM merge and attributes`.
 
 ## Task 3: Language provider contract, registry and text provider
 
@@ -198,9 +200,9 @@ pub fn detect_language_with_content(relative_path: &str, text: &str) -> Option<&
 - Language detection covers extensions and filenames for the Task 4–6 pack; shebang lines (`python`, `node`, `bash`, `sh`, `ruby` if supported) and conservative content hints are used only when the path has no recognised extension/filename.
 
 **Steps:**
-- [ ] Write failing tests for text-provider file facts, extension/filename/shebang recognition, provider isolation with a fake failing provider, and a grammar provider that does not support a language.
-- [ ] Implement the contract/registry/text provider and extend detection. Update existing grammar tests to provide `file_hash`.
-- [ ] Run `cargo test -p engine-languages` and dependent tests; commit: `feat: add language provider registry and text facts`.
+- [x] Write failing tests for text-provider file facts, extension/filename/shebang recognition, provider isolation with a fake failing provider, and a grammar provider that does not support a language.
+- [x] Implement the contract/registry/text provider and extend detection. Update existing grammar tests to provide `file_hash`.
+- [x] Run `cargo test -p engine-languages` and dependent tests; commit: `feat: add language provider registry and text facts`.
 
 ## Task 4: Grammar pack — TypeScript, JavaScript, Python and Java
 
@@ -216,9 +218,9 @@ pub fn detect_language_with_content(relative_path: &str, text: &str) -> Option<&
 - Grammar facts are `origin: Grammar, confidence: Syntactic`.
 
 **Steps:**
-- [ ] Add focused failing tests for each language: a function/class/method outline with qualified names, file/container edges, at least one import reference and one call reference; keep the existing JS/TSX tests passing.
-- [ ] Extend the grammar registry and extraction for TSX, TypeScript, JavaScript, Python and Java. Use bundled grammar crates at resolved versions compatible with tree-sitter 0.27; no grammar is loaded from the project or network.
-- [ ] Run `cargo test -p engine-languages`; commit: `feat: extract TS, Python and Java UCM facts`.
+- [x] Add focused failing tests for each language: a function/class/method outline with qualified names, file/container edges, at least one import reference and one call reference; keep the existing JS/TSX tests passing.
+- [x] Extend the grammar registry and extraction for TSX, TypeScript, JavaScript, Python and Java. Use bundled grammar crates at resolved versions compatible with tree-sitter 0.27; no grammar is loaded from the project or network.
+- [x] Run `cargo test -p engine-languages`; commit: `feat: extract TS, Python and Java UCM facts`.
 
 ## Task 5: Grammar pack — configuration and data formats
 
@@ -233,9 +235,9 @@ pub fn detect_language_with_content(relative_path: &str, text: &str) -> Option<&
 - HCL `module`/variable references that are structurally identifiable are `ProviderReference` facts (kind `ConfigReference` or `Imports` as appropriate); unresolved values are not guessed.
 
 **Steps:**
-- [ ] Add failing fixtures/tests for YAML nesting, HCL resource/block labels, JSON/TOML keys, and Markdown heading hierarchy.
-- [ ] Add the grammar crates and syntax specs; register them with detection. Keep any unparsable file at the scanner level; this task only provides provider facts.
-- [ ] Run tests; commit: `feat: add config and document grammar facts`.
+- [x] Add failing fixtures/tests for YAML nesting, HCL resource/block labels, JSON/TOML keys, and Markdown heading hierarchy.
+- [x] Add the grammar crates and syntax specs; register them with detection. Keep any unparsable file at the scanner level; this task only provides provider facts.
+- [x] Run tests; commit: `feat: add config and document grammar facts`.
 
 ## Task 6: Grammar pack — shell, SQL, markup/styles, Rust and Go
 
@@ -250,9 +252,9 @@ pub fn detect_language_with_content(relative_path: &str, text: &str) -> Option<&
 - The packaged language IDs are documented in `crates/languages/README.md` or module docs and are available through `ProviderInfo.languages`.
 
 **Steps:**
-- [ ] Add failing tests with one representative file per language for the facts this task promises.
-- [ ] Add grammar crates and syntax specs; verify all compile against tree-sitter 0.27. If a grammar crate is incompatible, omit that language from the packaged list and record the reason rather than silently claiming support.
-- [ ] Document the packaged list; run tests and commit: `feat: broaden the grammar pack`.
+- [x] Add failing tests with one representative file per language for the facts this task promises.
+- [x] Add grammar crates and syntax specs; verify all compile against tree-sitter 0.27. If a grammar crate is incompatible, omit that language from the packaged list and record the reason rather than silently claiming support.
+- [x] Document the packaged list; run tests and commit: `feat: broaden the grammar pack`.
 
 ## Task 7: Full accounting scanner and UCM assembly
 
@@ -300,9 +302,9 @@ pub fn scan_project(root: &Path, policy: &ScanPolicy) -> Result<ProjectFiles, Co
 - `load_project(root)` becomes a compatibility wrapper using default policy. Source matching/evidence tests must keep passing; update engine tests for counts and any file-field changes.
 
 **Steps:**
-- [ ] Write failing tests for: full listing of ignored files with Excluded reasons and `.git` absent; include_excluded changes states; symlink to outside not read; media/binary/oversized/empty/unknown files states; read/decode error state; parser failure isolation; provider metadata/file-hash annotations; unique/ambiguous/unresolved call edges; imports; deterministic rebuild; existing TS/TSX seed behavior.
-- [ ] Implement the scanner, policy, UCM assembly and lookup changes. Update callers and M0 tests that depended on excluded files being invisible.
-- [ ] Run `cargo test --workspace`; commit: `feat: scan and assemble universal project facts`.
+- [x] Write failing tests for: full listing of ignored files with Excluded reasons and `.git` absent; include_excluded changes states; symlink to outside not read; media/binary/oversized/empty/unknown files states; read/decode error state; parser failure isolation; provider metadata/file-hash annotations; unique/ambiguous/unresolved call edges; imports; deterministic rebuild; existing TS/TSX seed behavior.
+- [x] Implement the scanner, policy, UCM assembly and lookup changes. Update callers and M0 tests that depended on excluded files being invisible.
+- [x] Run `cargo test --workspace`; commit: `feat: scan and assemble universal project facts`.
 
 ## Task 8: Navigation queries and polyglot acceptance
 
@@ -337,10 +339,10 @@ pub fn search_symbols(graph: &UcmGraph, query: &str) -> Vec<UcmNode>;
 - Ambiguous/missing references must not be upgraded for display; the UI can label `ucm.unresolved`.
 
 **Steps:**
-- [ ] Write failing tests with synthetic graphs for outline ordering, multiple definitions, callers/callees, import dependencies/dependents, cycle-safe impact, architecture grouping, symbol search and neighborhood.
-- [ ] Implement the query module and deterministic sorting.
-- [ ] Add the committed polyglot fixture and an acceptance test that scans it with no runtime/adapters and asserts: TS/Java/Python/YAML/HCL/Markdown facts exist; unknown-language files are `indexed-text`; imports/call candidates and unresolved facts are labelled; outline/references/callers/impact queries work; scanning twice yields identical IDs and order; no provider failures for valid files.
-- [ ] Run `cargo test --workspace`, `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`; commit: `feat: add UCM navigation queries and polyglot acceptance`.
+- [x] Write failing tests with synthetic graphs for outline ordering, multiple definitions, callers/callees, import dependencies/dependents, cycle-safe impact, architecture grouping, symbol search and neighborhood.
+- [x] Implement the query module and deterministic sorting.
+- [x] Add the committed polyglot fixture and an acceptance test that scans it with no runtime/adapters and asserts: TS/Java/Python/YAML/HCL/Markdown facts exist; unknown-language files are `indexed-text`; imports/call candidates and unresolved facts are labelled; outline/references/callers/impact queries work; scanning twice yields identical IDs and order; no provider failures for valid files.
+- [x] Run `cargo test --workspace`, `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`; commit: `feat: add UCM navigation queries and polyglot acceptance`.
 
 ## Follow-up Plans Required Before M1 Is Complete
 

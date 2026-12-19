@@ -2,7 +2,7 @@
 
 Engine is a local-first desktop tool for seeing what actually happens when you use a project: from a UI event through the network and backend code to data, side by side with the source. The engine core is Rust. The visible interface is a TypeScript UI inside a Tauri desktop app. The longer-term design adds framework-independent code understanding, search, runtime adapters and AI explanations.
 
-**Status: M0 is an internal walking skeleton, not the final product or the final UI.** It proves one complete path with one manual session:
+**Status: M0 remains the running desktop skeleton; the M1A code-understanding foundation is implemented as library code, not yet wired into the app or desktop UI.** The M0 path still proves one complete path with one manual session:
 
 - open a local project and seed a Universal Code Model (UCM)
 - run one manually configured process
@@ -12,7 +12,7 @@ Engine is a local-first desktop tool for seeing what actually happens when you u
 - show the Story and highlighted source in a minimal Tauri desktop UI
 - open the preview in the system browser and stop the session cleanly
 
-M0 has no framework adapters, code search, LSP, AI explanations, embedded preview, tray, automatic updates, installers or final visual design. Those are later milestones in the [design spec](docs/superpowers/specs/2026-12-19-universal-engine-design.md). Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs.
+The app still has no code-search UI, persistent/background index, language-server integration, AI explanations, embedded preview, tray, automatic updates, installers or final visual design. The remaining M1 work and M2-M5 are later milestones in the [design spec](docs/superpowers/specs/2026-12-19-universal-engine-design.md). Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs.
 
 ## Workspace layout
 
@@ -20,22 +20,42 @@ M0 has no framework adapters, code search, LSP, AI explanations, embedded previe
 apps/desktop/src-tauri   Tauri 2 shell, permissions, IPC commands and shutdown handling
 agents/browser           Out-of-tree browser recorder injected by the preview proxy
 crates/
-  code                   Project file loading and UCM seed
+  code                   File accounting, decoding, UCM assembly and name resolution
   domain                 IDs, Actions, Steps, Stories and source references
   engine                 Engine facade, session lifecycle and evidence pipeline
   evidence               OTLP normalization, source maps, action assembly and stories
   gateway                Loopback ingest/receiver gateway and preview proxy
-  languages              Language provider support
+  languages              Provider contract, registry, bundled grammars and detection
   launch                 Process supervision and crash-safe session records
   store                  SQLite persistence
-  ucm                    Universal Code Model seed, grammar support and inventory
+  ucm                    Universal Code Model graph, merge rules and navigation queries
 fixtures/web-sql         Owned reference project: React UI, Node server and SQLite
+fixtures/polyglot-code   Grammar-only TS/Java/Python/YAML/HCL/Markdown acceptance project
 ui                       React/TypeScript/shadcn UI
 docs                     Design spec, plans and research
 .github/workflows        Linux/macOS CI
 ```
 
-The [UI README](ui/README.md) documents the frontend stack and commands. The [fixture README](fixtures/web-sql/README.md) documents the fixture's server, recorder checks and source-map layout.
+The [UI README](ui/README.md) documents the frontend stack and commands. The [fixture README](fixtures/web-sql/README.md) documents the fixture's server, recorder checks and source-map layout. The [languages README](crates/languages/README.md) documents the bundled provider pack.
+
+## Code-understanding foundation (M1A)
+
+The M1A library is implemented and tested, but it is not yet persisted or exposed by the Tauri UI. It provides:
+
+- full project accounting with explicit `parsed`, `indexed-text`, `catalogued`, `excluded` and `error` states, reasons, hashing, decoding, symlink safety and an include-excluded policy;
+- 16 bundled tree-sitter language IDs plus a text provider that keeps file facts for decodable files;
+- deterministic UCM assembly with provider/file-hash provenance, name-resolved call/reference edges, import module placeholders and visibly `ucm.unresolved` targets;
+- deterministic navigation queries: outline, definition lookup, references, callers/callees, dependencies/dependents, impact, architecture, neighborhood and symbol search; and
+- the committed [polyglot acceptance fixture](fixtures/polyglot-code/README.md) and a library-only scan test covering TypeScript, Java, Python, YAML, HCL, Markdown and unknown text.
+
+M1B (index persistence, background indexing, watcher, Index report and Code/Structure UI), M1C (optional LSP provider) and M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search, search UI and retrieval evaluation) are still required before M1 is complete. M2-M5 remain as designed.
+
+Current M1A boundaries are recorded so they do not become silent omissions:
+
+- Grammar lowering uses one shared AST traversal with per-language rules; tree-sitter query packs, deeper Rust/Go containment and richer SQL/CSS/HTML structure remain follow-up provider work (see the [languages README](crates/languages/README.md)).
+- Call/reference resolution is a deterministic name heuristic; ambiguous or missing targets stay unresolved and are never upgraded. There is no optional LSP provider yet.
+- The decoder is intentionally permissive (replacement for invalid bytes), so the `DecodeError` state is reserved rather than emitted; per-file read and provider failures are reported. Engine data lives outside the project root; a project root that contains it needs an explicit exclusion.
+- M1A does not yet add the Structure/Code UI, persistent index, background job control or search.
 
 ## Prerequisites
 
@@ -90,7 +110,7 @@ npm --prefix ui run lint
 npm --prefix fixtures/web-sql run test:e2e
 ```
 
-`cargo test --workspace` includes the Rust unit tests, the desktop command tests and the fixture end-to-end test that drives a real browser click through the browser recorder, preview proxy, OTLP ingest, assembler and store. It requires the fixture to be built and Playwright Chromium to be installed. The separate fixture e2e command runs the fixture's standalone browser test.
+`cargo test --workspace` includes the Rust unit tests, the desktop command tests, the grammar-only polyglot acceptance test and the fixture end-to-end test that drives a real browser click through the browser recorder, preview proxy, OTLP ingest, assembler and store. The end-to-end test requires the fixture to be built and Playwright Chromium to be installed; the polyglot acceptance test needs neither a browser nor a started project. The separate fixture e2e command runs the fixture's standalone browser test.
 
 Run the M0 UI alone with the native window:
 
