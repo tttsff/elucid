@@ -62,6 +62,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn open_project_excludes_engine_data_inside_the_project() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("home");
+        write_project(&project_root);
+        let data_dir = project_root.join(".engine-data");
+        let engine = Engine::new(&data_dir).unwrap();
+        fs::write(data_dir.join("secret.txt"), "engine state").unwrap();
+
+        let summary = engine.open_project(&project_root).await.unwrap();
+        assert_eq!(summary.files, 1);
+        assert!(engine.read_source(".engine-data/secret.txt").await.is_err());
+    }
+
+    #[tokio::test]
     async fn read_source_rejects_traversal_absolute_and_symlink_escape() {
         let dir = tempdir().unwrap();
         let project_root = dir.path().join("project");

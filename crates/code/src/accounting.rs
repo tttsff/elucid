@@ -129,7 +129,21 @@ pub fn catalogued_reason(
 }
 
 pub fn binary_reason(bytes: &[u8]) -> Option<FileReason> {
-    if bytes.is_empty() || Encoding::for_bom(bytes).is_some() {
+    if bytes.is_empty() {
+        return None;
+    }
+    if let Some((encoding, bom_len)) = Encoding::for_bom(bytes) {
+        if encoding == encoding_rs::UTF_16LE || encoding == encoding_rs::UTF_16BE {
+            let (text, _) = encoding.decode_with_bom_removal(bytes);
+            return text_binary_reason(&text);
+        }
+        return byte_binary_reason(&bytes[bom_len..]);
+    }
+    byte_binary_reason(bytes)
+}
+
+fn byte_binary_reason(bytes: &[u8]) -> Option<FileReason> {
+    if bytes.is_empty() {
         return None;
     }
     if bytes.contains(&0) {
@@ -147,6 +161,30 @@ pub fn binary_reason(bytes: &[u8]) -> Option<FileReason> {
         return Some(FileReason {
             code: FileReasonCode::Binary,
             detail: Some("control bytes exceed 10% of content".to_owned()),
+        });
+    }
+    None
+}
+
+fn text_binary_reason(text: &str) -> Option<FileReason> {
+    if text.is_empty() {
+        return None;
+    }
+    if text.contains('\0') {
+        return Some(FileReason {
+            code: FileReasonCode::Binary,
+            detail: Some("contains NUL characters".to_owned()),
+        });
+    }
+    let chars = text.chars().count();
+    let controls = text
+        .chars()
+        .filter(|character| character.is_control() && !matches!(character, '\t' | '\n' | '\r'))
+        .count();
+    if controls * 10 > chars {
+        return Some(FileReason {
+            code: FileReasonCode::Binary,
+            detail: Some("control characters exceed 10% of content".to_owned()),
         });
     }
     None
@@ -213,6 +251,20 @@ mod tests {
         );
         assert!(binary_reason(b"hello\tworld\n").is_none());
         assert!(binary_reason(b"\xFF\xFEh\0i\0").is_none());
+        assert!(binary_reason(b"\xEF\xBB\xBFhello").is_none());
+        assert_eq!(
+            binary_reason(b"\xEF\xBB\xBFa\0b").map(|reason| reason.code),
+            Some(FileReasonCode::Binary)
+        );
+        assert_eq!(
+            binary_reason(&[
+                0xEF, 0xBB, 0xBF, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+            ])
+            .map(|reason| reason.code),
+            Some(FileReasonCode::Binary)
+        );
+        assert!(binary_reason(b"\xFF\xFEa\0b\0").is_none());
     }
 
     #[test]

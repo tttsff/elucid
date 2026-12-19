@@ -7,7 +7,7 @@ pub use accounting::{
     DEFAULT_MAX_TEXT_BYTES, DecodedText, FileReason, FileReasonCode, FileState, binary_reason,
     catalogued_reason, decode_text,
 };
-pub use inventory::{CodeError, ProjectFileInfo, ProjectFiles};
+pub use inventory::{CodeError, ProjectFileInfo, ProjectFiles, ScanError};
 pub use scan::{ScanPolicy, scan_project};
 pub use seed::load_project;
 

@@ -74,6 +74,9 @@ impl LanguageProvider for GrammarProvider {
         let tree = parser
             .parse(file.text, None)
             .ok_or_else(|| ProviderError::ParseFailed(file.relative_path.to_owned()))?;
+        if tree.root_node().has_error() {
+            return Err(ProviderError::ParseFailed(file.relative_path.to_owned()));
+        }
 
         let mut extraction = Extraction::new(file);
         match file.language {
@@ -85,7 +88,7 @@ impl LanguageProvider for GrammarProvider {
             "sql" => extraction.visit_sql(tree.root_node()),
             "css" => extraction.visit_css(tree.root_node()),
             "html" => extraction.visit_html(tree.root_node()),
-            _ => extraction.visit(tree.root_node(), None, false, None),
+            _ => extraction.visit(tree.root_node(), None, None),
         }
         Ok(ProviderOutput {
             nodes: extraction.nodes,
@@ -144,13 +147,7 @@ impl<'a> Extraction<'a> {
         }
     }
 
-    fn visit(
-        &mut self,
-        node: Node<'_>,
-        parent_field: Option<&str>,
-        suppress_refs: bool,
-        current: Option<&SymbolFrame>,
-    ) {
+    fn visit(&mut self, node: Node<'_>, parent_field: Option<&str>, current: Option<&SymbolFrame>) {
         if self.handle_special(node) {
             return;
         }
@@ -173,9 +170,8 @@ impl<'a> Extraction<'a> {
 
         let next_frame = self.declaration(node, current);
 
-        if !suppress_refs
-            && self.is_reference_identifier(node)
-            && self.reference_field(parent_field)
+        if self.is_reference_identifier(node)
+            && self.is_reference_position(node, parent_field)
             && !self.call_targets.contains(&node.start_byte())
             && let Some(name) = self.node_text(node)
         {
@@ -199,9 +195,7 @@ impl<'a> Extraction<'a> {
                 continue;
             };
             let field = node.field_name_for_child(index);
-            let child_suppress = suppress_refs
-                || matches!(field, Some("parameters" | "parameter" | "type_parameters"));
-            self.visit(child, field, child_suppress, context);
+            self.visit(child, field, context);
         }
     }
 
@@ -639,11 +633,79 @@ impl<'a> Extraction<'a> {
         }
     }
 
-    fn reference_field(&self, field: Option<&str>) -> bool {
-        !matches!(
-            field,
-            Some("name" | "property" | "attribute" | "field" | "key" | "label" | "left" | "alias")
-        )
+    fn is_reference_position(&self, node: Node<'_>, parent_field: Option<&str>) -> bool {
+        if matches!(
+            parent_field,
+            Some("property" | "attribute" | "field" | "key" | "label" | "alias")
+        ) {
+            return false;
+        }
+        if matches!(
+            parent_field,
+            Some("parameters" | "parameter" | "type_parameters")
+        ) && node.kind() == "identifier"
+        {
+            return false;
+        }
+        let Some(parent) = node.parent() else {
+            return true;
+        };
+        if self.is_binding_name(node, parent_field, parent.kind()) {
+            return false;
+        }
+        if parent_field == Some("name") {
+            return matches!(
+                parent.kind(),
+                "jsx_opening_element"
+                    | "jsx_self_closing_element"
+                    | "annotation"
+                    | "marker_annotation"
+                    | "scoped_identifier"
+                    | "scoped_type_identifier"
+                    | "nested_type_identifier"
+                    | "qualified_type"
+            );
+        }
+        true
+    }
+
+    fn is_binding_name(
+        &self,
+        node: Node<'_>,
+        parent_field: Option<&str>,
+        parent_kind: &str,
+    ) -> bool {
+        if parent_field.is_none()
+            && node.kind() == "identifier"
+            && matches!(
+                parent_kind,
+                "formal_parameters"
+                    | "parameters"
+                    | "lambda_parameters"
+                    | "inferred_parameters"
+                    | "closure_parameters"
+                    | "typed_parameter"
+                    | "typed_default_parameter"
+                    | "list_splat_pattern"
+                    | "dictionary_splat_pattern"
+            )
+        {
+            return true;
+        }
+        match self.file.language {
+            "typescript" | "tsx" | "javascript" => {
+                matches!(parent_field, Some("pattern"))
+                    && matches!(
+                        parent_kind,
+                        "required_parameter" | "optional_parameter" | "rest_pattern" | "parameter"
+                    )
+            }
+            "rust" => {
+                matches!(parent_field, Some("pattern") | Some("parameter"))
+                    && matches!(parent_kind, "parameter" | "closure_parameter")
+            }
+            _ => false,
+        }
     }
 
     fn node_text(&self, node: Node<'_>) -> Option<String> {
@@ -1432,7 +1494,7 @@ fn to_u32(value: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ProviderOutput, ProviderReference, SourceFile};
+    use crate::{ProviderError, ProviderOutput, ProviderReference, SourceFile};
     use engine_ucm::{UcmEdgeKind, UcmNode, UcmNodeId, UcmNodeKind};
 
     fn extract(path: &'static str, language: &'static str, text: &'static str) -> ProviderOutput {
@@ -1895,6 +1957,187 @@ public class Orders {
             reference(&output, "fetch", UcmEdgeKind::Calls).from,
             load.id
         );
+    }
+
+    fn references_from(output: &ProviderOutput, name: &str, from: &UcmNodeId) -> usize {
+        output
+            .references
+            .iter()
+            .filter(|reference| {
+                reference.name == name
+                    && reference.kind == UcmEdgeKind::References
+                    && &reference.from == from
+            })
+            .count()
+    }
+
+    #[test]
+    fn references_cover_jsx_parameter_types_bounds_defaults_and_operands() {
+        let output = extract(
+            "web/src/View.tsx",
+            "tsx",
+            r#"export function combine<T extends Base>(client: Client, unusedParam: Unused, fallback: Other = defaultClient): Result {
+  alpha + beta;
+  alpha = beta;
+  return alpha;
+}
+
+export function View() {
+  return <Client />;
+}
+"#,
+        );
+
+        let combine = node(&output, "combine", UcmNodeKind::Function);
+        let view = node(&output, "View", UcmNodeKind::Function);
+        for name in [
+            "Base",
+            "Client",
+            "Unused",
+            "Other",
+            "defaultClient",
+            "alpha",
+            "beta",
+            "Result",
+        ] {
+            assert!(references_from(&output, name, &combine.id) > 0, "{name}");
+        }
+        assert!(references_from(&output, "Client", &view.id) > 0);
+        assert!(references_from(&output, "alpha", &combine.id) >= 3);
+        assert!(references_from(&output, "beta", &combine.id) >= 2);
+        for name in ["client", "unusedParam", "fallback", "T"] {
+            assert!(
+                output
+                    .references
+                    .iter()
+                    .all(|reference| reference.name != name
+                        || reference.kind != UcmEdgeKind::References),
+                "unexpected reference {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn references_cover_annotations_parameter_types_and_operands() {
+        let java = extract(
+            "src/Example.java",
+            "java",
+            r#"class Example {
+    @Override
+    @pkg.Anno
+    public void handle(Client unusedParam, Other otherParam) {
+        alpha + beta;
+        alpha = beta;
+    }
+}
+"#,
+        );
+        let java_handle = node(&java, "handle", UcmNodeKind::Method);
+        for name in ["Override", "Anno", "Client", "Other", "alpha", "beta"] {
+            assert!(references_from(&java, name, &java_handle.id) > 0, "{name}");
+        }
+        for name in ["Example", "handle", "unusedParam", "otherParam"] {
+            assert!(
+                java.references
+                    .iter()
+                    .all(|reference| reference.name != name
+                        || reference.kind != UcmEdgeKind::References),
+                "unexpected Java reference {name}"
+            );
+        }
+
+        let python = extract(
+            "app/handler.py",
+            "python",
+            r#"def handle(unused_param: Client, other: Other = fallback):
+    alpha + beta
+    alpha = beta
+    return alpha
+"#,
+        );
+        let python_handle = node(&python, "handle", UcmNodeKind::Function);
+        for name in ["Client", "Other", "fallback", "alpha", "beta"] {
+            assert!(
+                references_from(&python, name, &python_handle.id) > 0,
+                "{name}"
+            );
+        }
+        for name in ["handle", "unused_param", "other"] {
+            assert!(
+                python
+                    .references
+                    .iter()
+                    .all(|reference| reference.name != name
+                        || reference.kind != UcmEdgeKind::References),
+                "unexpected Python reference {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn references_cover_rust_and_go_parameter_types_bounds_and_operands() {
+        let rust = extract(
+            "src/lib.rs",
+            "rust",
+            r#"fn handle<T: Bound>(unused_param: Client, other: Other) {
+    alpha + beta;
+    alpha = beta;
+}
+"#,
+        );
+        let rust_handle = node(&rust, "handle", UcmNodeKind::Function);
+        for name in ["Bound", "Client", "Other", "alpha", "beta"] {
+            assert!(references_from(&rust, name, &rust_handle.id) > 0, "{name}");
+        }
+        for name in ["handle", "T", "unused_param", "other"] {
+            assert!(
+                rust.references
+                    .iter()
+                    .all(|reference| reference.name != name
+                        || reference.kind != UcmEdgeKind::References),
+                "unexpected Rust reference {name}"
+            );
+        }
+
+        let go = extract(
+            "cmd/main.go",
+            "go",
+            r#"package p
+func handle(unusedParam Client, other Other) {
+    if alpha + beta > 0 {
+        alpha = beta
+    }
+}
+"#,
+        );
+        let go_handle = node(&go, "handle", UcmNodeKind::Function);
+        for name in ["Client", "Other", "alpha", "beta"] {
+            assert!(references_from(&go, name, &go_handle.id) > 0, "{name}");
+        }
+        for name in ["handle", "unusedParam", "other"] {
+            assert!(
+                go.references
+                    .iter()
+                    .all(|reference| reference.name != name
+                        || reference.kind != UcmEdgeKind::References),
+                "unexpected Go reference {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_grammar_input_is_a_parse_failure() {
+        let provider = GrammarProvider::new().unwrap();
+        let source = SourceFile {
+            relative_path: "src/broken.ts",
+            language: "typescript",
+            text: "export function broken( {",
+            file_hash: "hash",
+        };
+        assert!(matches!(
+            provider.extract(&source),
+            Err(ProviderError::ParseFailed(_))
+        ));
     }
 }
 

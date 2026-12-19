@@ -2,6 +2,7 @@ use crate::grammar::GrammarProvider;
 use crate::text::TextProvider;
 use crate::{ProviderError, ProviderOutput, SourceFile};
 use engine_ucm::UcmOrigin;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ProviderCapabilities {
@@ -69,18 +70,44 @@ impl ProviderRegistry {
         let mut failures = Vec::new();
         for provider in &self.providers {
             let info = provider.info();
-            if !provider.supports(file) {
-                continue;
+            let supports = catch_unwind(AssertUnwindSafe(|| provider.supports(file)));
+            match supports {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(payload) => {
+                    failures.push(ProviderFailure {
+                        provider_id: info.id.to_owned(),
+                        error: format!(
+                            "provider panicked in supports: {}",
+                            panic_message(payload.as_ref())
+                        ),
+                    });
+                    continue;
+                }
             }
-            match provider.extract(file) {
-                Ok(output) => outputs.push((info, output)),
-                Err(error) => failures.push(ProviderFailure {
+            match catch_unwind(AssertUnwindSafe(|| provider.extract(file))) {
+                Ok(Ok(output)) => outputs.push((info, output)),
+                Ok(Err(error)) => failures.push(ProviderFailure {
                     provider_id: info.id.to_owned(),
                     error: error.to_string(),
+                }),
+                Err(payload) => failures.push(ProviderFailure {
+                    provider_id: info.id.to_owned(),
+                    error: format!("provider panicked: {}", panic_message(payload.as_ref())),
                 }),
             }
         }
         ProviderRun { outputs, failures }
+    }
+}
+
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        (*message).to_owned()
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "unknown panic".to_owned()
     }
 }
 
@@ -134,6 +161,28 @@ mod tests {
         }
     }
 
+    struct PanickingProvider;
+
+    impl LanguageProvider for PanickingProvider {
+        fn info(&self) -> ProviderInfo {
+            ProviderInfo {
+                id: "panicking",
+                version: "1",
+                origin: UcmOrigin::Text,
+                languages: vec!["panic"],
+                capabilities: ProviderCapabilities::default(),
+            }
+        }
+
+        fn supports(&self, file: &SourceFile<'_>) -> bool {
+            file.language == "panic"
+        }
+
+        fn extract(&self, _file: &SourceFile<'_>) -> Result<ProviderOutput, ProviderError> {
+            panic!("boom");
+        }
+    }
+
     fn source(language: &'static str) -> SourceFile<'static> {
         SourceFile {
             relative_path: "script.unknown",
@@ -179,7 +228,21 @@ mod tests {
         assert_eq!(run.outputs[0].0.id, "working");
         assert_eq!(run.failures.len(), 1);
         assert_eq!(run.failures[0].provider_id, "failing");
-        assert!(run.failures[0].error.contains("boom"));
+        assert!(run.failures[0].error.contains("boom"), "{:?}", run.failures);
+    }
+
+    #[test]
+    fn provider_panic_is_isolated_from_other_outputs() {
+        let registry = ProviderRegistry::from_providers(vec![
+            Box::new(PanickingProvider),
+            Box::new(crate::TextProvider),
+        ]);
+        let run = registry.extract_all(&source("panic"));
+        assert_eq!(run.outputs.len(), 1);
+        assert_eq!(run.outputs[0].0.id, "text");
+        assert_eq!(run.failures.len(), 1);
+        assert_eq!(run.failures[0].provider_id, "panicking");
+        assert!(run.failures[0].error.contains("boom"), "{:?}", run.failures);
     }
 
     #[test]

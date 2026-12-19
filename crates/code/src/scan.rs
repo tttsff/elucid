@@ -4,7 +4,7 @@ use crate::accounting::{
     DEFAULT_MAX_TEXT_BYTES, FileReason, FileReasonCode, FileState, binary_reason,
     catalogued_reason, decode_text,
 };
-use crate::inventory::{CodeError, ProjectFileInfo, ProjectFiles};
+use crate::inventory::{CodeError, ProjectFileInfo, ProjectFiles, ScanError};
 use engine_languages::{
     ProviderFailure, ProviderInfo, ProviderReference, ProviderRegistry, ProviderRun, SourceFile,
     detect_language, detect_language_with_content,
@@ -13,11 +13,15 @@ use engine_ucm::{
     UcmConfidence, UcmEdge, UcmEdgeKind, UcmGraph, UcmNode, UcmNodeId, UcmNodeKind, UcmOrigin,
 };
 use ignore::WalkBuilder;
+use percent_encoding::{NON_ALPHANUMERIC, percent_encode};
+use rustix::fs::{CWD, Mode, OFlags, openat};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::{Component, Path, PathBuf};
 
 const VENDOR_DIRECTORIES: &[&str] = &[
     "node_modules",
@@ -49,11 +53,15 @@ const VENDOR_DIRECTORIES: &[&str] = &[
 /// `include_excluded` makes VCS/vendor/user-excluded files content-eligible as
 /// well; when it is false, explicit `user_excluded` entries take precedence over
 /// VCS and built-in vendor exclusions. Every excluded file remains catalogued.
+/// `excluded_roots` are canonicalized and pruned entirely (for example, the
+/// application's own data directory); they are never accounted even when
+/// `include_excluded` is true.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanPolicy {
     pub include_excluded: bool,
     pub max_text_bytes: u64,
     pub user_excluded: BTreeSet<String>,
+    pub excluded_roots: Vec<PathBuf>,
 }
 
 impl Default for ScanPolicy {
@@ -62,6 +70,7 @@ impl Default for ScanPolicy {
             include_excluded: false,
             max_text_bytes: DEFAULT_MAX_TEXT_BYTES,
             user_excluded: BTreeSet::new(),
+            excluded_roots: Vec::new(),
         }
     }
 }
@@ -81,16 +90,69 @@ pub(crate) fn scan_project_with_registry(
     if !root.is_dir() {
         return Err(CodeError::NotDirectory(root));
     }
-
+    let excluded_roots = canonical_excluded_roots(&root, policy);
+    let secure_root = SecureRoot::open(&root)?;
     let provider_infos = registry.providers();
-    let (all_files, included_files) = enumerate_files(&root);
+    let (all_files, included_files, walk_errors) = enumerate_files(&root, &excluded_roots);
     let mut files = Vec::new();
+    let mut errors = walk_errors;
     let mut ucm = UcmGraph::default();
     let mut pending_references = Vec::new();
 
-    for (relative_path, path) in all_files {
-        let path_language = detect_language(&relative_path).map(str::to_owned);
-        let metadata = match fs::metadata(&path) {
+    for path in all_files {
+        let Ok(relative) = path.strip_prefix(&root) else {
+            errors.push(ScanError {
+                path: None,
+                message: format!(
+                    "walker returned a path outside the project root: {}",
+                    path.display()
+                ),
+            });
+            continue;
+        };
+        let relative = relative.to_path_buf();
+        let display = relative_display(&relative);
+        let (relative_path, encoded) = match display {
+            RelativeDisplay::Utf8(path) => (path, false),
+            RelativeDisplay::NonUtf8(path) => (path, true),
+        };
+        let path_language = if encoded {
+            None
+        } else {
+            detect_language(&relative_path).map(str::to_owned)
+        };
+        if encoded {
+            files.push(ProjectFileInfo {
+                relative_path,
+                language: None,
+                state: FileState::Error,
+                reason: Some(file_reason(
+                    FileReasonCode::ReadError,
+                    "file name is not valid UTF-8; listed under a percent-encoded synthetic path",
+                )),
+                size: 0,
+                file_hash: None,
+                encoding: None,
+            });
+            continue;
+        }
+
+        let file = match secure_root.open_file(&relative) {
+            Ok(file) => file,
+            Err(error) => {
+                files.push(ProjectFileInfo {
+                    relative_path,
+                    language: path_language,
+                    state: FileState::Error,
+                    reason: Some(file_reason(FileReasonCode::ReadError, error.to_string())),
+                    size: 0,
+                    file_hash: None,
+                    encoding: None,
+                });
+                continue;
+            }
+        };
+        let metadata = match file.metadata() {
             Ok(metadata) => metadata,
             Err(error) => {
                 files.push(ProjectFileInfo {
@@ -105,9 +167,24 @@ pub(crate) fn scan_project_with_registry(
                 continue;
             }
         };
+        if !metadata.is_file() {
+            files.push(ProjectFileInfo {
+                relative_path,
+                language: path_language,
+                state: FileState::Error,
+                reason: Some(file_reason(
+                    FileReasonCode::ReadError,
+                    "path is no longer a regular file",
+                )),
+                size: 0,
+                file_hash: None,
+                encoding: None,
+            });
+            continue;
+        }
         let size = metadata.len();
 
-        if let Some(reason) = exclusion_reason(&relative_path, &included_files, policy) {
+        if let Some(reason) = exclusion_reason(&relative_path, &path, &included_files, policy) {
             files.push(ProjectFileInfo {
                 relative_path,
                 language: path_language,
@@ -133,21 +210,53 @@ pub(crate) fn scan_project_with_registry(
             continue;
         }
 
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                files.push(ProjectFileInfo {
-                    relative_path,
-                    language: path_language,
-                    state: FileState::Error,
-                    reason: Some(file_reason(FileReasonCode::ReadError, error.to_string())),
-                    size,
-                    file_hash: None,
-                    encoding: None,
-                });
-                continue;
-            }
+        let mut file = file;
+        let limit = policy.max_text_bytes.saturating_add(1);
+        let mut bytes = Vec::new();
+        let read_result = {
+            let mut limited = (&mut file).take(limit);
+            limited.read_to_end(&mut bytes)
         };
+        if let Err(error) = read_result {
+            files.push(ProjectFileInfo {
+                relative_path,
+                language: path_language,
+                state: FileState::Error,
+                reason: Some(file_reason(FileReasonCode::ReadError, error.to_string())),
+                size,
+                file_hash: None,
+                encoding: None,
+            });
+            continue;
+        }
+        if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > policy.max_text_bytes {
+            let observed = file
+                .metadata()
+                .map(|metadata| metadata.len())
+                .unwrap_or(limit)
+                .max(limit);
+            let reason = catalogued_reason(&relative_path, observed, policy.max_text_bytes)
+                .unwrap_or_else(|| {
+                    file_reason(
+                        FileReasonCode::Oversized,
+                        format!(
+                            "size {observed} exceeds the {} byte text limit",
+                            policy.max_text_bytes
+                        ),
+                    )
+                });
+            files.push(ProjectFileInfo {
+                relative_path,
+                language: path_language,
+                state: FileState::Catalogued,
+                reason: Some(reason),
+                size: observed,
+                file_hash: None,
+                encoding: None,
+            });
+            continue;
+        }
+        let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         let file_hash = sha256_hex(&bytes);
 
         if let Some(reason) = binary_reason(&bytes) {
@@ -250,6 +359,12 @@ pub(crate) fn scan_project_with_registry(
     }
 
     files.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
+    errors.sort_by(|left, right| {
+        left.path
+            .cmp(&right.path)
+            .then_with(|| left.message.cmp(&right.message))
+    });
+    errors.dedup();
     resolve_references(&mut ucm, &mut pending_references);
     ucm.normalize();
 
@@ -258,23 +373,157 @@ pub(crate) fn scan_project_with_registry(
         files,
         ucm,
         providers: provider_infos,
+        errors,
     })
 }
 
-fn enumerate_files(root: &Path) -> (BTreeMap<String, PathBuf>, BTreeSet<String>) {
-    let all_files = walk_files(root, false);
-    let included_files = walk_files(root, true).into_keys().collect::<BTreeSet<_>>();
-    (all_files, included_files)
+struct SecureRoot {
+    dir: File,
 }
 
-fn walk_files(root: &Path, apply_exclusions: bool) -> BTreeMap<String, PathBuf> {
+impl SecureRoot {
+    fn open(root: &Path) -> io::Result<Self> {
+        let fd = openat(
+            CWD,
+            root,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(io::Error::from)?;
+        let dir = File::from(fd);
+        if !dir.metadata()?.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "project root is not a directory",
+            ));
+        }
+        Ok(Self { dir })
+    }
+
+    fn open_file(&self, relative: &Path) -> io::Result<File> {
+        let components = relative.components().collect::<Vec<_>>();
+        if components.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "empty relative file path",
+            ));
+        }
+        let last_index = components.len() - 1;
+        let mut current = self.dir.try_clone()?;
+        for (index, component) in components.into_iter().enumerate() {
+            let Component::Normal(name) = component else {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "path contains a non-normal component",
+                ));
+            };
+            let last = index == last_index;
+            let flags = if last {
+                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC
+            } else {
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
+            };
+            let fd = openat(&current, name, flags, Mode::empty()).map_err(io::Error::from)?;
+            let file = File::from(fd);
+            if last {
+                return Ok(file);
+            }
+            current = file;
+        }
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "empty relative file path",
+        ))
+    }
+}
+
+enum RelativeDisplay {
+    Utf8(String),
+    NonUtf8(String),
+}
+
+impl RelativeDisplay {
+    fn into_path(self) -> String {
+        match self {
+            Self::Utf8(path) | Self::NonUtf8(path) => path,
+        }
+    }
+}
+
+fn relative_display(relative: &Path) -> RelativeDisplay {
+    if let Some(text) = relative.to_str() {
+        return RelativeDisplay::Utf8(display_text(text));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let encoded = percent_encode(relative.as_os_str().as_bytes(), NON_ALPHANUMERIC).to_string();
+        RelativeDisplay::NonUtf8(format!("/non-utf8/{encoded}"))
+    }
+    #[cfg(not(unix))]
+    {
+        let lossy = relative.to_string_lossy();
+        let encoded = percent_encode(lossy.as_bytes(), NON_ALPHANUMERIC).to_string();
+        RelativeDisplay::NonUtf8(format!("/non-utf8/{encoded}"))
+    }
+}
+
+fn display_text(text: &str) -> String {
+    #[cfg(windows)]
+    {
+        text.replace('\\', "/")
+    }
+    #[cfg(not(windows))]
+    {
+        text.to_owned()
+    }
+}
+
+fn canonical_excluded_roots(root: &Path, policy: &ScanPolicy) -> Vec<PathBuf> {
+    let mut roots = policy
+        .excluded_roots
+        .iter()
+        .filter_map(|path| {
+            let candidate = if path.is_absolute() {
+                path.clone()
+            } else {
+                root.join(path)
+            };
+            candidate.canonicalize().ok()
+        })
+        .collect::<Vec<_>>();
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
+fn enumerate_files(
+    root: &Path,
+    excluded_roots: &[PathBuf],
+) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>, Vec<ScanError>) {
+    let mut errors = BTreeSet::new();
+    let all_files = walk_files(root, false, excluded_roots, &mut errors);
+    let included_files = walk_files(root, true, excluded_roots, &mut errors);
+    let errors = errors
+        .into_iter()
+        .map(|(path, message)| ScanError { path, message })
+        .collect();
+    (all_files, included_files, errors)
+}
+
+fn walk_files(
+    root: &Path,
+    apply_exclusions: bool,
+    excluded_roots: &[PathBuf],
+    errors: &mut BTreeSet<(Option<String>, String)>,
+) -> BTreeSet<PathBuf> {
     let mut builder = WalkBuilder::new(root);
     if apply_exclusions {
         builder
             .hidden(false)
             .ignore(true)
             .git_ignore(true)
-            .git_global(true)
+            .git_global(false)
             .git_exclude(true)
             .parents(true)
             .require_git(false);
@@ -291,7 +540,14 @@ fn walk_files(root: &Path, apply_exclusions: bool) -> BTreeMap<String, PathBuf> 
     builder
         .follow_links(false)
         .sort_by_file_path(|left, right| left.cmp(right));
+    let excluded = excluded_roots.to_vec();
     builder.filter_entry(move |entry| {
+        if excluded
+            .iter()
+            .any(|excluded| entry.path().starts_with(excluded))
+        {
+            return false;
+        }
         if entry.depth() == 0 {
             return true;
         }
@@ -312,29 +568,46 @@ fn walk_files(root: &Path, apply_exclusions: bool) -> BTreeMap<String, PathBuf> 
         true
     });
 
-    let mut files = BTreeMap::new();
-    for entry in builder.build().flatten() {
-        if !entry
-            .file_type()
-            .is_some_and(|file_type| file_type.is_file())
-        {
-            continue;
-        }
-        let path = entry.into_path();
-        let Ok(relative) = path.strip_prefix(root) else {
-            continue;
-        };
-        let relative = relative.to_string_lossy().replace('\\', "/");
-        if !relative.is_empty() {
-            files.insert(relative, path);
+    let mut files = BTreeSet::new();
+    for result in builder.build() {
+        match result {
+            Ok(entry) => {
+                if entry
+                    .file_type()
+                    .is_some_and(|file_type| file_type.is_file())
+                {
+                    files.insert(entry.into_path());
+                }
+            }
+            Err(error) => {
+                let path = walk_error_path(&error).map(|path| match path.strip_prefix(root) {
+                    Ok(relative) if relative.as_os_str().is_empty() => ".".to_owned(),
+                    Ok(relative) => relative_display(relative).into_path(),
+                    Err(_) => path.to_string_lossy().into_owned(),
+                });
+                errors.insert((path, error.to_string()));
+            }
         }
     }
     files
 }
 
+fn walk_error_path(error: &ignore::Error) -> Option<&Path> {
+    match error {
+        ignore::Error::Partial(errors) => errors.iter().find_map(walk_error_path),
+        ignore::Error::WithLineNumber { err, .. } | ignore::Error::WithDepth { err, .. } => {
+            walk_error_path(err)
+        }
+        ignore::Error::WithPath { path, .. } => Some(path),
+        ignore::Error::Loop { child, .. } => Some(child),
+        _ => None,
+    }
+}
+
 fn exclusion_reason(
     relative_path: &str,
-    included_files: &BTreeSet<String>,
+    path: &Path,
+    included_files: &BTreeSet<PathBuf>,
     policy: &ScanPolicy,
 ) -> Option<FileReason> {
     if policy.include_excluded {
@@ -346,7 +619,7 @@ fn exclusion_reason(
             "excluded by scan policy",
         ));
     }
-    if included_files.contains(relative_path) {
+    if included_files.contains(path) {
         return None;
     }
     if has_vendor_directory(relative_path) {
@@ -364,7 +637,11 @@ fn exclusion_reason(
 
 fn is_user_excluded(relative_path: &str, entries: &BTreeSet<String>) -> bool {
     entries.iter().any(|entry| {
-        let normalized = entry.replace('\\', "/");
+        let normalized = if cfg!(windows) {
+            entry.replace('\\', "/")
+        } else {
+            entry.clone()
+        };
         let normalized = normalized.trim_start_matches("./").trim_end_matches('/');
         !normalized.is_empty()
             && (relative_path == normalized || relative_path.starts_with(&format!("{normalized}/")))
@@ -441,12 +718,86 @@ fn resolve_references(ucm: &mut UcmGraph, pending: &mut [PendingReference]) {
     });
 
     let definitions = build_definitions(ucm);
+    let mut edges = Vec::new();
     for pending in pending.iter() {
         if pending.reference.kind == UcmEdgeKind::Imports {
-            add_import(ucm, pending);
+            edges.push(add_import(ucm, pending));
         } else {
-            add_symbol_reference(ucm, &definitions, pending);
+            edges.push(add_symbol_reference(ucm, &definitions, pending));
         }
+    }
+    let mut grouped: BTreeMap<ResolutionEdgeKey, UcmEdge> = BTreeMap::new();
+    for edge in edges {
+        let key = resolution_edge_key(&edge);
+        match grouped.entry(key) {
+            Entry::Vacant(entry) => {
+                entry.insert(edge);
+            }
+            Entry::Occupied(mut entry) => {
+                let sites = edge
+                    .attributes
+                    .get("source.sites")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let existing = entry.get_mut();
+                let existing_sites = existing
+                    .attributes
+                    .entry("source.sites".to_owned())
+                    .or_insert_with(|| Value::Array(Vec::new()));
+                if let Value::Array(existing_sites) = existing_sites {
+                    existing_sites.extend(sites);
+                }
+            }
+        }
+    }
+    for edge in grouped.into_values() {
+        ucm.insert_edge(edge);
+    }
+}
+
+type ResolutionEdgeKey = (
+    String,
+    String,
+    String,
+    UcmNodeId,
+    UcmNodeId,
+    UcmEdgeKind,
+    u8,
+    &'static str,
+);
+
+fn resolution_edge_key(edge: &UcmEdge) -> ResolutionEdgeKey {
+    (
+        edge.attributes
+            .get("provider.id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        edge.attributes
+            .get("provider.version")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        edge.attributes
+            .get("file.hash")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        edge.from.clone(),
+        edge.to.clone(),
+        edge.kind,
+        edge.confidence.rank(),
+        origin_label(edge.origin),
+    )
+}
+
+fn origin_label(origin: UcmOrigin) -> &'static str {
+    match origin {
+        UcmOrigin::Grammar => "grammar",
+        UcmOrigin::Lsp => "lsp",
+        UcmOrigin::Text => "text",
+        UcmOrigin::Enrichment => "enrichment",
     }
 }
 
@@ -467,7 +818,7 @@ fn build_definitions(ucm: &UcmGraph) -> BTreeMap<String, Vec<UcmNode>> {
     definitions
 }
 
-fn add_import(ucm: &mut UcmGraph, pending: &PendingReference) {
+fn add_import(ucm: &mut UcmGraph, pending: &PendingReference) -> UcmEdge {
     let reference = &pending.reference;
     let id = UcmNodeId(format!(
         "module:{}:{}:{}:{}",
@@ -495,54 +846,58 @@ fn add_import(ucm: &mut UcmGraph, pending: &PendingReference) {
         confidence: UcmConfidence::Syntactic,
         attributes,
     });
-    ucm.insert_edge(UcmEdge {
+    UcmEdge {
         from: reference.from.clone(),
         to: id,
         kind: UcmEdgeKind::Imports,
         origin: pending.provider.origin,
         confidence: UcmConfidence::Syntactic,
         attributes: reference_attributes(pending),
-    });
+    }
 }
 
 fn add_symbol_reference(
     ucm: &mut UcmGraph,
     definitions: &BTreeMap<String, Vec<UcmNode>>,
     pending: &PendingReference,
-) {
+) -> UcmEdge {
     let reference = &pending.reference;
-    let candidates = definitions
+    let all_candidates = definitions
         .get(&reference.name)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
+    let candidates = all_candidates
+        .iter()
+        .filter(|node| candidate_kind_allowed(reference.kind, node.kind))
+        .collect::<Vec<_>>();
     let same_file: Vec<&UcmNode> = candidates
         .iter()
+        .copied()
         .filter(|node| node.file == reference.file)
         .collect();
     let target = if same_file.len() == 1 {
         Some(same_file[0])
     } else if same_file.is_empty() && candidates.len() == 1 {
-        Some(&candidates[0])
+        Some(candidates[0])
     } else {
         None
     };
 
     if let Some(target) = target {
-        ucm.insert_edge(UcmEdge {
+        return UcmEdge {
             from: reference.from.clone(),
             to: target.id.clone(),
             kind: reference.kind,
             origin: pending.provider.origin,
             confidence: UcmConfidence::Heuristic,
             attributes: reference_attributes(pending),
-        });
-        return;
+        };
     }
 
     let (reason, candidate_details) = if candidates.is_empty() {
         ("missing", Vec::new())
     } else {
-        let mut sorted = candidates.iter().collect::<Vec<_>>();
+        let mut sorted = candidates.clone();
         sorted.sort_by(|left, right| left.id.cmp(&right.id));
         let details = sorted
             .into_iter()
@@ -589,14 +944,14 @@ fn add_symbol_reference(
         confidence: UcmConfidence::Heuristic,
         attributes,
     });
-    ucm.insert_edge(UcmEdge {
+    UcmEdge {
         from: reference.from.clone(),
         to: id,
         kind: reference.kind,
         origin: pending.provider.origin,
         confidence: UcmConfidence::Heuristic,
         attributes: reference_attributes(pending),
-    });
+    }
 }
 
 fn reference_attributes(pending: &PendingReference) -> BTreeMap<String, Value> {
@@ -610,7 +965,39 @@ fn reference_attributes(pending: &PendingReference) -> BTreeMap<String, Value> {
         "source.column".to_owned(),
         Value::Number(pending.reference.column.into()),
     );
+    attributes.insert(
+        "source.sites".to_owned(),
+        Value::Array(vec![json!({
+            "line": pending.reference.line,
+            "column": pending.reference.column,
+        })]),
+    );
     attributes
+}
+
+fn candidate_kind_allowed(reference_kind: UcmEdgeKind, candidate_kind: UcmNodeKind) -> bool {
+    match reference_kind {
+        UcmEdgeKind::Calls => matches!(
+            candidate_kind,
+            UcmNodeKind::Function | UcmNodeKind::Method | UcmNodeKind::Type
+        ),
+        UcmEdgeKind::ConfigReference => matches!(
+            candidate_kind,
+            UcmNodeKind::ConfigEntity
+                | UcmNodeKind::Field
+                | UcmNodeKind::Namespace
+                | UcmNodeKind::Module
+        ),
+        _ => matches!(
+            candidate_kind,
+            UcmNodeKind::Type
+                | UcmNodeKind::Function
+                | UcmNodeKind::Method
+                | UcmNodeKind::Field
+                | UcmNodeKind::Namespace
+                | UcmNodeKind::Module
+        ),
+    }
 }
 
 fn edge_kind_label(kind: UcmEdgeKind) -> &'static str {
@@ -1174,6 +1561,359 @@ mod tests {
                 .providers
                 .iter()
                 .any(|provider| provider.id == "failing")
+        );
+    }
+
+    #[test]
+    fn excluded_roots_are_pruned_even_when_excluded_files_are_included() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "src/app.ts", b"export function App() {}\n");
+        write(dir.path(), "notes.txt", b"notes\n");
+        write(dir.path(), ".engine-data/store.txt", b"engine state\n");
+        write(
+            dir.path(),
+            ".engine-data/nested/session.json",
+            b"engine session\n",
+        );
+        let policy = ScanPolicy {
+            include_excluded: true,
+            excluded_roots: vec![dir.path().join(".engine-data")],
+            ..ScanPolicy::default()
+        };
+
+        let files = scan_project(dir.path(), &policy).unwrap();
+        let paths: Vec<_> = files
+            .files
+            .iter()
+            .map(|file| file.relative_path.as_str())
+            .collect();
+        assert_eq!(paths, ["notes.txt", "src/app.ts"]);
+        assert!(files.errors.is_empty());
+        assert!(
+            files
+                .ucm
+                .nodes
+                .iter()
+                .all(|node| !node.file.starts_with(".engine-data/"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_directory_is_reported_as_a_walk_error() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempdir().unwrap();
+        let locked = dir.path().join("locked");
+        write(dir.path(), "locked/inner.txt", b"hidden\n");
+        write(dir.path(), "ok.txt", b"ok\n");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let readable_as_root = fs::read_dir(&locked).is_ok();
+        let result = scan_project(dir.path(), &ScanPolicy::default());
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+
+        if readable_as_root {
+            return;
+        }
+        let files = result.unwrap();
+        assert!(
+            files
+                .files
+                .iter()
+                .all(|file| !file.relative_path.starts_with("locked/"))
+        );
+        assert!(
+            files.errors.iter().any(|error| {
+                error.path.as_deref() == Some("locked")
+                    || error
+                        .path
+                        .as_deref()
+                        .is_some_and(|path| path.starts_with("locked/"))
+            }),
+            "missing walk error in {:?}",
+            files.errors
+        );
+        assert!(files.find_any("ok.txt").is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backslash_and_slash_filenames_remain_distinct() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "a/b.txt", b"forward slash\n");
+        write(dir.path(), "a\\b.txt", b"backslash\n");
+
+        let files = scan_project(dir.path(), &ScanPolicy::default()).unwrap();
+        assert_eq!(files.files.len(), 2);
+        assert!(files.find_any("a/b.txt").is_some());
+        assert!(files.find_any("a\\b.txt").is_some());
+        assert!(
+            files
+                .files
+                .iter()
+                .any(|file| file.relative_path == "a/b.txt")
+        );
+        assert!(
+            files
+                .files
+                .iter()
+                .any(|file| file.relative_path == "a\\b.txt")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_filenames_are_distinct_error_entries() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let dir = tempdir().unwrap();
+        fs::write(
+            dir.path().join(OsString::from_vec(b"bad\xFF.txt".to_vec())),
+            b"first\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join(OsString::from_vec(b"bad\xFE.txt".to_vec())),
+            b"second\n",
+        )
+        .unwrap();
+
+        let files = scan_project(dir.path(), &ScanPolicy::default()).unwrap();
+        let errors: Vec<_> = files
+            .files
+            .iter()
+            .filter(|file| file.state == FileState::Error)
+            .collect();
+        assert_eq!(errors.len(), 2);
+        assert!(
+            errors
+                .iter()
+                .all(|file| file.relative_path.starts_with("/non-utf8/"))
+        );
+        assert_ne!(errors[0].relative_path, errors[1].relative_path);
+        assert!(
+            errors
+                .iter()
+                .all(|file| file.reason.as_ref().is_some_and(|reason| {
+                    reason.code == FileReasonCode::ReadError
+                        && reason
+                            .detail
+                            .as_deref()
+                            .is_some_and(|detail| detail.contains("UTF-8"))
+                }))
+        );
+        assert!(
+            files
+                .ucm
+                .nodes
+                .iter()
+                .all(|node| !node.file.starts_with("/non-utf8/"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn secure_open_refuses_symlinked_components() {
+        let root = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        let outside_file = outside.path().join("secret.txt");
+        fs::write(&outside_file, b"secret\n").unwrap();
+        write(root.path(), "normal.txt", b"normal\n");
+        std::os::unix::fs::symlink(outside.path(), root.path().join("linkdir")).unwrap();
+        std::os::unix::fs::symlink(&outside_file, root.path().join("linkfile")).unwrap();
+
+        let secure = SecureRoot::open(&root.path().canonicalize().unwrap()).unwrap();
+        assert!(secure.open_file(Path::new("linkdir/secret.txt")).is_err());
+        assert!(secure.open_file(Path::new("linkfile")).is_err());
+        assert!(secure.open_file(Path::new("normal.txt")).is_ok());
+    }
+
+    #[test]
+    fn utf8_bom_binary_content_is_still_catalogued_as_binary() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "bom.txt", b"\xEF\xBB\xBFa\0b");
+
+        let files = scan_project(dir.path(), &ScanPolicy::default()).unwrap();
+        let file = entry(&files, "bom.txt");
+        assert_eq!(file.state, FileState::Catalogued);
+        assert_eq!(
+            file.reason.as_ref().map(|reason| reason.code),
+            Some(FileReasonCode::Binary)
+        );
+    }
+
+    #[test]
+    fn calls_and_references_do_not_resolve_to_docs_or_config() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "docs/API.md", b"# API\n");
+        write(dir.path(), "config/app.yaml", b"ConfigKey: true\n");
+        write(
+            dir.path(),
+            "src/app.ts",
+            b"export function run() {\n  API();\n  ConfigKey;\n}\n",
+        );
+
+        let files = scan_project(dir.path(), &ScanPolicy::default()).unwrap();
+        let run = files
+            .ucm
+            .nodes
+            .iter()
+            .find(|node| node.file == "src/app.ts" && node.name == "run")
+            .unwrap();
+        let doc = files
+            .ucm
+            .nodes
+            .iter()
+            .find(|node| node.file == "docs/API.md" && node.name == "API")
+            .unwrap();
+        let config = files
+            .ucm
+            .nodes
+            .iter()
+            .find(|node| node.file == "config/app.yaml" && node.name == "ConfigKey")
+            .unwrap();
+        assert!(!files.ucm.edges.iter().any(|edge| {
+            edge.from == run.id && edge.to == doc.id && edge.kind == UcmEdgeKind::Calls
+        }));
+        assert!(!files.ucm.edges.iter().any(|edge| {
+            edge.from == run.id && edge.to == config.id && edge.kind == UcmEdgeKind::References
+        }));
+        assert!(files.ucm.nodes.iter().any(|node| {
+            node.file == "src/app.ts"
+                && node.name == "API"
+                && node.attributes.get("ucm.unresolved") == Some(&Value::Bool(true))
+        }));
+        assert!(files.ucm.nodes.iter().any(|node| {
+            node.file == "src/app.ts"
+                && node.name == "ConfigKey"
+                && node.attributes.get("ucm.unresolved") == Some(&Value::Bool(true))
+        }));
+    }
+
+    #[test]
+    fn repeated_call_sites_share_one_edge_without_provider_conflicts() {
+        let dir = tempdir().unwrap();
+        write(
+            dir.path(),
+            "web/src/helpers.ts",
+            b"export function helper() {}\n",
+        );
+        write(
+            dir.path(),
+            "web/src/app.ts",
+            b"import { helper } from \"./helpers\";\n\nexport function run() {\n  helper();\n  helper();\n}\n",
+        );
+
+        let files = scan_project(dir.path(), &ScanPolicy::default()).unwrap();
+        let run = files
+            .ucm
+            .nodes
+            .iter()
+            .find(|node| node.file == "web/src/app.ts" && node.name == "run")
+            .unwrap();
+        let helper = files
+            .ucm
+            .nodes
+            .iter()
+            .find(|node| node.file == "web/src/helpers.ts" && node.name == "helper")
+            .unwrap();
+        let edges: Vec<_> = files
+            .ucm
+            .edges
+            .iter()
+            .filter(|edge| {
+                edge.from == run.id && edge.to == helper.id && edge.kind == UcmEdgeKind::Calls
+            })
+            .collect();
+        assert_eq!(edges.len(), 1);
+        let sites = edges[0]
+            .attributes
+            .get("source.sites")
+            .and_then(Value::as_array)
+            .expect("call site list");
+        assert_eq!(sites.len(), 2);
+        assert_ne!(sites[0], sites[1]);
+        assert!(!edges[0].attributes.contains_key("ucm.conflicts"));
+    }
+
+    #[test]
+    fn malformed_grammar_file_reports_a_parse_error_but_keeps_text_facts() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "src/broken.ts", b"export function broken( {");
+        write(dir.path(), "src/ok.ts", b"export function ok() {}\n");
+
+        let files = scan_project(dir.path(), &ScanPolicy::default()).unwrap();
+        let broken = entry(&files, "src/broken.ts");
+        assert_eq!(broken.state, FileState::Error);
+        assert_eq!(
+            broken.reason.as_ref().map(|reason| reason.code),
+            Some(FileReasonCode::ParseError)
+        );
+        assert!(broken.file_hash.is_some());
+        assert!(broken.encoding.is_some());
+        assert_eq!(
+            file_node(&files, "src/broken.ts").attributes["provider.id"],
+            "text"
+        );
+        assert!(
+            files
+                .ucm
+                .nodes
+                .iter()
+                .all(|node| { !(node.file == "src/broken.ts" && node.name == "broken") })
+        );
+        assert_eq!(entry(&files, "src/ok.ts").state, FileState::Parsed);
+    }
+
+    #[test]
+    fn rescanning_reflects_changed_content_without_stale_facts() {
+        let dir = tempdir().unwrap();
+        write(
+            dir.path(),
+            "src/order.ts",
+            b"export function oldOrder() {}\n",
+        );
+        let first = scan_project(dir.path(), &ScanPolicy::default()).unwrap();
+        let first_hash = first.find_any("src/order.ts").unwrap().file_hash.clone();
+        assert!(
+            first
+                .ucm
+                .nodes
+                .iter()
+                .any(|node| node.file == "src/order.ts" && node.name == "oldOrder")
+        );
+
+        write(
+            dir.path(),
+            "src/order.ts",
+            b"export function newOrder() {}\n\nexport function secondOrder() {}\n",
+        );
+        let second = scan_project(dir.path(), &ScanPolicy::default()).unwrap();
+        assert_ne!(
+            first_hash,
+            second.find_any("src/order.ts").unwrap().file_hash
+        );
+        assert!(
+            second
+                .ucm
+                .nodes
+                .iter()
+                .all(|node| !(node.file == "src/order.ts" && node.name == "oldOrder"))
+        );
+        assert!(
+            second
+                .ucm
+                .nodes
+                .iter()
+                .any(|node| node.file == "src/order.ts" && node.name == "newOrder")
+        );
+        assert!(
+            second
+                .ucm
+                .nodes
+                .iter()
+                .any(|node| node.file == "src/order.ts" && node.name == "secondOrder")
         );
     }
 

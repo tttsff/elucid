@@ -10,7 +10,8 @@
 //! files by their top-level path segment (module/package proxy) and language.
 //! Impact is a cycle-safe reverse traversal over calls, references, imports and
 //! containment; a file target also seeds the symbols in that file so file-level
-//! impact is useful.
+//! impact is useful. A symbol neighborhood includes the imports of its
+//! containing file, alongside any imports attached directly to the symbol.
 
 use crate::{UcmEdge, UcmEdgeKind, UcmGraph, UcmNode, UcmNodeId, UcmNodeKind};
 use serde::{Deserialize, Serialize};
@@ -214,11 +215,21 @@ pub fn architecture(graph: &UcmGraph) -> Vec<ArchitectureGroup> {
 /// Deterministic neighborhood used by search and AI context.
 pub fn neighborhood(graph: &UcmGraph, target: &UcmNodeId) -> Option<Neighborhood> {
     let node = graph.node(target)?.clone();
+    let mut imports = dependencies(graph, target);
+    if node.kind != UcmNodeKind::File
+        && let Some(file_node) = graph
+            .nodes
+            .iter()
+            .find(|candidate| candidate.kind == UcmNodeKind::File && candidate.file == node.file)
+    {
+        merge_related(&mut imports, dependencies(graph, &file_node.id));
+    }
+    sort_related(&mut imports);
     Some(Neighborhood {
         node,
         callers: callers(graph, target),
         callees: callees(graph, target),
-        imports: dependencies(graph, target),
+        imports,
         references: references(graph, target),
         types: type_references(graph, target),
     })
@@ -269,6 +280,26 @@ fn sort_related(related: &mut [RelatedNode]) {
             .then_with(|| edge_rank(right.edge.as_ref()).cmp(&edge_rank(left.edge.as_ref())))
             .then_with(|| edge_kind(left.edge.as_ref()).cmp(&edge_kind(right.edge.as_ref())))
     });
+}
+
+fn merge_related(existing: &mut Vec<RelatedNode>, incoming: Vec<RelatedNode>) {
+    let mut by_node = existing
+        .drain(..)
+        .map(|related| (related.node.id.clone(), related))
+        .collect::<BTreeMap<_, _>>();
+    for related in incoming {
+        match by_node.entry(related.node.id.clone()) {
+            Entry::Vacant(entry) => {
+                entry.insert(related);
+            }
+            Entry::Occupied(mut entry) => {
+                if preferred_related(&related, entry.get()) {
+                    entry.insert(related);
+                }
+            }
+        }
+    }
+    existing.extend(by_node.into_values());
 }
 
 fn edge_rank(edge: Option<&UcmEdge>) -> u8 {
@@ -1100,6 +1131,7 @@ mod tests {
                     UcmConfidence::Syntactic,
                     UcmOrigin::Grammar,
                 ),
+                file_node("src/t.ts", "typescript"),
             ],
             edges: vec![
                 edge(

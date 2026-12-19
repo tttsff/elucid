@@ -24,12 +24,23 @@ impl ProjectFileInfo {
     }
 }
 
+/// A problem that prevented files or paths from being enumerated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanError {
+    /// Project-relative path, or `None` when the walker could not associate one.
+    pub path: Option<String>,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectFiles {
     pub root: PathBuf,
     pub files: Vec<ProjectFileInfo>,
     pub ucm: UcmGraph,
     pub providers: Vec<ProviderInfo>,
+    /// Directory-walk and path diagnostics that are not represented by a file.
+    pub errors: Vec<ScanError>,
 }
 
 impl ProjectFiles {
@@ -129,7 +140,11 @@ pub enum CodeError {
 }
 
 fn normalize_relative_path(path: &str, strip_leading_parents: bool) -> Option<String> {
-    let normalized = path.replace('\\', "/");
+    let normalized = if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    };
     let mut segments = Vec::new();
     let mut at_start = true;
 

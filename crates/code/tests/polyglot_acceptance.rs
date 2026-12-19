@@ -1,7 +1,7 @@
 use engine_code::{FileState, ProjectFiles, ScanPolicy, scan_project};
 use engine_ucm::{
     UcmNode, UcmNodeKind, architecture, callees, callers, dependencies, find_definition, impact,
-    outline, references, search_symbols,
+    neighborhood, outline, references, search_symbols,
 };
 use std::path::{Path, PathBuf};
 
@@ -247,6 +247,11 @@ fn polyglot_fixture_is_understood_without_runtime_adapters() {
             .any(|edge| edge.confidence == engine_ucm::UcmConfidence::Heuristic)
     );
 
+    let load_neighborhood = neighborhood(&files.ucm, &load_order.id).unwrap();
+    assert!(load_neighborhood.imports.iter().any(|related| {
+        related.node.kind == UcmNodeKind::Module && related.node.name == "./api"
+    }));
+
     let helper_callers = callers(&files.ucm, &helper.id);
     assert!(
         helper_callers
@@ -269,14 +274,27 @@ fn polyglot_fixture_is_understood_without_runtime_adapters() {
 
     let client = node(&files, "web/src/api.ts", "Client", UcmNodeKind::Type);
     let client_references = references(&files.ucm, &client.id);
-    assert!(client_references.iter().any(|related| {
-        related.node.file == "web/src/app.ts"
-            && related.node.name == "loadOrder"
-            && related
-                .edge
-                .as_ref()
-                .is_some_and(|edge| edge.kind == engine_ucm::UcmEdgeKind::References)
-    }));
+    let client_reference = client_references
+        .iter()
+        .find(|related| {
+            related.node.file == "web/src/app.ts"
+                && related.node.name == "loadOrder"
+                && related
+                    .edge
+                    .as_ref()
+                    .is_some_and(|edge| edge.kind == engine_ucm::UcmEdgeKind::References)
+        })
+        .expect("loadOrder should reference Client");
+    let client_edge = client_reference.edge.as_ref().unwrap();
+    assert_eq!(
+        client_edge
+            .attributes
+            .get("source.sites")
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::len),
+        Some(2)
+    );
+    assert!(!client_edge.attributes.contains_key("ucm.conflicts"));
 
     let filename_outline = outline(&files.ucm, "web/src/api.ts");
     let outline_names: Vec<_> = filename_outline

@@ -1,6 +1,6 @@
 use crate::error::EngineError;
 use crate::pipeline::run_pipeline;
-use engine_code::{ProjectFiles, load_project};
+use engine_code::{ProjectFiles, ScanPolicy, scan_project};
 use engine_domain::{Action, ActionId, SessionId, Story};
 use engine_evidence::{
     ActionAssembler, ReqwestFetcher, ScriptFetcher, SourceMapResolver, build_story,
@@ -110,7 +110,16 @@ impl Engine {
             return Err(EngineError::SessionActive);
         }
 
-        let files = Arc::new(load_project(root)?);
+        let data_dir = self
+            .inner
+            .data_dir
+            .canonicalize()
+            .unwrap_or_else(|_| self.inner.data_dir.clone());
+        let policy = ScanPolicy {
+            excluded_roots: vec![data_dir],
+            ..ScanPolicy::default()
+        };
+        let files = Arc::new(scan_project(root, &policy)?);
         let summary = ProjectSummary {
             root: files.root.to_string_lossy().into_owned(),
             files: files.files.len(),
@@ -283,6 +292,9 @@ impl Engine {
             return Err(EngineError::SourcePathNotRelative(relative_path.to_owned()));
         }
 
+        if project.find_any(relative_path).is_none() {
+            return Err(EngineError::SourceNotAccounted(relative_path.to_owned()));
+        }
         let candidate = project.root.join(relative);
         let canonical = candidate.canonicalize()?;
         if !canonical.starts_with(&project.root) {

@@ -858,6 +858,7 @@ dependencies = [
  "engine-ucm",
  "ignore",
  "percent-encoding",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

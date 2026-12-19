@@ -18,6 +18,8 @@ pub enum EngineError {
     SourcePathNotRelative(String),
     #[error("source path resolves outside the project: {0}")]
     SourceOutsideProject(String),
+    #[error("source path is not an accounted project file: {0}")]
+    SourceNotAccounted(String),
     #[error("i/o failed: {0}")]
     Io(#[from] io::Error),
     #[error("project failed: {0}")]
