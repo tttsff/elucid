@@ -314,10 +314,7 @@ impl AiRuntime {
         if let Ok(entry) = keyring::Entry::new(KEYCHAIN_SERVICE, profile_id) {
             let _ = entry.delete_credential();
         }
-        AiKeyStatus {
-            present: false,
-            persisted: false,
-        }
+        self.key_status(profile_id)
     }
 }
 

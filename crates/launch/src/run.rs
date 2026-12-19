@@ -695,10 +695,14 @@ fn bounded_output(
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if Instant::now() >= deadline => {
-                let _ = nix::sys::signal::killpg(
-                    nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap_or(1)),
-                    nix::sys::signal::Signal::SIGKILL,
-                );
+                if let Ok(raw) = i32::try_from(child.id())
+                    && raw > 1
+                {
+                    let _ = nix::sys::signal::killpg(
+                        nix::unistd::Pid::from_raw(raw),
+                        nix::sys::signal::Signal::SIGKILL,
+                    );
+                }
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(LaunchError::Compose(format!(

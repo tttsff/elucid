@@ -661,22 +661,34 @@ impl LspClient {
             return Err(LspError::Closed(detail));
         };
         let (ack_sender, ack_receiver) = mpsc::sync_channel(1);
-        match outgoing.try_send(Outgoing {
+        let mut pending = Outgoing {
             message,
             ack: Some(ack_sender),
-        }) {
-            Ok(()) => {}
-            Err(TrySendError::Full(_)) => {
-                let detail = self.fail(format!(
-                    "language server write queue is full while sending {label}"
-                ));
-                return Err(LspError::Io(detail));
-            }
-            Err(TrySendError::Disconnected(_)) => {
-                let detail = self.fail(format!(
-                    "language server writer stopped while sending {label}"
-                ));
-                return Err(LspError::Closed(detail));
+        };
+        loop {
+            match outgoing.try_send(pending) {
+                Ok(()) => break,
+                Err(TrySendError::Full(returned)) => {
+                    if Instant::now() >= deadline {
+                        let _ = self.fail(format!(
+                            "writing {label} timed out after {timeout:?} while the language server write queue was full"
+                        ));
+                        return Err(LspError::Timeout {
+                            method: label.to_owned(),
+                            after: timeout,
+                        });
+                    }
+                    // A full queue is back-pressure, not a failed connection; wait for the
+                    // writer to drain within the request deadline.
+                    pending = returned;
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                Err(TrySendError::Disconnected(_)) => {
+                    let detail = self.fail(format!(
+                        "language server writer stopped while sending {label}"
+                    ));
+                    return Err(LspError::Closed(detail));
+                }
             }
         }
         let remaining = deadline.saturating_duration_since(Instant::now());

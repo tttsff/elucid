@@ -2,8 +2,10 @@
 //! makes a request unless a caller asks for one.
 
 use futures_util::StreamExt;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use thiserror::Error;
@@ -181,27 +183,28 @@ fn key_error(status: reqwest::StatusCode) -> Option<AiError> {
 }
 
 fn redact_error_text(text: &str) -> String {
+    static PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+        vec![
+            Regex::new(
+                r#"(?i)((?:api[_-]?key|access[_-]?token|token|secret|password|authorization|cookie|set-cookie|key)\s*["']?\s*[:=]\s*["']?)([^\s&"',;]+)"#,
+            )
+            .expect("valid credential-key regex"),
+            Regex::new(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+")
+                .expect("valid bearer regex"),
+            Regex::new(r"\bsk-[A-Za-z0-9_-]{8,}\b").expect("valid cloud-key regex"),
+        ]
+    });
     let mut result = text.to_owned();
-    for name in ["api_key=", "access_token=", "key=", "token="] {
-        let mut search_from = 0;
-        while let Some(relative) = result[search_from..].find(name) {
-            let start = search_from + relative;
-            let value_start = start + name.len();
-            let end = result[value_start..]
-                .find(|character: char| {
-                    character == '&'
-                        || character.is_whitespace()
-                        || matches!(character, '"' | '\'' | ')' | ',' | ';')
-                })
-                .map(|offset| value_start + offset)
-                .unwrap_or(result.len());
-            if end > value_start {
-                result.replace_range(value_start..end, "<redacted>");
-                search_from = value_start + "<redacted>".len();
-            } else {
-                break;
-            }
-        }
+    for pattern in PATTERNS.iter() {
+        result = pattern
+            .replace_all(&result, |captures: &regex::Captures| {
+                if captures.len() >= 2 && !captures[1].is_empty() {
+                    format!("{}<redacted>", &captures[1])
+                } else {
+                    "<redacted>".to_owned()
+                }
+            })
+            .into_owned();
     }
     result
 }

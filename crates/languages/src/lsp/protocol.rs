@@ -1,5 +1,5 @@
 use serde_json::Value;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use thiserror::Error;
 
 const MAX_HEADERS: usize = 64;
@@ -80,10 +80,15 @@ pub(crate) fn read_message<R: BufRead>(
             limit: max_message_bytes,
         });
     }
-    let mut body = vec![0_u8; length];
-    reader
-        .read_exact(&mut body)
+    // Do not allocate the announced size up front: a misbehaving server could announce the
+    // maximum and send only a few bytes. Grow the buffer only as body bytes actually arrive.
+    let mut body = Vec::with_capacity(length.min(64 * 1024));
+    let read = std::io::Read::take(&mut *reader, length as u64)
+        .read_to_end(&mut body)
         .map_err(|_| LspProtocolError::UnexpectedEof("body"))?;
+    if read != length {
+        return Err(LspProtocolError::UnexpectedEof("body"));
+    }
     let value = serde_json::from_slice(&body)?;
     Ok(Some(value))
 }

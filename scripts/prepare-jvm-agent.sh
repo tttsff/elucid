@@ -9,15 +9,33 @@ SHA256="da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac8509555d"
 URL="https://repo1.maven.org/maven2/io/opentelemetry/javaagent/opentelemetry-javaagent/${VERSION}/opentelemetry-javaagent-${VERSION}.jar"
 DEST="${1:-$ROOT/agents/jvm/target/otel/opentelemetry-javaagent.jar}"
 
+SHA256_CMD=""
+if command -v sha256sum >/dev/null 2>&1; then
+  SHA256_CMD="sha256sum"
+elif command -v shasum >/dev/null 2>&1; then
+  SHA256_CMD="shasum"
+else
+  echo "neither sha256sum nor shasum is available" >&2
+  exit 1
+fi
+checksum_ok() {
+  local file="$1"
+  if [ "$SHA256_CMD" = "sha256sum" ]; then
+    printf '%s  %s\n' "$SHA256" "$file" | sha256sum --check --status
+  else
+    printf '%s  %s\n' "$SHA256" "$file" | shasum -a 256 --check --status
+  fi
+}
+
 mkdir -p "$(dirname "$DEST")"
-if [ -f "$DEST" ] && printf '%s  %s\n' "$SHA256" "$DEST" | sha256sum --check --status; then
+if [ -f "$DEST" ] && checksum_ok "$DEST"; then
   echo "OpenTelemetry Java agent ${VERSION} already prepared at $DEST"
   exit 0
 fi
 
 TMP="${DEST}.tmp"
 curl --fail --location --silent --show-error --retry 3 "$URL" --output "$TMP"
-if ! printf '%s  %s\n' "$SHA256" "$TMP" | sha256sum --check --status; then
+if ! checksum_ok "$TMP"; then
   rm -f "$TMP"
   echo "OpenTelemetry Java agent checksum mismatch" >&2
   exit 1

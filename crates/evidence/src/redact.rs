@@ -53,6 +53,7 @@ pub fn is_sensitive_key(key: &str) -> bool {
         .collect::<String>();
     [
         "authorization",
+        "auth",
         "cookie",
         "password",
         "passwd",

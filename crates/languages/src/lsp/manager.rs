@@ -123,6 +123,7 @@ pub struct LspManager {
     timeouts: super::client::LspTimeouts,
     limits: super::client::LspLimits,
     state: Mutex<ManagerState>,
+    collect_guard: Mutex<()>,
     statuses: RwLock<Vec<LanguageServerStatus>>,
     wanted_languages: BTreeSet<String>,
 }
@@ -156,6 +157,7 @@ impl LspManager {
             timeouts,
             limits,
             state: Mutex::new(ManagerState::default()),
+            collect_guard: Mutex::new(()),
             statuses: RwLock::new(statuses),
             wanted_languages,
         }
@@ -184,8 +186,11 @@ impl LspManager {
         let mut deduped = files.to_vec();
         deduped.sort_by(|left, right| left.relative_path.cmp(right.relative_path));
         deduped.dedup_by(|left, right| left.relative_path == right.relative_path);
-        let mut state = self.lock_state();
-        if state.closed {
+        let _collect_guard = self
+            .collect_guard
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if self.lock_state().closed {
             return Vec::new();
         }
         let mut contributions = Vec::new();
@@ -208,10 +213,22 @@ impl LspManager {
                 .copied()
                 .filter(|file| descriptor.languages.contains(&file.language))
                 .collect::<Vec<_>>();
-            if server_files.is_empty() || state.failures.contains_key(descriptor.id) {
+            if server_files.is_empty() {
                 continue;
             }
-            if !state.sessions.contains_key(descriptor.id) {
+            // Only touch the session map under the lock; server startup, document sync and
+            // all LSP requests run outside it so close() is never blocked by a slow server.
+            let mut session = {
+                let mut state = self.lock_state();
+                if state.closed {
+                    return contributions;
+                }
+                if state.failures.contains_key(descriptor.id) {
+                    continue;
+                }
+                state.sessions.remove(descriptor.id)
+            };
+            if session.is_none() {
                 let command = match self.resolve_command(descriptor) {
                     Ok(command) => command,
                     Err(reason) => {
@@ -221,38 +238,47 @@ impl LspManager {
                 };
                 self.mark_starting(descriptor.id);
                 match self.start_session(descriptor, command) {
-                    Ok(session) => {
-                        state.sessions.insert(descriptor.id.to_owned(), session);
-                    }
+                    Ok(started) => session = Some(started),
                     Err(reason) => {
                         self.mark_failed(descriptor.id, reason.clone());
+                        let mut state = self.lock_state();
+                        if state.closed {
+                            return contributions;
+                        }
                         state.failures.insert(descriptor.id.to_owned(), reason);
                         continue;
                     }
                 }
             }
-            let (result, provider) = {
-                let session = state
-                    .sessions
-                    .get_mut(descriptor.id)
-                    .expect("session inserted above");
-                let result = self.run_session(session, &server_files, ucm, cancelled);
-                (result, session.provider.clone())
+            let Some(mut session) = session else {
+                continue;
             };
+            let provider = session.provider.clone();
+            let result = self.run_session(&mut session, &server_files, ucm, cancelled);
+            let mut state = self.lock_state();
+            if state.closed {
+                drop(state);
+                let _ = session.client.shutdown();
+                return contributions;
+            }
             match result {
                 Ok(Some(output)) => {
+                    state.sessions.insert(descriptor.id.to_owned(), session);
+                    drop(state);
                     self.mark_ready(descriptor.id, provider.capabilities);
                     contributions.push(LspContribution { provider, output });
                 }
                 Ok(None) => {
+                    state.sessions.insert(descriptor.id.to_owned(), session);
+                    drop(state);
                     self.mark_ready(descriptor.id, provider.capabilities);
                     break;
                 }
                 Err(reason) => {
-                    state.sessions.remove(descriptor.id);
                     state
                         .failures
                         .insert(descriptor.id.to_owned(), reason.clone());
+                    drop(state);
                     self.mark_failed(descriptor.id, reason);
                 }
             }

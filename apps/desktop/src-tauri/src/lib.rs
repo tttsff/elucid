@@ -5,7 +5,10 @@ use engine_adapters::{JvmAdapter, JvmAgentPaths, ReactAdapter, SpringBootAdapter
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::{Manager, RunEvent, Window, WindowEvent};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{Manager, RunEvent};
+
+static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 pub fn run() -> tauri::Result<()> {
     let app = tauri::Builder::default()
@@ -80,7 +83,6 @@ pub fn run() -> tauri::Result<()> {
             commands::pin_action,
             commands::diagnostics,
         ])
-        .on_window_event(handle_window_event)
         .build(tauri::generate_context!())?;
 
     app.run(handle_run_event);
@@ -114,24 +116,24 @@ fn workspace_root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-fn handle_window_event<R: tauri::Runtime>(window: &Window<R>, event: &WindowEvent) {
-    if matches!(event, WindowEvent::CloseRequested { .. })
-        && let Some(engine) = window.try_state::<Engine>()
-    {
-        stop_engine(engine.inner());
-    }
-}
-
 fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: RunEvent) {
-    if matches!(event, RunEvent::ExitRequested { .. })
-        && let Some(engine) = app_handle.try_state::<Engine>()
-    {
-        stop_engine(engine.inner());
+    let RunEvent::ExitRequested { api, .. } = event else {
+        return;
+    };
+    let Some(engine) = app_handle.try_state::<Engine>() else {
+        return;
+    };
+    if SHUTDOWN_REQUESTED.swap(true, Ordering::SeqCst) {
+        // The shutdown task's app.exit() emits a second ExitRequested; let it through.
+        return;
     }
-}
-
-fn stop_engine(engine: &Engine) {
-    if let Err(error) = tauri::async_runtime::block_on(engine.stop_session()) {
-        eprintln!("engine-desktop: failed to stop the active session during shutdown: {error}");
-    }
+    api.prevent_exit();
+    let engine = engine.inner().clone();
+    let app_handle = app_handle.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = engine.stop_session().await {
+            eprintln!("engine-desktop: failed to stop the active session during shutdown: {error}");
+        }
+        app_handle.exit(0);
+    });
 }

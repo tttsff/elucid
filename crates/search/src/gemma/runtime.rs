@@ -74,14 +74,21 @@ impl EmbeddingGemma {
         let tokenizer = tokenizers::from_file(dir.join("tokenizer.json")).map_err(|error| {
             SearchError::Embedding(format!("could not load the model tokenizer: {error}"))
         })?;
-        let environment = ort::init()
-            .with_name("engine-search")
-            .with_telemetry(false)
-            .build()
+        static ENVIRONMENT: std::sync::OnceLock<Result<ort::environment::Environment, String>> =
+            std::sync::OnceLock::new();
+        let environment = ENVIRONMENT
+            .get_or_init(|| {
+                ort::init()
+                    .with_name("engine-search")
+                    .with_telemetry(false)
+                    .build()
+                    .map_err(|error| error.to_string())
+            })
+            .as_ref()
             .map_err(|error| {
                 SearchError::Embedding(format!("could not initialize ONNX Runtime: {error}"))
             })?;
-        let mut builder = Session::builder(&environment).map_err(|error| {
+        let mut builder = Session::builder(environment).map_err(|error| {
             SearchError::Embedding(format!("could not create an ONNX session builder: {error}"))
         })?;
         builder = builder
@@ -103,7 +110,6 @@ impl EmbeddingGemma {
                 model_path.display()
             ))
         })?;
-        drop(environment);
         Ok(Self {
             tokenizer,
             session,

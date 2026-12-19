@@ -183,7 +183,17 @@ impl ScriptFetcher for ReqwestFetcher {
         if !response.status().is_success() {
             return Err(format!("HTTP {}", response.status()));
         }
-        response.text().await.map_err(|error| error.to_string())
+        if response
+            .content_length()
+            .is_some_and(|length| length > 8 * 1024 * 1024)
+        {
+            return Err("source map response exceeds the 8 MiB limit".to_owned());
+        }
+        let bytes = response.bytes().await.map_err(|error| error.to_string())?;
+        if bytes.len() > 8 * 1024 * 1024 {
+            return Err("source map response exceeds the 8 MiB limit".to_owned());
+        }
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 }
 

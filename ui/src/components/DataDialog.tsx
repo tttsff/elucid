@@ -284,7 +284,7 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
                         onClick={() => setConfirmDelete(true)}
                         disabled={busy}
                       >
-                        <Trash2 size={13} aria-hidden="true" /> Delete all evidence
+                        <Trash2 size={13} aria-hidden="true" /> Delete all evidence (including pinned)
                       </button>
                     )}
                   </div>

@@ -30,7 +30,7 @@ use engine_domain::{
 };
 use engine_evidence::{
     ActionAssembler, ProjectFilesHandle, ReqwestFetcher, ScriptFetcher, SourceMapResolver,
-    build_story, redact_action, redact_step_evidence,
+    build_story, redact_action, redact_step_evidence, redact_text,
 };
 use engine_gateway::{
     GatewayConfig, GatewayHandle, PreviewScript, RecorderInjection, start_gateway,
@@ -168,6 +168,16 @@ struct SessionCapabilityData {
     recorder: Option<RecorderInjection>,
     has_session: bool,
     agents: Vec<AgentSummary>,
+}
+
+fn plan_without_session_secrets(plan: &RunPlan) -> RunPlan {
+    let mut sanitized = plan.clone();
+    for node in &mut sanitized.nodes {
+        node.env.remove("ENGINE_AGENT_TOKEN");
+        node.env.remove("OTEL_EXPORTER_OTLP_TRACES_HEADERS");
+        node.env.remove("OTEL_EXPORTER_OTLP_HEADERS");
+    }
+    sanitized
 }
 
 fn recorder_capability(
@@ -1205,7 +1215,7 @@ impl Engine {
         let preview_path = preview_target.map(|(_, path)| path);
         let started_at_ms = now_ms();
         let session_text = session_id.to_string();
-        let plan_json = serde_json::to_string(&plan)
+        let plan_json = serde_json::to_string(&plan_without_session_secrets(&plan))
             .map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
         let record = RunSessionRecord {
             session_id: session_text.clone(),
@@ -1269,7 +1279,12 @@ impl Engine {
                     .into_iter()
                     .map(SessionNodeInfo::from)
                     .collect(),
-                prep_logs: session.supervisor.prep_logs(),
+                prep_logs: session
+                    .supervisor
+                    .prep_logs()
+                    .into_iter()
+                    .map(|line| redact_text(&line).0)
+                    .collect(),
                 recorder_injection: session.gateway.recorder_injection(),
             }
         };
