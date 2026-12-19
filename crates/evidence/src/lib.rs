@@ -1,16 +1,20 @@
+mod assembler;
 mod browser_event;
 mod normalize;
 mod sourcemaps;
+mod story;
 
 use engine_domain::IdError;
 use thiserror::Error;
 
+pub use assembler::ActionAssembler;
 pub use browser_event::{
     BrowserEvent, RawFrame, ResolvedBrowserEvent, ResolvedStack, parse_browser_event,
     resolve_browser_event,
 };
 pub use normalize::normalize_otlp_trace;
 pub use sourcemaps::{ReqwestFetcher, ScriptFetcher, SourceMapResolver};
+pub use story::build_story;
 
 #[derive(Debug, Error)]
 pub enum EvidenceError {
@@ -22,6 +26,8 @@ pub enum EvidenceError {
     InvalidField(String),
     #[error("evidence fetch client could not start: {0}")]
     FetchClient(String),
+    #[error("evidence store failed: {0}")]
+    Store(#[from] engine_store::StoreError),
 }
 
 #[cfg(test)]
@@ -32,8 +38,10 @@ mod tests {
     use base64::engine::general_purpose::STANDARD;
     use engine_code::{ProjectFiles, load_project};
     use engine_domain::{
-        ActionStatus, SourceResolution, SpanId, Stage, StepKind, StepStatus, TraceId,
+        Action, ActionId, ActionKind, ActionStatus, Frame, SessionId, SourceRef, SourceResolution,
+        SpanId, Stage, Step, StepKind, StepStatus, TraceId,
     };
+    use engine_store::Store;
     use serde_json::json;
     use std::collections::HashMap;
     use std::fs;
@@ -63,6 +71,78 @@ mod tests {
             url: url.to_owned(),
             line,
             column,
+        }
+    }
+
+    fn empty_stack() -> ResolvedStack {
+        ResolvedStack {
+            frames: Vec::new(),
+            best_source: None,
+            source_resolution: SourceResolution::Unknown,
+        }
+    }
+
+    fn mapped_stack() -> ResolvedStack {
+        let source = SourceRef {
+            path: "web/src/App.tsx".into(),
+            start_line: 12,
+            start_column: 5,
+            end_line: None,
+            end_column: None,
+            symbol: Some("loadOrder".into()),
+            language: Some("tsx".into()),
+            resolution: SourceResolution::Mapped,
+            resolved_by: Some("sourcemap".into()),
+            file_hash: None,
+        };
+        ResolvedStack {
+            frames: vec![Frame {
+                function: Some("loadOrder".into()),
+                file: "web/src/App.tsx".into(),
+                line: 12,
+                column: 5,
+                is_application: true,
+            }],
+            best_source: Some(source),
+            source_resolution: SourceResolution::Mapped,
+        }
+    }
+
+    fn new_store() -> (TempDir, Arc<Store>) {
+        let dir = tempdir().unwrap();
+        let store = Arc::new(Store::open(dir.path()).unwrap());
+        (dir, store)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sample_step(
+        trace: &TraceId,
+        action_id: Option<ActionId>,
+        span: &str,
+        parent: Option<&str>,
+        started_at_ms: i64,
+        kind: StepKind,
+        stage: Stage,
+        name: &str,
+    ) -> Step {
+        Step {
+            id: SpanId::parse(span).unwrap(),
+            trace_id: trace.clone(),
+            action_id,
+            parent_id: parent.map(|parent| SpanId::parse(parent).unwrap()),
+            kind,
+            stage,
+            name: name.to_owned(),
+            service: None,
+            status: StepStatus::Ok,
+            error: None,
+            started_at_ms,
+            duration_ms: 0,
+            attributes: serde_json::Value::Null,
+            source: None,
+            source_resolution: SourceResolution::Unknown,
+            call_site: None,
+            frames: Vec::new(),
         }
     }
 
@@ -627,5 +707,424 @@ mod tests {
         let text = fetcher.fetch(&url).await.unwrap();
         assert_eq!(text, "mapped");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn action_start_and_end_produce_one_action_and_ui_step() {
+        let (_dir, store) = new_store();
+        let session_id = SessionId::generate();
+        let assembler = ActionAssembler::new(Arc::clone(&store), session_id.clone());
+        let trace = TraceId::parse("0123456789abcdef0123456789abcdef").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+        let stack = mapped_stack();
+        let expected_source = stack.best_source.clone().unwrap();
+        let expected_frames = stack.frames.clone();
+        let start = 1_700_000_000_000i64;
+
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: trace.clone(),
+                root_span_id: root.clone(),
+                label: "Click \"Load order\"".into(),
+                trigger: Some("button#load-order".into()),
+                timestamp_ms: start,
+                stack,
+            })
+            .unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionEnded {
+                trace_id: trace.clone(),
+                root_span_id: root.clone(),
+                timestamp_ms: start + 50,
+                status: ActionStatus::Completed,
+            })
+            .unwrap();
+
+        let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
+        let actions = store.list_actions().unwrap();
+        assert_eq!(actions.len(), 1);
+        let action = &actions[0];
+        assert_eq!(action.id, action_id);
+        assert_eq!(action.session_id, session_id);
+        assert_eq!(action.kind, ActionKind::Ui);
+        assert_eq!(action.label, "Click \"Load order\"");
+        assert_eq!(action.trigger.as_deref(), Some("button#load-order"));
+        assert_eq!(action.root_trace_ids, vec![trace.clone()]);
+        assert_eq!(action.started_at_ms, start);
+        assert_eq!(action.ended_at_ms, Some(start + 50));
+        assert_eq!(action.duration_ms, Some(50));
+        assert_eq!(action.status, ActionStatus::Completed);
+        assert_eq!(action.source_refs, vec![expected_source.clone()]);
+
+        let steps = store.steps_for_action(&action.id).unwrap();
+        assert_eq!(steps.len(), 1);
+        let ui = &steps[0];
+        assert_eq!(ui.id, root);
+        assert_eq!(ui.trace_id, trace);
+        assert_eq!(ui.action_id, Some(action.id.clone()));
+        assert_eq!(ui.parent_id, None);
+        assert_eq!(ui.kind, StepKind::UiEvent);
+        assert_eq!(ui.stage, Stage::Ui);
+        assert_eq!(ui.name, "Click \"Load order\"");
+        assert_eq!(ui.status, StepStatus::Ok);
+        assert_eq!(ui.started_at_ms, start);
+        assert_eq!(ui.duration_ms, 50);
+        assert_eq!(ui.source, None);
+        assert_eq!(ui.call_site, Some(expected_source));
+        assert_eq!(ui.source_resolution, SourceResolution::Mapped);
+        assert_eq!(ui.frames, expected_frames);
+    }
+
+    #[test]
+    fn step_before_action_is_attached_when_action_starts() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let trace = TraceId::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+        let fetch = SpanId::parse("2222222222222222").unwrap();
+
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::Step {
+                trace_id: trace.clone(),
+                span_id: fetch.clone(),
+                parent_span_id: Some(root.clone()),
+                kind: StepKind::HttpClient,
+                name: "GET /api/orders/1".into(),
+                started_at_ms: 1_010,
+                duration_ms: 12,
+                status: StepStatus::Ok,
+                error: None,
+                attributes: json!({}),
+                stack: empty_stack(),
+            })
+            .unwrap();
+        assert!(store.find_action_by_trace(&trace).unwrap().is_none());
+
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: trace.clone(),
+                root_span_id: root.clone(),
+                label: "Click".into(),
+                trigger: None,
+                timestamp_ms: 1_000,
+                stack: empty_stack(),
+            })
+            .unwrap();
+        let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
+        let steps = store.steps_for_action(&action_id).unwrap();
+        assert_eq!(steps.len(), 2);
+        assert!(
+            steps
+                .iter()
+                .any(|step| step.id == root && step.kind == StepKind::UiEvent)
+        );
+        let fetch_step = steps.iter().find(|step| step.id == fetch).unwrap();
+        assert_eq!(fetch_step.action_id, Some(action_id));
+
+        let trace_two = TraceId::parse("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").unwrap();
+        let root_two = SpanId::parse("3333333333333333").unwrap();
+        let server = SpanId::parse("4444444444444444").unwrap();
+        assembler
+            .handle_otlp_steps(vec![sample_step(
+                &trace_two,
+                None,
+                "4444444444444444",
+                Some("3333333333333333"),
+                1_010,
+                StepKind::HttpServer,
+                Stage::Backend,
+                "GET /api/orders/1",
+            )])
+            .unwrap();
+        assert!(store.find_action_by_trace(&trace_two).unwrap().is_none());
+
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: trace_two.clone(),
+                root_span_id: root_two.clone(),
+                label: "Click OTLP".into(),
+                trigger: None,
+                timestamp_ms: 1_000,
+                stack: empty_stack(),
+            })
+            .unwrap();
+        let action_two = store.find_action_by_trace(&trace_two).unwrap().unwrap();
+        let steps_two = store.steps_for_action(&action_two).unwrap();
+        assert_eq!(steps_two.len(), 2);
+        assert!(steps_two.iter().any(|step| {
+            step.id == server
+                && step.kind == StepKind::HttpServer
+                && step.action_id == Some(action_two.clone())
+        }));
+        assert!(
+            steps_two
+                .iter()
+                .any(|step| step.id == root_two && step.kind == StepKind::UiEvent)
+        );
+    }
+
+    #[test]
+    fn duplicate_action_start_creates_one_action() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let trace = TraceId::parse("cccccccccccccccccccccccccccccccc").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+
+        for label in ["First", "Second"] {
+            assembler
+                .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                    trace_id: trace.clone(),
+                    root_span_id: root.clone(),
+                    label: label.into(),
+                    trigger: None,
+                    timestamp_ms: 1_000,
+                    stack: empty_stack(),
+                })
+                .unwrap();
+        }
+
+        let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
+        let actions = store.list_actions().unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].id, action_id);
+        assert_eq!(actions[0].label, "First");
+        let steps = store.steps_for_action(&action_id).unwrap();
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].kind, StepKind::UiEvent);
+    }
+
+    #[test]
+    fn later_otlp_span_attaches_to_existing_action() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let trace = TraceId::parse("dddddddddddddddddddddddddddddddd").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: trace.clone(),
+                root_span_id: root.clone(),
+                label: "Click".into(),
+                trigger: None,
+                timestamp_ms: 1_000,
+                stack: empty_stack(),
+            })
+            .unwrap();
+        assembler
+            .handle_otlp_steps(vec![sample_step(
+                &trace,
+                None,
+                "2222222222222222",
+                Some("1111111111111111"),
+                1_010,
+                StepKind::HttpServer,
+                Stage::Backend,
+                "GET /api/orders/1",
+            )])
+            .unwrap();
+
+        let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
+        let steps = store.steps_for_action(&action_id).unwrap();
+        assert_eq!(steps.len(), 2);
+        let server = steps
+            .iter()
+            .find(|step| step.id == SpanId::parse("2222222222222222").unwrap())
+            .unwrap();
+        assert_eq!(server.action_id, Some(action_id));
+    }
+
+    #[test]
+    fn unknown_action_end_is_ignored() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let trace = TraceId::parse("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionEnded {
+                trace_id: trace,
+                root_span_id: root,
+                timestamp_ms: 1_000,
+                status: ActionStatus::Completed,
+            })
+            .unwrap();
+        assert!(store.list_actions().unwrap().is_empty());
+    }
+
+    #[test]
+    fn duplicate_action_end_is_ignored() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let trace = TraceId::parse("ffffffffffffffffffffffffffffffff").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: trace.clone(),
+                root_span_id: root.clone(),
+                label: "Click".into(),
+                trigger: None,
+                timestamp_ms: 1_000,
+                stack: empty_stack(),
+            })
+            .unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionEnded {
+                trace_id: trace.clone(),
+                root_span_id: root.clone(),
+                timestamp_ms: 1_050,
+                status: ActionStatus::Completed,
+            })
+            .unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionEnded {
+                trace_id: trace.clone(),
+                root_span_id: root,
+                timestamp_ms: 1_090,
+                status: ActionStatus::Failed,
+            })
+            .unwrap();
+
+        let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
+        let action = store.get_action(&action_id).unwrap().unwrap();
+        assert_eq!(action.status, ActionStatus::Completed);
+        assert_eq!(action.ended_at_ms, Some(1_050));
+        assert_eq!(action.duration_ms, Some(50));
+        let steps = store.steps_for_action(&action_id).unwrap();
+        let ui = &steps[0];
+        assert_eq!(ui.status, StepStatus::Ok);
+        assert_eq!(ui.duration_ms, 50);
+    }
+
+    #[test]
+    fn story_orders_tree_depth_and_handles_missing_parents() {
+        let trace = TraceId::parse("0123456789abcdef0123456789abcdef").unwrap();
+        let action = Action {
+            id: ActionId::generate(),
+            session_id: SessionId::generate(),
+            kind: ActionKind::Ui,
+            label: "Click".into(),
+            trigger: None,
+            root_trace_ids: vec![trace.clone()],
+            started_at_ms: 0,
+            ended_at_ms: None,
+            duration_ms: None,
+            status: ActionStatus::Running,
+            source_refs: Vec::new(),
+        };
+        let step = |id: &str,
+                    parent: Option<&str>,
+                    started_at_ms: i64,
+                    kind: StepKind,
+                    stage: Stage,
+                    name: &str| {
+            sample_step(
+                &trace,
+                Some(action.id.clone()),
+                id,
+                parent,
+                started_at_ms,
+                kind,
+                stage,
+                name,
+            )
+        };
+        let steps = vec![
+            step(
+                "4444444444444444",
+                Some("3333333333333333"),
+                30,
+                StepKind::DbQuery,
+                Stage::Data,
+                "SELECT",
+            ),
+            step(
+                "5555555555555555",
+                Some("ffffffffffffffff"),
+                5,
+                StepKind::Process,
+                Stage::Process,
+                "Orphan A",
+            ),
+            step(
+                "7777777777777777",
+                Some("1111111111111111"),
+                10,
+                StepKind::HttpClient,
+                Stage::Network,
+                "Second child",
+            ),
+            step(
+                "3333333333333333",
+                Some("2222222222222222"),
+                20,
+                StepKind::HttpServer,
+                Stage::Backend,
+                "Server",
+            ),
+            step(
+                "1111111111111111",
+                None,
+                0,
+                StepKind::UiEvent,
+                Stage::Ui,
+                "Click",
+            ),
+            step(
+                "6666666666666666",
+                None,
+                5,
+                StepKind::Other,
+                Stage::Unknown,
+                "Orphan B",
+            ),
+            step(
+                "2222222222222222",
+                Some("1111111111111111"),
+                10,
+                StepKind::HttpClient,
+                Stage::Network,
+                "GET",
+            ),
+        ];
+
+        let story = build_story(&action, &steps);
+        assert_eq!(story.action, action);
+        let ids: Vec<&str> = story
+            .steps
+            .iter()
+            .map(|story_step| story_step.step.id.0.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                "1111111111111111",
+                "2222222222222222",
+                "3333333333333333",
+                "4444444444444444",
+                "7777777777777777",
+                "5555555555555555",
+                "6666666666666666",
+            ]
+        );
+        let depths: Vec<u32> = story.steps.iter().map(|step| step.depth).collect();
+        assert_eq!(depths, vec![0, 1, 2, 3, 1, 0, 0]);
+        let titles: Vec<&str> = story
+            .steps
+            .iter()
+            .map(|story_step| story_step.title.as_str())
+            .collect();
+        assert_eq!(
+            titles,
+            vec![
+                "Click",
+                "GET",
+                "Server",
+                "SELECT",
+                "Second child",
+                "Orphan A",
+                "Orphan B",
+            ]
+        );
     }
 }

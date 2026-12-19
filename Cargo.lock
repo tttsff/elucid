@@ -295,6 +295,7 @@ dependencies = [
  "base64",
  "engine-code",
  "engine-domain",
+ "engine-store",
  "percent-encoding",
  "reqwest",
  "serde",
