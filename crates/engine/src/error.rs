@@ -20,6 +20,10 @@ pub enum EngineError {
     SourceOutsideProject(String),
     #[error("source path is not an accounted project file: {0}")]
     SourceNotAccounted(String),
+    #[error("project file is not present in the active index: {0}")]
+    ProjectFileNotFound(String),
+    #[error("UCM node is not present in the active index: {0}")]
+    UcmNodeNotFound(String),
     #[error("i/o failed: {0}")]
     Io(#[from] io::Error),
     #[error("project failed: {0}")]

@@ -6,6 +6,7 @@ pub use graph::{
     UcmOrigin,
 };
 pub use query::{
-    ArchitectureGroup, Neighborhood, RelatedNode, architecture, callees, callers, dependencies,
-    dependents, find_definition, impact, neighborhood, outline, references, search_symbols,
+    ArchitectureGroup, Neighborhood, RelatedNode, SymbolContext, architecture, callees, callers,
+    dependencies, dependents, find_definition, impact, neighborhood, outline, references,
+    search_symbols, symbol_context,
 };

@@ -2,10 +2,13 @@ mod engine;
 mod error;
 mod index;
 mod pipeline;
+mod structure;
 
 pub use engine::{Engine, ManualStart, ProjectSummary, SessionInfo, SourceContent};
+pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use error::EngineError;
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
+pub use structure::{StructureFile, StructureOverview};
 
 #[cfg(test)]
 mod tests {
@@ -28,6 +31,14 @@ mod tests {
             "export function App() { return <button>Load order</button>; }\n",
         )
         .unwrap();
+    }
+
+    fn write_text(root: &Path, relative: &str, text: &str) {
+        let path = root.join(relative);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, text).unwrap();
     }
 
     async fn wait_for_refresh(engine: &Engine, previous: Option<i64>) -> IndexStatus {
@@ -725,6 +736,172 @@ mod tests {
         let report = engine.index_report().await.unwrap();
         assert_eq!(report.root, expected_root);
         assert_eq!(report.files.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn structure_overview_and_navigation_follow_the_active_index() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        write_text(
+            &project_root,
+            "server/order.py",
+            "def handle_order():\n    return helper()\n\ndef helper():\n    return 1\n",
+        );
+        write_text(
+            &project_root,
+            "web/src/callers.ts",
+            "export function run() { return App(); }\n",
+        );
+        write_text(
+            &project_root,
+            "web/src/broken.ts",
+            "export function broken( {",
+        );
+        write_text(&project_root, "README.md", "# Engine\n");
+        fs::write(project_root.join("image.png"), [0_u8, 1, 2, 3]).unwrap();
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&project_root).await.unwrap();
+        wait_for_index(&engine).await;
+
+        let overview = engine.structure_overview().await.unwrap();
+        assert_eq!(
+            overview.root,
+            project_root
+                .canonicalize()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        );
+        let paths: Vec<_> = overview
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            vec![
+                "README.md",
+                "server/order.py",
+                "web/src/App.tsx",
+                "web/src/broken.ts",
+                "web/src/callers.ts"
+            ]
+        );
+        assert!(overview.total_symbols >= 4);
+        assert!(overview.architecture.iter().any(|group| {
+            group.key == "server" && group.language.as_deref() == Some("python") && group.files == 1
+        }));
+        assert!(overview.architecture.iter().any(|group| {
+            group.key == "web"
+                && group.language.as_deref() == Some("typescript")
+                && group.files == 2
+        }));
+        assert!(
+            overview
+                .architecture
+                .iter()
+                .any(|group| { group.key == "." && group.language.as_deref() == Some("markdown") })
+        );
+
+        let outline = engine.file_outline("web/src/App.tsx").await.unwrap();
+        let app = outline.iter().find(|node| node.name == "App").unwrap();
+        let context = engine.symbol_context(&app.id.0).await.unwrap();
+        assert_eq!(context.node.name, "App");
+        assert!(context.definitions.iter().any(|node| node.id == app.id));
+        assert!(
+            context
+                .callers
+                .iter()
+                .any(|related| related.node.name == "run")
+        );
+        assert!(
+            engine
+                .file_outline("web/src/broken.ts")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(matches!(
+            engine.file_outline("image.png").await,
+            Err(EngineError::ProjectFileNotFound(_))
+        ));
+        assert!(matches!(
+            engine.file_outline("../outside").await,
+            Err(EngineError::ProjectFileNotFound(_))
+        ));
+        assert!(matches!(
+            engine.symbol_context("missing-node").await,
+            Err(EngineError::UcmNodeNotFound(_))
+        ));
+
+        engine.delete_index().await.unwrap();
+        let empty = engine.structure_overview().await.unwrap();
+        assert!(empty.files.is_empty());
+        assert_eq!(empty.total_symbols, 0);
+        assert!(empty.architecture.is_empty());
+        assert!(matches!(
+            engine.file_outline("web/src/App.tsx").await,
+            Err(EngineError::ProjectFileNotFound(_))
+        ));
+        assert!(matches!(
+            engine.symbol_context(&app.id.0).await,
+            Err(EngineError::UcmNodeNotFound(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn symbol_navigation_does_not_leak_between_projects() {
+        let dir = tempdir().unwrap();
+        let first_root = dir.path().join("first");
+        let second_root = dir.path().join("second");
+        let data_dir = dir.path().join("data");
+        write_project(&first_root);
+        write_text(
+            &second_root,
+            "server/order.py",
+            "def order():\n    return 1\n",
+        );
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&first_root).await.unwrap();
+        wait_for_index(&engine).await;
+        let outline = engine.file_outline("web/src/App.tsx").await.unwrap();
+        let app_id = outline
+            .iter()
+            .find(|node| node.name == "App")
+            .unwrap()
+            .id
+            .clone();
+
+        engine.open_project(&second_root).await.unwrap();
+        wait_for_index(&engine).await;
+        assert!(matches!(
+            engine.symbol_context(&app_id.0).await,
+            Err(EngineError::UcmNodeNotFound(_))
+        ));
+        assert!(matches!(
+            engine.file_outline("web/src/App.tsx").await,
+            Err(EngineError::ProjectFileNotFound(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn structure_queries_require_an_open_project() {
+        let dir = tempdir().unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+        assert!(matches!(
+            engine.structure_overview().await,
+            Err(EngineError::ProjectNotOpen)
+        ));
+        assert!(matches!(
+            engine.file_outline("web/src/App.tsx").await,
+            Err(EngineError::ProjectNotOpen)
+        ));
+        assert!(matches!(
+            engine.symbol_context("node").await,
+            Err(EngineError::ProjectNotOpen)
+        ));
     }
 
     #[test]

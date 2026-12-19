@@ -4,6 +4,9 @@ use crate::index::{
     build_index_report,
 };
 use crate::pipeline::run_pipeline;
+use crate::structure::{
+    StructureOverview, build_file_outline, build_structure_overview, build_symbol_context,
+};
 use engine_code::{
     CodeError, DEFAULT_MAX_TEXT_BYTES, ProjectFiles, ProjectWatcher, ScanCache, ScanPolicy,
     scan_project_cached,
@@ -15,6 +18,7 @@ use engine_evidence::{
 use engine_gateway::{GatewayConfig, GatewayHandle, start_gateway};
 use engine_launch::{ProcessSpec, RunningProcess, cleanup_stale_sessions, start_process};
 use engine_store::{Store, StoreError};
+use engine_ucm::{SymbolContext, UcmNode};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -362,6 +366,33 @@ impl Engine {
         }
         drop(state);
         Ok(())
+    }
+
+    pub async fn structure_overview(&self) -> Result<StructureOverview, EngineError> {
+        let files = {
+            let state = self.inner.state.lock().await;
+            let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+            Arc::clone(&active.files)
+        };
+        Ok(build_structure_overview(&files))
+    }
+
+    pub async fn file_outline(&self, path: &str) -> Result<Vec<UcmNode>, EngineError> {
+        let files = {
+            let state = self.inner.state.lock().await;
+            let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+            Arc::clone(&active.files)
+        };
+        build_file_outline(&files, path)
+    }
+
+    pub async fn symbol_context(&self, node_id: &str) -> Result<SymbolContext, EngineError> {
+        let files = {
+            let state = self.inner.state.lock().await;
+            let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+            Arc::clone(&active.files)
+        };
+        build_symbol_context(&files, node_id)
     }
 
     async fn ensure_watcher(&self) {

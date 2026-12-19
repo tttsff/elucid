@@ -47,6 +47,22 @@ pub struct Neighborhood {
     pub types: Vec<RelatedNode>,
 }
 
+/// Composed navigation context for one UCM node.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SymbolContext {
+    pub node: UcmNode,
+    pub definitions: Vec<UcmNode>,
+    pub references: Vec<RelatedNode>,
+    pub callers: Vec<RelatedNode>,
+    pub callees: Vec<RelatedNode>,
+    pub imports: Vec<RelatedNode>,
+    pub types: Vec<RelatedNode>,
+    pub dependencies: Vec<RelatedNode>,
+    pub dependents: Vec<RelatedNode>,
+    pub impact: Vec<UcmNode>,
+}
+
 /// Symbols in a file, ordered by source position.
 pub fn outline(graph: &UcmGraph, file: &str) -> Vec<UcmNode> {
     let mut nodes = graph
@@ -232,6 +248,31 @@ pub fn neighborhood(graph: &UcmGraph, target: &UcmNodeId) -> Option<Neighborhood
         imports,
         references: references(graph, target),
         types: type_references(graph, target),
+    })
+}
+
+/// Compose the direct neighborhood, definition candidates and impact for one node.
+pub fn symbol_context(graph: &UcmGraph, target: &UcmNodeId) -> Option<SymbolContext> {
+    let Neighborhood {
+        node,
+        callers,
+        callees,
+        imports,
+        references,
+        types,
+    } = neighborhood(graph, target)?;
+    let definitions = find_definition(graph, &node.name, Some(&node.file));
+    Some(SymbolContext {
+        node,
+        definitions,
+        references,
+        callers,
+        callees,
+        imports,
+        types,
+        dependencies: dependencies(graph, target),
+        dependents: dependents(graph, target),
+        impact: impact(graph, target),
     })
 }
 
@@ -1207,5 +1248,118 @@ mod tests {
         assert!(found.callers.iter().all(|related| related.edge.is_some()));
         assert!(found.types.iter().all(|related| related.edge.is_some()));
         assert!(neighborhood(&graph, &id("fn:missing")).is_none());
+    }
+    #[test]
+    fn symbol_context_composes_definitions_relationships_and_impact() {
+        let graph = UcmGraph {
+            nodes: vec![
+                file_node("src/t.ts", "typescript"),
+                symbol("fn:target", UcmNodeKind::Function, "target", "src/t.ts", 2),
+                node(
+                    "fn:other-target",
+                    UcmNodeKind::Function,
+                    "target",
+                    "src/other.ts",
+                    1,
+                    "typescript",
+                    UcmConfidence::Resolved,
+                    UcmOrigin::Lsp,
+                ),
+                symbol("fn:caller", UcmNodeKind::Function, "caller", "src/a.ts", 1),
+                symbol("fn:callee", UcmNodeKind::Function, "callee", "src/c.ts", 1),
+                symbol(
+                    "fn:referrer",
+                    UcmNodeKind::Function,
+                    "referrer",
+                    "src/r.ts",
+                    1,
+                ),
+                symbol(
+                    "fn:dependent",
+                    UcmNodeKind::Function,
+                    "dependent",
+                    "src/d.ts",
+                    1,
+                ),
+                symbol(
+                    "class:client",
+                    UcmNodeKind::Type,
+                    "Client",
+                    "src/types.ts",
+                    1,
+                ),
+                node(
+                    "module:api",
+                    UcmNodeKind::Module,
+                    "./api",
+                    "src/t.ts",
+                    1,
+                    "typescript",
+                    UcmConfidence::Syntactic,
+                    UcmOrigin::Grammar,
+                ),
+            ],
+            edges: vec![
+                edge(
+                    "fn:caller",
+                    "fn:target",
+                    UcmEdgeKind::Calls,
+                    UcmConfidence::Syntactic,
+                ),
+                edge(
+                    "fn:target",
+                    "fn:callee",
+                    UcmEdgeKind::Calls,
+                    UcmConfidence::Syntactic,
+                ),
+                edge(
+                    "fn:referrer",
+                    "fn:target",
+                    UcmEdgeKind::References,
+                    UcmConfidence::Heuristic,
+                ),
+                edge(
+                    "fn:dependent",
+                    "fn:target",
+                    UcmEdgeKind::Imports,
+                    UcmConfidence::Syntactic,
+                ),
+                edge(
+                    "fn:target",
+                    "module:api",
+                    UcmEdgeKind::Imports,
+                    UcmConfidence::Syntactic,
+                ),
+                edge(
+                    "fn:target",
+                    "class:client",
+                    UcmEdgeKind::References,
+                    UcmConfidence::Syntactic,
+                ),
+            ],
+        };
+
+        let context = symbol_context(&graph, &id("fn:target")).expect("target context");
+        assert_eq!(context.node.id, id("fn:target"));
+        assert_eq!(
+            context
+                .definitions
+                .iter()
+                .map(|node| node.id.0.as_str())
+                .collect::<Vec<_>>(),
+            vec!["fn:other-target", "fn:target"]
+        );
+        assert_eq!(context.definitions[0].confidence, UcmConfidence::Resolved);
+        assert_eq!(related_names(&context.callers), ["caller"]);
+        assert_eq!(related_names(&context.callees), ["callee"]);
+        assert_eq!(related_names(&context.references), ["referrer"]);
+        assert_eq!(related_names(&context.imports), ["./api"]);
+        assert_eq!(related_names(&context.types), ["Client"]);
+        assert_eq!(related_names(&context.dependencies), ["./api"]);
+        assert_eq!(related_names(&context.dependents), ["dependent"]);
+        assert_eq!(names(&context.impact), ["caller", "dependent", "referrer"]);
+        assert!(context.callers.iter().all(|related| related.edge.is_some()));
+        assert!(context.types.iter().all(|related| related.edge.is_some()));
+        assert!(symbol_context(&graph, &id("fn:missing")).is_none());
     }
 }
