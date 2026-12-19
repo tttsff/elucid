@@ -156,8 +156,11 @@ public final class EngineMethodInstrumentation {
             if (className == null || className.startsWith("dev.engine.jvm.")) {
                 continue;
             }
-            String file = CONFIG.sourcePath(className, frame.getFileName());
-            if (file == null) {
+            boolean application = CONFIG.isApplicationFrame(className);
+            String file = application
+                ? CONFIG.sourcePath(className, frame.getFileName())
+                : frame.getFileName();
+            if (file == null || file.isBlank()) {
                 continue;
             }
             frames.add("{"
@@ -165,7 +168,7 @@ public final class EngineMethodInstrumentation {
                 + "\"function\":\"" + json(className + "." + frame.getMethodName()) + "\","
                 + "\"line\":" + Math.max(1, frame.getLineNumber()) + ","
                 + "\"module\":\"" + json(className) + "\","
-                + "\"isApplication\":" + (CONFIG.isApplicationFrame(className) ? "true" : "false")
+                + "\"isApplication\":" + (application ? "true" : "false")
                 + "}");
         }
         if (frames.isEmpty()) {

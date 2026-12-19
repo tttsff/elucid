@@ -15,7 +15,8 @@ use crate::structure::{
     StructureOverview, build_file_outline, build_structure_overview, build_symbol_context,
 };
 use engine_adapter_api::{
-    AdapterRegistry, AgentSummary, CapabilityContext, DetectionContext, RuntimeCapability,
+    AdapterRegistry, AgentSummary, CapabilityContext, DetectionContext, GatewayEndpoints,
+    InstrumentContext, RuntimeCapability,
 };
 use engine_code::{
     CodeError, DEFAULT_MAX_TEXT_BYTES, ProjectFiles, ProjectWatcher, ScanCache, ScanError,
@@ -1028,6 +1029,7 @@ impl Engine {
             resolver,
             assembler,
             Arc::clone(&agents),
+            Arc::clone(&self.inner.adapters),
         ));
 
         let extra_env = BTreeMap::from([
@@ -1048,7 +1050,24 @@ impl Engine {
             ("ENGINE_AGENT_TOKEN".to_owned(), ingest_token.clone()),
         ]);
         let session_extra_env = extra_env.clone();
-        let plan_for_start = plan.clone();
+        let mut runtime_plan = plan.clone();
+        let instrument_report = self.inner.adapters.instrument(
+            &mut runtime_plan,
+            &InstrumentContext {
+                project_root: &project_root,
+                session_id: &session_id,
+                gateway: GatewayEndpoints {
+                    otlp_http_endpoint: format!("{ingest_url}/v1/traces"),
+                    otlp_grpc_endpoint: gateway.otlp_grpc_url.clone(),
+                    ingest_token: ingest_token.clone(),
+                    agent_endpoint: format!("{ingest_url}/v1/agent/hello"),
+                },
+            },
+        );
+        for error in &instrument_report.errors {
+            eprintln!("engine: adapter instrumentation skipped: {error}");
+        }
+        let plan_for_start = runtime_plan;
         let root_for_start = project_root.clone();
         let data_dir = self.inner.data_dir.clone();
         let session_for_start = session_id.clone();

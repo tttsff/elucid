@@ -10,6 +10,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 engine = { path = "../../../crates/engine" }
+engine-adapters = { path = "../../../crates/adapters" }
 engine-domain = { path = "../../../crates/domain" }
 open = "5"
 serde = { version = "1", features = ["derive"] }

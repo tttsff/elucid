@@ -1,4 +1,4 @@
-use engine_adapter_api::AgentSummary;
+use engine_adapter_api::{AdapterRegistry, AgentSummary, MapContext};
 use engine_evidence::{
     ActionAssembler, ProjectFilesHandle, SourceMapResolver, normalize_otlp_trace,
     parse_browser_event, resolve_browser_event,
@@ -13,6 +13,7 @@ pub(crate) async fn run_pipeline(
     resolver: SourceMapResolver,
     assembler: ActionAssembler,
     agents: Arc<StdMutex<Vec<AgentSummary>>>,
+    adapters: Arc<AdapterRegistry>,
 ) {
     while let Some(message) = rx.recv().await {
         match message {
@@ -22,7 +23,16 @@ pub(crate) async fn run_pipeline(
                     continue;
                 };
                 match normalize_otlp_trace(&value, &projects) {
-                    Ok(steps) => {
+                    Ok(mut steps) => {
+                        for step in &mut steps {
+                            adapters.map(
+                                step,
+                                &MapContext {
+                                    root: &projects.root,
+                                    files: &projects,
+                                },
+                            );
+                        }
                         if let Err(error) = assembler.handle_otlp_steps(steps) {
                             eprintln!("engine: could not store OTLP evidence: {error}");
                         }

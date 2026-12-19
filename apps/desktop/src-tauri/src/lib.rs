@@ -1,7 +1,10 @@
 mod commands;
 
-use engine::Engine;
+use engine::{AdapterRegistry, Engine};
+use engine_adapters::{JvmAdapter, JvmAgentPaths};
 use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tauri::{Manager, RunEvent, Window, WindowEvent};
 
 pub fn run() -> tauri::Result<()> {
@@ -69,12 +72,23 @@ fn initialize_engine<R: tauri::Runtime>(app: &tauri::App<R>) -> io::Result<Engin
             "could not resolve the Engine application data directory: {error}"
         ))
     })?;
-    Engine::new(&data_dir).map_err(|error| {
+    let mut adapters = AdapterRegistry::new();
+    let paths = JvmAgentPaths::from_environment(&workspace_root());
+    adapters.register_runtime(Arc::new(JvmAdapter::new(paths)));
+    Engine::new_with_adapters(&data_dir, Arc::new(adapters)).map_err(|error| {
         io::Error::other(format!(
             "could not initialize Engine at {}: {error}",
             data_dir.display()
         ))
     })
+}
+
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(3)
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn handle_window_event<R: tauri::Runtime>(window: &Window<R>, event: &WindowEvent) {

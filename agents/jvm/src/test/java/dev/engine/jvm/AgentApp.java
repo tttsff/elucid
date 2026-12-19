@@ -1,6 +1,7 @@
 package dev.engine.jvm;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -69,7 +70,7 @@ final class AgentApp implements AutoCloseable {
         command.add("-Dengine.jvm.sourceRoot=" + sourceRoot);
         command.addAll(extraJvmOptions);
         command.add("-cp");
-        command.add(System.getProperty("java.class.path"));
+        command.add(childClasspath());
         command.add("dev.engine.fixture.FixtureApp");
 
         ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
@@ -125,6 +126,24 @@ final class AgentApp implements AutoCloseable {
             throw new AssertionError("JVM fixture did not print READY:\n" + captured);
         }
         return new AgentApp(process, Integer.parseInt(ready.get()), output);
+    }
+
+    private static String childClasspath() {
+        List<String> entries = new ArrayList<>();
+        try {
+            entries.add(Path.of(AgentApp.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString());
+        } catch (Exception error) {
+            throw new IllegalStateException("could not locate test classes", error);
+        }
+        for (String entry : System.getProperty("java.class.path", "").split(File.pathSeparator)) {
+            String name = Path.of(entry).getFileName() == null
+                ? ""
+                : Path.of(entry).getFileName().toString();
+            if (name.startsWith("h2-") && name.endsWith(".jar")) {
+                entries.add(entry);
+            }
+        }
+        return String.join(File.pathSeparator, entries);
     }
 
     int get(String path) throws Exception {

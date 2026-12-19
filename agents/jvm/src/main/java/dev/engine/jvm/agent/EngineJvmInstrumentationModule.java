@@ -28,6 +28,15 @@ public final class EngineJvmInstrumentationModule extends InstrumentationModule 
     }
 
     @Override
+    public List<String> getAdditionalHelperClassNames() {
+        return List.of(
+            "dev.engine.jvm.advice.EngineJvmConfig",
+            "dev.engine.jvm.advice.EngineMethodInstrumentation",
+            "dev.engine.jvm.advice.EngineMethodState"
+        );
+    }
+
+    @Override
     public net.bytebuddy.matcher.ElementMatcher.Junction<ClassLoader> classLoaderMatcher() {
         return ElementMatchers.any();
     }
