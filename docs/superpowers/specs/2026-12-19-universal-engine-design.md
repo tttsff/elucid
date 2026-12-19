@@ -1,11 +1,11 @@
-# Engine — universal project runtime with source-linked flow recording
+# Engine — universal code understanding, project runtime and source-linked flow recording
 
 **Design specification** · 2026-12-19  
 **Status:** Draft for review  
 **Working title:** Engine (final product name deferred)  
 **Project folder:** `~/Developer/engine`
 
-> One command starts a project. While you use it, Engine records the causal chain behind every interaction and points each step at the code that ran. It also indexes the whole repository for on-device, natural-language search, and can explain code and flows with a model you choose.
+> One command starts a project. Before you even run it, Engine reads and understands the whole repository through a framework-independent Universal Code Model. While you use the app, it records the causal chain behind every interaction and points each step at the code that ran. The same model powers on-device, natural-language search, and an optional AI layer can explain code and flows with a model you choose.
 
 ## Contents
 
@@ -17,7 +17,7 @@
 6. [Architecture](#6-architecture)
 7. [Runtime and sessions](#7-runtime-and-sessions)
 8. [Evidence and instrumentation](#8-evidence-and-instrumentation)
-9. [Code intelligence and search](#9-code-intelligence-and-search)
+9. [Universal code understanding and search](#9-universal-code-understanding-and-search)
 10. [AI explanation layer](#10-ai-explanation-layer)
 11. [Data, privacy and security](#11-data-privacy-and-security)
 12. [Reliability, performance and testing](#12-reliability-performance-and-testing)
@@ -33,36 +33,37 @@
 
 Engine is a local desktop application for Linux and macOS that opens an arbitrary software repository, starts it, and turns what the user does in the running application into a readable, source-linked account of what happened. It follows a single interaction from the interface through network calls, backend handlers, data access and any instrumented external service, and it lets the user click any step to see the exact code and values behind it. The same application indexes every file in the repository and supports natural-language code search on the machine with EmbeddingGemma 2. An optional AI layer, using either the user's own API key or a local model, explains code and recorded flows.
 
-The product is built around four verbs:
+The product is built around five verbs:
 
+- **Understand** — build a framework-independent model of the repository: files, symbols, references, calls, dependencies and documents. It exists from the moment the project is opened, without running it and without adapters.
 - **Read** — open any folder; account for every file; search and navigate the code.
 - **Run** — start the project with one action; the engine derives a visible run plan, starts dependencies and processes, and opens a preview or terminal.
 - **Trace** — use the app; every meaningful interaction becomes an *Action* with an evidence-based flow, source locations and explicit provenance.
 - **Explain** — optionally ask a configured AI provider to explain a step, an action, a selection or a file, with citations back to code and evidence.
 
-The engine core is written in Rust and lives in the Tauri desktop process. The visible interface is a TypeScript web UI using shadcn/ui, designed keyboard-first. Stack-specific knowledge lives in adapters; the engine core contains no framework logic. Everything is local by default: no accounts, no telemetry, loopback-only agent traffic, and no network egress except the model download and AI calls the user explicitly initiates.
+The engine core is written in Rust and lives in the Tauri desktop process. The visible interface is a TypeScript web UI using shadcn/ui, designed keyboard-first. Code understanding is a core, framework-independent model fed by language providers (bundled grammar/text providers and optional standard language servers). Framework and runtime knowledge lives in optional adapters; the engine core contains no framework logic. Everything is local by default: no accounts, no telemetry, loopback-only agent traffic, and no network egress except the model download and AI calls the user explicitly initiates.
 
-The first release (0.1) delivers the complete vertical path on one deep runtime path — browser instrumentation plus a JVM runtime adapter with Spring Boot mapping — alongside a universal file reader, on-device search, a run/preview system, OTLP ingestion for already-instrumented processes, optional AI explanation, and the three-pane keyboard-first interface. Additional runtime, framework and cloud adapters follow the same contract.
+The first release (0.1) is centered on a universal, framework-independent code-understanding model: it begins building as soon as a repository is opened, from bundled grammar providers and optional standard language servers, and it never depends on running the project, a framework or a runtime adapter. Around it the release provides on-device search, the run/preview system, evidence capture through generic browser instrumentation and OTLP, one deep language-level runtime adapter (JVM; Spring Boot mapping is optional enrichment), optional AI explanation, and the three-pane keyboard-first interface. Additional runtime/framework/cloud adapters and language providers follow their own contracts.
 
 ## 2. Goals, users and non-goals
 
 ### 2.1 Primary scenario
 
-A developer joins a team and receives a repository with no personal history. They want to know how the app works without reading every file first. They open the folder in Engine and press Start. The app opens in the preview pane and the engine starts recording. They click a button. In the Story pane they see the interaction, the request it sent, the handler and service methods it reached, the SQL it ran, the external calls it made and the response that came back, each with a source location and a clear distinction between what was observed and what was inferred. They can search "Var hämtar jag data från kundvagnen och skickar vidare till order-tjänsten?" and get the exact files and functions, offline. If they have connected a model, they can ask it to explain the flow or a selected function; the explanation cites the evidence beside it.
+A developer joins a team and receives a repository with no personal history. They want to know how the app works without reading every file first. They open the folder in Engine. Before they press Start, the repository is already understood: the Structure view and code navigation expose definitions, references, calls and dependencies from the Universal Code Model, built only from the code and local language tooling. Then they press Start. The app opens in the preview pane and the engine starts recording. They click a button. In the Story pane they see the interaction, the request it sent, the handler and service methods it reached, the SQL it ran, the external calls it made and the response that came back, each with a source location and a clear distinction between what was observed and what was inferred. They can search "Var hämtar jag data från kundvagnen och skickar vidare till order-tjänsten?" and get the exact files and functions, offline. If they have connected a model, they can ask it to explain the flow or a selected function; the explanation cites the evidence beside it.
 
 Secondary uses — debugging an unfamiliar path, reviewing an architecture, preparing documentation, finding code — are supported by the same mechanisms but do not drive new scope in 0.1.
 
 ### 2.2 Product goals
 
-- **PG1 — Read everything.** Any opened repository is usable for reading and search without adapters, setup, or a successful run. No file is silently ignored; each file has a visible index state and reason.
+- **PG1 — Read and understand everything.** Any opened repository is usable for reading, navigation and search without adapters, setup, a framework, a language server, or a successful run. A Universal Code Model (UCM) built from data-driven language providers exposes symbols, references, calls and dependencies from the first open; no file is silently ignored and each file has a visible index state and reason.
 - **PG2 — Start it simply.** A project with detectable start commands starts with one action. When detection fails, the user supplies a command and working directory, and Engine remembers it. The plan and the commands it will run are always visible.
 - **PG3 — Show the real flow.** For supported capture paths, an interaction yields a causal flow across process boundaries with the source that ran. Evidence is never replaced by a static guess.
 - **PG4 — Be honest about certainty.** Observed events, source resolution and cross-boundary links carry explicit provenance. The capability readout tells the user what this repository supports.
-- **PG5 — Find code naturally.** A plain-language question in Swedish or English retrieves the relevant code on-device, with exact identifiers working too.
+- **PG5 — Find code naturally.** A plain-language question in Swedish or English retrieves the relevant code on-device through the UCM-enriched hybrid index, with exact identifiers working too.
 - **PG6 — Explain with the user's model.** AI explanation works with a local endpoint or the user's own API key. It is optional, explicit about data leaving the machine, and always subordinate to evidence.
 - **PG7 — Feel professional.** The app is fast, keyboard-first, accessible, visually calm and as polished as the best developer tools. Every state is designed.
 - **PG8 — Stay local and safe.** No telemetry, no accounts, no source-file edits by default, loopback-only agent traffic, user-only data permissions, redacted values by default.
-- **PG9 — Be extensible by design.** New stacks, frameworks and capture methods arrive as adapters using one contract. The core must pass its tests with no adapters installed.
+- **PG9 — Be extensible by design.** New languages arrive as language providers and new stacks, frameworks and capture methods as adapters, each through its own contract. The core must pass its tests with no adapters installed and with no language provider beyond the bundled grammar/text baseline.
 
 ### 2.3 Non-goals for 0.1
 
@@ -71,7 +72,8 @@ Secondary uses — debugging an unfamiliar path, reviewing an architecture, prep
 - Windows, iOS or Android clients. (Tauri supports these; they are outside 0.1.)
 - Source-code editing, code generation or automated refactoring.
 - Time-travel replay, statement-level stepping or a general debugger. These are future features; see DAP note in §8.
-- Automatic installation of language runtimes, Docker or system packages.
+- Automatic installation of language runtimes, Docker or system packages, and automatic download/installation of language servers. LSP servers are optional, user-installed tools; bundled grammar/text providers always provide the baseline.
+- Guaranteeing compiler-grade name/type resolution for every language. That depth depends on an available LSP provider; otherwise the UCM still supplies grammar-derived structure and text search, with the limit shown.
 - Guaranteeing method-level tracing for a stack that has neither an adapter nor OpenTelemetry instrumentation. Baseline observation is defined and reported honestly.
 - Provider-side cloud tracing (X-Ray, Cloud Trace, CloudTrail, etc.) and cloud-resource semantic adapters. 0.1 shows calls your code makes where they are instrumented.
 - Distribution through the Mac App Store, which conflicts with launching arbitrary local projects.
@@ -87,13 +89,14 @@ These guarantees are design constraints and acceptance criteria, not marketing c
 - **GU2 — Observed events are the only flow steps.** A step exists only because a runtime channel reported it. Static analysis can suggest a likely source location for an observed step and can power search, but it never creates a step or is presented as executed code.
 - **GU3 — Provenance is explicit.** Every displayed step carries how its source was determined and, for cross-boundary links, how the link was established. Inferred items are visually distinct and explain why. They are never silently promoted to fact.
 - **GU4 — Capability honesty.** The project header reports the actual capability set for the repository, and each missing capability has a visible reason. Unsupported depth never looks like successful depth.
-- **GU5 — Adapter-blind core.** Core crates do not depend on framework/runtime adapter crates and contain no branches keyed to a framework or runtime name. Stack knowledge lives in adapters, grammar data and declarative recipe packs. A test build with no adapters passes the core integration suite using a manual run command.
+- **GU5 — Adapter-blind core.** Core crates do not depend on framework/runtime adapter crates and contain no branches keyed to a framework or runtime name. Framework/runtime knowledge lives in adapters and declarative recipe packs; language knowledge lives in language providers, grammars and language-server data. A test build with no adapters passes the core integration suite using a manual run command.
 - **GU6 — No source edits by default.** Engine does not write source files. Instrumentation is injected via launch arguments, environment variables, a proxy and injected scripts. Run plans are stored in application data in 0.1. Future adapters that require build-time instrumentation must make that opt-in, show a diff and support undo; none are part of 0.1.
 - **GU7 — Local by construction.** Agent/recorder traffic is accepted only on the loopback gateway with per-launch authentication. No account, no telemetry, no background network requests. Network activity is limited to the model download when the user asks for it, AI calls the user initiates, and update checks if the user enables them.
 - **GU8 — AI never constructs the flow.** AI output is generated text. It cannot create or alter steps, provenance, source locations or capabilities. It is labelled as AI-generated and cites the evidence it was given.
 - **GU9 — Fail open.** A failed/missing recorder, agent, model or AI provider degrades the relevant capability with a clear status; it does not crash the application, block the launch, or corrupt stored data. Runtime agents must not break or meaningfully stall the project they instrument beyond published limits.
 - **GU10 — Derived data is rebuildable.** Indexes, embeddings, assembled stories and statistics can be rebuilt from the repository and stored evidence. Source files remain the source of truth.
 - **GU11 — Repo-safe plans.** Plan detection is advisory evidence shown to the user. A plan is never hidden. Running commands from a repository is an explicit action. First use of a detected plan requires a visible confirmation of the commands; subsequent starts use the saved plan.
+- **GU12 — Universal, adapter-independent code understanding.** Opening a repository builds the Universal Code Model from language providers (bundled grammars/text, optional LSP) without running the project and without any framework or runtime adapter. Every file the reader accounts for is represented in the inventory/UCM; source, documentation and configuration files are queryable for definitions, references, calls, dependencies, documents and navigation from the first open, with grammar/text fallback where no semantic provider applies. Language support is provided by data and providers, never core framework branches. Semantic depth is labeled with provenance/confidence and reported; no language provider or adapter is required for file accounting or text search.
 
 ### 3.2 Vocabulary
 
@@ -103,9 +106,12 @@ These guarantees are design constraints and acceptance criteria, not marketing c
 - **Story** — a deterministic, readable view of an Action's evidence. It is computed from evidence by the story builder (not by AI) and is not itself primary data.
 - **Source reference** — a repository-relative file plus line/column range, optional symbol, resolution method and content hash. An observed Step may have a definition source reference and a call-site frame stack.
 - **Frame** — one call-stack entry (function, file, line, module, whether it is application code).
-- **Adapter** — a module that contributes stack knowledge and/or instrumentation via the adapter contract: detection, run-plan fragments, launch adjustments, mappings, enrichment and capability declarations.
+- **Universal Code Model (UCM)** — the language-neutral static graph of files, modules, symbols, references, calls, dependencies and documents built from language providers; the single model behind navigation, analyses, search context and AI context about code structure.
+- **Language provider** — a read-only supplier of language facts to the UCM: a bundled grammar/text provider or an optional LSP client using locally installed language servers. Providers know languages and file formats, never frameworks or runtime instrumentation.
+- **LSP provider** — the optional language provider that uses the standard Language Server Protocol with user-installed servers to add resolved definitions, references, types and call hierarchy to the UCM.
+- **Adapter** — a module that contributes framework/runtime knowledge and/or runtime instrumentation via the adapter contract: detection, run-plan fragments, launch adjustments, mappings, enrichment and capability declarations. Adapters are optional and never prerequisites for code understanding.
 - **Agent** — code that runs inside/near a project process and reports runtime events. The browser recorder and runtime agents are agents. An agent is not necessarily an adapter (an adapter provides one).
-- **Provider** — an AI service profile (local or remote) used for explanations.
+- **AI provider** — an AI service profile (local or remote) used for explanations. “Provider” is qualified as *language provider* whenever it refers to code facts.
 - **Capability** — a feature the engine can actually perform for this project right now (e.g. browser actions, source-level runtime tracing), with a reason when absent.
 - **Run session** — one engine-managed start of a project with a frozen plan snapshot and its processes. 0.1 supports one active run session at a time.
 - **Evidence provenance axes** — independent properties, defined next.
@@ -120,6 +126,8 @@ These guarantees are design constraints and acceptance criteria, not marketing c
 
 Inferred links and inferred sources are distinguishable in the UI and expose their reason. A Step may be fully observed but have an `unknown` source; the UI must not imply otherwise.
 
+Code-understanding facts have a separate static provenance (provider origin and confidence; §9.1). They are never runtime evidence, and their confidence is shown wherever they are used as navigation or context.
+
 ## 4. The first release (0.1)
 
 ### 4.1 Platforms and form
@@ -130,12 +138,18 @@ Inferred links and inferred sources are distinguishable in the UI and expose the
 
 ### 4.2 Capabilities in 0.1
 
+**Universal code understanding**
+- The Universal Code Model (UCM) starts building as soon as a repository is opened and without running it: definitions, references, calls, dependency graphs, symbols, documentation sections and configuration/infrastructure entities, all in one framework-independent graph.
+- The bundled grammar provider supplies syntax-level structure with no external tools; a text provider keeps unsupported files searchable. An optional LSP provider adds resolved definitions/references/call hierarchy/types from locally installed language servers. Provider status and confidence are visible; no framework or runtime adapter is required. The engine never downloads language servers or auto-runs server binaries supplied by a repository.
+- UCM queries power code navigation (outline, go to definition, find references, callers/callees, dependency/impact views, architecture summaries), search context and AI context. Framework/runtime adapters may add labeled enrichment, but removing them must not reduce baseline understanding.
+- UCM facts are static and clearly distinguished from runtime-evidence Steps; all are updated incrementally as files change.
+
 **Read and search**
 - File discovery and accounting for every file state in GU1; incremental re-indexing; watcher.
-- Grammar registry with a bundled mainstream-language/structure pack; structural symbols and heuristic relationships; docs, config and infrastructure formats as first-class text.
-- Chunked documents enriched with symbol/navigation context; BM25 (SQLite FTS5) plus on-device EmbeddingGemma 2 vectors; hybrid ranking; incremental embedding; rebuildable index.
+- Search documents are built from UCM units with structural context; docs, config and infrastructure formats are first-class.
+- Chunked documents built from the UCM and enriched with structural context; BM25 (SQLite FTS5) plus on-device EmbeddingGemma 2 vectors; hybrid ranking; incremental embedding; rebuildable index.
 - On-device model download with checksum verification and an optional local model path; BM25-only degradation when the model is unavailable.
-- Search overlay from anywhere, including with the project stopped; results grouped by symbol/file; code displayed immediately. Optional AI answer over retrieved code when a provider is configured.
+- Search overlay from anywhere, including with the project stopped; results grouped by symbol/file and enriched by UCM relationships and confidence; code displayed immediately. Optional AI answer over retrieved code when a provider is configured.
 
 **Run and preview**
 - Run-plan detection from adapters and the built-in generic launcher, with evidence; minimal manual command form; plans saved per project in app data.
@@ -152,7 +166,7 @@ Inferred links and inferred sources are distinguishable in the UI and expose the
 - Normalization to the engine's Step model; Action formation; propagated and inferred correlation; raw evidence view.
 - Source resolution: browser stack positions mapped through source maps (mapped), JVM line tables and stack frames (direct), OTLP-provided code attributes (direct), static route mapping (inferred).
 - Evidence values off by default; per-session value capture with redaction, truncation and local-only storage.
-- First deep runtime adapter: JVM agent with user-code method spans, line mapping, error capture, call-site frames, and OpenTelemetry-based HTTP/SQL/queue/external instrumentation. First framework mapping: Spring Boot route/controller/data-access semantics.
+- First runtime adapter: JVM agent (language-level, works on any JVM project) with user-code method spans, line mapping, error capture, call-site frames, and OpenTelemetry-based HTTP/SQL/queue/external instrumentation. Spring Boot route/controller/data-access mapping is included as optional framework enrichment, not a requirement for the adapter or for code understanding.
 - Browser recorder and OTLP ingestion are universal channels and are present regardless of runtime adapters.
 - Provenance badges, story builder, nested steps, library collapse, raw evidence, action history.
 - Outbound cloud/external calls are shown where the runtime instrumentation reports them. Cloud-resource semantic adapters and provider-side traces are not in 0.1.
@@ -161,12 +175,12 @@ Inferred links and inferred sources are distinguishable in the UI and expose the
 - Optional AI provider configuration: local endpoints (via OpenAI-compatible API) with no key, or cloud providers using the user's API key; native Anthropic and Google Gemini profiles; OpenAI-compatible profile for the wider ecosystem.
 - OS-keychain storage for keys; test connection; model selection.
 - Explanations of an action, a step, a code selection, a file/function, and optional answers from search results.
-- Context builder from evidence + code + configured redaction; remote-send consent and context preview; local endpoints marked local; streaming answers with citations; AI-generated label; local conversation history; retry/cancel.
+- Context builder from evidence + code + UCM relationships + configured redaction; remote-send consent and context preview; local endpoints marked local; streaming answers with citations; AI-generated label; local conversation history; retry/cancel.
 - No automatic or background AI requests; no tools/actions by the model.
 
 **Interface**
 - TypeScript/React UI with shadcn/ui on Radix, Tailwind CSS, local fonts, Shiki code highlighting, accessible primitives and custom design tokens.
-- Three-pane workspace — App preview, Story, Code — resizable and collapsible, with action history, stage rail, provenance, step details, search overlay, AI sheet, settings sheet, plan screen, help/keymap overlay, welcome screen.
+- Three-pane workspace — App preview, Story, Code — resizable and collapsible, with action history, stage rail, provenance, step details, a Code/Structure view for UCM navigation, search overlay, AI sheet, settings/providers sheet, plan screen, help/keymap overlay, welcome screen.
 - Keyboard-first keymap: Navigate/Insert model, leader key, pane navigation, command registry/palette, remapping with conflict checks, Standard preset. No Super-key usage. `?` help overlay.
 - Dark and light themes designed; default follows OS. Optional compact window chrome; tiling-WM-friendly behavior; tested under Wayland/Hyprland.
 
@@ -182,21 +196,23 @@ Inferred links and inferred sources are distinguishable in the UI and expose the
 4. **Capability honesty acceptance.** For a repository with no runtime adapter and no OpenTelemetry instrumentation, the app still reads, searches and (when a command is known) launches; the UI states that backend step tracing is unavailable and why. For a stack with a runtime adapter, the depth it provides is reported.
 5. **Keyboard/accessibility acceptance.** Every action possible with a mouse is reachable from the keyboard via the command registry (palette or a listed shortcut). The keymap is remappable and conflicts are reported. The keyboard-only audit passes on the core flows; focus is visible and returns correctly; reduced motion and both themes are handled.
 6. **Privacy acceptance.** The gateway accepts only authenticated loopback traffic; no telemetry leaves the machine; no AI request is sent without an explicit user action and, for remote providers, a displayed context preview/consent; values are off by default; keys are not present in logs or databases.
-7. **Core independence acceptance.** A build/test configuration with no runtime/framework adapters passes the core's read/run/manual/ingest tests and contains no stack-specific branches. The first runtime adapter can be removed without changing core logic.
-8. **Quality gates.** The test matrix in §12 passes, the packaging targets in §13 build, and documentation covers installation, known limitations, privacy and the adapter contract.
+7. **Core independence acceptance.** A build/test configuration with no runtime/framework adapters passes the core's understanding/read/run-manual/ingest tests and contains no stack-specific branches. The first runtime adapter can be removed without changing core logic; grammar/text/LSP language providers are not adapters and continue to work.
+8. **Universal understanding acceptance.** With the project stopped and no runtime/framework adapters present, a polyglot fixture (for example TypeScript, Java, Python and a YAML/Terraform file) produces a UCM from bundled grammar/text providers: symbol outlines, definitions/references (syntactic where applicable), import/dependency graphs and call candidates are available. When a language server is available (or a controlled test server in CI), resolved definitions/references/call hierarchy appear with LSP provenance and disappear cleanly when the server is removed; files with no grammar remain searchable as text. Search and AI context use the UCM; no framework is required.
+9. **Quality gates.** The test matrix in §12 passes, the packaging targets in §13 build, and documentation covers installation, known limitations, privacy and the adapter contract.
 
-### 4.4 First deep adapter and sequencing
+### 4.4 First runtime adapter and sequencing
 
-The first deep runtime adapter is the **JVM** adapter (method-level user-code spans, source mapping, errors) with a **Spring Boot** framework mapping, because it proves the hardest claim (automatic, source-accurate backend flow with no source edits) and has the most mature instrumentation surface. The browser recorder and generic OTLP ingestion are stack-agnostic and ship alongside. **Python** is the next runtime adapter; Node/TypeScript and .NET follow, then Go/Ruby/PHP/Rust/C/C++ and cloud adapters. This order is implementation sequencing, not a core assumption: the core must pass with any adapter removed, and the contract is fixed before the JVM adapter is built.
+Universal code understanding is the foundation and never depends on the items in this section. The first runtime adapter is the **JVM language adapter** (method-level user-code spans, source mapping, errors). It works on any JVM project; **Spring Boot mapping** ships alongside as optional framework enrichment for the reference fixture, not as a requirement for the adapter or for code understanding. The browser recorder and generic OTLP ingestion are stack-agnostic and ship alongside. **Python** is the next runtime adapter; Node/TypeScript and .NET follow, then Go/Ruby/PHP/Rust/C/C++ and cloud adapters. This order is implementation sequencing, not a core assumption: the core must pass with any adapter removed, and the contract is fixed before the JVM adapter is built.
 
 ## 5. Experience and interface
 
 ### 5.1 Primary journeys
 
 1. **Onboard.** Welcome → Open project → indexing begins in the background → Start (plan review if first run) → preview opens → the user interacts → the Story fills in → click a step → code opens → optionally explain.
-2. **Find code.** Any time: `/` or `Ctrl/Cmd+K` → type a question or identifier → results → Enter opens the code (no project running required). If a provider is configured, an optional AI answer appears above retrieved code with citations.
-3. **Explain.** Select a step/action/selection → "Explain" → context preview (remote) → streaming explanation with citations → follow-up. The evidence remains visible.
-4. **Run a non-web project.** Open → Start → terminal/process pane; an inbound request or an engine-terminal command becomes an Action; backend steps appear if an adapter or OTLP supplies them; otherwise baseline evidence and capability status are shown.
+2. **Understand.** Open a project without running it: the Structure view and code navigation show the UCM's definitions, references, callers/callees, dependencies and architecture summary, each with provider/confidence labels. It works with no language server and no runtime adapter, and gets deeper when they are available.
+3. **Find code.** Any time: `/` or `Ctrl/Cmd+K` → type a question or identifier → results (grouped by symbol/file, with UCM context) → Enter opens the code (no project running required). If a provider is configured, an optional AI answer appears above retrieved code with citations.
+4. **Explain.** Select a step/action/selection → "Explain" → context preview (remote) → streaming explanation with citations → follow-up. The evidence remains visible.
+5. **Run a non-web project.** Open → Start → terminal/process pane; an inbound request or an engine-terminal command becomes an Action; backend steps appear if an adapter or OTLP supplies them; otherwise baseline evidence and capability status are shown.
 
 ### 5.2 Shell and layout
 
@@ -217,7 +233,8 @@ Default workspace (width permitting) is three resizable panes plus a top bar and
 - **Top bar:** project switcher/open, git branch and dirty marker when available, capability chip, session state and Start/Stop, search trigger, settings.
 - **App pane:** embedded preview through the preview proxy, or terminal/process pane for non-web projects. Toolbar: reload, open externally, preview status/recorder status. If embedding fails, a clear explanation and an external-browser action; backend evidence still works.
 - **Story pane:** recent Actions strip; selected Action header (label, timing, status); compact stage rail (UI → Network → Backend → Data → Cloud → External); nested step cards; collapsed library groups; provenance badges; expandable details (frames, attributes, SQL, values, links and reasons); "Explain this flow"; "Raw evidence" toggle. Steps update live; the raw evidence always exists.
-- **Code pane:** tabs, breadcrumbs, syntax-highlighted read-only code, highlighted target lines, definition and call-site markers, source-resolution and drift notices, copy path, open in external editor, explain selection, and links to Actions that ran this source.
+- **Code pane:** Code and Structure tabs; breadcrumbs; syntax-highlighted read-only code; highlighted target lines; definition and call-site markers; source-resolution and drift notices; UCM navigation (go to definition, find references, callers/callees, dependency/impact lists with provider/confidence labels); copy path; open in external editor; explain selection; and links to Actions that ran this source. Structure shows file/project outlines and relationships before the project is run and without adapters.
+- **Language providers (Settings):** lists bundled grammar/text providers and locally detected/configured language servers, with enable/disable and status; LSP servers are never downloaded or supplied by the repository. This is code understanding, separate from runtime/framework adapters.
 - **Status bar:** input mode (Navigate/Insert), project/session state, indexing/model progress, contextual key hints. It is information-dense but visually quiet.
 - Narrow windows: App/Story/Code collapse into panes/tabs while keeping keyboard focus behavior; the above layout is the default at normal desktop widths.
 
@@ -242,7 +259,7 @@ Keyboard-first does not mean keyboard-only: every command has a mouse/visible eq
 | `Space v` | Toggle value capture for this session |
 | `Space ?` | Shortcut help |
 
-**Direct keys (Navigate):** `/` find, `:` command palette, `Ctrl/Cmd+K` find, `Ctrl/Cmd+Shift+P` command palette, `Ctrl/Cmd+P` quick-open file, `?` help, `j/k` move in lists/steps, `Enter` activate/open, `[`/`]` previous/next Action, `gg`/`G` first/last, `x` explain, `y` copy `path:line`, `o` open in external editor, `a` raw evidence, `Esc` close/return. Within text inputs and overlays, standard text-editing keys always apply.
+**Direct keys (Navigate):** `/` find, `:` command palette, `Ctrl/Cmd+K` find, `Ctrl/Cmd+Shift+P` command palette, `Ctrl/Cmd+P` quick-open file, `?` help, `j/k` move in lists/steps, `Enter` activate/open, `[`/`]` previous/next Action, `gg`/`G` first/last, `gd`/`gr` go to definition/find references in Code/Structure, `x` explain, `y` copy `path:line`, `o` open in external editor, `a` raw evidence, `Esc` close/return. Within text inputs and overlays, standard text-editing keys always apply.
 
 **Activation rule.** In Navigate, Enter activates a focused control; Space is the leader. The status bar and help make this explicit. A **Standard** preset disables the modal layer and leader so Space/Enter behave as native control activation; all commands remain available through the command palette and Ctrl/Cmd shortcuts. The first-run hints mention `?` and how to switch presets.
 
@@ -270,7 +287,7 @@ Explanation entry points: Action header ("Explain this flow"), selected step ("E
 
 ### 5.6 States
 
-Every state has a designed appearance and a next action: first run/no project; indexing; model downloading/unavailable; searching/no results; no run plan; plan confirmation; preparing; starting; running; project crashed; agent missing/failed; preview blocked; no Actions yet; partial capability; AI not configured; AI request error; empty code selection; code drifted since recording; database/recovery error. Errors show the cause in plain language, a next action, and expandable technical details/log copy; there are no dead ends.
+Every state has a designed appearance and a next action: first run/no project; indexing; model downloading/unavailable; searching/no results; no run plan; plan confirmation; preparing; starting; running; project crashed; agent missing/failed; preview blocked; no Actions yet; language server unavailable (syntax-only understanding); partial capability; AI not configured; AI request error; empty code selection; code drifted since recording; database/recovery error. Errors show the cause in plain language, a next action, and expandable technical details/log copy; there are no dead ends.
 
 ### 5.7 Accessibility
 
@@ -298,14 +315,16 @@ Proposed Cargo workspace and packages (names may be refined during implementatio
 |---|---|
 | `crates/domain` | Plain data types and rules: ids, Actions, Steps, SourceRefs, provenance enums, capability descriptors, settings value types. No I/O, no adapter knowledge. |
 | `crates/store` | SQLite schema/migrations (WAL), blob store, retention, queries for evidence, index metadata, settings storage (secrets excluded). |
-| `crates/code` | File discovery/classification, ignore policy, encoding detection, watcher, grammar registry, structural parsing/symbol extraction, chunk document construction. |
-| `crates/search` | BM25 (FTS5), vector index, embedding model management/runtime, hybrid fusion and ranking, indexing jobs. |
+| `crates/ucm` | Universal Code Model: language-neutral graph, merge/provenance/confidence rules, queries and analyses (definitions, references, calls, dependencies, impact, architecture). No language/framework branches. |
+| `crates/languages` | Language-provider contract and providers: bundled tree-sitter grammar registry/extraction, text provider, optional LSP client/provider, provider lifecycle/status. No framework or runtime instrumentation. |
+| `crates/code` | File discovery/classification, ignore/encoding, watcher, orchestration of language providers into the UCM, search-document construction. |
+| `crates/search` | BM25 (FTS5) using UCM context, vector index, embedding model management/runtime, hybrid fusion and ranking, indexing jobs. |
 | `crates/launch` | Project scan, plan model, detection orchestration, process supervisor, ports, health, logs, Compose ownership, cleanup. |
 | `crates/gateway` | Loopback HTTP/WebSocket/gRPC server: authenticated ingestion, OTLP endpoints, preview proxy/injection, session tokens. |
 | `crates/evidence` | Normalization, correlation, Action building, story builder, source resolution, redaction, value capture, provenance. |
 | `crates/adapter-api` | Adapter contract/traits and capabilities; no concrete stack. |
-| `crates/adapters/*` | Built-in adapters (JVM + Spring mapping, React mapping, future Python/Node, cloud). |
-| `crates/ai` | Provider profiles, keychain access (via platform layer), context/brief builder, streaming clients, answer storage. |
+| `crates/adapters/*` | Built-in framework/runtime adapters (JVM language adapter + optional Spring mapping, React mapping, future Python/Node, cloud). Optional enrichment/evidence; never prerequisites for the UCM or search. |
+| `crates/ai` | Provider profiles, keychain access (via platform layer), context/brief builder (evidence + code + UCM context), streaming clients, answer storage. |
 | `crates/core` | Engine facade over domain/store/code/search/launch/gateway/evidence/ai; accepts a registry of adapters. Contains no adapter imports. |
 | `crates/app` | Composition root: registers built-in adapters and providers; used by desktop and CLI. |
 | `apps/desktop/src-tauri` | Tauri shell, IPC commands/events, window/menu/tray/keychain/native integration, packaging resources. |
@@ -317,18 +336,18 @@ Proposed Cargo workspace and packages (names may be refined during implementatio
 | `fixtures` | Owned test projects (web, service, CLI) used by CI; not product adapters. |
 | `docs` | This specification, run guides, adapter contract notes. |
 
-Dependency rule: `adapter-api` types only in core; concrete adapters depend on `adapter-api`; `core` accepts registered adapters without importing them; `app` is the only place that names built-ins. The frontend talks to the app only via IPC; no direct access to agent ports or the store.
+Dependency rule: `ucm` depends only on core domain types; `languages` depends on UCM/domain types and knows no frameworks or runtime instrumentation; concrete adapters depend on `adapter-api` and may consume UCM APIs for labeled enrichment; `core` accepts registered adapters and language providers without importing them; `app` is the only place that names built-ins. The frontend talks to the app only via IPC; no direct access to agent ports or the store.
 
 ### 6.3 Technology baseline
 
 - Rust 2024 edition, pinned current stable toolchain; workspace with strict lints; `unsafe` denied outside small FFI crates; locked dependencies; `cargo-deny`; SBOM.
 - Tauri 2 with bundled web assets; platform keychain and native dialog integration through the shell.
 - TypeScript with current stable React/Vite/Tailwind and shadcn/ui (Radix); current stable bundler; bundled local fonts/icons; Shiki for code highlighting.
-- Standards: W3C Trace Context; OpenTelemetry OTLP (HTTP/protobuf + HTTP/JSON + gRPC) and semantic conventions; Source Map v3; tree-sitter grammars; SQLite WAL + FTS5; TLS 1.3/rustls where TLS is used; HTTP/2 for local services that require it. DAP is the intended standard for future deep inspection, not 0.1.
+- Standards: W3C Trace Context; OpenTelemetry OTLP (HTTP/protobuf + HTTP/JSON + gRPC) and semantic conventions; Source Map v3; tree-sitter grammars; Language Server Protocol 3.17+ for optional semantic code providers; SQLite WAL + FTS5; TLS 1.3/rustls where TLS is used; HTTP/2 for local services that require it. DAP is the intended standard for future deep inspection, not 0.1.
 - On-device model: EmbeddingGemma 2 text-only through ONNX Runtime used from Rust; no GPU requirement.
 - AI providers: OpenAI-compatible Chat Completions, Anthropic Messages, Google Gemini; local endpoints via OpenAI-compatible servers (e.g. Ollama, LM Studio, llama.cpp server, vLLM, Strata).
 
-**Rust boundary.** The engine core, Tauri shell and native glue, gateway, reader/indexer, search runtime, launch/supervision, evidence pipeline, AI client, store, CLI and test harness are Rust. Code that must run inside another ecosystem is confined to isolated artifacts loaded by the engine: the browser recorder (JavaScript executing in the page), runtime agents (such as the JVM agent), the TypeScript UI inside Tauri's webview, and external dependencies called through FFI (ONNX Runtime, tree-sitter grammars, system webviews). The engine requires no Node or Python runtime. Native Rust implementations of runtime agents (e.g. JVMTI, N-API or CPython extensions) remain possible later but are not the baseline.
+**Rust boundary.** The engine core, Tauri shell and native glue, gateway, UCM, language-provider host/LSP client, reader/indexer, search runtime, launch/supervision, evidence pipeline, AI client, store, CLI and test harness are Rust. Code that must run inside another ecosystem is confined to isolated artifacts loaded by the engine: the browser recorder (JavaScript executing in the page), runtime agents (such as the JVM agent), the TypeScript UI inside Tauri's webview, and external dependencies called through FFI (ONNX Runtime, tree-sitter grammars, system webviews). Optional language-server executables are external, user-installed tools. The engine requires no Node or Python runtime. Native Rust implementations of runtime agents (e.g. JVMTI, N-API or CPython extensions) remain possible later but are not the baseline.
 
 “Latest standards” means the current stable specification and supported release, not pre-release protocols; experimental options are opt-in and never required for the default path.
 
@@ -339,10 +358,12 @@ An adapter is a module (in 0.1, a built-in Rust crate) implementing the `adapter
 - **Detect:** given repository structure/files, return detections (stack/runtime/framework, confidence, evidence) and optional static enrichments (routes, components, config). No global side effects.
 - **Plan:** contribute run-plan nodes or fragments (command, cwd, env, ports, health, dependencies, prep steps) for a detection, with the evidence that justified each field.
 - **Instrument:** given a plan node and session context, return launch adjustments (additional args/env, agent artifacts, proxy/allowlist settings) and required capabilities. Must not edit source files (0.1).
-- **Map:** translate raw events/attributes/static data into engine semantics (stage, labels, source references, link hints, framework context) and enrich search/index metadata. Mapping must be deterministic and versioned.
+- **Map:** translate raw events/attributes/static data into engine semantics (stage, labels, source references, link hints, framework context) and optionally propose labeled static enrichment for the UCM/search. Mapping must be deterministic and versioned.
 - **Capabilities:** declare what the adapter enables for this repo and what it cannot do, with reasons; must resolve to truthful capability readout.
 
 Contract requirements: an adapter failure is reported and isolated; detection never blocks reading; instrumentation must fail open; adapters provide a version and compatibility range for agents and protocols; the core does not know adapter names. Built-in adapters are registered by `app`. External adapter packages are reserved for the future (distribution/permissions not part of 0.1); the contract and versioning must not preclude them.
+
+A **language provider** is a separate contract (§9.2). Providers contribute language facts to the UCM; adapters contribute framework/runtime knowledge and instrumentation. Everything in this section is optional for code understanding: removing every adapter must leave reading, UCM navigation, dependency analysis, search and AI context fully functional. Adapters may add enrichment to the UCM but cannot be required by queries or search.
 
 Universal channels (preview proxy/browser recorder and OTLP ingestion) are built into the core. Framework-specific browser mapping (e.g. React) is an adapter layered on the generic recorder. Generic launch heuristics are a built-in “generic launcher” adapter/data pack; the core only needs the manual command path.
 
@@ -352,7 +373,7 @@ The AI provider interface is separate from adapters: list/test models, stream a 
 
 ### 6.6 Data flows
 
-1. **Open:** scan/classify files → parse/chunk → enqueue embedding → BM25 available immediately → semantic results as vectors complete.
+1. **Open:** scan/classify files → language providers populate the UCM (grammar/text; optional LSP where installed) → chunk using UCM units → enqueue embedding → BM25 available immediately → semantic results as vectors complete. The UCM/navigation is usable before Start and without adapters.
 2. **Start:** detection + saved plan → review/confirm → supervisor starts services/apps with session env and adapter injections → processes register through the gateway → session becomes active.
 3. **Interact:** browser recorder starts an Action and span → trace context reaches backend via safe injection → runtime agents/OTLP continue the trace → gateway normalizes → evidence correlates → Action/story updates stream to the UI → stored.
 4. **Search:** query tokens + query embedding → BM25 and vector candidates → hybrid ranking → grouped results → UI opens code; optional AI answer uses retrieved context.
@@ -361,7 +382,7 @@ The AI provider interface is separate from adapters: list/test models, stream a 
 
 ### 6.7 Concurrency and jobs
 
-Tokio-based async core; CPU-heavy parsing and embedding run on bounded worker pools; SQLite writes are serialized through a store writer while reads serve the UI; large event streams are batched/coalesced; UI updates are throttled. Every background job is cancellable and reports progress through a job registry. Gateway/adapter/ingest queues are bounded (see §12). The UI never blocks on indexing, model load, process startup or AI requests.
+Tokio-based async core; CPU-heavy parsing and embedding run on bounded worker pools; language-provider jobs (including optional LSP child processes with timeouts/resource limits) update the UCM before dependent search/index jobs; SQLite writes are serialized through a store writer while reads serve the UI; large event streams are batched/coalesced; UI updates are throttled. Every background job is cancellable and reports progress through a job registry. Gateway/adapter/ingest queues are bounded (see §12). The UI never blocks on indexing, model load, process startup or AI requests.
 
 ## 7. Runtime and sessions
 
@@ -396,7 +417,7 @@ A RunPlan is a DAG of nodes. Node fields: id, label, kind (app/service/database/
 ### 7.4 Capability readout
 
 Capabilities are computed per project and session from detected plan, available agents, and successful channel setup, and are displayed in the header/popover with reasons:
-- Reading/index/search state;
+- Reading/understanding/search state: grammar/text baseline, optional LSP servers and their semantic depth, UCM/index coverage;
 - launch support (detected plan / manual);
 - browser instrumentation (preview + recorder status);
 - OTLP ingestion available;
@@ -406,6 +427,8 @@ Capabilities are computed per project and session from detected plan, available 
 The readout updates when things fail (e.g., recorder injection blocked, agent not attached, model unavailable). UI never presents a capability that is not actually functioning.
 
 ## 8. Evidence and instrumentation
+
+Runtime evidence is an additive layer on top of universal code understanding. The UCM, navigation and search (§9) work with nothing in this section present; a capture source adds observed Steps and may link them to UCM nodes. The browser recorder and OTLP are generic standards-based channels; runtime/framework adapters are optional depth.
 
 ### 8.1 Model
 
@@ -435,6 +458,7 @@ The story is derived from this model by a deterministic story builder (grouping 
 - **OTLP/universal:** if spans carry OTel code attributes (`code.*`) or engine extension frames, use them (`direct`); otherwise `unknown`. Static route mapping from an adapter may supply an `inferred` source.
 - **Framework/static mapping:** route tables, component trees and manifest/config semantics can map an observed network request or event to source locations as `inferred`, clearly marked. Static context never becomes a Step.
 - **Caller:** a Step's frames and optional call-site source let the UI show *“called from”* in addition to the definition. Library frames are collapsed by default.
+- **UCM links:** a resolved source location is linked to UCM nodes/edges so the Story can offer go-to-definition, callers/callees and dependencies for observed code. This is navigation help; UCM facts never become Steps.
 - **Library/app boundary:** adapters and plan roots declare application roots; the reader knows dependencies/vendor directories. Library steps remain in raw evidence and can be expanded.
 - **Drift:** each SourceRef records the file content hash at capture. If the file has changed, old history shows a drift warning and does not highlight a wrong line silently; the recorded snippet/evidence remains viewable.
 - **Line/column conventions:** 1-based display lines; columns normalized by the engine; UI displays repository-relative paths unless opening the file.
@@ -476,69 +500,100 @@ Limits in 0.1: only inside the preview pane (external browser capture is future)
 
 ### 8.6 First adapters and extension path
 
-0.1: generic browser recorder, OTLP ingestion, JVM runtime adapter (method-level user code, line tables, errors, call sites) and Spring Boot framework mapping. The JVM adapter is the reference implementation for the contract and its test fixture. Next wave: Python runtime adapter (also the first non-web/CLI deep proof), Node/TypeScript, .NET, then Go, Ruby, PHP, Rust, C/C++; more framework mappings; cloud adapters and provider-side traces. New runtime adapters must not require core changes and must pass the adapter contract suite. Adapter distribution beyond built-ins is deferred, but the contract is designed to allow it.
+0.1: generic browser recorder, OTLP ingestion, the JVM runtime adapter (method-level user code, line tables, errors, call sites) and an optional Spring Boot framework enrichment used for the reference fixture. The JVM adapter is framework-agnostic and must pass its tests on a plain JVM fixture; removing the Spring enrichment must not affect reading, the UCM or search. The JVM adapter is the reference implementation for the contract and its test fixture. Next wave: Python runtime adapter (also the first non-web/CLI deep proof), Node/TypeScript, .NET, then Go, Ruby, PHP, Rust, C/C++; more framework mappings; cloud adapters and provider-side traces. New runtime adapters must not require core changes and must pass the adapter contract suite. Adapter distribution beyond built-ins is deferred, but the contract is designed to allow it.
 
-## 9. Code intelligence and search
+## 9. Universal code understanding and search
 
-### 9.1 File accounting and indexing pipeline
+Universal code understanding is a core, framework-independent subsystem. It starts building as soon as a repository is opened — before the project is run and before any runtime or framework adapter is involved — and covers every file the reader accounts for. Language-specific facts are supplied by **language providers** and lowered into one neutral graph, the **Universal Code Model (UCM)**. Navigation, analyses, search, AI context and the UI query the UCM; none of them contains a framework branch.
 
-Opening a project creates/updates a project record and starts a scanner. The scanner walks the canonical project root, classifies every regular file, and records its state. The user can see the whole accounting in an Index report (counts by state, reasons, per-file details) and include/exclude ignored trees.
+### 9.1 The Universal Code Model (UCM)
+
+- **Shape.** A language-neutral graph:
+  - **Nodes:** files, modules/packages/namespaces as providers expose them, types (classes/interfaces/enums/structs/traits normalized to one kind plus attributes), functions/methods, fields/variables when reliably extractable, documentation sections, and structured configuration/infrastructure entities.
+  - **Edges:** contains/member, imports/depends-on, defines, references, calls, extends/implements, documents, and configuration references. Edges may be resolved or unresolved/candidate.
+  - **Attributes:** namespaced, provider-specific properties (language, the language's own kind label, modifiers, signature text, module path). The core schema does not gain language-specific columns.
+- **Fact provenance and confidence.** Every node and edge records its provider origin (`grammar`, `lsp`, `text`, optional adapter `enrichment`, future index providers) and a confidence:
+  - `resolved` — language-server/compiler-quality name resolution;
+  - `syntactic` — structurally exact from a grammar, with name resolution not established;
+  - `heuristic` — inferred by pattern/name or supplied as adapter enrichment.
+  UCM facts are static. They never carry runtime-evidence meaning or claim that something executed.
+- **Queries and analyses (language-agnostic, deterministic):** symbol outline for a file or project; definition lookup; find references; callers/callees and call hierarchy where a provider supplies them; import/module/package dependency graph and reverse dependencies; impact set for a symbol, file or module; architecture summary by module/package/language; symbol-name search; and the deterministic neighborhood used by search/AI context (callers, callees, imports, referenced types, related documents).
+- **Independence.** The UCM crates depend only on core domain types — not on adapters, runtime evidence or AI. Adapters may add labeled enrichment (for example an HTTP route → handler relationship, a UI component membership, or a table reference), but the UCM and every query above must work with adapters removed. Grammar, text and LSP providers are language providers, not framework/runtime adapters. The universal guarantee is about this mechanism: every file is inventoried, every language with a provider gets structural facts, and every other file remains text-searchable. Semantic depth varies with available providers and is reported, never faked.
+- **Identity, updates and storage.** Node/edge identities are anchored to project-relative paths, source ranges and symbol/provider keys; facts record the file content hash and provider/version. Watcher events rebuild the impacted facts incrementally, and UCM updates land before dependent views/search jobs run. The graph and provider metadata are stored locally as derived, rebuildable data. Source files are never modified. When a provider cannot resolve something, the unresolved fact is kept with lower confidence instead of being silently promoted.
+- **Linking to evidence.** Runtime Steps reference source locations. Where possible the engine resolves those locations to UCM nodes, so the UI can offer definitions, callers/callees and related code for an observed step. This linking is additive: it does not turn UCM facts into runtime evidence, and the UCM does not need evidence to exist.
+
+### 9.2 Language providers
+
+A **language provider** contributes language facts to the UCM. Its contract is separate from the runtime/framework adapter contract: a provider knows languages and file formats, never frameworks or runtime instrumentation. Providers declare supported languages/file kinds and capabilities (syntax/structure, symbols, references, calls, types, docs). They run during repository understanding, are read-only, and failures are isolated and reported per provider/language. Provider output is merged into the UCM with provenance and confidence; a provider never overwrites higher-confidence facts without retaining the disagreement.
+
+- **Bundled grammar provider (self-contained).** A grammar registry of bundled tree-sitter grammars plus query packs supplies syntax-level facts: definitions/scopes, classes and other type structures, imports/includes, doc comments and signatures, lexical references/call candidates, module boundaries, Markdown sections and structured config/IaC entities. Language detection uses extension, filename, shebang and content hints. Grammars are data: adding a language/updating a grammar is packaging, not core code. A broad 0.1 pack targets mainstream programming languages, shells, SQL, markup/styles, data formats and infrastructure/config formats (the exact packaged list is validated in M1; any file without a grammar remains text-indexed).
+- **Optional LSP provider (standard semantic enrichment).** A Rust LSP client implementing the Language Server Protocol (3.17+) can use language servers already installed on the user's machine to add resolved facts: definitions, references, call hierarchy, document/workspace symbols, type definitions/information and hover documentation. Results merge into the UCM with origin `lsp` and confidence `resolved`. The engine detects and offers known server commands and lets the user configure/enable a server per language; only user-enabled or user-configured commands are started, it never downloads servers automatically, never auto-runs a server binary supplied by the repository, and treats servers as user-installed developer tools. It issues only read-only requests (no edits, rename, formatting or arbitrary workspace commands), starts servers lazily for the project, applies timeouts/resource limits, keeps them scoped to the workspace, stops them with the project, and degrades to grammar/text facts with a visible reason if a server is missing, crashes or times out. LSP is optional; the engine and UCM must work without it.
+- **Text provider.** Unknown/unsupported languages and partially indexed files still receive path/line/token facts and full-text indexing. No semantic claims are made for them.
+- **Adapter enrichment (optional).** Framework/technology adapters may add static, labeled enrichment to the UCM after it exists (e.g. route → handler, UI component membership, table usage). Such edges are marked as enrichment/heuristic, isolated, and removable. They are never a prerequisite for reading, navigation, dependency queries, search or AI context; the UCM and language-provider registry do not import adapter crates.
+- **Future providers.** Standard index formats such as SCIP/LSIF, additional grammars, self-contained semantic resolvers (for example stack-graph-style name resolution), and other read-only language providers can plug in through the same contract while preserving provenance/confidence and the adapter-free guarantees.
+- **Visibility.** The UI and capability readout list which language providers are active, which grammar languages are available, which LSP servers were detected/configured, and the reason when semantic depth is unavailable. No hidden provider installation or network fetch occurs.
+
+### 9.3 File accounting and indexing pipeline
+
+Opening a project creates/updates a project record and starts a scanner. The scanner walks the canonical project root, classifies every regular file, records its state and feeds language providers. The user can see the whole accounting in an Index report (counts by state, reasons, per-file details, provider coverage) and include/exclude ignored trees.
 
 | State | Meaning |
 |---|---|
-| `parsed` | A grammar parsed it; structure/symbols were extracted; text is indexed. |
-| `indexed-text` | No applicable grammar (or parse-free format); content is indexed for BM25 and embeddings. |
+| `parsed` | A grammar parsed it; structure/symbol facts were extracted; text is indexed. |
+| `indexed-text` | No applicable grammar (or a parse-free format); content is indexed for BM25 and embeddings. |
 | `catalogued` | Metadata only, with a reason: binary, media, archive, oversized, unsupported. |
 | `excluded` | Omitted from content indexing by policy (VCS ignore, vendor/dependency defaults, user exclusion); still listed with the reason and can be included by toggle. |
 | `error` | Read/decode/parse failure; still listed; error reported per file. |
 
 - VCS-internal metadata (`.git`) and Engine's own data are not source and are not treated as files to index.
 - Ignore policy defaults to the repository's VCS ignore rules plus generated/dependency directories; this is visible and toggleable. Files from ignored trees are still catalogued so nothing is invisible; including them removes the exclusion for content indexing.
-- Text detection uses content sniffing plus extension. Decoding handles UTF-8, BOM-marked UTF-16, and detected legacy encodings with replacement for invalid bytes; the original bytes are never modified. Binary detection and size limits are explicit and reported.
+- Text detection uses content sniffing plus extension. Decoding handles UTF-8, BOM-marked UTF-16 and detected legacy encodings with replacement for invalid bytes; the original bytes are never modified. Binary detection and size limits are explicit and reported.
 - The watcher (`notify`-based, debounced) updates changed files incrementally. Content hashes make updates idempotent and let the index survive restarts. Symlinks are not followed outside the root; submodules are treated as directories (not fetched). Large text files above a configurable cap are catalogued or partially indexed with a clear marker and reason; binary/archive/media contents are not expanded in 0.1.
-- All derived state (parse tree, symbols, chunks, vectors, FTS) is rebuildable and separate from source files. A “Rebuild index” action and per-project index deletion exist.
+- All derived state (parse facts, UCM, chunks, vectors, FTS) is rebuildable and separate from source files. A “Rebuild index” action and per-project index deletion exist.
 
-### 9.2 Grammars, structure and symbols
+### 9.4 Symbols, relationships and analyses
 
-- A grammar registry maps detected languages/file kinds to bundled tree-sitter grammars and query packs. Grammar packs are data: adding a language/grammar is packaging, not a core code change. A mainstream 0.1 pack covers programming languages (for example TypeScript/JavaScript/TSX/JSX, Python, Java, Kotlin, C#, Go, Rust, C/C++, Ruby, PHP, Swift, Scala, Dart, Elixir, Lua), query languages (SQL), shells, markup/styles (HTML, CSS, Markdown/MDX, XML), data/config (JSON, YAML, TOML), and infrastructure (Dockerfile, Compose, Terraform/HCL, Protobuf, GraphQL). The exact packaged list is validated during M1; anything absent is still fully text-indexed.
-- Structural parsing extracts definitions (functions, methods, classes, interfaces, components), doc comments and signatures, imports/includes, and lexical call/reference candidates. These are stored with ranges and qualified names. Structural info is search context and navigation help; it is never runtime evidence.
-- Relationships (imports, call candidates, container/membership) are heuristic and labeled as such where surfaced. Adapters may enrich static metadata (routes, controllers, components, table names, configuration keys) for search and source inference.
-- Docs and infrastructure formats are first-class: Markdown sections, OpenAPI documents, SQL DDL, Compose/Kubernetes/Terraform definitions, notebooks, READMEs and configuration files are chunked semantically where structure allows.
-- Generated/vendored code can be excluded by the same policy. Framework/static enrichment obeys the evidence rules (inferred metadata is labeled when used as source evidence).
+- Grammar providers extract definitions (functions, methods, classes, interfaces, components and other type structures), doc comments, signatures and imports with source ranges and qualified names, plus lexical reference/call candidates. The LSP provider adds resolved facts where available; the UCM keeps both and ranks by confidence, preserving ambiguity.
+- Relationships (imports, call candidates, container/membership, references) are heuristic when grammar-derived and labeled as such. They are real code-navigation aids, but they are never runtime evidence and never presented as observed execution.
+- Docs and infrastructure formats are first-class: Markdown sections, OpenAPI documents, SQL DDL, Compose/Kubernetes/Terraform definitions, notebooks, READMEs and configuration files are chunked/structured semantically where a provider or structured parser allows.
+- Analyses derived from the UCM include symbol navigation, references, call graphs (where providers supply resolved calls), dependency/reverse-dependency graphs, impact sets and architecture summaries. Each result exposes provider origin/confidence so that a syntactic call candidate is visually different from an LSP-resolved reference.
+- UCM facts are updated incrementally when files change; historical source references use stored content hashes (see drift handling in §8.3). Static enrichment from adapters is optional and labeled wherever it appears.
+- Search, exploration, AI context and runtime-step source linking all query this one model. There is no separate framework-specific understanding path.
 
-### 9.3 Search documents and chunking
+### 9.5 Search documents and chunking
 
-- Documents are built from code units, not fixed sliding windows: function/method bodies, classes/types (with member summaries), components, endpoints, Markdown sections, config blocks, and file headers for units without symbols. Very large functions are split with overlap; the cap is well below the model's 8K context (target chunks roughly 200–1,000 tokens).
-- Each document carries: repository-relative path, language, qualified symbol name, signature, doc comments, the code, relevant imports, and lightweight context names (callers/callees, routes, tables) when available. Markdown/docs use headings/paths. Unknown-language files fall back to path plus line chunks.
+- Documents are built from UCM units, not fixed sliding windows: function/method bodies, classes/types (with member summaries), components, endpoints, Markdown sections, config blocks, and file headers for units without symbols. Very large functions are split with overlap; the cap is well below the model's 8K context (target chunks roughly 200–1,000 tokens).
+- Each document carries: repository-relative path, language, qualified symbol name, signature, doc comments, the code, relevant imports, and UCM context (callers/callees/references, routes, tables, config references) when available, with confidence. Markdown/docs use headings/paths. Unknown-language files fall back to path plus line chunks.
 - Documents have stable ids derived from path + range + content hash, so re-indexing reuses unchanged vectors. Chunks include the original text for display; snippets are produced from the stored source (and checked against file drift for history).
-- Chunk metadata, model id/version, prompt/template version and schema version are recorded. Changing any of those invalidates exactly the affected vectors, not the whole index or source.
+- Chunk metadata, UCM graph version, model id/version, prompt/template version and schema version are recorded. Changing any of those invalidates exactly the affected vectors, not the whole index or source.
 
-### 9.4 EmbeddingGemma 2
+### 9.6 EmbeddingGemma 2
 
-- **Model:** `google/embeddinggemma-2`, text-only configuration. The 270M text backbone is used; the vision/audio encoders are not loaded in 0.1 (the full model is 740M). The model supports 100+ languages and code; its documented code-retrieval task prefix and document format are used exactly. Native output is 768-d; vectors are Matryoshka-truncated to 256-d and L2-normalized after truncation. 8K context supports the chunk strategy.
+- **Model:** `google/embeddinggemma-2`, text-only configuration. The 270M text backbone is used; the vision/audio encoders are not loaded in 0.1 (the full model is 740M). The model supports 100+ languages and code; its documented code-retrieval task prefix and document format are used exactly. Native output is 768-d; vectors are Matryoshka-truncated to 256-d and L2-normalized after truncation. The 8K context supports the chunk strategy.
 - **Runtime:** ONNX Runtime through Rust (`ort`) on CPU; no GPU requirement. The model is lazy-loaded, uses configured thread limits, and is unloaded after idle. Per the model card, inference must never use fp16; the packaged artifact is bf16/fp32 or a validated quantized build selected by retrieval evaluation on our fixtures in M1. Tokenization uses the official tokenizer files and the model's prompt templates.
 - **Acquisition:** downloaded from the official model repository at a pinned revision with checksum verification, after the user requests semantic indexing; license (Apache 2.0) and attribution are shown. The app also accepts a user-provided local model directory after verifying expected files/checksums; no silent model updates. If download or load fails, BM25 search continues and the UI shows the semantic-search status and a retry/setup action.
 - **Storage:** vectors are stored with metadata in the local store and loaded into an in-process vector index; the index is rebuildable. 0.1 uses exact/SIMD search for typical repositories and can switch to an approximate index (e.g. HNSW) above a configured size behind the same interface, without changing retrieval semantics.
 - **Evaluations:** a fixed retrieval set (Swedish and English questions, exact identifiers, and multi-hop “fetch data from X and send it to Y” questions) is used to select the validated artifact, chunk limits and ranking parameters, and to guard regressions. The embedding model is never called over the network.
 
-### 9.5 Hybrid retrieval
+### 9.7 Hybrid retrieval
 
 - **Lexical:** SQLite FTS5 BM25 with code-aware pre-tokenization — camelCase/snake_case splits, paths, extension-like tokens, doc words — while preserving exact identifier/path matching as a strong signal.
 - **Semantic:** query embedding (code-retrieval task prefix) against the vector index; K-nearest over chunks.
-- **Fusion and ranking:** rank fusion of lexical and semantic candidates, boosts for exact symbol/path/signature matches and route/component metadata, and grouping by symbol/file with the best snippet per group. Duplicate/overlapping chunks are collapsed. Results always carry file, symbol, line range and the code snippet; a "why this matched" is not required, but exact-match signals are visible. Search modes that use the AI answer layer remain optional and are displayed above, never instead of, code results.
-- **Multi-hop questions:** the enriched document context (callers/callees, routes, table names) plus a second-stage retrieval over candidate neighborhoods improves “fetch from X → send to Y” queries. Recorded-Action links for symbols are computed from evidence when results are shown, not fabricated into the index.
-- **Availability:** BM25 is usable immediately after indexing; semantic results stream in as vectors finish, with an explicit index coverage state. Search works with the project stopped. Results never block on AI.
+- **Fusion and ranking:** rank fusion of lexical and semantic candidates, boosts for exact symbol/path/signature matches, UCM-resolved references and adapter-provided route/component metadata, and grouping by symbol/file with the best snippet per group. Duplicate/overlapping chunks are collapsed. Results always carry file, symbol, line range and the code snippet; exact-match/confidence signals are visible. Search modes that use the AI answer layer remain optional and are displayed above, never instead of, code results.
+- **Multi-hop questions:** the UCM-enriched document context (callers/callees, routes, table names, references) plus a second-stage retrieval over candidate neighborhoods improves “fetch from X → send to Y” queries. Recorded-Action links for symbols are computed from evidence when results are shown, not fabricated into the index.
+- **Availability:** BM25 is usable immediately after indexing; semantic results stream in as vectors finish, with an explicit index coverage state. Search works with the project stopped and with no adapters or LSP servers. Results never block on AI.
 - **Quality bar:** the evaluation fixtures include an unknown-language file, exact identifiers, and Swedish natural-language queries; acceptance is defined in §4.3. Retrieval quality is measured, not assumed.
 
-### 9.6 Index lifecycle
+### 9.8 Index and provider lifecycle
 
-- Indexing runs in background jobs with progress, cancel and per-file error reporting. The UI shows index/model state; search remains usable during indexing with an honest coverage indicator. Rebuild and delete are available; embedding is batched and incremental by content hash; watch events coalesce.
+- Understanding and indexing run in background jobs with progress, cancel and per-file error reporting. The UI shows UCM provider/index/model state; search remains usable during indexing with an honest coverage indicator. Rebuild and delete are available; embedding is batched and incremental by content hash; watch events coalesce.
+- Language providers are managed separately from runtime instrumentation: grammar/text providers run in-process; optional LSP servers are child processes with capability negotiation, timeouts, restart limits and workspace-scoped roots; they stop on project close. Provider availability degrades independently.
 - Per-project derivations are keyed by canonical path; model/prompt/schema versions are recorded. The store can be backed up/migrated as a whole (§11).
 - Resource limits: bounded queues, batch sizes and memory caps; the UI thread never performs parsing/embedding. The model is unloaded when idle and reloaded on demand.
 
-### 9.7 Limits of “read everything”
+### 9.9 Limits of universal understanding
 
-Engine accounts for all files, but it does not claim to understand every byte in 0.1. Binary files, compiled artifacts, archives, images/audio/video and PDFs are catalogued, not content-indexed (multimodal indexing is future work using EmbeddingGemma 2's other encoders). Oversized files may be partially indexed with a reason. Generated files can be included but may add noise. Static structure and relationships are heuristic; their provenance is clear. None of these limits permits silent omissions: the Index report states what was not indexed and why.
+Engine accounts for all files and has a universal understanding mechanism, but it does not claim compiler-perfect semantics for every language in 0.1. Everything starts with the same UCM provider system: grammar-derived structure is syntactic; resolved references/types/call hierarchy depend on a language server being available and healthy; some languages have no bundled grammar or no LSP server; syntax-level call candidates can be ambiguous. Those facts are labeled with their origin/confidence and are never passed off as exact. Binary files, compiled artifacts, archives, images/audio/video and PDFs are catalogued, not content-indexed (multimodal indexing is future work using EmbeddingGemma 2's other encoders). Oversized files may be partially indexed with a reason. Generated files can be included but may add noise. Static structure and relationships are heuristic where not resolved. None of these limits permits silent omissions: the Index report and provider status state what is available and why.
 
 ## 10. AI explanation layer
 
@@ -551,10 +606,11 @@ Engine accounts for all files, but it does not claim to understand every byte in
 
 ### 10.2 Context builder (what the model sees)
 
-- The brief is assembled by Engine from evidence and code, deterministically: the requested target (Action/step/selection/file/search results), the relevant observed steps with timings/status/labels/provenance and source references, selected code excerpts (function-level context where possible, plus enough surrounding lines), optional frames, SQL templates and — only if values mode is on and the user has not excluded them — redacted values. Search-answer briefs include the retrieved snippets and their locations.
+- The brief is assembled by Engine from evidence and code, deterministically: the requested target (Action/step/selection/file/search results), the relevant observed steps with timings/status/labels/provenance and source references, selected code excerpts (function-level context where possible, plus enough surrounding lines), deterministic UCM neighborhood context (callers, callees, imports/references, provider/confidence labels), optional frames, SQL templates and — only if values mode is on and the user has not excluded them — redacted values. Search-answer briefs include the retrieved snippets and their locations.
 - The brief never includes: API keys, engine/session tokens, environment variables, unrelated files, whole-repository dumps (unless the user explicitly selects a file/definition), unredacted secrets, or hidden evidence. The redaction pipeline runs before the brief is created and again before display.
+- UCM context is deterministic and labeled with provider/confidence; the model may explain it but never defines or changes UCM facts.
 - A token budget derived from the configured model sizes the brief: user code and the selected step are prioritized; larger context is shortened with an explicit marker. If the requested explanation genuinely does not fit, the UI says why and offers a narrower target rather than silently truncating the essential evidence.
-- System instructions require plain-language explanation for an unfamiliar developer, use only the supplied evidence/code, cite `path:line` for claims, state when evidence is insufficient, and never invent steps. The answer language follows the user's interface/query language unless they choose otherwise. The model is not given tools, function calling, shell access, or authority to alter provenance.
+- System instructions require plain-language explanation for an unfamiliar developer, use only the supplied evidence/code, cite `path:line` for claims, state when evidence is insufficient, and never invent steps. The answer language follows the user's interface/query language unless they choose otherwise. The model is not given tools, function calling, shell access, or authority to alter provenance or UCM/provider facts.
 
 ### 10.3 Trigger, consent and egress
 
@@ -581,7 +637,7 @@ Engine accounts for all files, but it does not claim to understand every byte in
 ### 11.1 Data location and ownership
 
 - Application data lives in the user's profile (on Linux, XDG data/cache/config directories; on macOS, Application Support/Caches/Preferences) under the working application id. The final brand may change directories; a migration path is maintained. Directories/files are user-only permissions. All data stays on the machine unless the user explicitly sends an AI request or initiates a model download/update check.
-- Data groups: SQLite database (settings, projects, plans, sessions, Actions, Steps, frames, source references, index metadata, chunks, vectors, AI answers), content-addressed blob store (payloads/snippets/source maps where captured), parser/search caches, logs, model cache, grammar assets (bundled), diagnostics.
+- Data groups: SQLite database (settings, projects, plans, sessions, Actions, Steps, frames, source references, UCM nodes/edges/provider metadata, index metadata, chunks, vectors, AI answers), content-addressed blob store (payloads/snippets/source maps where captured), parser/search caches, logs, model cache, grammar assets (bundled), diagnostics.
 - Source files are read-only to Engine. Run plans, settings, index and evidence are in application data in 0.1. Removing project data never touches the repository.
 - No account system and no server-side storage. There is no telemetry. Crash/diagnostic reports are written locally and exported only by explicit user action, with secrets/values excluded by default. Update checks, if present in a later version, are opt-in.
 
@@ -603,6 +659,7 @@ Engine accounts for all files, but it does not claim to understand every byte in
 
 - Starting a project runs code from the repository with the user's privileges. First-run confirmation shows exact commands, directories and injected environment; a changed plan is shown before it runs. Engine never elevates to root, does not install system packages/toolchains, and does not use eBPF or privileged tracing in 0.1.
 - The engine does not automatically execute arbitrary instructions found in READMEs without showing them as a plan the user confirms. Environment secrets from the user's shell can be inherited per normal process semantics; the engine must not persist them. The UI must not display/send environment variables to AI or store them.
+- **Language servers** (optional) run as user-installed local tools with the user's privileges. Engine detects/offers them, uses only read-only requests, does not download them or auto-run binaries from the repository, and stops them with the project. Their output is static UCM context with provenance, not runtime evidence.
 - A malicious repository can still run malicious code when the user chooses to start it, as with any dev tool. The visible plan, confirmation and local-only boundary make that choice explicit. Project code cannot read engine data via the gateway (write-only), Tauri IPC, or the preview origin isolation.
 
 ### 11.5 Supply chain, dependencies and licenses
@@ -630,6 +687,7 @@ Single-user local developer tool. In scope: protecting secrets/API keys, prevent
 ### 12.2 Failure behavior (normative)
 
 - Missing agent/failed instrumentation → baseline evidence + capability reason; launch still succeeds.
+- Language server unavailable/crashes/times out → grammar/text facts remain; UCM navigation stays usable; the UI names the degraded provider; no repeated stalled requests.
 - Recorder injection blocked/source maps missing → browser actions or source may be missing/unknown; the backend still traces; the UI states the limitation.
 - Preview embedding fails → external-browser action + explanation; backend evidence remains available; browser Actions are unavailable.
 - Port conflict/service crash/health timeout → visible per-node error with logs and next actions; dependents are not silently left running.
@@ -641,21 +699,21 @@ Single-user local developer tool. In scope: protecting secrets/API keys, prevent
 
 ### 12.3 Testing strategy
 
-- **Unit/property:** domain invariants, idempotent event handling, source-map mapping, chunking, redaction, path/ignore logic, hybrid fusion, action-merging rules, keymap conflict checks.
-- **Golden fixtures:** story builder outputs, source inference labels, provenance serialization, Action grouping (including negative cases where no merge should happen), AI context briefs (no secrets), error states.
+- **Unit/property:** domain invariants, idempotent event handling, UCM graph merge/provenance/confidence, language-provider fallbacks, source-map mapping, chunking, redaction, path/ignore logic, hybrid fusion, action-merging rules, keymap conflict checks.
+- **Golden fixtures:** story builder outputs, source inference labels, provenance serialization, Action grouping (including negative cases where no merge should happen), UCM navigation/provider-provenance expectations across grammar/LSP providers (including cases where a syntactic candidate must not be promoted), AI context briefs (no secrets), error states.
 - **Retrieval evaluation:** fixed Swedish/English/code-identifier/multi-hop query set; recall/precision and ranking regressions gate artifacts/parameters.
-- **Adapter contract suite:** each adapter (starting with JVM/Spring and the React browser mapping) runs the same detection/plan/instrument/map/capability tests. A core test build with zero adapters must pass the universal read/run-manual/ingest suite (GU5).
-- **Integration/E2E:** owned fixture projects (a web frontend + backend + SQL; a CLI/process; a non-web service) driven through a headless browser and the engine core; an end-to-end Tauri UI smoke test where automation permits; click → Action → story → code → search → AI (with a mock provider) flows. Use real OTel agent/Otlp for fixtures; mock providers for AI APIs, including streaming and error cases.
-- **Security:** gateway auth, Host/Origin/CORS checks, token isolation, preview origin isolation, redaction coverage, no AI call without consent (instrument/mock network), no secrets in logs/diagnostics, keychain-unavailable behavior, package signature/update verification where applicable.
+- **Language-provider suite:** grammar/text providers and an LSP provider tested against a controlled test server run the same contract tests, including provider merge/provenance/confidence, fallback when a server is missing/crashes, read-only requests and workspace scoping. **Adapter contract suite:** runtime/framework adapters (starting with the JVM adapter and React mapping) run detection/plan/instrument/map/capability tests, with Spring enrichment removable. A core test build with zero adapters must pass the universal understanding/read/run-manual/ingest suite (GU5, GU12).
+- **Integration/E2E:** owned fixture projects (a web frontend + backend + SQL; a CLI/process; a non-web service; and a polyglot fixture for UCM navigation) driven through a headless browser and the engine core; an end-to-end Tauri UI smoke test where automation permits; understand → search → run → click → Action → story → code → AI (with a mock provider) flows. Use real OTel agent/Otlp for fixtures; mock providers for AI APIs and a controlled LSP test server, including streaming and error cases.
+- **Security:** gateway auth, Host/Origin/CORS checks, token isolation, preview origin isolation, redaction coverage, no AI call without consent (instrument/mock network), no secrets in logs/diagnostics, keychain-unavailable behavior, language-server launch policy (no repository-supplied binaries, no auto-download, read-only requests), package signature/update verification where applicable.
 - **Migrations/upgrades:** schema/version fixtures from prior builds, backup/restore, index rebuild, interrupted session recovery, retention pruning.
 - **Accessibility/keyboard:** keyboard-only audit of core flows, focus order, command coverage (every mouse action has a keyboard path/palette command), reduced motion, both themes, contrast checks; screen-reader smoke check.
-- **Performance:** search latency, indexing throughput/UI responsiveness, tracing overhead, gateway ingest load, large-repo scanning, startup; thresholds tracked as regression budgets on reference fixtures.
-- **CI matrix:** Linux (X11 and Wayland/Hyprland where automatable, plus headless) and macOS; Rust fmt/clippy/tests; `cargo-deny`; TypeScript typecheck/lint/unit/e2e; core-independence test; packaging smoke builds. macOS packaging and notarization require a macOS runner and Apple credentials and are tracked explicitly.
-- **Fuzzing/hardening:** parser/ingest boundaries fuzzed where practical; no unsafe code outside FFI; TLS verified.
+- **Performance:** search latency, UCM build/query latency, indexing throughput/UI responsiveness, tracing overhead, language-server overhead, gateway ingest load, large-repo scanning, startup; thresholds tracked as regression budgets on reference fixtures.
+- **CI matrix:** Linux (X11 and Wayland/Hyprland where automatable, plus headless) and macOS; Rust fmt/clippy/tests; `cargo-deny`; TypeScript typecheck/lint/unit/e2e; core-independence and language-provider tests; packaging smoke builds. macOS packaging and notarization require a macOS runner and Apple credentials and are tracked explicitly.
+- **Fuzzing/hardening:** parser, LSP/JSON-RPC and ingest boundaries fuzzed where practical; no unsafe code outside FFI; TLS verified.
 
 ### 12.4 Release gates
 
-A release candidate requires: all §4.3 acceptance tests passing; no open critical/high security findings affecting local gateway, keys, AI egress or credential handling; documented known limitations; successful packaging on all targets; keyboard/accessibility audit; core-independence test; and a privacy review (telemetry/egress/diagnostics). Performance budgets are reported.
+A release candidate requires: all §4.3 acceptance tests passing; no open critical/high security findings affecting local gateway, keys, AI egress or credential handling; documented known limitations; successful packaging on all targets; keyboard/accessibility audit; core-independence and UCM/language-provider tests; and a privacy review (telemetry/egress/diagnostics). Performance budgets are reported.
 
 ## 13. Packaging and distribution
 
@@ -663,11 +721,12 @@ A release candidate requires: all §4.3 acceptance tests passing; no open critic
 
 - **Linux:** x86_64 `.deb`, `.rpm` and AppImage bundles from Tauri 2; an Arch/CachyOS PKGBUILD (and AUR publication as a distribution goal) because Arch-derivative users are a primary audience. Runtime prerequisite: the GTK/WebKitGTK 4.1 stack required by Tauri 2; Secret Service/KWallet for keychain storage; Docker optional for Compose projects. Wayland and X11 both supported; Hyprland/tiling-WM window behavior verified.
 - **macOS:** `.dmg`/app bundle (Apple silicon and Intel builds where feasible), with hardened runtime and Developer ID signing/notarization when an Apple Developer account is available. Without credentials, unsigned/ad-hoc development builds are clearly marked and not presented as production distribution. WebKit is the system WKWebView.
+- **Language tools:** grammar packs are bundled with the app. Optional LSP servers are detected/configured only if already installed by the user; Engine does not bundle or download them in 0.1.
 - **Working title paths:** binary/app name and application id may change with the final brand; any path migration is handled for app data. The specification uses “Engine” as a working title.
 
 ### 13.2 Models, grammars and update lifecycle
 
-- The embedding model, tokenizer and prompt metadata are downloaded on demand (pinned revision, checksum, license/notice) or supplied from a local directory. Grammar packs are bundled with the app (or shipped as versioned resources) and can grow by packaging.
+- The embedding model, tokenizer and prompt metadata are downloaded on demand (pinned revision, checksum, license/notice) or supplied from a local directory. Grammar packs are bundled with the app (or shipped as versioned resources) and can grow by packaging. Optional LSP servers are user-installed tools and are never downloaded or installed by Engine in 0.1.
 - Semantic search works offline after the model is cached; BM25 always works. The app reports model state and does not silently update it. An optional offline bundle for the model is a future enhancement.
 - Releases are versioned semantically. Agent/gateway protocol versions and store schema versions are tracked; older agents are rejected gracefully and migrations are tested. Updates (signed, opt-in) are a later addition; 0.1 ships manual update documentation and does not silently auto-update.
 
@@ -685,21 +744,23 @@ Each milestone is scoped so it can be planned and verified on its own. The first
 **Goal:** prove the end-to-end evidence pipeline and the architecture with the smallest real app, before stack adapters or production breadth.
 
 - Rust workspace and dependency boundaries; Tauri 2 shell with the basic three-pane UI frame; core facade; store; loopback gateway; manual run plan.
+- UCM domain/provider seed: neutral graph types, language-provider contract, file inventory and grammar-provider extraction for the fixture's languages, exercised with no adapters; the full UCM/provider/LSP and navigation work is M1.
 - Preview proxy and a minimal generic browser recorder sufficient to drive an owned fixture web app; OTLP HTTP ingestion; basic Action assembly/story builder; raw evidence.
 - An owned fixture project (small web front end + backend + SQL; OTel spans and source maps) run by the engine; a click produces a visible Action with UI → HTTP → backend → SQL → response steps and a source-linked story with provenance labels. The fixture is test data, not a product adapter.
 - Core-independence test scaffold; graceful shutdown/orphan cleanup for the fixture; initial CI.
-- **Exit:** automated e2e test drives the fixture and asserts Action/step/source/provenance; core contains no adapter imports; closing/killing leaves no orphaned fixture processes; the walking skeleton works from the documented developer setup.
+- **Exit:** automated e2e test drives the fixture and asserts Action/step/source/provenance; core contains no adapter imports; UCM seed tests pass with no adapters; closing/killing leaves no orphaned fixture processes; the walking skeleton works from the documented developer setup.
 
-### M1 — Universal reader and search
+### M1 — Universal code understanding and search
 
-**Goal:** make any repository readable/searchable on-device.
+**Goal:** make any repository understood and searchable on-device, with no framework or runtime adapter involved.
 
 - Full file accounting (all states, Index report), ignore/vendor policy + toggle, watcher, encoding/large/binary handling, rebuild.
-- Grammar registry + initial pack; symbol extraction; docs/config/IaC as first-class; heuristic relationships.
-- Chunk document builder with context fields; SQLite FTS5 BM25 + vector store; EmbeddingGemma 2 runtime/download/validation; incremental indexing; hybrid retrieval; index status/per-file errors.
+- UCM core: neutral graph, merge rules, provider/confidence model; language-provider contract; bundled grammar provider + text provider; optional LSP provider (detected/configured local servers, read-only request subset, status/timeouts/fallback).
+- UCM navigation surfaces in the UI (Code/Structure, go-to-definition/references, callers/callees, dependency/impact lists with confidence), functioning without Start and without adapters.
+- Chunk document builder with UCM context; SQLite FTS5 BM25 + vector store; EmbeddingGemma 2 runtime/download/validation; incremental indexing; hybrid retrieval; index status/per-file errors.
 - Search overlay + command palette integration + code viewer; optional AI search answer deferred to M4 but result model ready.
 - Retrieval evaluation set and thresholds; performance measurements; BM25-only fallback.
-- **Exit:** §4.3 search acceptance on fixtures; unknown-language file searchable; model-less fallback; indexing never blocks the UI; rebuild is deterministic.
+- **Exit:** §4.3 universal-understanding and search acceptance on polyglot fixtures; unknown-language file searchable; model-less fallback; indexing never blocks the UI; rebuild is deterministic; removing every adapter and every LSP server still yields the grammar/text UCM and navigation.
 
 ### M2 — Run system and preview
 
@@ -710,15 +771,15 @@ Each milestone is scoped so it can be planned and verified on its own. The first
 - Productized preview proxy/injection; full generic browser recorder (Actions, input grouping, fetch/XHR/WS, console errors, trace injection safety, source maps, unload flush); capability readout; terminal mode; external-browser fallback.
 - **Exit:** one-click start for detectable fixtures and manual command path; usable embedded preview; no orphan processes on stop/close/kill-and-recover; capability readout reflects injection/source-map/agent status; generic browser Actions recorded on an arbitrary web fixture.
 
-### M3 — Evidence and JVM runtime adapter
+### M3 — Evidence and first runtime adapter
 
-**Goal:** deliver the deep, honest flow on the reference stack.
+**Goal:** deliver the deep, honest runtime flow on the reference stack without making it the basis of code understanding.
 
-- OTLP HTTP/gRPC ingestion + authentication; engine agent ingest; normalization; provenance model; Action formation and correlation rules; story builder + raw evidence; derived storage.
-- JVM runtime adapter: launcher injection, method-level user-code spans, line tables, call-site frames, errors, integration with standard OTel instrumentation; Spring Boot route/controller/data-access mapping; capability reporting; agent/version handshake and fail-open behavior; JVM demo fixture.
+- OTLP HTTP/gRPC ingestion + authentication; engine agent ingest; normalization; provenance model; Action formation and correlation rules; story builder + raw evidence; derived storage; UCM links for observed source locations.
+- JVM runtime adapter: launcher injection, method-level user-code spans, line tables, call-site frames, errors, integration with standard OTel instrumentation; capability reporting; agent/version handshake and fail-open behavior; a framework-free JVM demo fixture. Optional Spring Boot route/controller/data-access enrichment is validated on the reference fixture and can be removed without disabling the JVM adapter or the UCM.
 - React component/handler mapping adapter layered on the browser recorder; source resolution (direct/mapped/inferred/unknown), library collapse, drift warnings.
 - Values/redaction model and UI; outbound external/cloud calls as visible steps where instrumented.
-- **Exit:** §4.3 onboarding acceptance on the Spring Boot + React fixture; an Action shows observed UI → controller → service → SQL → response with direct source locations where available; inferred links visible; overhead measured and bounded; contract suite passes; no core adapter dependency.
+- **Exit:** §4.3 onboarding acceptance on the Spring Boot + React fixture; an Action shows observed UI → controller → service → SQL → response with direct source locations where available; the JVM adapter works on a framework-free fixture with the Spring enrichment removed; inferred links visible; overhead measured and bounded; contract suite passes; no core adapter dependency.
 
 ### M4 — AI explanations and product polish
 
@@ -726,9 +787,9 @@ Each milestone is scoped so it can be planned and verified on its own. The first
 
 - Provider profiles (OpenAI-compatible/Anthropic/Gemini/local), keychain/session-only keys, test connection/model selection, streaming/errors/cancel; context builder with redaction/token budgets/citations; remote consent + context preview; AI sheet, search answers, local answer history/delete.
 - Command registry/palette, keymap model and remapping UI, Navigate/Insert, leader, Standard preset, help overlay, status bar, focus management.
-- Design tokens and component gallery; shadcn-based custom components; welcome; action/step/code/search/plan/settings/AI sheets; every state; themes; accessibility; tiling-WM behavior and Wayland/Hyprland verification.
+- Design tokens and component gallery; shadcn-based custom components; welcome; action/step/code/structure/search/plan/settings/AI sheets; language-provider settings/status (grammar/text/LSP, enable/disable); every state; themes; accessibility; tiling-WM behavior and Wayland/Hyprland verification.
 - Retention/settings UI, delete/prune, diagnostics export.
-- **Exit:** AI acceptance with mock local/remote providers and consent tests; keyboard-only audit; every mouse action has a command path; design review in both themes; accessibility findings closed; first-run experience complete.
+- **Exit:** AI acceptance with mock local/remote providers and consent tests; keyboard-only audit; every mouse action has a command path; UCM navigation verified with and without a language server; design review in both themes; accessibility findings closed; first-run experience complete.
 
 ### M5 — Release hardening
 
@@ -742,9 +803,9 @@ Each milestone is scoped so it can be planned and verified on its own. The first
 
 ### Post-0.1
 
-In demand-driven order: Python runtime adapter (first non-web proof), Node/TypeScript, .NET, Go, Ruby, PHP, Rust, C/C++; more framework mappings; cloud adapters and provider-side trace ingestion; IaC-to-resource linking; deep inspect via DAP (on-demand, opt-in); external-browser recorder/extension; multimodal indexing with EmbeddingGemma 2's vision/audio encoders; Windows; multi-project/remote/team features. Each runtime/framework addition follows the contract and must not require core changes.
+In demand-driven order: additional language providers (more bundled grammars, optional SCIP/LSIF/other read-only indexes, broader LSP coverage); Python runtime adapter (first non-web runtime proof), Node/TypeScript, .NET, Go, Ruby, PHP, Rust, C/C++; more framework mappings; cloud adapters and provider-side trace ingestion; IaC-to-resource linking; deep inspect via DAP (on-demand, opt-in); external-browser recorder/extension; multimodal indexing with EmbeddingGemma 2's vision/audio encoders; Windows; multi-project/remote/team features. Each runtime/framework addition and language provider follows its contract and must not require core changes.
 
-**Planning note:** Implementation plans are generated per milestone to keep scope and review manageable. The first plan covers M0 only; later milestones may be re-sequenced based on what M0/M1 reveal, without changing the guarantees in §3.
+**Planning note:** Implementation plans are generated per milestone to keep scope and review manageable. The first plan covers M0 only; later milestones may be re-sequenced based on what M0/M1 reveal, without changing the guarantees in §3. The UCM and language-provider milestone (M1) is scheduled before any runtime adapter.
 
 ## 15. Risks and mitigations
 
@@ -753,6 +814,9 @@ In demand-driven order: Python runtime adapter (first non-web proof), Node/TypeS
 | Breadth of the program delays the core experience | Nothing feels finished | Milestone walking skeleton first; fixed 0.1 scope; adapter contract; explicit acceptance criteria. |
 | JVM method-level instrumentation is complex/overhead heavy | Weak or slow deep path | Early JVM spike in M3; use established OpenTelemetry Java integration; agent filtering/caps; test fixtures; degrade to OTel spans + capability honesty. |
 | Browser CORS, iframe/CSP/cookie limits, WebView origin/mixed-content constraints or missing source maps | Browser Actions or source mapping unavailable | Proxy-scoped injection, safe trace-header rules, source-map status, open-externally fallback, explicit capability labels; verify iframe/ATS behavior on WebKitGTK and WKWebView early; no app breakage. |
+| Semantic depth varies with language providers/LSP availability; syntactic facts could be mistaken for exact semantics | Overpromising “understands everything” | UCM provider/confidence labels, capability readout, bundled grammar/text baseline, controlled LSP tests, documented limits; the discovery mechanism remains universal. |
+| Language servers add external processes and trust surface (missing, slow, crashing, third-party code) | Fragile or unsafe semantic enrichment | User-installed/configured only; no auto-download or repository-supplied binaries; read-only LSP request subset; timeouts/resources; fallback to grammar/text with visible status. |
+| Product perceived as JVM/Spring-specific despite the universal architecture | Fails the core universality requirement | UCM/language providers independent of runtime/framework adapters; framework enrichments optional; zero-adapter and zero-Spring tests; first-release UCM acceptance; docs/UI state capability levels. |
 | Run detection cannot cover a given repo/dependency setup | “Any project” promise feels false | Visible evidence, editable plan/manual command, Compose support, manual recipe persistence; no silent assumptions. |
 | EmbeddingGemma 2 runtime/precision/performance or retrieval quality | Slow/noisy search | Text-only validated artifact, no fp16 rule, M1 evaluation set, BM25 fallback, local model path; measure rather than assume. |
 | Multi-hop semantic search misses | User's example query fails | Context-enriched chunks, hybrid lexical+semantic, route/symbol boosts, evaluation set, optional AI answer on top; exact identifiers always work. |
@@ -773,8 +837,10 @@ These do not block implementation; defaults are recorded so the spec is actionab
 - **Application license.** To be chosen before public distribution; dependency and model licenses must stay compatible. Third-party notices are maintained from the start.
 - **Apple Developer account and signing identity.** Required for notarized macOS distribution. Until available, macOS builds are verified but marked development/unsigned.
 - **Cloud adapter priorities and provider-side trace ingestion.** Post-0.1, following the adapter contract; 0.1 shows instrumented outbound calls only.
-- **Language adapter order after Python.** Proposed Node/TypeScript then .NET; demand may change the sequence without changing the contract.
+- **Runtime adapter order after Python.** Proposed Node/TypeScript then .NET; demand may change the sequence without changing the contract. Code-understanding language providers are not gated by this order.
 - **External adapter packaging/distribution.** 0.1 builds adapters in; a signed/permissioned external package model is future work.
+- **Language-server provisioning and additional grammars.** 0.1 uses bundled grammar/text providers and locally installed/configured LSP servers; automatic server installation, a server registry and additional grammar packs are future work.
+- **Semantic provider expansion.** Future optional providers may include SCIP/LSIF or other read-only code-intelligence indexes; the 0.1 baseline is bundled grammar/text plus optional LSP.
 - **Optional feature timing:** multimodal indexing, Windows, remote/team features, deep inspect via DAP, external-browser capture. All are explicitly outside 0.1.
 - **Model artifact selection within the allowed precision.** The model card forbids fp16; the validated bf16/fp32 or quantized ONNX artifact is chosen by retrieval evaluation in M1, not by preference.
 - **AI provider expansion.** 0.1 ships OpenAI-compatible, Anthropic and Gemini profiles; additional providers can be added through the provider interface.
@@ -793,6 +859,10 @@ These do not block implementation; defaults are recorded so the spec is actionab
 - **Run plan** — DAG of commands/services/ports/health/dependencies with detection evidence.
 - **Run session** — one engine-managed launch using a frozen plan snapshot.
 - **Source resolution** — direct / mapped / inferred / unknown; how a step's file:line was determined.
+- **Universal Code Model (UCM)** — the language-neutral static graph of files, modules, symbols, references, calls, dependencies and documents built from language providers; it powers navigation, analyses, search context and AI context.
+- **Language provider** — a read-only source of language facts (bundled grammar/text or optional LSP); not a framework/runtime adapter.
+- **LSP** — Language Server Protocol; the standard used by the optional semantic language provider.
+- **UCM confidence** — `resolved`, `syntactic` or `heuristic`; how reliable a static fact is.
 - **Step** — one observed runtime event in an Action's flow.
 - **Story** — deterministic readable view of evidence, computed by the story builder.
 - **Values mode** — opt-in per-session capture of redacted payload values.
@@ -805,6 +875,8 @@ These do not block implementation; defaults are recorded so the spec is actionab
 - [Source Map specification (ECMA-426)](https://tc39.es/ecma426/) — generated-to-source position mapping.
 - [shadcn/ui](https://ui.shadcn.com/) and [Radix UI](https://www.radix-ui.com/) — interface component foundation and accessibility primitives.
 - [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) — incremental parsing/grammar registry.
+- [Language Server Protocol](https://microsoft.github.io/language-server-protocol/) — standard protocol for optional semantic language providers.
+- [SCIP](https://github.com/sourcegraph/scip) — future precise code-intelligence index format (optional provider).
 - [SQLite FTS5](https://www.sqlite.org/fts5.html) — local full-text search.
 - [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/) — future deep-inspect surface.
 
