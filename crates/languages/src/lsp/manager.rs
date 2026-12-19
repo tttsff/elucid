@@ -819,11 +819,16 @@ impl Drop for LspManager {
 
 fn provider_capabilities(capabilities: LspCapabilities) -> ProviderCapabilities {
     let symbols = capabilities.document_symbols || capabilities.workspace_symbols;
+    // `textDocument/definition` resolves grammar call and reference sites even
+    // when the server exposes no symbol or reference capability. Those facts
+    // are resolved call/reference edges, so advertise them rather than
+    // publishing a provider that appears to contribute nothing.
+    let definitions = capabilities.definition;
     ProviderCapabilities {
         structure: symbols,
         symbols,
-        references: capabilities.references,
-        calls: capabilities.call_hierarchy,
+        references: capabilities.references || definitions,
+        calls: capabilities.call_hierarchy || definitions,
         types: capabilities.type_definition,
         docs: capabilities.hover,
     }

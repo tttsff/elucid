@@ -30,20 +30,16 @@ pub(crate) fn read_message<R: BufRead>(
 ) -> Result<Option<Value>, LspProtocolError> {
     let mut content_length = None;
     let mut headers = 0_usize;
-    let mut line = String::new();
 
     loop {
-        line.clear();
-        let read = reader.read_line(&mut line)?;
-        if read == 0 {
+        let Some(line) = read_header_line(reader)? else {
             if headers == 0 {
                 return Ok(None);
             }
             return Err(LspProtocolError::UnexpectedEof("headers"));
-        }
-        if line.len() > MAX_HEADER_LINE_BYTES {
-            return Err(LspProtocolError::Header("header line is too long".into()));
-        }
+        };
+        let line = String::from_utf8(line)
+            .map_err(|_| LspProtocolError::Header("header line is not valid UTF-8".into()))?;
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
             break;
@@ -90,6 +86,35 @@ pub(crate) fn read_message<R: BufRead>(
         .map_err(|_| LspProtocolError::UnexpectedEof("body"))?;
     let value = serde_json::from_slice(&body)?;
     Ok(Some(value))
+}
+
+/// Read one header line without letting a server grow the line without bound.
+///
+/// At most `MAX_HEADER_LINE_BYTES + 1` bytes are accumulated; an overlong line
+/// is rejected before the rest of it is read. A line may end at EOF, matching
+/// `BufRead::read_line` behavior for the final partial line.
+fn read_header_line<R: BufRead>(reader: &mut R) -> Result<Option<Vec<u8>>, LspProtocolError> {
+    let mut line = Vec::new();
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            return Ok(if line.is_empty() { None } else { Some(line) });
+        }
+        let newline = available.iter().position(|byte| *byte == b'\n');
+        let full_take = newline.map_or(available.len(), |index| index + 1);
+        let remaining = MAX_HEADER_LINE_BYTES
+            .saturating_add(1)
+            .saturating_sub(line.len());
+        let take = full_take.min(remaining);
+        line.extend_from_slice(&available[..take]);
+        reader.consume(take);
+        if line.len() > MAX_HEADER_LINE_BYTES {
+            return Err(LspProtocolError::Header("header line is too long".into()));
+        }
+        if newline.is_some() {
+            return Ok(Some(line));
+        }
+    }
 }
 
 pub(crate) fn write_message<W: Write>(
@@ -154,5 +179,44 @@ mod tests {
 
         let invalid_json = b"Content-Length: 1\r\n\r\nx".to_vec();
         assert!(read_message(&mut BufReader::new(Cursor::new(invalid_json)), 1024).is_err());
+    }
+    struct EndlessHeader {
+        consumed: usize,
+    }
+
+    const HEADER_BYTES: [u8; 1024] = [b'A'; 1024];
+
+    impl std::io::Read for EndlessHeader {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let take = buffer.len().min(HEADER_BYTES.len());
+            buffer[..take].copy_from_slice(&HEADER_BYTES[..take]);
+            self.consumed += take;
+            Ok(take)
+        }
+    }
+
+    impl BufRead for EndlessHeader {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            Ok(&HEADER_BYTES)
+        }
+
+        fn consume(&mut self, amount: usize) {
+            self.consumed += amount;
+        }
+    }
+
+    #[test]
+    fn overlong_header_is_rejected_with_a_bounded_read() {
+        let mut reader = EndlessHeader { consumed: 0 };
+        let error = read_message(&mut reader, 1024).unwrap_err();
+        assert!(
+            matches!(&error, LspProtocolError::Header(message) if message.contains("too long")),
+            "unexpected error: {error:?}"
+        );
+        assert!(
+            reader.consumed <= MAX_HEADER_LINE_BYTES + 1,
+            "read {} bytes for a bounded header",
+            reader.consumed
+        );
     }
 }

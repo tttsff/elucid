@@ -1,4 +1,4 @@
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
@@ -143,7 +143,7 @@ pub fn resolve_program(
         let Ok(canonical) = candidate.canonicalize() else {
             continue;
         };
-        if is_inside(canonical_root.as_deref(), &canonical) {
+        if is_project_path(canonical_root.as_deref(), &candidate, &canonical) {
             repository_candidate.get_or_insert(canonical);
             continue;
         }
@@ -171,14 +171,47 @@ fn resolve_absolute(
     let canonical = command
         .canonicalize()
         .map_err(|_| LspCommandError::NotFound(command.to_string_lossy().into_owned()))?;
-    if is_inside(canonical_root, &canonical) {
+    if is_project_path(canonical_root, command, &canonical) {
         return Err(LspCommandError::RepositoryBinary(canonical));
     }
     Ok(canonical)
 }
 
-fn is_inside(canonical_root: Option<&Path>, candidate: &Path) -> bool {
-    canonical_root.is_some_and(|root| candidate.starts_with(root))
+fn is_project_path(canonical_root: Option<&Path>, candidate: &Path, canonical: &Path) -> bool {
+    canonical_root.is_some_and(|root| candidate.starts_with(root) || canonical.starts_with(root))
+}
+
+/// Build a child `PATH` that cannot resolve an executable from the project.
+///
+/// Relative/empty entries and entries already inside the project are removed,
+/// as are entries that resolve inside the project through a symlink. Keeping
+/// the remaining directories makes `/usr/bin/env node`-style launchers unable
+/// to pick up a repository-supplied interpreter.
+pub(crate) fn sanitized_path(project_root: &Path, path_env: Option<&OsStr>) -> OsString {
+    let root = project_root
+        .canonicalize()
+        .unwrap_or_else(|_| project_root.to_path_buf());
+    let raw = path_env
+        .map(OsStr::to_os_string)
+        .or_else(|| std::env::var_os("PATH"))
+        .unwrap_or_default();
+    let mut kept: Vec<PathBuf> = Vec::new();
+    for directory in std::env::split_paths(&raw) {
+        if !directory.is_absolute() {
+            continue;
+        }
+        if directory.starts_with(&root) {
+            continue;
+        }
+        let Ok(canonical) = directory.canonicalize() else {
+            continue;
+        };
+        if canonical.starts_with(&root) || kept.contains(&canonical) {
+            continue;
+        }
+        kept.push(canonical);
+    }
+    std::env::join_paths(kept).unwrap_or_default()
 }
 
 fn is_executable(metadata: &std::fs::Metadata) -> bool {
@@ -334,5 +367,65 @@ mod tests {
             resolve_program(&dir.path().join("missing").to_string_lossy(), None, None),
             Err(LspCommandError::NotFound(_))
         ));
+    }
+    #[test]
+    fn rejects_project_local_symlinks_even_when_the_target_is_outside() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("project");
+        let outside = dir.path().join("tools/fake-server");
+        executable(&outside);
+        let local_bin = root.join("bin");
+        fs::create_dir_all(&local_bin).unwrap();
+        let link = local_bin.join("fake-server");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        let path_env = local_bin.as_os_str().to_owned();
+
+        assert!(matches!(
+            resolve_program("fake-server", Some(&root), Some(&path_env)),
+            Err(LspCommandError::RepositoryBinary(_))
+        ));
+        assert!(matches!(
+            resolve_program(
+                &link.to_string_lossy(),
+                Some(&root),
+                Some(std::ffi::OsStr::new(""))
+            ),
+            Err(LspCommandError::RepositoryBinary(_))
+        ));
+        let safe_bin = dir.path().join("safe/bin");
+        let safe = safe_bin.join("fake-server");
+        executable(&safe);
+        let path_env = std::env::join_paths([local_bin.as_os_str(), safe_bin.as_os_str()]).unwrap();
+        assert_eq!(
+            resolve_program("fake-server", Some(&root), Some(&path_env)).unwrap(),
+            safe.canonicalize().unwrap()
+        );
+    }
+
+    #[test]
+    fn sanitized_path_removes_empty_relative_and_project_entries() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("project");
+        let project_bin = root.join("bin");
+        let safe_bin = dir.path().join("tools");
+        fs::create_dir_all(&project_bin).unwrap();
+        fs::create_dir_all(&safe_bin).unwrap();
+        let raw = std::env::join_paths([
+            OsStr::new(""),
+            OsStr::new("relative"),
+            project_bin.as_os_str(),
+            safe_bin.as_os_str(),
+        ])
+        .unwrap();
+        let sanitized = sanitized_path(&root, Some(&raw));
+        assert_eq!(
+            std::env::split_paths(&sanitized).collect::<Vec<_>>(),
+            vec![safe_bin.canonicalize().unwrap()]
+        );
+
+        let symlinked_root = dir.path().join("project-link");
+        std::os::unix::fs::symlink(&root, &symlinked_root).unwrap();
+        let raw = std::env::join_paths([symlinked_root.join("bin").as_os_str()]).unwrap();
+        assert_eq!(sanitized_path(&root, Some(&raw)).as_os_str(), "");
     }
 }

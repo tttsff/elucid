@@ -76,17 +76,22 @@ async fn wait_for_ready(engine: &Engine, label: &str) -> IndexReport {
     wait_for_ready_report(engine, label, |_| true).await
 }
 
-async fn wait_for_log(log: &Path, needle: &str) -> String {
+fn log_len(log: &Path) -> usize {
+    fs::read_to_string(log).map_or(0, |text| text.len())
+}
+
+async fn wait_for_log_after(log: &Path, start: usize, needle: &str) -> String {
     let deadline = Instant::now() + WAIT_LIMIT;
     loop {
         if let Ok(text) = fs::read_to_string(log)
-            && text.contains(needle)
+            && let Some(tail) = text.get(start..)
+            && tail.contains(needle)
         {
-            return text;
+            return tail.to_owned();
         }
         assert!(
             Instant::now() < deadline,
-            "test-server log {} never contained {needle:?}",
+            "test-server log {} never contained {needle:?} after byte {start}",
             log.display()
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -240,6 +245,8 @@ async fn language_server_lifecycle_adds_removes_and_rebuilds_lsp_facts() {
         logged.lines().filter(|line| *line == "initialize").count() >= 2,
         "rebuild should replace the LSP manager: {logged:?}"
     );
+    wait_for_log_after(&log, 0, "shutdown").await;
+    wait_for_log_after(&log, 0, "exit").await;
     let status = engine
         .language_servers()
         .await
@@ -249,6 +256,7 @@ async fn language_server_lifecycle_adds_removes_and_rebuilds_lsp_facts() {
         .unwrap();
     assert_eq!(status.state, LanguageServerState::Ready);
 
+    let disabled_at = log_len(&log);
     let returned = engine
         .set_language_server(update(false, Some(command("full", &log))))
         .await
@@ -276,7 +284,8 @@ async fn language_server_lifecycle_adds_removes_and_rebuilds_lsp_facts() {
     );
     let outline = engine.file_outline("web/src/orders.ts").await.unwrap();
     assert!(outline.iter().all(|node| node.origin != UcmOrigin::Lsp));
-    wait_for_log(&log, "shutdown").await;
+    wait_for_log_after(&log, disabled_at, "shutdown").await;
+    wait_for_log_after(&log, disabled_at, "exit").await;
 
     engine.rebuild_index().await.unwrap();
     let rebuilt = wait_for_ready(&engine, "rebuild without LSP").await;
@@ -545,6 +554,7 @@ async fn delete_index_stops_the_language_server_and_clears_lsp_facts() {
     })
     .await;
 
+    let deleted_at = log_len(&log);
     engine.delete_index().await.unwrap();
     assert_eq!(engine.index_status().state, IndexRunState::Idle);
     let report = engine.index_report().await.unwrap();
@@ -564,7 +574,8 @@ async fn delete_index_stops_the_language_server_and_clears_lsp_facts() {
         .unwrap();
     assert!(status.enabled);
     assert_eq!(status.state, LanguageServerState::Idle);
-    wait_for_log(&log, "shutdown").await;
+    wait_for_log_after(&log, deleted_at, "shutdown").await;
+    wait_for_log_after(&log, deleted_at, "exit").await;
 }
 
 #[tokio::test]
@@ -587,6 +598,7 @@ async fn project_switch_stops_the_old_language_server() {
     })
     .await;
 
+    let switched_at = log_len(&log);
     engine.open_project(&second_project).await.unwrap();
     let report = wait_for_ready(&engine, "new project").await;
     assert_eq!(
@@ -600,7 +612,8 @@ async fn project_switch_stops_the_old_language_server() {
             .iter()
             .all(|provider| provider.id != "lsp:typescript")
     );
-    wait_for_log(&log, "shutdown").await;
+    wait_for_log_after(&log, switched_at, "shutdown").await;
+    wait_for_log_after(&log, switched_at, "exit").await;
     let status = engine
         .language_servers()
         .await

@@ -348,4 +348,38 @@ describe('LanguageServersPanel', () => {
     })
     await waitFor(() => expect(mockGetLanguageServers).toHaveBeenCalledTimes(2))
   })
+
+  it('keeps focus on the Apply control across a successful update', async () => {
+    const initial = server({
+      enabled: false,
+      state: 'disabled',
+      configuredCommand: null,
+      executable: null,
+      capabilities: null,
+    })
+    const enabled = server({
+      enabled: true,
+      state: 'idle',
+      configuredCommand: null,
+      capabilities: null,
+    })
+    mockGetLanguageServers
+      .mockResolvedValueOnce([initial])
+      .mockResolvedValueOnce([enabled])
+    mockSetLanguageServer.mockResolvedValueOnce([enabled])
+    const user = userEvent.setup()
+    render(<LanguageServersPanel active revision="index-1" />)
+    const section = await screen.findByRole('region', { name: sectionName })
+    const row = await within(section).findByRole('group', {
+      name: 'TypeScript language server settings',
+    })
+    const apply = within(row).getByRole('button', {
+      name: 'Apply TypeScript language server',
+    })
+    apply.focus()
+    await user.click(apply)
+    await waitFor(() => expect(mockSetLanguageServer).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mockGetLanguageServers).toHaveBeenCalledTimes(2))
+    expect(document.activeElement).toBe(apply)
+  })
 })

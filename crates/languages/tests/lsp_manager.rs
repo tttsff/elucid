@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::tempdir;
 
 const ORDERS: &str = include_str!("../../../fixtures/lsp-provider/web/src/orders.ts");
@@ -753,6 +753,13 @@ fn grammar_reference_definitions_produce_resolved_edges_without_symbol_capabilit
     let contributions = manager.collect(&grammar_graph(true), &source_files(), &|| false);
     assert_eq!(contributions.len(), 1);
     assert!(contributions[0].output.nodes.is_empty());
+    let provider_capabilities = contributions[0].provider.capabilities;
+    assert_eq!(contributions[0].provider.origin, UcmOrigin::Lsp);
+    assert!(
+        provider_capabilities.references && provider_capabilities.calls,
+        "definition-only servers supply resolved call/reference edges: {provider_capabilities:?}"
+    );
+    assert!(!provider_capabilities.symbols && !provider_capabilities.structure);
     let edges = &contributions[0].output.edges;
     let call = edge(
         edges,
@@ -827,4 +834,139 @@ fn type_definitions_produce_resolved_type_edges_at_grammar_reference_sites() {
         assert!(!logged.contains(absent), "{absent} in {logged:?}");
     }
     manager.close();
+}
+
+#[test]
+fn no_read_server_fails_within_the_bounded_write_deadline() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    fs::create_dir_all(root.join("web/src")).unwrap();
+    let log = dir.path().join("methods.log");
+    let manager = LspManager::new(
+        &root,
+        vec![setting(&test_server(), "no-read", &log)],
+        LspTimeouts {
+            request: Duration::from_millis(150),
+            initialize: Duration::from_secs(2),
+            shutdown: Duration::from_millis(250),
+        },
+        LspLimits::default(),
+    );
+    let large = "export const generated = 1;\n".repeat(80_000);
+    let files = [LspSourceFile {
+        relative_path: "web/src/large.ts",
+        language: "typescript",
+        text: &large,
+        file_hash: "large-hash",
+    }];
+    let started = Instant::now();
+    let contributions = manager.collect(&UcmGraph::default(), &files, &|| false);
+    assert!(contributions.is_empty());
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "a stalled stdin reader blocked collection for {:?}",
+        started.elapsed()
+    );
+    let failed = status(&manager, "typescript");
+    assert_eq!(failed.state, LanguageServerState::Failed);
+    assert!(failed.reason.is_some());
+    manager.close();
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn missing_command_is_rechecked_on_a_later_collection() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    write_fixture(&root);
+    let script = dir.path().join("delayed-language-server");
+    let manager = LspManager::new(
+        &root,
+        vec![LspServerSetting {
+            server_id: "typescript".into(),
+            enabled: true,
+            command: Some(script.to_string_lossy().into_owned()),
+        }],
+        LspTimeouts::default(),
+        LspLimits::default(),
+    );
+    let first = manager.collect(&grammar_graph(true), &source_files(), &|| false);
+    assert!(first.is_empty());
+    assert_eq!(
+        status(&manager, "typescript").state,
+        LanguageServerState::Missing
+    );
+
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nexec '{}' --mode full\n",
+            test_server().display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = fs::metadata(&script).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&script, permissions).unwrap();
+    }
+    let second = manager.collect(&grammar_graph(true), &source_files(), &|| false);
+    assert_eq!(second.len(), 1);
+    assert_eq!(
+        status(&manager, "typescript").state,
+        LanguageServerState::Ready
+    );
+    manager.close();
+}
+
+#[cfg(unix)]
+#[test]
+fn close_terminates_helper_processes_and_returns_bounded() {
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
+
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    write_fixture(&root);
+    let helper_pid_file = dir.path().join("helper.pid");
+    let manager = LspManager::new(
+        &root,
+        vec![LspServerSetting {
+            server_id: "typescript".into(),
+            enabled: true,
+            command: Some(format!(
+                "'{}' --mode helper --helper-pid-file '{}'",
+                test_server().display(),
+                helper_pid_file.display()
+            )),
+        }],
+        LspTimeouts::default(),
+        LspLimits::default(),
+    );
+    let contributions = manager.collect(&grammar_graph(true), &source_files(), &|| false);
+    assert_eq!(contributions.len(), 1);
+    let helper_pid: i32 = fs::read_to_string(&helper_pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let started = Instant::now();
+    manager.close();
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "close blocked for {:?}",
+        started.elapsed()
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match kill(Pid::from_raw(helper_pid), None::<Signal>) {
+            Err(nix::errno::Errno::ESRCH) => break,
+            _ if Instant::now() >= deadline => {
+                panic!("helper process {helper_pid} survived manager close")
+            }
+            _ => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
 }

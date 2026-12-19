@@ -9,7 +9,9 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::exit;
+use std::process::{Command, Stdio, exit};
+use std::thread;
+use std::time::Duration;
 use url::Url;
 
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
@@ -24,6 +26,12 @@ enum Mode {
     DefinitionsOnly,
     TypeDefinitionsOnly,
     RequestEdit,
+    NoRead,
+    OverlongHeader,
+    FloodIdle,
+    FloodRequest,
+    Helper,
+    HelperChild,
 }
 
 #[derive(Debug, Default)]
@@ -32,6 +40,7 @@ struct Config {
     log_methods: Option<PathBuf>,
     root_log: Option<PathBuf>,
     request_edit_log: Option<PathBuf>,
+    helper_pid_file: Option<PathBuf>,
 }
 
 fn main() {
@@ -57,7 +66,7 @@ fn parse_args() -> Result<Option<Config>, String> {
         match argument.as_str() {
             "--help" | "-h" => {
                 println!(
-                    "Usage: engine-lsp-test-server [--mode full|crash|hang|no-references|outside-definition|definitions-only|type-definitions-only|request-edit] [--log-methods PATH] [--root-log PATH] [--request-edit-log PATH]"
+                    "Usage: engine-lsp-test-server [--mode full|crash|hang|no-references|outside-definition|definitions-only|type-definitions-only|request-edit|no-read|overlong-header|flood-idle|flood-request|helper|helper-child] [--log-methods PATH] [--root-log PATH] [--request-edit-log PATH] [--helper-pid-file PATH]"
                 );
                 return Ok(None);
             }
@@ -72,6 +81,12 @@ fn parse_args() -> Result<Option<Config>, String> {
                     "definitions-only" => Mode::DefinitionsOnly,
                     "type-definitions-only" => Mode::TypeDefinitionsOnly,
                     "request-edit" => Mode::RequestEdit,
+                    "no-read" => Mode::NoRead,
+                    "overlong-header" => Mode::OverlongHeader,
+                    "flood-idle" => Mode::FloodIdle,
+                    "flood-request" => Mode::FloodRequest,
+                    "helper" => Mode::Helper,
+                    "helper-child" => Mode::HelperChild,
                     other => return Err(format!("unknown mode: {other}")),
                 });
             }
@@ -90,13 +105,46 @@ fn parse_args() -> Result<Option<Config>, String> {
                     args.next().ok_or("--request-edit-log requires a path")?,
                 ));
             }
+            "--helper-pid-file" => {
+                config.helper_pid_file = Some(PathBuf::from(
+                    args.next().ok_or("--helper-pid-file requires a path")?,
+                ));
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
     Ok(Some(config))
 }
 
+fn spawn_helper(config: &Config) -> Result<(), String> {
+    let pid_file = config
+        .helper_pid_file
+        .as_ref()
+        .ok_or("--mode helper requires --helper-pid-file")?;
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let child = Command::new(executable)
+        .arg("--mode")
+        .arg("helper-child")
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|error| format!("could not spawn helper: {error}"))?;
+    fs::write(pid_file, child.id().to_string())
+        .map_err(|error| format!("could not write helper pid file: {error}"))?;
+    drop(child);
+    Ok(())
+}
+
 fn run(mode: Mode, config: Config) -> Result<(), String> {
+    if mode == Mode::HelperChild {
+        loop {
+            thread::sleep(Duration::from_secs(60));
+        }
+    }
+    if mode == Mode::Helper {
+        spawn_helper(&config)?;
+    }
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut reader = BufReader::new(stdin.lock());
@@ -105,6 +153,7 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
     let mut edit_request_sent = false;
     let mut project_root = std::env::current_dir().ok();
     let mut open_documents: HashMap<String, String> = HashMap::new();
+    let mut idle_flood_sent = false;
 
     loop {
         let message = match read_message(&mut reader)? {
@@ -188,8 +237,26 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
                         },
                     });
                     respond(&mut writer, id, result)?;
+                    if mode == Mode::NoRead {
+                        loop {
+                            thread::sleep(Duration::from_secs(60));
+                        }
+                    }
                 }
                 "initialized" => {
+                    if mode == Mode::FloodIdle && !idle_flood_sent {
+                        for index in 0..2_000 {
+                            write_message(
+                                &mut writer,
+                                &json!({
+                                    "jsonrpc": "2.0",
+                                    "id": 7_000_000_i64 + index,
+                                    "result": null,
+                                }),
+                            )?;
+                        }
+                        idle_flood_sent = true;
+                    }
                     if mode == Mode::RequestEdit && !edit_request_sent {
                         let request_id = json!(9001);
                         let request = json!({
@@ -251,6 +318,31 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
                     }
                     if mode == Mode::Hang {
                         continue;
+                    }
+                    if mode == Mode::OverlongHeader {
+                        let line = vec![b'X'; 16 * 1024];
+                        writer.write_all(&line).map_err(|error| error.to_string())?;
+                        writer.flush().map_err(|error| error.to_string())?;
+                        loop {
+                            thread::sleep(Duration::from_secs(60));
+                        }
+                    }
+                    if mode == Mode::FloodRequest {
+                        let request_id = id.and_then(|value| value.as_i64()).unwrap_or(0);
+                        for index in 0..200 {
+                            write_message(
+                                &mut writer,
+                                &json!({
+                                    "jsonrpc": "2.0",
+                                    "id": request_id.saturating_add(100_000) + index,
+                                    "result": null,
+                                }),
+                            )?;
+                            thread::sleep(Duration::from_millis(10));
+                        }
+                        loop {
+                            thread::sleep(Duration::from_secs(60));
+                        }
                     }
                     if mode == Mode::NoReferences && method == "textDocument/references" {
                         respond_error(

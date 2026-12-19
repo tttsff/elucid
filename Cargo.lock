@@ -937,6 +937,7 @@ version = "0.1.0"
 dependencies = [
  "engine-ucm",
  "lsp-types",
+ "nix",
  "serde",
  "serde_json",
  "tempfile",

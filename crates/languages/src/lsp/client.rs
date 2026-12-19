@@ -1,3 +1,4 @@
+use super::command::sanitized_path;
 use super::protocol::{read_message, write_message};
 use lsp_types::{
     CallHierarchyClientCapabilities, CallHierarchyIncomingCall, CallHierarchyIncomingCallsParams,
@@ -20,18 +21,33 @@ use lsp_types::{
     },
 };
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader};
+use std::ffi::OsStr;
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::str::FromStr;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use thiserror::Error;
 use url::Url;
 
+#[cfg(unix)]
+use nix::errno::Errno;
+#[cfg(unix)]
+use nix::sys::signal::{Signal, killpg};
+#[cfg(unix)]
+use nix::unistd::Pid;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+
 const MAX_STDERR_BYTES: usize = 16 * 1024;
+const OUTGOING_QUEUE: usize = 8;
+const INCOMING_QUEUE: usize = 1;
+const STREAM_JOIN_GRACE: Duration = Duration::from_millis(250);
+const PROCESS_GROUP_GRACE: Duration = Duration::from_millis(500);
+const CHILD_KILL_GRACE: Duration = Duration::from_millis(500);
 const ALLOWED_REQUESTS: &[&str] = &[
     "initialize",
     "shutdown",
@@ -175,14 +191,22 @@ enum ReaderEvent {
     Protocol(String),
 }
 
+struct Outgoing {
+    message: Value,
+    ack: Option<SyncSender<Result<(), String>>>,
+}
+
 pub(crate) struct LspClient {
     child: Child,
-    writer: Arc<Mutex<ChildStdin>>,
+    process_group: u32,
+    outgoing: Option<SyncSender<Outgoing>>,
     incoming: Receiver<ReaderEvent>,
+    pending: Arc<Mutex<Option<i64>>>,
     root: PathBuf,
-    stderr: Arc<Mutex<String>>,
+    stderr: Arc<Mutex<Vec<u8>>>,
     stdout_thread: Option<JoinHandle<()>>,
     stderr_thread: Option<JoinHandle<()>>,
+    writer_thread: Option<JoinHandle<()>>,
     timeouts: LspTimeouts,
     next_id: i64,
     capabilities: Option<LspCapabilities>,
@@ -197,6 +221,16 @@ impl LspClient {
         timeouts: LspTimeouts,
         max_message_bytes: usize,
     ) -> Result<Self, LspError> {
+        Self::start_with_path(command, root, timeouts, max_message_bytes, None)
+    }
+
+    fn start_with_path(
+        command: &[String],
+        root: &Path,
+        timeouts: LspTimeouts,
+        max_message_bytes: usize,
+        path_env: Option<&OsStr>,
+    ) -> Result<Self, LspError> {
         let Some(program) = command.first() else {
             return Err(LspError::Spawn("empty command".into()));
         };
@@ -207,67 +241,72 @@ impl LspClient {
             ))
         })?;
         let workspace_folders = workspace_folders_json(&root)?;
-        let mut child = Command::new(program)
+        let child_path = sanitized_path(&root, path_env);
+        let mut process = Command::new(program);
+        process
             .args(&command[1..])
             .current_dir(&root)
+            .env("PATH", &child_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        process.process_group(0);
+        let mut child = process
             .spawn()
             .map_err(|error| LspError::Spawn(format!("{program}: {error}")))?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| LspError::Spawn(format!("{program}: stdin pipe unavailable")))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| LspError::Spawn(format!("{program}: stdout pipe unavailable")))?;
-        let stderr_pipe = child
-            .stderr
-            .take()
-            .ok_or_else(|| LspError::Spawn(format!("{program}: stderr pipe unavailable")))?;
-        let writer = Arc::new(Mutex::new(stdin));
-        let (sender, incoming) = mpsc::channel();
-        let reader_writer = Arc::clone(&writer);
-        let reader_folders = workspace_folders.clone();
+        let process_group = child.id();
+        let Some(stdin) = child.stdin.take() else {
+            stop_child_process(&mut child, process_group);
+            return Err(LspError::Spawn(format!(
+                "{program}: stdin pipe unavailable"
+            )));
+        };
+        let Some(stdout) = child.stdout.take() else {
+            stop_child_process(&mut child, process_group);
+            return Err(LspError::Spawn(format!(
+                "{program}: stdout pipe unavailable"
+            )));
+        };
+        let Some(stderr_pipe) = child.stderr.take() else {
+            stop_child_process(&mut child, process_group);
+            return Err(LspError::Spawn(format!(
+                "{program}: stderr pipe unavailable"
+            )));
+        };
+        let (outgoing_sender, outgoing_receiver) = mpsc::sync_channel::<Outgoing>(OUTGOING_QUEUE);
+        let (event_sender, incoming) = mpsc::sync_channel::<ReaderEvent>(INCOMING_QUEUE);
+        let pending = Arc::new(Mutex::new(None));
+        let writer_events = event_sender.clone();
+        let writer_thread =
+            std::thread::spawn(move || write_loop(stdin, outgoing_receiver, writer_events));
+        let reader_outgoing = outgoing_sender.clone();
+        let reader_pending = Arc::clone(&pending);
+        let reader_events = event_sender.clone();
         let stdout_thread = std::thread::spawn(move || {
             read_loop(
                 stdout,
-                reader_writer,
-                reader_folders,
-                sender,
+                reader_outgoing,
+                reader_pending,
+                workspace_folders,
+                reader_events,
                 max_message_bytes,
             );
         });
-        let stderr = Arc::new(Mutex::new(String::new()));
+        let stderr = Arc::new(Mutex::new(Vec::new()));
         let stderr_buffer = Arc::clone(&stderr);
-        let stderr_thread = std::thread::spawn(move || {
-            let mut reader = BufReader::new(stderr_pipe);
-            let mut line = String::new();
-            loop {
-                line.clear();
-                match reader.read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        let mut buffer = stderr_buffer
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        if buffer.len() + line.len() <= MAX_STDERR_BYTES {
-                            buffer.push_str(&line);
-                        }
-                    }
-                }
-            }
-        });
+        let stderr_thread = std::thread::spawn(move || drain_stderr(stderr_pipe, stderr_buffer));
         Ok(Self {
             child,
-            writer,
+            process_group,
+            outgoing: Some(outgoing_sender),
             incoming,
+            pending,
             root,
             stderr,
             stdout_thread: Some(stdout_thread),
             stderr_thread: Some(stderr_thread),
+            writer_thread: Some(writer_thread),
             timeouts,
             next_id: 1,
             capabilities: None,
@@ -450,6 +489,14 @@ impl LspClient {
     }
 
     pub(crate) fn notify<N: Notification>(&mut self, params: N::Params) -> Result<(), LspError> {
+        self.notify_with_timeout::<N>(params, self.timeouts.request)
+    }
+
+    fn notify_with_timeout<N: Notification>(
+        &mut self,
+        params: N::Params,
+        timeout: Duration,
+    ) -> Result<(), LspError> {
         if !ALLOWED_NOTIFICATIONS.contains(&N::METHOD) {
             return Err(LspError::NotificationNotAllowed(N::METHOD.to_owned()));
         }
@@ -461,11 +508,8 @@ impl LspClient {
             "method": N::METHOD,
             "params": params,
         });
-        if let Err(error) = self.send(&message) {
-            self.fail(error.to_string());
-            return Err(error);
-        }
-        Ok(())
+        let deadline = Instant::now() + timeout;
+        self.send_with_deadline(message, deadline, timeout, N::METHOD)
     }
 
     pub(crate) fn shutdown(&mut self) -> Result<(), LspError> {
@@ -481,7 +525,7 @@ impl LspClient {
             self.terminate_process();
             return Err(error);
         }
-        if let Err(error) = self.notify::<Exit>(()) {
+        if let Err(error) = self.notify_with_timeout::<Exit>((), self.timeouts.shutdown) {
             self.terminate_process();
             return Err(error);
         }
@@ -491,21 +535,24 @@ impl LspClient {
                 Ok(Some(_)) => break,
                 Ok(None) => {
                     if Instant::now() >= deadline {
-                        let _ = self.child.kill();
-                        let _ = self.child.wait();
-                        break;
+                        self.terminate_process();
+                        return Ok(());
                     }
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 Err(_) => {
-                    let _ = self.child.kill();
-                    let _ = self.child.wait();
-                    break;
+                    self.terminate_process();
+                    return Ok(());
                 }
             }
         }
-        self.join_threads();
+        // The leader may have exited while a helper it spawned still owns the
+        // pipes. Terminate the whole group so cleanup is bounded and no helper
+        // is left behind.
+        kill_process_group(self.process_group);
+        self.wait_for_group(Instant::now() + PROCESS_GROUP_GRACE);
         self.shutdown_done = true;
+        self.finish_threads();
         Ok(())
     }
 
@@ -529,13 +576,23 @@ impl LspClient {
             "method": R::METHOD,
             "params": params,
         });
-        if let Err(error) = self.send(&message) {
-            self.fail(error.to_string());
+        let started = Instant::now();
+        let deadline = started + timeout;
+        self.set_pending(Some(id));
+        if let Err(error) = self.send_with_deadline(message, deadline, timeout, R::METHOD) {
+            self.clear_pending(id);
             return Err(error);
         }
-        let started = Instant::now();
-        loop {
-            let remaining = timeout.saturating_sub(started.elapsed());
+        let outcome = loop {
+            if Instant::now() >= deadline {
+                let reason = format!("request {method} timed out after {timeout:?}");
+                let _ = self.fail(reason);
+                break Err(LspError::Timeout {
+                    method: method.clone(),
+                    after: timeout,
+                });
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
             match self.incoming.recv_timeout(remaining) {
                 Ok(ReaderEvent::Response(value)) => {
                     if value.get("id").and_then(Value::as_i64) != Some(id) {
@@ -548,61 +605,139 @@ impl LspClient {
                             .and_then(Value::as_str)
                             .unwrap_or("unknown LSP error")
                             .to_owned();
-                        return Err(LspError::Server {
-                            method,
+                        break Err(LspError::Server {
+                            method: method.clone(),
                             code,
                             message,
                         });
                     }
                     let result = value.get("result").cloned().unwrap_or(Value::Null);
-                    return serde_json::from_value::<R::Result>(result).map_err(|error| {
-                        let reason = format!("invalid {method} result: {error}");
-                        self.fail(reason.clone());
-                        LspError::Protocol(reason)
-                    });
+                    match serde_json::from_value::<R::Result>(result) {
+                        Ok(value) => break Ok(value),
+                        Err(error) => {
+                            let reason = format!("invalid {method} result: {error}");
+                            let detail = self.fail(reason);
+                            break Err(LspError::Protocol(detail));
+                        }
+                    }
                 }
                 Ok(ReaderEvent::Closed(reason)) => {
                     let detail = self.fail(reason);
-                    return Err(LspError::Closed(detail));
+                    break Err(LspError::Closed(detail));
                 }
                 Ok(ReaderEvent::Protocol(reason)) => {
                     let detail = self.fail(reason);
-                    return Err(LspError::Protocol(detail));
+                    break Err(LspError::Protocol(detail));
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     let reason = format!("request {method} timed out after {timeout:?}");
-                    self.fail(reason);
-                    return Err(LspError::Timeout {
-                        method,
+                    let _ = self.fail(reason);
+                    break Err(LspError::Timeout {
+                        method: method.clone(),
                         after: timeout,
                     });
                 }
                 Err(RecvTimeoutError::Disconnected) => {
                     let detail = self.fail("language server connection ended unexpectedly".into());
-                    return Err(LspError::Closed(detail));
+                    break Err(LspError::Closed(detail));
                 }
+            }
+        };
+        self.clear_pending(id);
+        outcome
+    }
+
+    fn send_with_deadline(
+        &mut self,
+        message: Value,
+        deadline: Instant,
+        timeout: Duration,
+        label: &str,
+    ) -> Result<(), LspError> {
+        let Some(outgoing) = self.outgoing.clone() else {
+            let detail = self.fail(format!(
+                "language server writer is not available for {label}"
+            ));
+            return Err(LspError::Closed(detail));
+        };
+        let (ack_sender, ack_receiver) = mpsc::sync_channel(1);
+        match outgoing.try_send(Outgoing {
+            message,
+            ack: Some(ack_sender),
+        }) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                let detail = self.fail(format!(
+                    "language server write queue is full while sending {label}"
+                ));
+                return Err(LspError::Io(detail));
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                let detail = self.fail(format!(
+                    "language server writer stopped while sending {label}"
+                ));
+                return Err(LspError::Closed(detail));
+            }
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            let _ = self.fail(format!("writing {label} timed out after {timeout:?}"));
+            return Err(LspError::Timeout {
+                method: label.to_owned(),
+                after: timeout,
+            });
+        }
+        match ack_receiver.recv_timeout(remaining) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(reason)) => {
+                let detail = self.fail(format!("could not write {label}: {reason}"));
+                Err(LspError::Io(detail))
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let _ = self.fail(format!("writing {label} timed out after {timeout:?}"));
+                Err(LspError::Timeout {
+                    method: label.to_owned(),
+                    after: timeout,
+                })
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                let detail = self.fail(format!(
+                    "language server writer stopped while writing {label}"
+                ));
+                Err(LspError::Closed(detail))
             }
         }
     }
 
-    fn send(&self, message: &Value) -> Result<(), LspError> {
-        let mut writer = self
-            .writer
+    fn set_pending(&self, id: Option<i64>) {
+        *self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = id;
+    }
+
+    fn clear_pending(&self, id: i64) {
+        let mut pending = self
+            .pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        write_message(&mut *writer, message).map_err(|error| LspError::Io(error.to_string()))
+        if *pending == Some(id) {
+            *pending = None;
+        }
     }
 
     fn fail(&mut self, reason: String) -> String {
         let detail = {
-            let stderr = self
+            let buffer = self
                 .stderr
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if stderr.trim().is_empty() {
+            let stderr = String::from_utf8_lossy(&buffer);
+            let stderr = stderr.trim();
+            if stderr.is_empty() {
                 reason
             } else {
-                format!("{reason}: {}", stderr.trim())
+                format!("{reason}: {stderr}")
             }
         };
         self.failed = Some(detail.clone());
@@ -614,19 +749,63 @@ impl LspClient {
         if self.shutdown_done {
             return;
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        self.join_threads();
         self.shutdown_done = true;
+        kill_process_group(self.process_group);
+        let _ = self.child.kill();
+        let deadline = Instant::now() + self.timeouts.shutdown.max(CHILD_KILL_GRACE);
+        self.wait_for_child(deadline);
+        self.wait_for_group(Instant::now() + PROCESS_GROUP_GRACE);
+        self.finish_threads();
     }
 
-    fn join_threads(&mut self) {
-        if let Some(handle) = self.stdout_thread.take() {
-            let _ = handle.join();
+    fn wait_for_child(&mut self, deadline: Instant) -> bool {
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) => return true,
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        return false;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => return false,
+            }
         }
-        if let Some(handle) = self.stderr_thread.take() {
-            let _ = handle.join();
+    }
+
+    fn wait_for_group(&self, deadline: Instant) {
+        while Instant::now() < deadline {
+            if !process_group_exists(self.process_group) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    fn finish_threads(&mut self) {
+        self.outgoing.take();
+        let deadline = Instant::now() + STREAM_JOIN_GRACE;
+        while Instant::now() < deadline {
+            let finished = self
+                .stdout_thread
+                .as_ref()
+                .is_none_or(|handle| handle.is_finished())
+                && self
+                    .stderr_thread
+                    .as_ref()
+                    .is_none_or(|handle| handle.is_finished())
+                && self
+                    .writer_thread
+                    .as_ref()
+                    .is_none_or(|handle| handle.is_finished());
+            if finished {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        join_if_finished(&mut self.stdout_thread);
+        join_if_finished(&mut self.stderr_thread);
+        join_if_finished(&mut self.writer_thread);
     }
 }
 
@@ -640,9 +819,10 @@ impl Drop for LspClient {
 
 fn read_loop(
     stdout: std::process::ChildStdout,
-    writer: Arc<Mutex<ChildStdin>>,
+    outgoing: SyncSender<Outgoing>,
+    pending: Arc<Mutex<Option<i64>>>,
     workspace_folders: Value,
-    sender: Sender<ReaderEvent>,
+    sender: SyncSender<ReaderEvent>,
     max_message_bytes: usize,
 ) {
     let mut reader = BufReader::new(stdout);
@@ -666,32 +846,141 @@ fn read_loop(
                                 },
                             }),
                         };
-                        let mut writer = writer
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        if let Err(error) = write_message(&mut *writer, &reply) {
-                            let _ = sender.send(ReaderEvent::Protocol(error.to_string()));
+                        if outgoing
+                            .try_send(Outgoing {
+                                message: reply,
+                                ack: None,
+                            })
+                            .is_err()
+                        {
+                            let _ = sender.try_send(ReaderEvent::Protocol(
+                                "language server reply queue is full".into(),
+                            ));
                             return;
                         }
                     }
-                } else if message.get("id").is_some()
-                    && sender.send(ReaderEvent::Response(message)).is_err()
-                {
-                    return;
+                } else if let Some(id) = message.get("id").and_then(Value::as_i64) {
+                    let expected = *pending
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if expected == Some(id)
+                        && sender.try_send(ReaderEvent::Response(message)).is_err()
+                    {
+                        return;
+                    }
                 }
             }
             Ok(None) => {
-                let _ = sender.send(ReaderEvent::Closed(
+                let _ = sender.try_send(ReaderEvent::Closed(
                     "language server closed stdout".to_owned(),
                 ));
                 return;
             }
             Err(error) => {
-                let _ = sender.send(ReaderEvent::Protocol(error.to_string()));
+                let _ = sender.try_send(ReaderEvent::Protocol(error.to_string()));
                 return;
             }
         }
     }
+}
+
+fn write_loop(
+    mut stdin: ChildStdin,
+    outgoing: Receiver<Outgoing>,
+    events: SyncSender<ReaderEvent>,
+) {
+    while let Ok(outgoing) = outgoing.recv() {
+        let result =
+            write_message(&mut stdin, &outgoing.message).map_err(|error| error.to_string());
+        let failed = result.is_err();
+        if let Some(ack) = outgoing.ack {
+            let acknowledged = ack.send(result).is_ok();
+            if failed || !acknowledged {
+                return;
+            }
+        } else if let Err(error) = result {
+            let _ = events.try_send(ReaderEvent::Protocol(format!(
+                "writing to language server failed: {error}"
+            )));
+            return;
+        }
+    }
+}
+
+fn drain_stderr<R: Read>(mut reader: R, buffer: Arc<Mutex<Vec<u8>>>) {
+    let mut chunk = [0_u8; 4096];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => {
+                let mut buffer = buffer
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let remaining = MAX_STDERR_BYTES.saturating_sub(buffer.len());
+                if remaining > 0 {
+                    let take = read.min(remaining);
+                    buffer.extend_from_slice(&chunk[..take]);
+                }
+            }
+        }
+    }
+}
+
+fn join_if_finished(handle: &mut Option<JoinHandle<()>>) {
+    if let Some(handle) = handle.take()
+        && handle.is_finished()
+    {
+        let _ = handle.join();
+    }
+}
+
+fn stop_child_process(child: &mut Child, process_group: u32) {
+    kill_process_group(process_group);
+    let _ = child.kill();
+    let deadline = Instant::now() + CHILD_KILL_GRACE;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) | Err(_) => break,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn kill_process_group(process_group: u32) {
+    if let Ok(raw) = i32::try_from(process_group)
+        && raw > 1
+    {
+        let _ = killpg(Pid::from_raw(raw), Signal::SIGKILL);
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_process_group(_: u32) {}
+
+#[cfg(unix)]
+fn process_group_exists(process_group: u32) -> bool {
+    let Ok(raw) = i32::try_from(process_group) else {
+        return false;
+    };
+    if raw <= 1 {
+        return false;
+    }
+    match killpg(Pid::from_raw(raw), None::<Signal>) {
+        Ok(()) => true,
+        Err(Errno::ESRCH) => false,
+        Err(_) => true,
+    }
+}
+
+#[cfg(not(unix))]
+fn process_group_exists(_: u32) -> bool {
+    false
 }
 
 fn server_request_result(method: &str, workspace_folders: &Value) -> Result<Value, (i64, String)> {
@@ -1512,5 +1801,154 @@ mod tests {
             !logged.contains(&"textDocument/references".to_owned()),
             "{logged:?}"
         );
+    }
+    #[test]
+    fn stderr_capture_is_bounded_and_drains() {
+        let data = vec![b'e'; MAX_STDERR_BYTES + 4096];
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        drain_stderr(std::io::Cursor::new(data), Arc::clone(&buffer));
+        assert_eq!(buffer.lock().unwrap().len(), MAX_STDERR_BYTES);
+    }
+
+    #[test]
+    fn overlong_header_line_fails_the_request_within_its_deadline() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("project");
+        write_fixture(&root);
+        let mut client = start(
+            &root,
+            &["--mode", "overlong-header"],
+            LspTimeouts {
+                request: Duration::from_millis(500),
+                ..LspTimeouts::default()
+            },
+        );
+        client.initialize().unwrap();
+        let started = Instant::now();
+        let error = client
+            .request::<lsp_types::request::DocumentSymbolRequest>(document_symbol_params(&root))
+            .unwrap_err();
+        assert!(
+            matches!(error, LspError::Protocol(_)),
+            "unexpected error: {error:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "overlong header took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn idle_response_flood_does_not_block_or_corrupt_the_next_request() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("project");
+        write_fixture(&root);
+        let mut client = start(
+            &root,
+            &["--mode", "flood-idle"],
+            LspTimeouts {
+                request: Duration::from_secs(2),
+                ..LspTimeouts::default()
+            },
+        );
+        client.initialize().unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        let uri = file_uri_for(&root, "web/src/orders.ts");
+        let response = client.document_symbols(&uri).unwrap();
+        let symbols = normalize_document_symbols(&uri, response);
+        assert!(
+            symbols.iter().any(|symbol| symbol.name == "sendOrder"),
+            "{symbols:?}"
+        );
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn mismatched_response_flood_cannot_extend_the_request_deadline() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("project");
+        write_fixture(&root);
+        let mut client = start(
+            &root,
+            &["--mode", "flood-request"],
+            LspTimeouts {
+                request: Duration::from_millis(200),
+                ..LspTimeouts::default()
+            },
+        );
+        client.initialize().unwrap();
+        let started = Instant::now();
+        let error = client
+            .request::<lsp_types::request::DocumentSymbolRequest>(document_symbol_params(&root))
+            .unwrap_err();
+        assert!(
+            matches!(&error, LspError::Timeout { method, .. } if method == "textDocument/documentSymbol"),
+            "unexpected error: {error:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(900),
+            "request deadline was extended to {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn launcher_shebang_cannot_resolve_an_interpreter_from_the_project_path() {
+        use std::os::unix::fs::PermissionsExt;
+
+        fn executable(path: &Path, content: &str) {
+            fs::write(path, content).unwrap();
+            let mut permissions = fs::metadata(path).unwrap().permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(path, permissions).unwrap();
+        }
+
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("project");
+        let project_bin = root.join("bin");
+        let safe_bin = dir.path().join("safe-bin");
+        fs::create_dir_all(&project_bin).unwrap();
+        fs::create_dir_all(&safe_bin).unwrap();
+        let safe_marker = dir.path().join("safe.marker");
+        let unsafe_marker = dir.path().join("unsafe.marker");
+        let safe_interpreter = safe_bin.join("engine-lsp-probe-interpreter");
+        executable(
+            &safe_interpreter,
+            &format!(
+                "#!/bin/sh\nprintf safe > '{}'\nexec '{}' --mode full\n",
+                safe_marker.display(),
+                test_server().display()
+            ),
+        );
+        let project_interpreter = project_bin.join("engine-lsp-probe-interpreter");
+        executable(
+            &project_interpreter,
+            &format!(
+                "#!/bin/sh\nprintf unsafe > '{}'\nexit 1\n",
+                unsafe_marker.display()
+            ),
+        );
+        let launcher = dir.path().join("server-launcher");
+        executable(&launcher, "#!/usr/bin/env engine-lsp-probe-interpreter\n");
+        let raw_path =
+            std::env::join_paths([project_bin.as_os_str(), safe_bin.as_os_str()]).unwrap();
+        let command = [launcher.to_string_lossy().into_owned()];
+        let mut client = LspClient::start_with_path(
+            &command,
+            &root,
+            LspTimeouts::default(),
+            LspLimits::default().max_message_bytes,
+            Some(&raw_path),
+        )
+        .unwrap();
+        client.initialize().unwrap();
+        wait_for_file_content(&safe_marker, "safe");
+        assert!(
+            !unsafe_marker.exists(),
+            "the project-supplied interpreter was executed through PATH"
+        );
+        client.shutdown().unwrap();
     }
 }

@@ -49,6 +49,8 @@ function ServerRow({
       aria-label={`${server.name} settings`}
       onSubmit={(event) => {
         event.preventDefault()
+        if (busy) return
+        if (command.trim().length === 0) setCommand('')
         void onApply(server.id, enabled, command)
       }}
     >
@@ -110,7 +112,7 @@ function ServerRow({
           variant="secondary"
           size="sm"
           aria-label={`Apply ${server.name}`}
-          disabled={busy}
+          aria-disabled={busy}
         >
           {busy ? 'Applying…' : 'Apply'}
         </Button>
@@ -227,9 +229,7 @@ export function LanguageServersPanel({
         <div className="language-server-list">
           {servers.map((server) => (
             <ServerRow
-              key={`${server.id}:${server.enabled}:${server.configuredCommand ?? ''}:${
-                server.effectiveCommand
-              }`}
+              key={server.id}
               server={server}
               busy={busyServerId === server.id}
               onApply={apply}
