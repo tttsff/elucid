@@ -2,7 +2,7 @@
 
 Engine is a local-first desktop tool for seeing what actually happens when you use a project: from a UI event through the network and backend code to data, side by side with the source. The engine core is Rust. The visible interface is a TypeScript UI inside a Tauri desktop app. The longer-term design adds framework-independent code understanding, search, runtime adapters and AI explanations.
 
-**Status: Engine 0.1 is in development. M0, M1A and M1B are implemented and tested: the desktop app opens a project, builds and persists a background index, watches for changes, exposes the Index report and Code/Structure navigation, and still proves the M0 runtime-evidence path.** The M0 path proves one complete path with one manual session:
+**Status: Engine 0.1 is in development. M0, M1A and M1B are implemented, reviewed and tested: the desktop app opens a project, builds and persists a background index, watches for changes, exposes the Index report and Code/Structure navigation, and still proves the M0 runtime-evidence path.** The M0 path proves one complete path with one manual session:
 
 - open a local project and seed a Universal Code Model (UCM)
 - run one manually configured process
@@ -40,7 +40,7 @@ The [UI README](ui/README.md) documents the frontend stack and commands. The [fi
 
 ## Code understanding and indexing (M1A + M1B)
 
-The M1A foundation and M1B index lifecycle are implemented and tested. M1A provides:
+The M1A foundation and M1B index lifecycle are implemented, reviewed and tested. M1A provides:
 
 - full project accounting with explicit `parsed`, `indexed-text`, `catalogued`, `excluded` and `error` states, reasons, hashing, decoding, symlink-safe descriptor-relative reads and an include-excluded policy; directory-walk failures are reported as `ProjectFiles.errors`, non-UTF-8 names become synthetic error records, and the Engine data root is passed as an excluded root so it is never listed or served as source;
 - 16 bundled tree-sitter language IDs plus a text provider that keeps file facts for decodable files; malformed grammar input is reported as an error state while text facts are retained;
@@ -51,8 +51,9 @@ The M1A foundation and M1B index lifecycle are implemented and tested. M1A provi
 ### Background index, watcher and navigation UI (M1B)
 
 - Opening a project returns immediately with the persisted or empty snapshot; indexing runs in the background with progress, cancellation and stage reporting.
-- Committed snapshots (project settings, file inventory, provider metadata, UCM nodes and edges, and diagnostics) are persisted transactionally in SQLite. Reopening loads the last committed snapshot before refreshing it.
-- Index jobs are guarded by a project epoch, per-job token and commit lock, so a stale or cancelled job cannot overwrite a newer decision. Rebuild, Delete, include-excluded and Cancel use the same guards.
+- Committed snapshots (project settings, file inventory, provider metadata, UCM nodes and edges, and diagnostics) are persisted transactionally in SQLite together with row-count metadata. Loading uses one read transaction and validates counts and node/file references; pending migrations take an online SQLite backup first. Reopening loads the last committed snapshot before refreshing it.
+- Index jobs are guarded by a project epoch, per-job token and commit lock, so a stale or cancelled job cannot overwrite a newer decision. Opening a project, Rebuild, Delete, include-excluded and Cancel take the same commit guard.
+- Sessions read a live snapshot handle. Evidence and browser source maps resolve against the latest committed snapshot, so a session started before the first commit resolves later evidence once the index is ready.
 - A recursive `notify` watcher debounces bursts at 250 ms, ignores access events, `.git` and Engine data roots, coalesces events while a job is running into one pending refresh, and starts watcher-triggered jobs from the shared extraction cache.
 - The Index trigger and dialog show status, file-state and reason counts, provider facts and coverage, scan diagnostics and every accounted file, with rebuild, cancel, delete and include-excluded controls. The Code/Structure tabs provide architecture, file, outline and symbol-context navigation with provider/confidence labels and open-source actions.
 
@@ -67,6 +68,7 @@ Current code-understanding and indexing boundaries are recorded so they do not b
 - The provider-extraction cache is in memory only. It is owned by the active Engine, reused for watcher and pending refreshes, and discarded on Engine restart and on explicit open, rebuild and include-excluded jobs. There is no on-disk provider-extraction cache.
 - Delete clears the persisted index and stops the watcher. Automatic refresh remains stopped until an explicit rebuild or reopening the project. Watcher startup failures are reported in Index status but do not block manual rebuild.
 - M1B persists one active project snapshot at a time; there is no cross-project navigation, index history, versioning or export.
+- Evidence that arrives before the first successful index commit is not retroactively relinked; later evidence uses the latest committed snapshot. The manual walkthrough waits for Index ready before starting a session.
 - The Code view remains a read-only, line-numbered plain-text viewer with line highlighting. Syntax highlighting, an embedded preview and the M1D search overlay are not implemented. LSP and chunks/embeddings are also not implemented.
 
 ## Prerequisites
@@ -122,7 +124,7 @@ npm --prefix ui run lint
 npm --prefix fixtures/web-sql run test:e2e
 ```
 
-`cargo test --workspace` includes the Rust unit tests, the desktop command tests, the grammar-only polyglot acceptance test, the M1B index lifecycle acceptance test (`crates/engine/tests/index_lifecycle.rs`) and the fixture end-to-end test that drives a real browser click through the browser recorder, preview proxy, OTLP ingest, assembler and store. The lifecycle test copies the polyglot fixture, adds malformed, catalogued and excluded files, and verifies background indexing, watched refresh, delete, rebuild and reopen persistence. The end-to-end test requires the fixture to be built and Playwright Chromium to be installed; the polyglot scan and index-lifecycle acceptance tests need neither a browser nor a running project. The separate fixture e2e command runs the fixture's standalone browser test.
+`cargo test --workspace` includes the Rust unit tests, the desktop command tests, the grammar-only polyglot acceptance test, the M1B index lifecycle acceptance test (`crates/engine/tests/index_lifecycle.rs`) and the fixture end-to-end test that drives a real browser click through the browser recorder, preview proxy, OTLP ingest, assembler and store. The lifecycle test copies the polyglot fixture, adds malformed, catalogued and excluded files, and verifies background indexing, watched refresh, delete, rebuild and reopen persistence. The end-to-end test requires the fixture to be built and Playwright Chromium to be installed; the polyglot scan and index-lifecycle acceptance tests need neither a browser nor a running project. The separate fixture e2e command runs the fixture's standalone browser test. The M1B final review added regression tests for commit serialization, snapshot integrity and migration backups, live session snapshot resolution, watcher pending/error recovery, JSON DTO field contracts and UI focus/accessibility.
 
 Run the desktop UI with the native window:
 

@@ -10,7 +10,7 @@
 
 **Spec:** [docs/superpowers/specs/2026-12-19-universal-engine-design.md](../specs/2026-12-19-universal-engine-design.md), especially §5.2, §6.7, §9.3, §9.4, §11 and milestone M1. The M1A foundation is [the M1A plan](2026-12-19-m1a-code-understanding-foundation.md).
 
-> **Execution status (2026-12-19):** Tasks 1-11 are complete and verified. M1B is implemented; the fresh-context whole-branch review gate is next. M1C/M1D remain separate plans.
+> **Execution status (2026-12-19):** Tasks 1-11 are complete and verified. The fresh-context whole-branch review is complete; all Important findings were fixed. M1C/M1D remain separate plans.
 
 ## Global Constraints
 
@@ -521,10 +521,22 @@ impl Engine {
 ## Execution Notes (2026-12-19)
 
 - Tasks 1-11 are checked. The lifecycle acceptance test is `crates/engine/tests/index_lifecycle.rs`; the M1A polyglot test and M0 session/evidence tests remain green.
-- Verified with `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and from `ui/` with `npm test -- --run`, `npm run lint` and `npm run build` (35 UI tests).
+- Verified with `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and from `ui/` with `npm test -- --run`, `npm run lint` and `npm run build` (39 UI tests).
 - The README and design spec now record M0-M1B implementation status, M1C/M1D follow-up scope, the in-memory extraction-cache boundary, watcher shutdown after delete, one-active-snapshot persistence and the plain read-only code-viewer boundary.
-- The fresh-context whole-branch review gate below has not yet been run.
+- The fresh-context whole-branch review completed; findings and fixes are recorded in Final Review Refinements below.
 
 ## Final Review Gate
 
 After all tasks, run a fresh-context whole-branch review of the M1B range against this plan and the spec, then fix every Important finding before starting M1C. Do not start M1C/D scope in M1B. Follow the established no-second-review-after-fixes rule.
+
+**Review result (2026-12-19):** Completed by two fresh-context reviewers (backend/store/concurrency and UI/IPC/contract) over `d2deb14..045ffa7`. There were no Critical findings. All five Important findings were fixed before M1C:
+
+- Engine lifecycle decisions now take the commit lock before state, so open, rebuild, include-excluded, delete and cancel cannot be overtaken by an older save. Tests cover include-excluded and project-switch decisions while an old job is paused before save, plus delete waiting for an in-flight commit.
+- Committed index snapshots carry file/node/edge/provider/error counts, load in one read transaction, and validate counts plus node/file references. Migration 3 adds the metadata table and backfills existing v2 snapshots. Pending migrations take an online SQLite backup first. Tests cover missing rows, backfill, action preservation and the pre-migration backup.
+- Sessions use `engine_evidence::ProjectFilesHandle`, updated on every successful commit and read by both the OTLP pipeline and source-map resolver. A test starts a session before the first commit and resolves OTLP sources after the index becomes ready.
+- StructurePane reloads context when the active symbol is selected again, and focus is restored after programmatic Code/Structure switches and related-node navigation.
+- Related-entry accessible names include node provider/confidence and edge kind/provenance; missing edges still add no edge label. The include checkbox remains optimistic until status catches up and reverts on failure. Unresolved Story steps retain their distinct unknown-location message.
+
+The review's other test gaps and suggestions were addressed: JSON field-name contracts for index, structure and UCM DTOs; live-resolver and second-project reset tests; watcher pending-refresh and post-error recovery tests; watcher missing-root reporting at the library level; and the migration backup. The implementation adds `crates/evidence/src/project_handle.rs`, `crates/store/src/migrations/0003_project_index_meta.sql`, and the Rusqlite `backup` feature; no new external crates were added.
+
+Remaining non-blocking notes: Engine-level injection of a watcher setup failure was not separately tested; watcher creation failure is tested at the library level and the status-mapping path was reviewed. Evidence that arrives before the first successful commit is not retroactively relinked; later evidence uses the latest committed snapshot. No second whole-branch review was run after these fixes, per the agreed rule.
