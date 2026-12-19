@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   aiPreview,
   cancelAi,
@@ -172,6 +172,14 @@ export function AiSheet({
   const [formError, setFormError] = useState<string | null>(null)
   const [keyInput, setKeyInput] = useState('')
   const [keyStatus, setKeyStatus] = useState<AiKeyStatus | null>(null)
+  const streamToken = useRef(0)
+
+  useEffect(
+    () => () => {
+      streamToken.current += 1
+    },
+    [],
+  )
   const [testResult, setTestResult] = useState<string | null>(null)
   const [testError, setTestError] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
@@ -404,6 +412,7 @@ export function AiSheet({
   async function sendQuestion(retry?: string) {
     const asked = (retry ?? question).trim()
     if (!target || !selectedProvider || !asked || streaming || needsConsent) return
+    const token = ++streamToken.current
     setStreaming(true)
     setAnswer('')
     setAnswerError(null)
@@ -425,6 +434,7 @@ export function AiSheet({
           history: historyForRequest,
         },
         (event) => {
+          if (token !== streamToken.current) return
           if (event.type === 'delta') {
             setAnswer((current) => current + event.text)
           } else if (event.type === 'done') {
@@ -450,22 +460,29 @@ export function AiSheet({
           }
         },
       )
-      if (!completed) setAnswerError('The AI request ended without an answer.')
+      if (!completed && token === streamToken.current) {
+        setAnswerError('The AI request ended without an answer.')
+      }
     } catch (error) {
-      setAnswerError(errorText(error))
-      setTurns((current) =>
-        current.length > 0 &&
-        current[current.length - 1].role === 'user' &&
-        current[current.length - 1].content === asked
-          ? current.slice(0, -1)
-          : current,
-      )
+      if (token === streamToken.current) {
+        setAnswerError(errorText(error))
+        setTurns((current) =>
+          current.length > 0 &&
+          current[current.length - 1].role === 'user' &&
+          current[current.length - 1].content === asked
+            ? current.slice(0, -1)
+            : current,
+        )
+      }
     } finally {
-      setStreaming(false)
+      if (token === streamToken.current) setStreaming(false)
     }
   }
 
   async function stopStreaming() {
+    streamToken.current += 1
+    setStreaming(false)
+    setAnswerError('The AI request was cancelled.')
     try {
       await cancelAi()
     } catch (error) {
