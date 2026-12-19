@@ -1,0 +1,766 @@
+use crate::plan::{NodeKind, Ownership, ReadinessCheck, RunNode, RunPlan, validate_plan};
+use crate::supervisor::{LaunchError, ProcessSpec, RunningProcess, start_node_process};
+use engine_domain::SessionId;
+use reqwest::blocking::Client;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fmt;
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const READINESS_POLL: Duration = Duration::from_millis(40);
+const CONNECT_TIMEOUT: Duration = Duration::from_millis(150);
+const HTTP_READ_TIMEOUT: Duration = Duration::from_millis(750);
+const PREP_TIMEOUT: Duration = Duration::from_secs(600);
+const COMPOSE_TIMEOUT: Duration = Duration::from_secs(30);
+const LOG_TAIL_LINES: usize = 40;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeState {
+    Pending,
+    Starting,
+    Ready,
+    Failed,
+    Crashed,
+    Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeSnapshot {
+    pub id: String,
+    pub label: String,
+    pub kind: NodeKind,
+    pub state: NodeState,
+    pub pid: Option<u32>,
+    pub pgid: Option<u32>,
+    pub ports: BTreeMap<String, u16>,
+    pub readiness: Vec<ReadinessCheck>,
+    pub exit_code: Option<i32>,
+    pub error: Option<String>,
+    pub restartable: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ComposeOwnership {
+    pre_existing: BTreeSet<String>,
+    owned: BTreeSet<String>,
+}
+
+struct NodeRuntime {
+    node: RunNode,
+    state: NodeState,
+    process: Option<RunningProcess>,
+    ports: BTreeMap<String, u16>,
+    exit_code: Option<i32>,
+    error: Option<String>,
+    compose: Option<ComposeOwnership>,
+}
+
+pub struct SupervisedSession {
+    project_root: PathBuf,
+    session_id: SessionId,
+    data_dir: PathBuf,
+    extra_env: BTreeMap<String, String>,
+    nodes: Vec<NodeRuntime>,
+    prep_logs: Vec<String>,
+    preview_target: Option<(u16, String)>,
+}
+
+impl fmt::Debug for SupervisedSession {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SupervisedSession")
+            .field("session_id", &self.session_id)
+            .field("nodes", &self.snapshots())
+            .field("preview_target", &self.preview_target)
+            .finish()
+    }
+}
+
+impl SupervisedSession {
+    pub fn start(
+        plan: &RunPlan,
+        project_root: &Path,
+        session_id: &SessionId,
+        data_dir: &Path,
+        extra_env: BTreeMap<String, String>,
+    ) -> Result<Self, LaunchError> {
+        validate_plan(plan).map_err(|error| LaunchError::Plan(error.to_string()))?;
+        let project_root = project_root.canonicalize()?;
+        let mut nodes = Vec::with_capacity(plan.nodes.len());
+        for node in &plan.nodes {
+            let mut ports = BTreeMap::new();
+            for port in &node.ports {
+                let selected = allocate_port(port.preferred)?;
+                if ports.insert(port.name.clone(), selected).is_some() {
+                    return Err(LaunchError::Plan(format!(
+                        "node {} has duplicate port name {}",
+                        node.id, port.name
+                    )));
+                }
+            }
+            nodes.push(NodeRuntime {
+                node: node.clone(),
+                state: NodeState::Pending,
+                process: None,
+                ports,
+                exit_code: None,
+                error: None,
+                compose: None,
+            });
+        }
+
+        let mut prep_logs = Vec::new();
+        for prep in &plan.prep {
+            let exit = run_prep(
+                prep,
+                &project_root,
+                session_id,
+                data_dir,
+                &extra_env,
+                &mut prep_logs,
+            )?;
+            if exit != Some(0) {
+                return Err(LaunchError::PrepFailed {
+                    step: prep.label.clone(),
+                    message: format!("prep command exited with status {exit:?}"),
+                    tail: tail_of(&prep_logs),
+                });
+            }
+        }
+
+        let preview_target = plan.preview.as_ref().and_then(|preview| {
+            let node = nodes.iter().find(|node| node.node.id == preview.node_id)?;
+            let port = node.ports.get(&preview.port)?;
+            Some((*port, preview.path.clone()))
+        });
+        let mut session = Self {
+            project_root,
+            session_id: session_id.clone(),
+            data_dir: data_dir.to_path_buf(),
+            extra_env,
+            nodes,
+            prep_logs,
+            preview_target,
+        };
+        let order = session.start_order()?;
+        for index in order {
+            if let Err(error) = session.start_node(index) {
+                let _ = session.stop(Duration::from_secs(2));
+                return Err(error);
+            }
+        }
+        Ok(session)
+    }
+
+    pub fn snapshots(&self) -> Vec<NodeSnapshot> {
+        self.nodes.iter().map(snapshot).collect()
+    }
+
+    pub fn refresh(&mut self) -> Vec<NodeSnapshot> {
+        let mut crashed = Vec::new();
+        for (index, node) in self.nodes.iter_mut().enumerate() {
+            if !matches!(node.state, NodeState::Ready | NodeState::Starting) {
+                continue;
+            }
+            let alive = node
+                .process
+                .as_mut()
+                .and_then(|process| process.is_running().ok())
+                .unwrap_or(false);
+            if !alive {
+                let exit = node
+                    .process
+                    .as_mut()
+                    .and_then(|process| process.exit_code().ok())
+                    .flatten();
+                node.state = NodeState::Crashed;
+                node.exit_code = exit;
+                node.error = Some(format!("process exited unexpectedly (status {exit:?})"));
+                crashed.push(index);
+            }
+        }
+        for index in crashed {
+            self.stop_dependents(index, "dependency crashed");
+        }
+        self.snapshots()
+    }
+
+    pub fn logs(&self, node_id: &str) -> Vec<String> {
+        self.nodes
+            .iter()
+            .find(|node| node.node.id == node_id)
+            .and_then(|node| node.process.as_ref())
+            .map(RunningProcess::logs)
+            .unwrap_or_default()
+    }
+
+    pub fn prep_logs(&self) -> Vec<String> {
+        self.prep_logs.clone()
+    }
+
+    pub fn preview_target(&self) -> Option<(u16, String)> {
+        self.preview_target.clone()
+    }
+
+    pub fn service_ownership(&self, node_id: &str) -> BTreeMap<String, Ownership> {
+        self.nodes
+            .iter()
+            .find(|node| node.node.id == node_id)
+            .and_then(|node| node.compose.as_ref())
+            .map(|compose| {
+                node_ports(&self.nodes, node_id)
+                    .into_iter()
+                    .map(|service| {
+                        let ownership = if compose.pre_existing.contains(&service) {
+                            Ownership::PreExisting
+                        } else {
+                            Ownership::EngineOwned
+                        };
+                        (service, ownership)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn stop(&mut self, grace: Duration) -> Result<(), LaunchError> {
+        let order = self
+            .stop_order()
+            .unwrap_or_else(|_| (0..self.nodes.len()).collect());
+        let mut first_error = None;
+        for index in order {
+            if let Some(process) = self.nodes[index].process.as_mut()
+                && let Err(error) = process.stop(grace)
+                && first_error.is_none()
+            {
+                first_error = Some(error);
+            }
+            if let Err(error) = self.stop_compose(index)
+                && first_error.is_none()
+            {
+                first_error = Some(error);
+            }
+            self.nodes[index].state = NodeState::Stopped;
+        }
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    pub fn restart_node(&mut self, node_id: &str) -> Result<(), LaunchError> {
+        let index = self
+            .nodes
+            .iter()
+            .position(|node| node.node.id == node_id)
+            .ok_or_else(|| LaunchError::UnknownNode(node_id.to_owned()))?;
+        if let Some(process) = self.nodes[index].process.as_mut() {
+            process.stop(Duration::from_secs(2))?;
+        }
+        self.nodes[index].process = None;
+        self.nodes[index].exit_code = None;
+        self.nodes[index].error = None;
+        self.nodes[index].state = NodeState::Starting;
+        self.start_node(index)
+    }
+
+    pub fn start_order(&self) -> Result<Vec<usize>, LaunchError> {
+        let mut indegree = vec![0_usize; self.nodes.len()];
+        let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); self.nodes.len()];
+        for (index, node) in self.nodes.iter().enumerate() {
+            for dependency in &node.node.depends_on {
+                let Some(dep_index) = self
+                    .nodes
+                    .iter()
+                    .position(|candidate| &candidate.node.id == dependency)
+                else {
+                    return Err(LaunchError::Plan(format!(
+                        "node {} depends on unknown node {dependency}",
+                        node.node.id
+                    )));
+                };
+                indegree[index] += 1;
+                dependents[dep_index].push(index);
+            }
+        }
+        let mut queue = VecDeque::new();
+        for (index, degree) in indegree.iter().enumerate() {
+            if *degree == 0 {
+                queue.push_back(index);
+            }
+        }
+        let mut order = Vec::new();
+        while let Some(index) = queue.pop_front() {
+            order.push(index);
+            for dependent in &dependents[index] {
+                indegree[*dependent] -= 1;
+                if indegree[*dependent] == 0 {
+                    queue.push_back(*dependent);
+                }
+            }
+        }
+        if order.len() != self.nodes.len() {
+            return Err(LaunchError::Plan(
+                "run plan contains a dependency cycle".to_owned(),
+            ));
+        }
+        Ok(order)
+    }
+
+    fn stop_order(&self) -> Result<Vec<usize>, LaunchError> {
+        let mut order = self.start_order()?;
+        order.reverse();
+        Ok(order)
+    }
+
+    fn start_node(&mut self, index: usize) -> Result<(), LaunchError> {
+        let node = self.nodes[index].node.clone();
+        for dependency in &node.depends_on {
+            let ready = self
+                .nodes
+                .iter()
+                .find(|candidate| &candidate.node.id == dependency)
+                .is_some_and(|candidate| matches!(candidate.state, NodeState::Ready));
+            if !ready {
+                let message = format!("dependency {dependency} is not ready");
+                self.nodes[index].state = NodeState::Failed;
+                self.nodes[index].error = Some(message.clone());
+                return Err(LaunchError::Node {
+                    node: node.id,
+                    message,
+                });
+            }
+        }
+        if node.kind == NodeKind::Compose {
+            self.prepare_compose(index)?;
+        }
+        let spec = self.process_spec(index);
+        let process = start_node_process(&spec, &self.session_id, Some(&node.id), &self.data_dir)?;
+        self.nodes[index].state = NodeState::Starting;
+        self.nodes[index].exit_code = None;
+        self.nodes[index].error = None;
+        self.nodes[index].process = Some(process);
+        if let Err(error) = self.wait_ready(index) {
+            self.nodes[index].state = NodeState::Failed;
+            self.nodes[index].error = Some(error.to_string());
+            return Err(error);
+        }
+        self.nodes[index].state = NodeState::Ready;
+        Ok(())
+    }
+
+    fn wait_ready(&mut self, index: usize) -> Result<(), LaunchError> {
+        let checks = self.nodes[index].node.readiness.clone();
+        for check in checks {
+            let timeout = Duration::from_millis(match &check {
+                ReadinessCheck::Tcp { timeout_ms, .. }
+                | ReadinessCheck::Http { timeout_ms, .. }
+                | ReadinessCheck::Log { timeout_ms, .. }
+                | ReadinessCheck::Process { timeout_ms } => *timeout_ms,
+            });
+            let deadline = Instant::now() + timeout;
+            loop {
+                let alive = self.nodes[index]
+                    .process
+                    .as_mut()
+                    .and_then(|process| process.is_running().ok())
+                    .unwrap_or(false);
+                if !alive {
+                    return Err(self.readiness_error(index, "process exited before readiness"));
+                }
+                if self.check_ready(index, &check) {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    return Err(self.readiness_error(
+                        index,
+                        &format!("readiness timed out after {} ms", timeout.as_millis()),
+                    ));
+                }
+                thread::sleep(READINESS_POLL);
+            }
+        }
+        Ok(())
+    }
+
+    fn check_ready(&mut self, index: usize, check: &ReadinessCheck) -> bool {
+        let node = &self.nodes[index];
+        match check {
+            ReadinessCheck::Tcp { port, .. } => {
+                let Some(port) = node.ports.get(port) else {
+                    return false;
+                };
+                TcpStream::connect_timeout(
+                    &std::net::SocketAddr::from(([127, 0, 0, 1], *port)),
+                    CONNECT_TIMEOUT,
+                )
+                .is_ok()
+            }
+            ReadinessCheck::Http {
+                port,
+                path,
+                want_status,
+                ..
+            } => {
+                let Some(port) = node.ports.get(port) else {
+                    return false;
+                };
+                let client = match Client::builder().timeout(HTTP_READ_TIMEOUT).build() {
+                    Ok(client) => client,
+                    Err(_) => return false,
+                };
+                let url = format!("http://127.0.0.1:{port}{path}");
+                match client.get(url).send() {
+                    Ok(response) => match want_status {
+                        Some(expected) => response.status().as_u16() == *expected,
+                        None => response.status().is_success(),
+                    },
+                    Err(_) => false,
+                }
+            }
+            ReadinessCheck::Log { pattern, .. } => self.nodes[index]
+                .process
+                .as_ref()
+                .is_some_and(|process| process.logs().iter().any(|line| line.contains(pattern))),
+            ReadinessCheck::Process { .. } => self.nodes[index]
+                .process
+                .as_mut()
+                .is_some_and(|process| process.is_running().unwrap_or(false)),
+        }
+    }
+
+    fn readiness_error(&self, index: usize, message: &str) -> LaunchError {
+        let node = &self.nodes[index];
+        let tail = node
+            .process
+            .as_ref()
+            .map(RunningProcess::logs)
+            .map(|logs| tail_of(&logs))
+            .unwrap_or_default();
+        LaunchError::Readiness {
+            node: node.node.id.clone(),
+            message: message.to_owned(),
+            tail,
+        }
+    }
+
+    fn process_spec(&self, index: usize) -> ProcessSpec {
+        let node = &self.nodes[index];
+        let mut env = node.node.env.clone();
+        env.extend(self.extra_env.clone());
+        for port in &node.node.ports {
+            if !port.env.is_empty()
+                && let Some(resolved) = self.nodes[index].ports.get(&port.name)
+            {
+                env.insert(port.env.clone(), resolved.to_string());
+            }
+        }
+        ProcessSpec {
+            program: node.node.command.program.clone(),
+            args: node.node.command.args.clone(),
+            cwd: resolve_cwd(&self.project_root, &node.node.cwd),
+            env,
+        }
+    }
+
+    fn node_env(&self, index: usize) -> BTreeMap<String, String> {
+        let node = &self.nodes[index];
+        let mut env = node.node.env.clone();
+        env.extend(self.extra_env.clone());
+        for port in &node.node.ports {
+            if !port.env.is_empty()
+                && let Some(resolved) = self.nodes[index].ports.get(&port.name)
+            {
+                env.insert(port.env.clone(), resolved.to_string());
+            }
+        }
+        env
+    }
+
+    fn stop_dependents(&mut self, failed: usize, reason: &str) {
+        let failed_id = self.nodes[failed].node.id.clone();
+        let order = self
+            .stop_order()
+            .unwrap_or_else(|_| (0..self.nodes.len()).rev().collect());
+        for index in order {
+            if index == failed {
+                continue;
+            }
+            if !self.depends_transitively(index, &failed_id) {
+                continue;
+            }
+            if let Some(process) = self.nodes[index].process.as_mut() {
+                let _ = process.stop(Duration::from_secs(2));
+            }
+            self.nodes[index].state = NodeState::Stopped;
+            self.nodes[index].error = Some(format!("{reason}: {failed_id}"));
+        }
+    }
+
+    fn depends_transitively(&self, index: usize, target: &str) -> bool {
+        let mut stack = self.nodes[index].node.depends_on.clone();
+        let mut seen = BTreeSet::new();
+        while let Some(dependency) = stack.pop() {
+            if dependency == target {
+                return true;
+            }
+            if !seen.insert(dependency.clone()) {
+                continue;
+            }
+            if let Some(node) = self.nodes.iter().find(|node| node.node.id == dependency) {
+                stack.extend(node.node.depends_on.iter().cloned());
+            }
+        }
+        false
+    }
+
+    fn prepare_compose(&mut self, index: usize) -> Result<(), LaunchError> {
+        let node = &self.nodes[index].node;
+        let base_args = compose_base_args(&node.command.args);
+        let env = self.node_env(index);
+        let mut command = Command::new(&node.command.program);
+        command
+            .args(&base_args)
+            .args(["ps", "--services", "--status", "running"])
+            .current_dir(resolve_cwd(&self.project_root, &node.cwd))
+            .envs(&env);
+        let output = bounded_output(command, "compose ps", COMPOSE_TIMEOUT)?;
+        if !output.status.success() {
+            return Err(LaunchError::Compose(format!(
+                "compose ps exited with status {:?}: {}",
+                output.status.code(),
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        let pre_existing = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>();
+        let services = self.nodes[index]
+            .node
+            .ports
+            .iter()
+            .map(|port| port.name.clone())
+            .collect::<BTreeSet<_>>();
+        let owned = services
+            .difference(&pre_existing)
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        self.nodes[index].compose = Some(ComposeOwnership {
+            pre_existing,
+            owned,
+        });
+        Ok(())
+    }
+
+    fn stop_compose(&mut self, index: usize) -> Result<(), LaunchError> {
+        let Some(compose) = self.nodes[index].compose.clone() else {
+            return Ok(());
+        };
+        if compose.owned.is_empty() {
+            return Ok(());
+        }
+        let node = &self.nodes[index].node;
+        let base_args = compose_base_args(&node.command.args);
+        let env = self.node_env(index);
+        let mut command = Command::new(&node.command.program);
+        command
+            .args(&base_args)
+            .arg("stop")
+            .args(&compose.owned)
+            .current_dir(resolve_cwd(&self.project_root, &node.cwd))
+            .envs(&env);
+        let output = bounded_output(command, "compose stop", COMPOSE_TIMEOUT)?;
+        if !output.status.success() {
+            return Err(LaunchError::Compose(format!(
+                "compose stop exited with status {:?}: {}",
+                output.status.code(),
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        Ok(())
+    }
+}
+
+fn snapshot(node: &NodeRuntime) -> NodeSnapshot {
+    NodeSnapshot {
+        id: node.node.id.clone(),
+        label: node.node.label.clone(),
+        kind: node.node.kind,
+        state: node.state,
+        pid: node.process.as_ref().map(RunningProcess::pid),
+        pgid: node.process.as_ref().map(RunningProcess::pgid),
+        ports: node.ports.clone(),
+        readiness: node.node.readiness.clone(),
+        exit_code: node.exit_code,
+        error: node.error.clone(),
+        restartable: matches!(
+            node.state,
+            NodeState::Ready | NodeState::Failed | NodeState::Crashed | NodeState::Stopped
+        ),
+    }
+}
+
+fn node_ports(nodes: &[NodeRuntime], node_id: &str) -> Vec<String> {
+    nodes
+        .iter()
+        .find(|node| node.node.id == node_id)
+        .map(|node| {
+            node.node
+                .ports
+                .iter()
+                .map(|port| port.name.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn allocate_port(preferred: u16) -> Result<u16, LaunchError> {
+    if preferred > 0 && TcpListener::bind(("127.0.0.1", preferred)).is_ok() {
+        return Ok(preferred);
+    }
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|error| LaunchError::Port(error.to_string()))?;
+    let port = listener
+        .local_addr()
+        .map_err(|error| LaunchError::Port(error.to_string()))?
+        .port();
+    drop(listener);
+    Ok(port)
+}
+
+fn resolve_cwd(project_root: &Path, cwd: &str) -> PathBuf {
+    let path = Path::new(cwd);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        project_root.join(path)
+    }
+}
+
+fn bounded_output(
+    mut command: Command,
+    label: &str,
+    timeout: Duration,
+) -> Result<std::process::Output, LaunchError> {
+    use std::os::unix::process::CommandExt;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let mut child = command
+        .spawn()
+        .map_err(|error| LaunchError::Compose(format!("{label} could not start: {error}")))?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = nix::sys::signal::killpg(
+                    nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap_or(1)),
+                    nix::sys::signal::Signal::SIGKILL,
+                );
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(LaunchError::Compose(format!(
+                    "{label} timed out after {} seconds",
+                    timeout.as_secs()
+                )));
+            }
+            Ok(None) => thread::sleep(READINESS_POLL),
+            Err(error) => {
+                return Err(LaunchError::Compose(format!(
+                    "{label} wait failed: {error}"
+                )));
+            }
+        }
+    }
+    child
+        .wait_with_output()
+        .map_err(|error| LaunchError::Compose(format!("{label} output failed: {error}")))
+}
+
+fn run_prep(
+    prep: &crate::plan::PrepStep,
+    project_root: &Path,
+    session_id: &SessionId,
+    data_dir: &Path,
+    extra_env: &BTreeMap<String, String>,
+    prep_logs: &mut Vec<String>,
+) -> Result<Option<i32>, LaunchError> {
+    let mut env = prep.env.clone();
+    env.extend(extra_env.clone());
+    let spec = ProcessSpec {
+        program: prep.command.program.clone(),
+        args: prep.command.args.clone(),
+        cwd: resolve_cwd(project_root, &prep.cwd),
+        env,
+    };
+    let node_id = format!("prep-{}", sanitize_label(&prep.label));
+    let mut process = start_node_process(&spec, session_id, Some(&node_id), data_dir)?;
+    let started = Instant::now();
+    loop {
+        if !process.is_running()? {
+            break;
+        }
+        if started.elapsed() > PREP_TIMEOUT {
+            let _ = process.stop(Duration::from_secs(1));
+            let logs = process.logs();
+            prep_logs.extend(logs.clone());
+            return Err(LaunchError::PrepFailed {
+                step: prep.label.clone(),
+                message: format!("prep timed out after {} seconds", PREP_TIMEOUT.as_secs()),
+                tail: tail_of(&logs),
+            });
+        }
+        thread::sleep(READINESS_POLL);
+    }
+    let exit = process.exit_code()?;
+    let _ = process.stop(Duration::from_millis(200));
+    let logs = process.logs();
+    prep_logs.extend(logs.clone());
+    if exit != Some(0) {
+        return Err(LaunchError::PrepFailed {
+            step: prep.label.clone(),
+            message: format!("prep exited with status {exit:?}"),
+            tail: tail_of(&logs),
+        });
+    }
+    Ok(exit)
+}
+
+fn sanitize_label(label: &str) -> String {
+    label
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .take(40)
+        .collect()
+}
+
+fn compose_base_args(args: &[String]) -> Vec<String> {
+    let mut base = args.to_vec();
+    if let Some(up) = base.iter().position(|arg| arg == "up") {
+        base.truncate(up);
+    }
+    base
+}
+
+fn tail_of(logs: &[String]) -> Vec<String> {
+    let start = logs.len().saturating_sub(LOG_TAIL_LINES);
+    logs[start..].to_vec()
+}

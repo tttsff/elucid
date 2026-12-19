@@ -3,6 +3,7 @@ compile_error!("engine-launch currently supports Unix targets only (Linux and ma
 
 pub mod detect;
 pub mod plan;
+mod run;
 mod session_record;
 mod supervisor;
 
@@ -12,8 +13,10 @@ pub use plan::{
     RUN_PLAN_SCHEMA_VERSION, ReadinessCheck, RunCommand, RunNode, RunPlan, plan_fingerprint,
     validate_plan,
 };
+pub use run::{NodeSnapshot, NodeState, SupervisedSession};
 pub use supervisor::{
-    CleanupReport, LaunchError, ProcessSpec, RunningProcess, cleanup_stale_sessions, start_process,
+    CleanupReport, LaunchError, ProcessSpec, RunningProcess, cleanup_stale_sessions,
+    start_node_process, start_process,
 };
 
 #[cfg(test)]

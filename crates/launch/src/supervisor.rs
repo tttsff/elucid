@@ -1,4 +1,4 @@
-use crate::session_record::{SessionRecord, record_path};
+use crate::session_record::SessionRecord;
 use engine_domain::SessionId;
 use nix::errno::Errno;
 use nix::sys::signal::{Signal, kill as nix_kill, killpg};
@@ -34,6 +34,28 @@ pub enum LaunchError {
     Record(String),
     #[error("could not signal process group: {0}")]
     Signal(String),
+    #[error("run plan is invalid: {0}")]
+    Plan(String),
+    #[error("prep step {step} failed: {message}")]
+    PrepFailed {
+        step: String,
+        message: String,
+        tail: Vec<String>,
+    },
+    #[error("node {node} did not become ready: {message}")]
+    Readiness {
+        node: String,
+        message: String,
+        tail: Vec<String>,
+    },
+    #[error("node {node}: {message}")]
+    Node { node: String, message: String },
+    #[error("unknown node: {0}")]
+    UnknownNode(String),
+    #[error("port allocation failed: {0}")]
+    Port(String),
+    #[error("compose error: {0}")]
+    Compose(String),
 }
 
 #[derive(Debug, Clone)]
@@ -59,6 +81,7 @@ pub struct RunningProcess {
     record_path: PathBuf,
     stopped: bool,
     leader_reaped: bool,
+    exit_code: Option<i32>,
 }
 
 impl RunningProcess {
@@ -66,11 +89,20 @@ impl RunningProcess {
         self.pid
     }
 
+    pub fn pgid(&self) -> u32 {
+        self.pgid
+    }
+
     pub fn logs(&self) -> Vec<String> {
         match self.logs.lock() {
             Ok(logs) => logs.iter().cloned().collect(),
             Err(poisoned) => poisoned.into_inner().iter().cloned().collect(),
         }
+    }
+
+    pub fn exit_code(&mut self) -> Result<Option<i32>, LaunchError> {
+        self.reap_leader()?;
+        Ok(self.exit_code)
     }
 
     pub fn is_running(&mut self) -> Result<bool, LaunchError> {
@@ -149,8 +181,11 @@ impl RunningProcess {
     }
 
     fn reap_leader(&mut self) -> Result<(), LaunchError> {
-        if !self.leader_reaped && self.child.try_wait()?.is_some() {
+        if !self.leader_reaped
+            && let Some(status) = self.child.try_wait()?
+        {
             self.leader_reaped = true;
+            self.exit_code = status.code();
         }
         Ok(())
     }
@@ -171,6 +206,15 @@ impl RunningProcess {
 pub fn start_process(
     spec: &ProcessSpec,
     session_id: &SessionId,
+    data_dir: &Path,
+) -> Result<RunningProcess, LaunchError> {
+    start_node_process(spec, session_id, None, data_dir)
+}
+
+pub fn start_node_process(
+    spec: &ProcessSpec,
+    session_id: &SessionId,
+    node_id: Option<&str>,
     data_dir: &Path,
 ) -> Result<RunningProcess, LaunchError> {
     let cwd = spec.cwd.canonicalize()?;
@@ -204,6 +248,7 @@ pub fn start_process(
 
     let record = SessionRecord {
         session_id: session_id.clone(),
+        node_id: node_id.map(str::to_owned),
         pid,
         pgid,
         process_start_time: identity.start_time,
@@ -215,7 +260,7 @@ pub fn start_process(
         return Err(LaunchError::Record(error.to_string()));
     }
 
-    let record_file = record_path(data_dir, session_id);
+    let record_file = crate::session_record::record_path_for(data_dir, session_id, node_id);
     let logs = Arc::new(Mutex::new(VecDeque::new()));
     let mut readers = Vec::new();
     if let Some(stdout) = child.stdout.take() {
@@ -236,6 +281,7 @@ pub fn start_process(
         record_path: record_file,
         stopped: false,
         leader_reaped: false,
+        exit_code: None,
     })
 }
 

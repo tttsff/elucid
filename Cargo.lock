@@ -1216,6 +1216,7 @@ version = "0.1.0"
 dependencies = [
  "engine-domain",
  "nix",
+ "reqwest",
  "serde",
  "serde_json",
  "serde_yaml",

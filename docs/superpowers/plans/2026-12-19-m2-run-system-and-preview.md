@@ -37,7 +37,8 @@
 crates/launch/src/
   plan.rs              # RunPlan/RunNode/ports/readiness/prep/evidence + DAG validation + fingerprint
   detect.rs            # generic launcher detection: package scripts, README, Compose, Makefile, Dockerfile
-  supervisor.rs        # multi-node supervisor, port allocation, readiness, logs, crashes/restarts
+  supervisor.rs        # process groups, per-node records, exit identity and cleanup
+  run.rs               # multi-node supervisor, port allocation, readiness, logs, crashes/restarts
   session_record.rs    # multi-process crash-safe records and verified cleanup
   lib.rs               # exports
 crates/launch/tests/   # plan/detect/supervisor/ownership integration tests
@@ -112,6 +113,8 @@ fixtures/web-generic/            # arbitrary web fixture: input, navigation, Web
 - `crash_records_are_verified_before_cleanup` (wrong pid/start time is skipped).
 
 **Steps:** failing supervisor tests → implement port allocator/prep/order/readiness/log ring/stop/restart/ownership → fake Docker tests → green → fmt/clippy → commit `feat: supervise multi-node plans and Compose ownership`.
+
+**Task 2 result (2026-12-19):** Implemented `SupervisedSession` with topological start/stop order, prep-before-node execution with a 10-minute bound and log tails, preferred/ephemeral port allocation and env injection, TCP/HTTP/log/process readiness, reverse-dependency stop, dependency-transitive crash handling, per-node crash snapshots/exit codes and single-node restart, bounded logs, per-node crash-safe records (`node_id`) and cleanup verification, and Compose ownership: pre-existing services queried via `compose ps --services --status running` are marked `PreExisting`, only session-owned services are stopped with `compose stop`, and Compose query/stop commands are bounded to 30 seconds. The supervisor emits `Vec<NodeSnapshot>` snapshots (adding label/kind), exposes `service_ownership`, `prep_logs`, `preview_target`, `start_order` and a public `start_node_process`; `RunningProcess` now exposes `exit_code`/`pgid`. Tests: 9 supervisor tests (including TCP readiness and bounded logs), 1 fake-Docker Compose ownership test, 4 plan, 3 detect and 9 existing launch tests pass; clippy passes. The supervisor tests use Node 24 as an offline fake TCP/HTTP server (the shipped product has no Node runtime requirement; Node is already a documented UI/fixture test prerequisite). Commit `feat: supervise multi-node plans and Compose ownership`.
 
 ## Task 3: Engine run-plan lifecycle, confirmation, session persistence and recovery
 
