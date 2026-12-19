@@ -320,6 +320,21 @@ impl Store {
                 break;
             }
         }
+        loop {
+            let current = evidence_usage(&tx)?;
+            if current.evidence_bytes <= max_bytes {
+                break;
+            }
+            let removed = tx.execute(
+                "DELETE FROM ai_answers WHERE id IN (
+                    SELECT id FROM ai_answers ORDER BY created_at_ms ASC, id ASC LIMIT 25
+                )",
+                [],
+            )?;
+            if removed == 0 {
+                break;
+            }
+        }
         let mut referenced = std::collections::BTreeSet::new();
         let mut references_complete = true;
         {
