@@ -9,6 +9,10 @@ export type StepKind =
   | 'method'
   | 'db_query'
   | 'process'
+  | 'web_socket'
+  | 'navigation'
+  | 'console'
+  | 'error'
   | 'other'
 
 export type Stage =

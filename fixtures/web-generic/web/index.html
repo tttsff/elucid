@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Engine generic browser fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>Generic browser fixture</h1>
+      <form id="customer-form" aria-label="Customer form">
+        <label for="customer">Customer name</label>
+        <input id="customer" name="customer" autocomplete="off" />
+        <button type="submit">Save customer</button>
+      </form>
+      <p id="status" role="status">idle</p>
+      <div class="buttons">
+        <button id="open-details" type="button">Open details</button>
+        <button id="echo-socket" type="button">Echo WebSocket</button>
+        <button id="xhr-customer" type="button">XHR customer</button>
+        <button id="console-error" type="button">Console error</button>
+        <button id="throw-error" type="button">Throw JS error</button>
+        <button id="reject-promise" type="button">Reject promise</button>
+        <button id="fetch-cross-origin" type="button">Fetch cross-origin</button>
+        <button id="leave-page" type="button">Leave page</button>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

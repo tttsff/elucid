@@ -19,12 +19,19 @@
 
   const IDLE_MS = 700;
   const originalFetch = window.fetch.bind(window);
+  const originalConsoleError =
+    typeof console.error === 'function'
+      ? console.error.bind(console)
+      : function () {};
   const token = config.token;
   const eventsUrl = config.events;
   const sameOrigin = (url) => url.origin === window.location.origin;
+  const MAX_STEP_NAME = 240;
 
   let activeAction = null;
-  let eventQueue = Promise.resolve();
+  let inputSession = null;
+  const pendingBodies = [];
+  let flushScheduled = false;
 
   function randomHex(byteLength) {
     const bytes = new Uint8Array(byteLength);
@@ -34,6 +41,11 @@
 
   function nowMs() {
     return Date.now();
+  }
+
+  function truncate(value, limit) {
+    if (typeof value !== 'string') return '';
+    return value.length > limit ? `${value.slice(0, limit)}…` : value;
   }
 
   function parseStackFrames(stack) {
@@ -73,6 +85,44 @@
     return frames;
   }
 
+  function captureFrames() {
+    try {
+      return parseStackFrames(new Error().stack);
+    } catch {
+      return [];
+    }
+  }
+
+  function flushPending() {
+    flushScheduled = false;
+    const batch = pendingBodies.splice(0, pendingBodies.length);
+    for (const body of batch) {
+      try {
+        originalFetch(eventsUrl, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-engine-token': token,
+          },
+          body,
+          keepalive: true,
+        }).catch(() => {});
+      } catch {
+        // Event delivery is best-effort and must never affect the app.
+      }
+    }
+  }
+
+  function scheduleFlush() {
+    if (flushScheduled) return;
+    flushScheduled = true;
+    try {
+      setTimeout(flushPending, 0);
+    } catch {
+      flushPending();
+    }
+  }
+
   function postEvent(event) {
     let body;
     try {
@@ -80,24 +130,12 @@
     } catch {
       return;
     }
-    eventQueue = eventQueue.then(async () => {
-      try {
-        await originalFetch(eventsUrl, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            'x-engine-token': token,
-          },
-          body,
-        });
-      } catch {
-        // Event delivery is best-effort and must never affect the app.
-      }
-    });
+    pendingBodies.push(body);
+    scheduleFlush();
   }
 
   function endAction(action) {
-    if (action.ended) return;
+    if (!action || action.ended) return;
     action.ended = true;
     if (action.idleTimer !== null) {
       clearTimeout(action.idleTimer);
@@ -105,6 +143,9 @@
     }
     if (activeAction === action) {
       activeAction = null;
+    }
+    if (inputSession && inputSession.action === action) {
+      inputSession = null;
     }
     postEvent({
       type: 'action_ended',
@@ -135,6 +176,14 @@
     }, delay);
   }
 
+  function touch(action) {
+    if (!action || action.ended) return;
+    action.lastActivityAt = nowMs();
+    if (activeAction === action) {
+      scheduleIdleEnd(action);
+    }
+  }
+
   function describeTarget(target) {
     if (!(target instanceof Element)) return null;
     const tag = target.tagName.toLowerCase();
@@ -147,16 +196,75 @@
     };
   }
 
-  function startAction(targetInfo) {
+  function fieldLabel(target) {
+    const tag = target.tagName.toLowerCase();
+    try {
+      if (target.labels && target.labels.length > 0) {
+        const label = (target.labels[0].textContent || '').replace(/\s+/g, ' ').trim();
+        if (label) return label;
+      }
+    } catch {
+      // Ignore label association failures.
+    }
+    return (
+      (target.getAttribute('aria-label') || '').trim() ||
+      (target.getAttribute('placeholder') || '').trim() ||
+      (target.getAttribute('name') || '').trim() ||
+      target.id ||
+      tag
+    );
+  }
+
+  function isEditableTarget(target) {
+    if (!(target instanceof Element)) return false;
+    if (target.isContentEditable) return true;
+    const tag = target.tagName.toLowerCase();
+    if (tag === 'textarea' || tag === 'select') return true;
+    if (tag !== 'input') return false;
+    const type = (target.getAttribute('type') || 'text').toLowerCase();
+    return ![
+      'button',
+      'submit',
+      'reset',
+      'image',
+      'hidden',
+      'file',
+      'range',
+      'color',
+    ].includes(type);
+  }
+
+  function inputActionLabel(target) {
+    const label = fieldLabel(target);
+    const tag = target.tagName.toLowerCase();
+    const type = tag === 'input' ? (target.getAttribute('type') || 'text').toLowerCase() : tag;
+    if (tag === 'select' || type === 'checkbox' || type === 'radio') {
+      return `Change "${label}"`;
+    }
+    return `Type into "${label}"`;
+  }
+
+  function isSubmitControl(target) {
+    if (!(target instanceof Element)) return false;
+    const control = target.closest('button, input[type="submit"], input[type="image"]');
+    if (!control) return false;
+    if (control.tagName.toLowerCase() === 'input') return true;
+    const type = (control.getAttribute('type') || 'submit').toLowerCase();
+    return type === 'submit';
+  }
+
+  function startAction(info, frames) {
+    if (activeAction) {
+      endAction(activeAction);
+    }
     const traceId = randomHex(16);
     const rootSpanId = randomHex(8);
     const timestampMs = nowMs();
-    const frames = parseStackFrames(new Error().stack);
     const action = {
       traceId,
       rootSpanId,
-      label: targetInfo.label,
-      trigger: targetInfo.trigger,
+      label: info.label,
+      trigger: info.trigger,
       lastActivityAt: timestampMs,
       inFlight: 0,
       idleTimer: null,
@@ -167,24 +275,271 @@
       type: 'action_started',
       trace_id: traceId,
       root_span_id: rootSpanId,
-      label: targetInfo.label,
-      trigger: targetInfo.trigger,
+      label: info.label,
+      trigger: info.trigger,
       timestamp_ms: timestampMs,
-      frames,
+      frames: frames || captureFrames(),
     });
     scheduleIdleEnd(action);
+    return action;
+  }
+
+  function startInputSession(target) {
+    if (
+      activeAction &&
+      inputSession &&
+      inputSession.action === activeAction &&
+      inputSession.element === target
+    ) {
+      touch(activeAction);
+      return inputSession.action;
+    }
+    const action = startAction({
+      label: inputActionLabel(target),
+      trigger: target.id
+        ? `${target.tagName.toLowerCase()}#${target.id}`
+        : fieldLabel(target),
+    });
+    inputSession = { action, element: target };
+    return action;
+  }
+
+  function ensureAction() {
+    if (activeAction) {
+      touch(activeAction);
+      return activeAction;
+    }
+    return null;
+  }
+
+  function postUiStep(action, kindName, name, attributes, frames, status, error) {
+    if (!action) return;
+    touch(action);
+    const started = nowMs();
+    postEvent({
+      type: 'step',
+      trace_id: action.traceId,
+      span_id: randomHex(8),
+      parent_span_id: action.rootSpanId,
+      kind: 'ui.event',
+      name: truncate(name, MAX_STEP_NAME),
+      started_at_ms: started,
+      duration_ms: 0,
+      status: status || 'ok',
+      error: error || null,
+      attributes: {
+        'engine.event': kindName,
+        ...(attributes || {}),
+      },
+      frames: frames || [],
+    });
+  }
+
+  function postStandaloneStep(kind, name, status, error, attributes, frames) {
+    const traceId = activeAction ? activeAction.traceId : randomHex(16);
+    const rootSpanId = activeAction ? activeAction.rootSpanId : randomHex(8);
+    if (activeAction) touch(activeAction);
+    const started = nowMs();
+    postEvent({
+      type: 'step',
+      trace_id: traceId,
+      span_id: randomHex(8),
+      parent_span_id: rootSpanId,
+      kind,
+      name: truncate(name, MAX_STEP_NAME),
+      started_at_ms: started,
+      duration_ms: 0,
+      status,
+      error: error || null,
+      attributes: attributes || {},
+      frames: frames || [],
+    });
   }
 
   function recordClick(event) {
     try {
-      const targetInfo = describeTarget(event.target);
-      if (!targetInfo) return;
-      if (activeAction) {
-        endAction(activeAction);
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (isEditableTarget(target)) {
+        startInputSession(target);
+        return;
       }
+      if (
+        activeAction &&
+        inputSession &&
+        inputSession.action === activeAction &&
+        isSubmitControl(target)
+      ) {
+        touch(activeAction);
+        return;
+      }
+      const targetInfo = describeTarget(target);
+      if (!targetInfo) return;
+      inputSession = null;
       startAction(targetInfo);
     } catch {
       // The recorder must never interfere with the application.
+    }
+  }
+
+  function recordFocus(event) {
+    try {
+      const target = event.target;
+      if (!isEditableTarget(target)) return;
+      const action = startInputSession(target);
+      postUiStep(
+        action,
+        'focus',
+        `focus "${fieldLabel(target)}"`,
+        { 'ui.target': fieldLabel(target) },
+        captureFrames(),
+      );
+    } catch {
+      // Never affect the application.
+    }
+  }
+
+  function recordInput(event) {
+    try {
+      const target = event.target;
+      if (!isEditableTarget(target)) return;
+      const action = activeAction || startInputSession(target);
+      postUiStep(
+        action,
+        'input',
+        `input "${fieldLabel(target)}"`,
+        { 'ui.target': fieldLabel(target) },
+        [],
+      );
+    } catch {
+      // Never affect the application.
+    }
+  }
+
+  function recordChange(event) {
+    try {
+      const target = event.target;
+      if (!isEditableTarget(target)) return;
+      const action = activeAction || startInputSession(target);
+      postUiStep(
+        action,
+        'change',
+        `change "${fieldLabel(target)}"`,
+        { 'ui.target': fieldLabel(target) },
+        [],
+      );
+    } catch {
+      // Never affect the application.
+    }
+  }
+
+  function recordSubmit(event) {
+    try {
+      const form = event.target;
+      let label = 'form';
+      if (form instanceof Element) {
+        label =
+          (form.getAttribute('aria-label') || '').trim() ||
+          (form.getAttribute('name') || '').trim() ||
+          form.id ||
+          'form';
+      }
+      let action = activeAction;
+      if (!action) {
+        action = startAction({ label: `Submit "${label}"`, trigger: label });
+      }
+      postUiStep(
+        action,
+        'submit',
+        `submit "${label}"`,
+        { 'ui.target': label },
+        captureFrames(),
+      );
+    } catch {
+      // Never affect the application.
+    }
+  }
+
+  function recordEnter(event) {
+    try {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      const target = event.target;
+      if (!isEditableTarget(target)) return;
+      if (!activeAction) {
+        startInputSession(target);
+      } else {
+        touch(activeAction);
+      }
+    } catch {
+      // Never affect the application.
+    }
+  }
+
+  function recordNavigation(type, prefix) {
+    try {
+      const url = new URL(window.location.href);
+      let action = activeAction;
+      if (!action) {
+        action = startAction({
+          label: `${prefix || 'Navigate to'} "${url.pathname}${url.search}"`,
+          trigger: url.pathname,
+        });
+      } else {
+        touch(action);
+      }
+      postStandaloneStep(
+        'navigation',
+        `${prefix || 'Navigate to'} ${url.pathname}${url.search}`,
+        'ok',
+        null,
+        {
+          'navigation.type': type,
+          'url.full': url.href,
+        },
+        captureFrames(),
+      );
+    } catch {
+      // Never affect the application.
+    }
+  }
+
+  function installNavigation() {
+    try {
+      for (const name of ['pushState', 'replaceState']) {
+        const original = history[name];
+        if (typeof original !== 'function') continue;
+        history[name] = function engineHistoryState(...args) {
+          const result = original.apply(this, args);
+          try {
+            recordNavigation(name === 'pushState' ? 'push' : 'replace');
+          } catch {
+            // Never affect history semantics.
+          }
+          return result;
+        };
+      }
+      window.addEventListener('popstate', () => {
+        try {
+          recordNavigation('pop');
+        } catch {
+          // Never affect navigation.
+        }
+      });
+      window.addEventListener('hashchange', () => {
+        try {
+          recordNavigation('hash');
+        } catch {
+          // Never affect navigation.
+        }
+      });
+      if (document.referrer) {
+        const referrer = new URL(document.referrer);
+        if (referrer.origin === window.location.origin) {
+          recordNavigation('load', 'Load');
+        }
+      }
+    } catch {
+      // Navigation instrumentation is best-effort.
     }
   }
 
@@ -233,23 +588,27 @@
     return { ...base, headers };
   }
 
-  function postFetchStep(
+  function postHttpStep(
     action,
     clientSpanId,
     method,
     url,
     startedAtMs,
-    response,
+    responseStatus,
     error,
     frames,
+    traceInjected,
+    xhr,
   ) {
     const endedAtMs = nowMs();
     const attributes = {
       'http.request.method': method,
       'url.full': url.href,
+      'engine.trace.injected': traceInjected === true,
+      'engine.xhr': xhr === true,
     };
-    if (response) {
-      attributes['http.response.status_code'] = response.status;
+    if (typeof responseStatus === 'number' && responseStatus > 0) {
+      attributes['http.response.status_code'] = responseStatus;
     } else if (error) {
       attributes['error.type'] = error instanceof Error ? error.name : 'Error';
     }
@@ -264,38 +623,31 @@
       span_id: clientSpanId,
       parent_span_id: action.rootSpanId,
       kind: 'http.client',
-      name: `${method} ${url.pathname}${url.search}`,
+      name: truncate(`${method} ${url.pathname}${url.search}`, MAX_STEP_NAME),
       started_at_ms: startedAtMs,
       duration_ms: Math.max(0, endedAtMs - startedAtMs),
-      status: response ? 'ok' : 'error',
+      status: responseStatus && responseStatus > 0 ? 'ok' : 'error',
       error: errorMessage,
       attributes,
       frames,
     });
   }
 
-  function finishFetch(
-    action,
-    clientSpanId,
-    method,
-    url,
-    startedAtMs,
-    response,
-    error,
-    frames,
-  ) {
+  function finishFetch(action, clientSpanId, method, url, startedAtMs, response, error, frames, traceInjected) {
     action.inFlight = Math.max(0, action.inFlight - 1);
     action.lastActivityAt = nowMs();
     try {
-      postFetchStep(
+      postHttpStep(
         action,
         clientSpanId,
         method,
         url,
         startedAtMs,
-        response,
+        response ? response.status : 0,
         error,
         frames,
+        traceInjected,
+        false,
       );
     } catch {
       // Recording a step must not affect the caller's fetch.
@@ -319,7 +671,7 @@
         return originalFetch(input, init);
       }
       method = requestMethod(input, init);
-      frames = parseStackFrames(new Error().stack);
+      frames = captureFrames();
       clientSpanId = randomHex(8);
     } catch {
       return originalFetch(input, init);
@@ -330,10 +682,12 @@
     action.lastActivityAt = startedAtMs;
 
     let nextInit = init;
+    let traceInjected = false;
     if (sameOrigin(url)) {
       const traceparent = `00-${action.traceId}-${clientSpanId}-01`;
       try {
         nextInit = initWithTraceparent(input, init, traceparent);
+        traceInjected = true;
       } catch {
         nextInit = init;
       }
@@ -352,6 +706,7 @@
         null,
         error,
         frames,
+        traceInjected,
       );
       throw error;
     }
@@ -368,6 +723,7 @@
             response,
             null,
             frames,
+            traceInjected,
           );
         },
         (error) => {
@@ -380,6 +736,7 @@
             null,
             error,
             frames,
+            traceInjected,
           );
         },
       )
@@ -387,5 +744,334 @@
     return result;
   };
 
-  document.addEventListener('click', recordClick, true);
+  function installXhr() {
+    try {
+      const OriginalXHR = window.XMLHttpRequest;
+      if (typeof OriginalXHR !== 'function') return;
+      const proto = OriginalXHR.prototype;
+      const originalOpen = proto.open;
+      const originalSend = proto.send;
+      const originalSetRequestHeader = proto.setRequestHeader;
+      if (
+        typeof originalOpen !== 'function' ||
+        typeof originalSend !== 'function' ||
+        typeof originalSetRequestHeader !== 'function'
+      ) {
+        return;
+      }
+      proto.open = function engineXhrOpen(method, url, ...rest) {
+        try {
+          this.__engineXhr = {
+            method: String(method).toUpperCase(),
+            url: new URL(String(url), window.location.href),
+            traceInjected: false,
+          };
+        } catch {
+          this.__engineXhr = null;
+        }
+        return originalOpen.call(this, method, url, ...rest);
+      };
+      proto.send = function engineXhrSend(body) {
+        const action = activeAction;
+        const info = this.__engineXhr;
+        let frames = [];
+        let spanId = null;
+        let startedAtMs = 0;
+        let traceInjected = false;
+        let sent = false;
+        try {
+          if (action && info) {
+            frames = captureFrames();
+            spanId = randomHex(8);
+            startedAtMs = nowMs();
+            action.inFlight += 1;
+            action.lastActivityAt = startedAtMs;
+            if (sameOrigin(info.url)) {
+              const traceparent = `00-${action.traceId}-${spanId}-01`;
+              try {
+                originalSetRequestHeader.call(this, 'traceparent', traceparent);
+                traceInjected = true;
+              } catch {
+                traceInjected = false;
+              }
+            }
+            info.traceInjected = traceInjected;
+            if (typeof this.addEventListener === 'function') {
+              this.addEventListener(
+                'loadend',
+                () => {
+                  try {
+                    if (action) {
+                      action.inFlight = Math.max(0, action.inFlight - 1);
+                      action.lastActivityAt = nowMs();
+                      postHttpStep(
+                        action,
+                        spanId,
+                        info.method,
+                        info.url,
+                        startedAtMs,
+                        this.status,
+                        this.status > 0 ? null : 'network error',
+                        frames,
+                        traceInjected,
+                        true,
+                      );
+                      scheduleIdleEnd(action);
+                    }
+                  } catch {
+                    // Never affect the request completion.
+                  }
+                },
+                { once: true },
+              );
+            }
+          }
+          const result = originalSend.call(this, body);
+          sent = true;
+          return result;
+        } catch (error) {
+          if (action && !sent) {
+            action.inFlight = Math.max(0, action.inFlight - 1);
+            try {
+              if (action) touch(action);
+            } catch {
+              // Ignore recorder cleanup failures.
+            }
+          }
+          throw error;
+        }
+      };
+    } catch {
+      // XHR instrumentation is best-effort.
+    }
+  }
+
+  function installWebSocket() {
+    try {
+      const OriginalWebSocket = window.WebSocket;
+      if (typeof OriginalWebSocket !== 'function') return;
+      const WrappedWebSocket = new Proxy(OriginalWebSocket, {
+        construct(target, args, newTarget) {
+          const socket = Reflect.construct(target, args, newTarget);
+          try {
+            const action = activeAction;
+            if (action) {
+              const url = new URL(String(args[0]), window.location.href);
+              const frames = captureFrames();
+              const record = (name, attributes, framesForStep, status, error) => {
+                try {
+                  touch(action);
+                  postEvent({
+                    type: 'step',
+                    trace_id: action.traceId,
+                    span_id: randomHex(8),
+                    parent_span_id: action.rootSpanId,
+                    kind: 'web_socket',
+                    name: truncate(name, MAX_STEP_NAME),
+                    started_at_ms: nowMs(),
+                    duration_ms: 0,
+                    status: status || 'ok',
+                    error: error || null,
+                    attributes: {
+                      'network.protocol.name': 'websocket',
+                      'url.full': url.href,
+                      ...attributes,
+                    },
+                    frames: framesForStep || [],
+                  });
+                } catch {
+                  // Never affect WebSocket delivery.
+                }
+              };
+              socket.addEventListener('open', () => {
+                record(
+                  `WebSocket open ${url.pathname}${url.search}`,
+                  { 'engine.event': 'open' },
+                  frames,
+                );
+              });
+              socket.addEventListener('message', (event) => {
+                const type = typeof event.data === 'string' ? 'text' : 'binary';
+                let bytes = 0;
+                try {
+                  bytes =
+                    typeof event.data === 'string'
+                      ? event.data.length
+                      : event.data && typeof event.data.size === 'number'
+                        ? event.data.size
+                        : 0;
+                } catch {
+                  bytes = 0;
+                }
+                record(
+                  `WebSocket message ${url.pathname}`,
+                  {
+                    'engine.event': 'message',
+                    'websocket.message.type': type,
+                    'websocket.message.bytes': bytes,
+                  },
+                  [],
+                );
+              });
+              socket.addEventListener('close', (event) => {
+                record(
+                  `WebSocket close ${url.pathname}`,
+                  {
+                    'engine.event': 'close',
+                    'websocket.close.code': event.code,
+                    'websocket.close.was_clean': event.wasClean,
+                  },
+                  [],
+                );
+              });
+              socket.addEventListener('error', () => {
+                record(
+                  `WebSocket error ${url.pathname}`,
+                  { 'engine.event': 'error' },
+                  [],
+                  'error',
+                  'WebSocket error',
+                );
+              });
+            }
+          } catch {
+            // Never affect WebSocket construction.
+          }
+          return socket;
+        },
+      });
+      window.WebSocket = WrappedWebSocket;
+    } catch {
+      // WebSocket instrumentation is best-effort.
+    }
+  }
+
+  function stringifyConsoleArg(value) {
+    if (typeof value === 'string') return value;
+    if (value instanceof Error) return value.stack || value.message;
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+
+  function installErrors() {
+    try {
+      console.error = function engineConsoleError(...args) {
+        try {
+          const message = args.map(stringifyConsoleArg).join(' ');
+          const error = args.find((value) => value instanceof Error);
+          postStandaloneStep(
+            'console',
+            `console.error: ${message}`,
+            'error',
+            error ? error.message : truncate(message, MAX_STEP_NAME),
+            {
+              'engine.event': 'console.error',
+              'log.severity': 'error',
+            },
+            error ? parseStackFrames(error.stack) : captureFrames(),
+          );
+        } catch {
+          // Never affect console behavior.
+        }
+        return originalConsoleError(...args);
+      };
+      window.addEventListener(
+        'error',
+        (event) => {
+          try {
+            const error = event.error;
+            const message = (error && error.message) || event.message || 'Unknown error';
+            const frames = error && error.stack ? parseStackFrames(error.stack) : captureFrames();
+            postStandaloneStep(
+              'error',
+              `Window error: ${message}`,
+              'error',
+              error ? error.message : message,
+              {
+                'engine.event': 'window.error',
+                'error.type': error ? error.name : 'ErrorEvent',
+              },
+              frames,
+            );
+          } catch {
+            // Never affect window error handling.
+          }
+        },
+        true,
+      );
+      window.addEventListener('unhandledrejection', (event) => {
+        try {
+          const reason = event.reason;
+          const message =
+            reason && reason.message
+              ? reason.message
+              : typeof reason === 'string'
+                ? reason
+                : 'Unhandled rejection';
+          postStandaloneStep(
+            'error',
+            `Unhandled rejection: ${message}`,
+            'error',
+            reason && reason.message ? reason.message : message,
+            {
+              'engine.event': 'unhandledrejection',
+              'error.type': reason && reason.name ? reason.name : 'UnhandledRejection',
+            },
+            reason && reason.stack ? parseStackFrames(reason.stack) : [],
+          );
+        } catch {
+          // Never affect rejection handling.
+        }
+      });
+    } catch {
+      // Error instrumentation is best-effort.
+    }
+  }
+
+  function installUnloadFlush() {
+    try {
+      const finish = () => {
+        try {
+          if (activeAction) {
+            endAction(activeAction);
+          }
+        } catch {
+          // Best-effort flush.
+        }
+        flushPending();
+      };
+      window.addEventListener('pagehide', finish);
+      window.addEventListener('beforeunload', finish);
+      document.addEventListener('visibilitychange', () => {
+        try {
+          if (document.visibilityState === 'hidden') {
+            flushPending();
+          }
+        } catch {
+          // Never affect visibility semantics.
+        }
+      });
+    } catch {
+      // Unload instrumentation is best-effort.
+    }
+  }
+
+  try {
+    document.addEventListener('click', recordClick, true);
+    document.addEventListener('focusin', recordFocus, true);
+    document.addEventListener('input', recordInput, true);
+    document.addEventListener('change', recordChange, true);
+    document.addEventListener('submit', recordSubmit, true);
+    document.addEventListener('keydown', recordEnter, true);
+    installNavigation();
+    installXhr();
+    installWebSocket();
+    installErrors();
+    installUnloadFlush();
+  } catch {
+    // The recorder must never interfere with the application.
+  }
 })();

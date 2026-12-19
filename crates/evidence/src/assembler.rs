@@ -6,16 +6,29 @@ use engine_domain::{
 };
 use engine_store::Store;
 use serde_json::Value;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone)]
+struct PendingActionEnd {
+    root_span_id: SpanId,
+    timestamp_ms: i64,
+    status: ActionStatus,
+}
 
 pub struct ActionAssembler {
     store: Arc<Store>,
     session_id: SessionId,
+    pending_ends: Mutex<HashMap<TraceId, PendingActionEnd>>,
 }
 
 impl ActionAssembler {
     pub fn new(store: Arc<Store>, session_id: SessionId) -> Self {
-        Self { store, session_id }
+        Self {
+            store,
+            session_id,
+            pending_ends: Mutex::new(HashMap::new()),
+        }
     }
 
     pub fn handle_browser_event(&self, event: ResolvedBrowserEvent) -> Result<(), EvidenceError> {
@@ -127,6 +140,19 @@ impl ActionAssembler {
         self.store.insert_action(&action)?;
         self.store.insert_step(&ui_step)?;
         self.store.attach_steps_by_trace(&trace_id, &action_id)?;
+        let pending = self
+            .pending_ends
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&trace_id);
+        if let Some(pending) = pending {
+            self.end_action(
+                trace_id,
+                pending.root_span_id,
+                pending.timestamp_ms,
+                pending.status,
+            )?;
+        }
         Ok(())
     }
 
@@ -182,6 +208,17 @@ impl ActionAssembler {
         status: ActionStatus,
     ) -> Result<(), EvidenceError> {
         let Some(action_id) = self.store.find_action_by_trace(&trace_id)? else {
+            self.pending_ends
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(
+                    trace_id,
+                    PendingActionEnd {
+                        root_span_id,
+                        timestamp_ms,
+                        status,
+                    },
+                );
             return Ok(());
         };
         let Some(action) = self.store.get_action(&action_id)? else {
@@ -204,8 +241,8 @@ impl ActionAssembler {
 
 fn stage_for(kind: StepKind) -> Stage {
     match kind {
-        StepKind::UiEvent => Stage::Ui,
-        StepKind::HttpClient => Stage::Network,
+        StepKind::UiEvent | StepKind::Navigation | StepKind::Console | StepKind::Error => Stage::Ui,
+        StepKind::HttpClient | StepKind::WebSocket => Stage::Network,
         StepKind::HttpServer => Stage::Backend,
         StepKind::DbQuery => Stage::Data,
         StepKind::Process => Stage::Process,

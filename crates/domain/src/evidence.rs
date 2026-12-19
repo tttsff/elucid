@@ -29,6 +29,10 @@ pub enum StepKind {
     Method,
     DbQuery,
     Process,
+    WebSocket,
+    Navigation,
+    Console,
+    Error,
     Other,
 }
 

@@ -24,6 +24,10 @@ const stepKindLabel: Record<StepKind, string> = {
   method: 'Method',
   db_query: 'DB query',
   process: 'Process',
+  web_socket: 'WebSocket',
+  navigation: 'Navigation',
+  console: 'Console',
+  error: 'Error',
   other: 'Other',
 }
 

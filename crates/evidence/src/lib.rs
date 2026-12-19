@@ -1232,4 +1232,268 @@ mod tests {
             ]
         );
     }
+    #[test]
+    fn parse_browser_event_accepts_generic_step_kinds() {
+        for (kind, expected) in [
+            ("web_socket", StepKind::WebSocket),
+            ("navigation", StepKind::Navigation),
+            ("console", StepKind::Console),
+            ("error", StepKind::Error),
+        ] {
+            let raw = json!({
+                "type": "step",
+                "trace_id": "0123456789abcdef0123456789abcdef",
+                "span_id": "1111111111111111",
+                "kind": kind,
+                "name": format!("{kind} step"),
+                "started_at_ms": 1,
+                "duration_ms": 0,
+                "status": "ok",
+                "attributes": {},
+                "frames": []
+            });
+            match parse_browser_event(&raw).unwrap() {
+                BrowserEvent::Step { kind: actual, .. } => assert_eq!(actual, expected),
+                other => panic!("unexpected event: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn assembler_groups_generic_browser_steps_under_one_action() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let trace = TraceId::parse("0123456789abcdef0123456789abcdef").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+        let start = 1_700_000_000_000i64;
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: trace.clone(),
+                root_span_id: root.clone(),
+                label: "Type into \"Customer name\"".into(),
+                trigger: Some("input#customer".into()),
+                timestamp_ms: start,
+                stack: empty_stack(),
+            })
+            .unwrap();
+        let steps = [
+            (
+                "2222222222222222",
+                StepKind::UiEvent,
+                "focus \"Customer name\"",
+                StepStatus::Unset,
+            ),
+            (
+                "3333333333333333",
+                StepKind::UiEvent,
+                "input \"Customer name\"",
+                StepStatus::Unset,
+            ),
+            (
+                "4444444444444444",
+                StepKind::UiEvent,
+                "change \"Customer name\"",
+                StepStatus::Unset,
+            ),
+            (
+                "5555555555555555",
+                StepKind::UiEvent,
+                "submit \"Customer form\"",
+                StepStatus::Unset,
+            ),
+            (
+                "6666666666666666",
+                StepKind::HttpClient,
+                "POST /api/customer",
+                StepStatus::Ok,
+            ),
+            (
+                "7777777777777777",
+                StepKind::Navigation,
+                "Navigate to /details",
+                StepStatus::Ok,
+            ),
+            (
+                "8888888888888888",
+                StepKind::WebSocket,
+                "WebSocket open /socket",
+                StepStatus::Ok,
+            ),
+            (
+                "9999999999999999",
+                StepKind::Console,
+                "console.error: fixture",
+                StepStatus::Error,
+            ),
+            (
+                "aaaaaaaaaaaaaaaa",
+                StepKind::Error,
+                "Window error: fixture",
+                StepStatus::Error,
+            ),
+        ];
+        for (span, kind, name, status) in steps {
+            assembler
+                .handle_browser_event(ResolvedBrowserEvent::Step {
+                    trace_id: trace.clone(),
+                    span_id: SpanId::parse(span).unwrap(),
+                    parent_span_id: Some(root.clone()),
+                    kind,
+                    name: name.into(),
+                    started_at_ms: start + 10,
+                    duration_ms: 1,
+                    status,
+                    error: None,
+                    attributes: json!({"engine.event": name}),
+                    stack: empty_stack(),
+                })
+                .unwrap();
+        }
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionEnded {
+                trace_id: trace.clone(),
+                root_span_id: root,
+                timestamp_ms: start + 500,
+                status: ActionStatus::Completed,
+            })
+            .unwrap();
+
+        let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
+        let actions = store.list_actions().unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].label, "Type into \"Customer name\"");
+        assert_eq!(actions[0].status, ActionStatus::Completed);
+        let stored = store.steps_for_action(&action_id).unwrap();
+        let by_kind = |kind: StepKind| {
+            stored
+                .iter()
+                .filter(|step| step.kind == kind)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(by_kind(StepKind::UiEvent).len(), 5);
+        assert_eq!(by_kind(StepKind::HttpClient).len(), 1);
+        assert_eq!(by_kind(StepKind::Navigation).len(), 1);
+        assert_eq!(by_kind(StepKind::WebSocket).len(), 1);
+        assert_eq!(by_kind(StepKind::Console).len(), 1);
+        assert_eq!(by_kind(StepKind::Error).len(), 1);
+        assert_eq!(by_kind(StepKind::WebSocket)[0].stage, Stage::Network);
+        assert_eq!(by_kind(StepKind::Navigation)[0].stage, Stage::Ui);
+        assert_eq!(by_kind(StepKind::Console)[0].stage, Stage::Ui);
+        assert_eq!(by_kind(StepKind::Error)[0].stage, Stage::Ui);
+        assert_eq!(by_kind(StepKind::HttpClient)[0].stage, Stage::Network);
+        assert_eq!(by_kind(StepKind::Console)[0].status, StepStatus::Error);
+    }
+
+    #[test]
+    fn out_of_order_action_end_is_applied_when_the_action_starts() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let trace = TraceId::parse("0123456789abcdef0123456789abcdef").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+        let socket = SpanId::parse("2222222222222222").unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionEnded {
+                trace_id: trace.clone(),
+                root_span_id: root.clone(),
+                timestamp_ms: 2_000,
+                status: ActionStatus::Completed,
+            })
+            .unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::Step {
+                trace_id: trace.clone(),
+                span_id: socket.clone(),
+                parent_span_id: Some(root.clone()),
+                kind: StepKind::WebSocket,
+                name: "WebSocket open /socket".into(),
+                started_at_ms: 1_500,
+                duration_ms: 0,
+                status: StepStatus::Ok,
+                error: None,
+                attributes: json!({}),
+                stack: empty_stack(),
+            })
+            .unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: trace.clone(),
+                root_span_id: root.clone(),
+                label: "Click \"Socket\"".into(),
+                trigger: None,
+                timestamp_ms: 1_000,
+                stack: empty_stack(),
+            })
+            .unwrap();
+        let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
+        let action = store.get_action(&action_id).unwrap().unwrap();
+        assert_eq!(action.ended_at_ms, Some(2_000));
+        assert_eq!(action.status, ActionStatus::Completed);
+        let steps = store.steps_for_action(&action_id).unwrap();
+        assert_eq!(steps.len(), 2);
+        let socket_step = steps.iter().find(|step| step.id == socket).unwrap();
+        assert_eq!(socket_step.action_id, Some(action_id.clone()));
+        let root_step = steps.iter().find(|step| step.id == root).unwrap();
+        assert_eq!(root_step.status, StepStatus::Ok);
+        assert_eq!(root_step.duration_ms, 1_000);
+
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionEnded {
+                trace_id: trace,
+                root_span_id: root,
+                timestamp_ms: 3_000,
+                status: ActionStatus::Failed,
+            })
+            .unwrap();
+        assert_eq!(
+            store.get_action(&action_id).unwrap().unwrap().ended_at_ms,
+            Some(2_000)
+        );
+    }
+
+    #[tokio::test]
+    async fn console_and_websocket_frames_resolve_through_source_maps() {
+        let (_dir, projects) = project(&[("web/src/main.ts", "export function logError() {}\n")]);
+        let projects = Arc::new(projects);
+        let origin = Url::parse("http://127.0.0.1:5173/").unwrap();
+        let script_url = "http://127.0.0.1:5173/assets/app.js";
+        let map_url = "http://127.0.0.1:5173/assets/app.js.map";
+        let fetcher = Arc::new(FakeFetcher::new(vec![
+            (
+                script_url.to_owned(),
+                "//# sourceMappingURL=app.js.map\n".to_owned(),
+            ),
+            (map_url.to_owned(), source_map(&["../src/main.ts"], "AAAA")),
+        ]));
+        let resolver = SourceMapResolver::new(origin, Arc::clone(&projects), fetcher);
+        for kind in ["console", "web_socket"] {
+            let raw = json!({
+                "type": "step",
+                "trace_id": "0123456789abcdef0123456789abcdef",
+                "span_id": "1111111111111111",
+                "kind": kind,
+                "name": format!("{kind} frame"),
+                "started_at_ms": 1,
+                "duration_ms": 0,
+                "status": "error",
+                "error": "fixture",
+                "attributes": {},
+                "frames": [{
+                    "function": "logError",
+                    "url": script_url,
+                    "line": 1,
+                    "column": 1
+                }]
+            });
+            let event = parse_browser_event(&raw).unwrap();
+            let resolved = resolve_browser_event(event, &resolver).await;
+            match resolved {
+                ResolvedBrowserEvent::Step { stack, .. } => {
+                    let best = stack.best_source.expect("best source is absent");
+                    assert_eq!(best.path, "web/src/main.ts");
+                    assert_eq!(stack.source_resolution, SourceResolution::Mapped);
+                }
+                other => panic!("unexpected resolved event: {other:?}"),
+            }
+        }
+    }
 }

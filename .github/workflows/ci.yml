@@ -31,6 +31,7 @@ jobs:
           cache-dependency-path: |
             ui/package-lock.json
             fixtures/web-sql/package-lock.json
+            fixtures/web-generic/package-lock.json
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -58,10 +59,14 @@ jobs:
         run: npm ci --prefix ui
 
       - name: Install fixture dependencies
-        run: npm ci --prefix fixtures/web-sql
+        run: |
+          npm ci --prefix fixtures/web-sql
+          npm ci --prefix fixtures/web-generic
 
-      - name: Build fixture
-        run: npm --prefix fixtures/web-sql run build
+      - name: Build fixtures
+        run: |
+          npm --prefix fixtures/web-sql run build
+          npm --prefix fixtures/web-generic run build
 
       # The Tauri crate embeds ui/dist (custom-protocol), so the UI must be
       # built before any cargo command that builds engine-desktop.

@@ -249,6 +249,10 @@ fn parse_step_kind(value: &str) -> Result<StepKind, EvidenceError> {
         "method" => Ok(StepKind::Method),
         "db.query" => Ok(StepKind::DbQuery),
         "process" => Ok(StepKind::Process),
+        "web_socket" => Ok(StepKind::WebSocket),
+        "navigation" => Ok(StepKind::Navigation),
+        "console" => Ok(StepKind::Console),
+        "error" => Ok(StepKind::Error),
         "other" => Ok(StepKind::Other),
         _ => Err(EvidenceError::InvalidField(format!(
             "unknown browser step kind {value}"

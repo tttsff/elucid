@@ -32,6 +32,7 @@ crates/
   store                  SQLite persistence and project-index snapshots
   ucm                    Universal Code Model graph, merge rules and navigation queries
 fixtures/web-sql         Owned reference project: React UI, Node server and SQLite
+fixtures/web-generic     Generic browser recorder fixture: input, SPA navigation, WebSocket, XHR, console/unload
 fixtures/polyglot-code   Grammar-only TS/Java/Python/YAML/HCL/Markdown acceptance project
 fixtures/search-eval     Owned cart/order retrieval-evaluation project and fixed case set
 ui                       React/TypeScript index, structure and code-navigation UI
@@ -39,7 +40,7 @@ docs                     Design spec, plans and research
 .github/workflows        Linux/macOS CI
 ```
 
-The [UI README](ui/README.md) documents the frontend stack and commands. The [fixture README](fixtures/web-sql/README.md) documents the fixture's server, recorder checks and source-map layout. The [languages README](crates/languages/README.md) documents the bundled provider pack and the optional LSP module. The [search README](crates/search/README.md) documents chunking, retrieval, the model artifact, evaluation and boundaries; the [retrieval-evaluation README](fixtures/search-eval/README.md) documents the owned case set.
+The [UI README](ui/README.md) documents the frontend stack and commands. The [fixture README](fixtures/web-sql/README.md) documents the fixture's server, recorder checks and source-map layout. The [generic browser fixture README](fixtures/web-generic/README.md) documents the input/navigation/WebSocket/XHR/console fixture, its source maps and the recorder scenario driver. The [languages README](crates/languages/README.md) documents the bundled provider pack and the optional LSP module. The [search README](crates/search/README.md) documents chunking, retrieval, the model artifact, evaluation and boundaries; the [retrieval-evaluation README](fixtures/search-eval/README.md) documents the owned case set.
 
 ## Code understanding and indexing (M1A + M1B)
 
