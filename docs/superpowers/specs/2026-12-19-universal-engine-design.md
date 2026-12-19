@@ -1,7 +1,9 @@
 # Engine — universal code understanding, project runtime and source-linked flow recording
 
 **Design specification** · 2026-12-19  
+**Revision:** 2 — incorporates the 2026-12-19 online technology review  
 **Status:** Draft for review  
+**Technology review:** [2026-12-19 review](../../research/2026-12-19-technology-review.md)  
 **Working title:** Engine (final product name deferred)  
 **Project folder:** `~/Developer/engine`
 
@@ -59,7 +61,7 @@ Secondary uses — debugging an unfamiliar path, reviewing an architecture, prep
 - **PG2 — Start it simply.** A project with detectable start commands starts with one action. When detection fails, the user supplies a command and working directory, and Engine remembers it. The plan and the commands it will run are always visible.
 - **PG3 — Show the real flow.** For supported capture paths, an interaction yields a causal flow across process boundaries with the source that ran. Evidence is never replaced by a static guess.
 - **PG4 — Be honest about certainty.** Observed events, source resolution and cross-boundary links carry explicit provenance. The capability readout tells the user what this repository supports.
-- **PG5 — Find code naturally.** A plain-language question in Swedish or English retrieves the relevant code on-device through the UCM-enriched hybrid index, with exact identifiers working too.
+- **PG5 — Find code naturally.** A plain-language question in Swedish or English retrieves the relevant code on-device through the UCM-enriched hybrid index; exact identifiers, literal strings and regular expressions always have a direct search path too.
 - **PG6 — Explain with the user's model.** AI explanation works with a local endpoint or the user's own API key. It is optional, explicit about data leaving the machine, and always subordinate to evidence.
 - **PG7 — Feel professional.** The app is fast, keyboard-first, accessible, visually calm and as polished as the best developer tools. Every state is designed.
 - **PG8 — Stay local and safe.** No telemetry, no accounts, no source-file edits by default, loopback-only agent traffic, user-only data permissions, redacted values by default.
@@ -148,6 +150,7 @@ Code-understanding facts have a separate static provenance (provider origin and 
 - File discovery and accounting for every file state in GU1; incremental re-indexing; watcher.
 - Search documents are built from UCM units with structural context; docs, config and infrastructure formats are first-class.
 - Chunked documents built from the UCM and enriched with structural context; BM25 (SQLite FTS5) plus on-device EmbeddingGemma 2 vectors; hybrid ranking; incremental embedding; rebuildable index.
+- A direct literal/exact mode (fast text and regular-expression search over the same index) runs alongside hybrid retrieval, so exact identifiers, quoted strings and precise patterns never depend on embedding quality.
 - On-device model download with checksum verification and an optional local model path; BM25-only degradation when the model is unavailable.
 - Search overlay from anywhere, including with the project stopped; results grouped by symbol/file and enriched by UCM relationships and confidence; code displayed immediately. Optional AI answer over retrieved code when a provider is configured.
 
@@ -179,7 +182,7 @@ Code-understanding facts have a separate static provenance (provider origin and 
 - No automatic or background AI requests; no tools/actions by the model.
 
 **Interface**
-- TypeScript/React UI with shadcn/ui on Radix, Tailwind CSS, local fonts, Shiki code highlighting, accessible primitives and custom design tokens.
+- TypeScript/React UI with shadcn/ui on Base UI (the current shadcn default; Radix optional), Tailwind CSS, local fonts, Shiki code highlighting, accessible primitives and custom design tokens.
 - Three-pane workspace — App preview, Story, Code — resizable and collapsible, with action history, stage rail, provenance, step details, a Code/Structure view for UCM navigation, search overlay, AI sheet, settings/providers sheet, plan screen, help/keymap overlay, welcome screen.
 - Keyboard-first keymap: Navigate/Insert model, leader key, pane navigation, command registry/palette, remapping with conflict checks, Standard preset. No Super-key usage. `?` help overlay.
 - Dark and light themes designed; default follows OS. Optional compact window chrome; tiling-WM-friendly behavior; tested under Wayland/Hyprland.
@@ -191,7 +194,7 @@ Code-understanding facts have a separate static provenance (provider origin and 
 ### 4.3 Definition of done for 0.1
 
 1. **Onboarding acceptance.** Given the React + Spring Boot demonstration fixture (including a SQL database and at least one external call), a person who has not read its code can open the folder in Engine, start it with one confirmed action, click a control in the preview, and obtain an Action whose flow contains observed UI, network, controller, service, data-access and response steps. Every displayed step has a real repository source location or is explicitly `unknown`/`inferred`, and provenance is visible. Inferred elements explain themselves.
-2. **Search acceptance.** A natural-language Swedish query describing a function that fetches data from X and sends it to Y returns the correct symbol/file in the top results on the fixture repositories, and an exact identifier search finds its definition. The result can be opened without the project running. Unknown-language files are still searchable as text.
+2. **Search acceptance.** A natural-language Swedish query describing a function that fetches data from X and sends it to Y returns the correct symbol/file in the top results on the fixture repositories; exact identifiers, quoted strings and regular expressions find their matches through the direct search path; short keyword queries do not collapse to empty results; and a literal search finds its definition without the project running. Unknown-language files are still searchable as text.
 3. **Install and lifecycle acceptance.** A clean install on Linux and macOS (or the CI equivalents) launches, opens a project, starts/stops it and closes without leaving orphaned project processes or corrupting stored data. A crashed/killed project process is visible with a restart option; a killed engine recovers its database on next launch.
 4. **Capability honesty acceptance.** For a repository with no runtime adapter and no OpenTelemetry instrumentation, the app still reads, searches and (when a command is known) launches; the UI states that backend step tracing is unavailable and why. For a stack with a runtime adapter, the depth it provides is reported.
 5. **Keyboard/accessibility acceptance.** Every action possible with a mouse is reachable from the keyboard via the command registry (palette or a listed shortcut). The keymap is remappable and conflicts are reported. The keyboard-only audit passes on the core flows; focus is visible and returns correctly; reduced motion and both themes are handled.
@@ -210,7 +213,7 @@ Universal code understanding is the foundation and never depends on the items in
 
 1. **Onboard.** Welcome → Open project → indexing begins in the background → Start (plan review if first run) → preview opens → the user interacts → the Story fills in → click a step → code opens → optionally explain.
 2. **Understand.** Open a project without running it: the Structure view and code navigation show the UCM's definitions, references, callers/callees, dependencies and architecture summary, each with provider/confidence labels. It works with no language server and no runtime adapter, and gets deeper when they are available.
-3. **Find code.** Any time: `/` or `Ctrl/Cmd+K` → type a question or identifier → results (grouped by symbol/file, with UCM context) → Enter opens the code (no project running required). If a provider is configured, an optional AI answer appears above retrieved code with citations.
+3. **Find code.** Any time: `/` or `Ctrl/Cmd+K` → type a question, exact identifier/string or regular expression → results (grouped by symbol/file, with UCM context and an exact-match mode) → Enter opens the code (no project running required). If a provider is configured, an optional AI answer appears above retrieved code with citations.
 4. **Explain.** Select a step/action/selection → "Explain" → context preview (remote) → streaming explanation with citations → follow-up. The evidence remains visible.
 5. **Run a non-web project.** Open → Start → terminal/process pane; an inbound request or an engine-terminal command becomes an Action; backend steps appear if an adapter or OTLP supplies them; otherwise baseline evidence and capability status are shown.
 
@@ -269,7 +272,7 @@ Keyboard-first does not mean keyboard-only: every command has a mouse/visible eq
 
 ### 5.4 Visual design and component system
 
-- **Stack:** TypeScript + React + Vite, Tailwind CSS, shadcn/ui components on Radix primitives, Lucide icons, Motion for transitions, Shiki for syntax highlighting, local Geist/Geist Mono fonts. shadcn components are vendored into the UI and restyled with Engine tokens — the result must not read as a stock shadcn demo. Current stable releases are used and pinned; no remote fonts or assets.
+- **Stack:** TypeScript + React + Vite, Tailwind CSS, shadcn/ui components on Base UI primitives (the current shadcn default; Radix remains selectable), Lucide icons, Motion for transitions, Shiki for syntax highlighting, local Geist/Geist Mono fonts. shadcn components are vendored into the UI and restyled with Engine tokens — the result must not read as a stock shadcn demo. Current stable releases are used and pinned; no remote fonts or assets.
 - **Themes:** dark and light, both fully designed; default follows the OS. Dark is layered near-black surfaces with crisp 1px hairlines; light uses warm-neutral surfaces. One restrained accent plus a fixed semantic stage palette (UI, Network, Backend, Data, Cloud, External). Provenance is communicated by icon/pattern/label, never by color alone.
 - **Typography and rhythm:** Geist for interface, Geist Mono for code/identifiers. A consistent spacing/radius scale, strong hierarchy, readable measure, no dashboard-card walls, no gratuitous gradients. Dense where developers work (story/code), calm and spacious where they start (welcome/plan/settings).
 - **Character:** the welcome/open screen has product-grade polish (Lovable-level signature); the workspace is calm and precise (Cursor-level utility). Motion is purposeful and brief (150–250 ms), never blocking input; `prefers-reduced-motion` is honored.
@@ -291,7 +294,7 @@ Every state has a designed appearance and a next action: first run/no project; i
 
 ### 5.7 Accessibility
 
-- Radix-based dialogs, menus, tooltips; semantic roles and labels; visible focus at all times; focus is trapped in modals and restored on close.
+- shadcn/Base UI-based dialogs, menus, tooltips; semantic roles and labels; visible focus at all times; focus is trapped in modals and restored on close.
 - Full keyboard operation and command discoverability (palette + `?`); Standard preset for native control activation; live regions for streaming index/action/AI state.
 - Contrast and non-color cues; both themes; reduced-motion; text scaling does not break layout; virtualized lists are focusable.
 - Core flows are audited with keyboard only.
@@ -341,8 +344,8 @@ Dependency rule: `ucm` depends only on core domain types; `languages` depends on
 ### 6.3 Technology baseline
 
 - Rust 2024 edition, pinned current stable toolchain; workspace with strict lints; `unsafe` denied outside small FFI crates; locked dependencies; `cargo-deny`; SBOM.
-- Tauri 2 with bundled web assets; platform keychain and native dialog integration through the shell.
-- TypeScript with current stable React/Vite/Tailwind and shadcn/ui (Radix); current stable bundler; bundled local fonts/icons; Shiki for code highlighting.
+- Tauri 2 (current stable; 2.13 at the time of this revision) with bundled web assets; platform keychain and native dialog integration through the shell.
+- TypeScript with current stable React/Vite/Tailwind and shadcn/ui (Base UI by default; Radix optional); current stable bundler; bundled local fonts/icons; Shiki for code highlighting.
 - Standards: W3C Trace Context; OpenTelemetry OTLP (HTTP/protobuf + HTTP/JSON + gRPC) and semantic conventions; Source Map v3; tree-sitter grammars; Language Server Protocol 3.17+ for optional semantic code providers; SQLite WAL + FTS5; TLS 1.3/rustls where TLS is used; HTTP/2 for local services that require it. DAP is the intended standard for future deep inspection, not 0.1.
 - On-device model: EmbeddingGemma 2 text-only through ONNX Runtime used from Rust; no GPU requirement.
 - AI providers: OpenAI-compatible Chat Completions, Anthropic Messages, Google Gemini; local endpoints via OpenAI-compatible servers (e.g. Ollama, LM Studio, llama.cpp server, vLLM, Strata).
@@ -490,6 +493,8 @@ Limits in 0.1: only inside the preview pane (external browser capture is future)
 
 **F. Deep inspection (deferred).** Statement-level execution stepping, locals and branch introspection are future features using each runtime's debugger/DAP behind an on-demand, opt-in "deep inspect" mode. They are not part of 0.1 and are never required for the default story; the method-level default remains evidence-based and always-on subject to caps.
 
+**G. Future universal capture (post-0.1).** Optional OS-level and profiling channels can extend coverage with fewer per-runtime adapters: OpenTelemetry eBPF Instrumentation (OBI) for zero-code protocol spans across JVM, .NET, Go, Python, Ruby, Node, C/C++ and Rust on Linux (with explicitly approved elevated privileges/capabilities); OpenTelemetry Profiles (public alpha) and JFR/async-profiler/eBPF profiling for sampled line-level performance data; and WebDriver BiDi for standard external-browser capture. Each is separately opt-in and permissioned, ingests through the same evidence model, and is labeled as sampled/observed where relevant. None is part of 0.1; they are evaluated after the runtime adapters and UCM are stable.
+
 ### 8.5 Values, redaction and privacy
 
 - **Always captured (where the source provides it):** step identity/timing/status, service/process, routing metadata (method, path template, status), SQL statement templates with literals masked, error type/message (redacted), source locations/frames, adapter/capability data. HTTP header names may be stored for structure; sensitive values are not.
@@ -573,16 +578,19 @@ Opening a project creates/updates a project record and starts a scanner. The sca
 - **Runtime:** ONNX Runtime through Rust (`ort`) on CPU; no GPU requirement. The model is lazy-loaded, uses configured thread limits, and is unloaded after idle. Per the model card, inference must never use fp16; the packaged artifact is bf16/fp32 or a validated quantized build selected by retrieval evaluation on our fixtures in M1. Tokenization uses the official tokenizer files and the model's prompt templates.
 - **Acquisition:** downloaded from the official model repository at a pinned revision with checksum verification, after the user requests semantic indexing; license (Apache 2.0) and attribution are shown. The app also accepts a user-provided local model directory after verifying expected files/checksums; no silent model updates. If download or load fails, BM25 search continues and the UI shows the semantic-search status and a retry/setup action.
 - **Storage:** vectors are stored with metadata in the local store and loaded into an in-process vector index; the index is rebuildable. 0.1 uses exact/SIMD search for typical repositories and can switch to an approximate index (e.g. HNSW) above a configured size behind the same interface, without changing retrieval semantics.
-- **Evaluations:** a fixed retrieval set (Swedish and English questions, exact identifiers, and multi-hop “fetch data from X and send it to Y” questions) is used to select the validated artifact, chunk limits and ranking parameters, and to guard regressions. The embedding model is never called over the network.
+- **Evaluations:** a fixed retrieval set (Swedish and English questions, exact identifiers, short keyword queries, and multi-hop “fetch data from X and send it to Y” questions) is used to select the validated artifact, chunk limits and ranking parameters, and to guard regressions. The embedding model is never called over the network.
+- **Provider boundary and candidate models.** The embedder sits behind a provider interface so retrieval quality can improve without changing index/UI APIs. EmbeddingGemma 2 remains the 0.1 default. Code-specialized open-weight embedders (dense or learned-sparse) can be evaluated later on the same metrics; they are optional local models and must satisfy the same license, offline and privacy rules. Index versions record the embedder and prompt so models can change without corrupting cached vectors.
 
 ### 9.7 Hybrid retrieval
 
 - **Lexical:** SQLite FTS5 BM25 with code-aware pre-tokenization — camelCase/snake_case splits, paths, extension-like tokens, doc words — while preserving exact identifier/path matching as a strong signal.
 - **Semantic:** query embedding (code-retrieval task prefix) against the vector index; K-nearest over chunks.
+- **Exact and regular-expression search:** a direct literal/regexp path over indexed text (same ignore rules) is always available alongside scoring; quoted identifiers and patterns find exact matches regardless of model quality. Short keyword queries are first-class rather than degraded embedding queries.
 - **Fusion and ranking:** rank fusion of lexical and semantic candidates, boosts for exact symbol/path/signature matches, UCM-resolved references and adapter-provided route/component metadata, and grouping by symbol/file with the best snippet per group. Duplicate/overlapping chunks are collapsed. Results always carry file, symbol, line range and the code snippet; exact-match/confidence signals are visible. Search modes that use the AI answer layer remain optional and are displayed above, never instead of, code results.
+- **Optional rerank:** an interface-based stage after fusion, disabled in 0.1. Generic cross-encoders are not assumed to improve code retrieval (external code-retrieval benchmarks report they can hurt); any reranker must show a measured gain on the Engine evaluation set before it can be enabled.
 - **Multi-hop questions:** the UCM-enriched document context (callers/callees, routes, table names, references) plus a second-stage retrieval over candidate neighborhoods improves “fetch from X → send to Y” queries. Recorded-Action links for symbols are computed from evidence when results are shown, not fabricated into the index.
 - **Availability:** BM25 is usable immediately after indexing; semantic results stream in as vectors finish, with an explicit index coverage state. Search works with the project stopped and with no adapters or LSP servers. Results never block on AI.
-- **Quality bar:** the evaluation fixtures include an unknown-language file, exact identifiers, and Swedish natural-language queries; acceptance is defined in §4.3. Retrieval quality is measured, not assumed.
+- **Quality bar:** the evaluation fixtures include an unknown-language file, exact identifiers, Swedish natural-language queries, short keyword queries, literal/regex cases, and multi-hop questions; acceptance is defined in §4.3. Retrieval quality is measured, not assumed; any alternative embedder or reranker is gated on this evaluation.
 
 ### 9.8 Index and provider lifecycle
 
@@ -701,7 +709,7 @@ Single-user local developer tool. In scope: protecting secrets/API keys, prevent
 
 - **Unit/property:** domain invariants, idempotent event handling, UCM graph merge/provenance/confidence, language-provider fallbacks, source-map mapping, chunking, redaction, path/ignore logic, hybrid fusion, action-merging rules, keymap conflict checks.
 - **Golden fixtures:** story builder outputs, source inference labels, provenance serialization, Action grouping (including negative cases where no merge should happen), UCM navigation/provider-provenance expectations across grammar/LSP providers (including cases where a syntactic candidate must not be promoted), AI context briefs (no secrets), error states.
-- **Retrieval evaluation:** fixed Swedish/English/code-identifier/multi-hop query set; recall/precision and ranking regressions gate artifacts/parameters.
+- **Retrieval evaluation:** fixed Swedish/English/code-identifier/short-keyword/multi-hop query set, plus literal and regex cases; recall/precision and ranking regressions gate artifacts/parameters, including any optional embedder/reranker.
 - **Language-provider suite:** grammar/text providers and an LSP provider tested against a controlled test server run the same contract tests, including provider merge/provenance/confidence, fallback when a server is missing/crashes, read-only requests and workspace scoping. **Adapter contract suite:** runtime/framework adapters (starting with the JVM adapter and React mapping) run detection/plan/instrument/map/capability tests, with Spring enrichment removable. A core test build with zero adapters must pass the universal understanding/read/run-manual/ingest suite (GU5, GU12).
 - **Integration/E2E:** owned fixture projects (a web frontend + backend + SQL; a CLI/process; a non-web service; and a polyglot fixture for UCM navigation) driven through a headless browser and the engine core; an end-to-end Tauri UI smoke test where automation permits; understand → search → run → click → Action → story → code → AI (with a mock provider) flows. Use real OTel agent/Otlp for fixtures; mock providers for AI APIs and a controlled LSP test server, including streaming and error cases.
 - **Security:** gateway auth, Host/Origin/CORS checks, token isolation, preview origin isolation, redaction coverage, no AI call without consent (instrument/mock network), no secrets in logs/diagnostics, keychain-unavailable behavior, language-server launch policy (no repository-supplied binaries, no auto-download, read-only requests), package signature/update verification where applicable.
@@ -757,10 +765,10 @@ Each milestone is scoped so it can be planned and verified on its own. The first
 - Full file accounting (all states, Index report), ignore/vendor policy + toggle, watcher, encoding/large/binary handling, rebuild.
 - UCM core: neutral graph, merge rules, provider/confidence model; language-provider contract; bundled grammar provider + text provider; optional LSP provider (detected/configured local servers, read-only request subset, status/timeouts/fallback).
 - UCM navigation surfaces in the UI (Code/Structure, go-to-definition/references, callers/callees, dependency/impact lists with confidence), functioning without Start and without adapters.
-- Chunk document builder with UCM context; SQLite FTS5 BM25 + vector store; EmbeddingGemma 2 runtime/download/validation; incremental indexing; hybrid retrieval; index status/per-file errors.
-- Search overlay + command palette integration + code viewer; optional AI search answer deferred to M4 but result model ready.
+- Chunk document builder with UCM context; SQLite FTS5 BM25 + vector store; EmbeddingGemma 2 runtime/download/validation behind an embedder provider boundary; incremental indexing; hybrid retrieval; fast literal/regex search; index status/per-file errors.
+- Search overlay + command palette integration + code viewer, including an exact/literal mode; optional AI search answer deferred to M4 but result model ready.
 - Retrieval evaluation set and thresholds; performance measurements; BM25-only fallback.
-- **Exit:** §4.3 universal-understanding and search acceptance on polyglot fixtures; unknown-language file searchable; model-less fallback; indexing never blocks the UI; rebuild is deterministic; removing every adapter and every LSP server still yields the grammar/text UCM and navigation.
+- **Exit:** §4.3 universal-understanding and search acceptance on polyglot fixtures; unknown-language file searchable; literal/regex and short-keyword search pass; model-less fallback; indexing never blocks the UI; rebuild is deterministic; removing every adapter and every LSP server still yields the grammar/text UCM and navigation.
 
 ### M2 — Run system and preview
 
@@ -803,7 +811,7 @@ Each milestone is scoped so it can be planned and verified on its own. The first
 
 ### Post-0.1
 
-In demand-driven order: additional language providers (more bundled grammars, optional SCIP/LSIF/other read-only indexes, broader LSP coverage); Python runtime adapter (first non-web runtime proof), Node/TypeScript, .NET, Go, Ruby, PHP, Rust, C/C++; more framework mappings; cloud adapters and provider-side trace ingestion; IaC-to-resource linking; deep inspect via DAP (on-demand, opt-in); external-browser recorder/extension; multimodal indexing with EmbeddingGemma 2's vision/audio encoders; Windows; multi-project/remote/team features. Each runtime/framework addition and language provider follows its contract and must not require core changes.
+In demand-driven order: a read-only **MCP server** exposing UCM navigation/search and recorded Actions/Steps to external AI developer tools (following the current MCP specification); optional OS-level/universal capture channels (OTel eBPF Instrumentation on Linux with explicit privilege opt-in, OTel Profiles/JFR/async-profiler sampled line profiles) and external-browser capture via WebDriver BiDi; runtime coverage/impact overlays and natural-language flow search; additional language providers (more bundled grammars, optional SCIP/LSIF/other read-only indexes, broader LSP coverage); Python runtime adapter (first non-web runtime proof), Node/TypeScript, .NET, Go, Ruby, PHP, Rust, C/C++; more framework mappings; cloud adapters and provider-side trace ingestion; IaC-to-resource linking; deep inspect via DAP (on-demand, opt-in); multimodal indexing with EmbeddingGemma 2's vision/audio encoders; Windows; multi-project/remote/team features. Each runtime/framework addition and language provider follows its contract and must not require core changes.
 
 **Planning note:** Implementation plans are generated per milestone to keep scope and review manageable. The first plan covers M0 only; later milestones may be re-sequenced based on what M0/M1 reveal, without changing the guarantees in §3. The UCM and language-provider milestone (M1) is scheduled before any runtime adapter.
 
@@ -818,8 +826,8 @@ In demand-driven order: additional language providers (more bundled grammars, op
 | Language servers add external processes and trust surface (missing, slow, crashing, third-party code) | Fragile or unsafe semantic enrichment | User-installed/configured only; no auto-download or repository-supplied binaries; read-only LSP request subset; timeouts/resources; fallback to grammar/text with visible status. |
 | Product perceived as JVM/Spring-specific despite the universal architecture | Fails the core universality requirement | UCM/language providers independent of runtime/framework adapters; framework enrichments optional; zero-adapter and zero-Spring tests; first-release UCM acceptance; docs/UI state capability levels. |
 | Run detection cannot cover a given repo/dependency setup | “Any project” promise feels false | Visible evidence, editable plan/manual command, Compose support, manual recipe persistence; no silent assumptions. |
-| EmbeddingGemma 2 runtime/precision/performance or retrieval quality | Slow/noisy search | Text-only validated artifact, no fp16 rule, M1 evaluation set, BM25 fallback, local model path; measure rather than assume. |
-| Multi-hop semantic search misses | User's example query fails | Context-enriched chunks, hybrid lexical+semantic, route/symbol boosts, evaluation set, optional AI answer on top; exact identifiers always work. |
+| EmbeddingGemma 2 runtime/precision/performance or retrieval quality | Slow/noisy search | Text-only validated artifact, no fp16 rule, M1 evaluation set including short keywords, literal/regex path, BM25 fallback, local model path; alternative models/rerankers are measured locally before adoption. |
+| Multi-hop semantic search misses | User's example query fails | Context-enriched chunks, hybrid lexical+semantic, exact/literal/regex path, route/symbol boosts, evaluation set, optional AI answer on top; exact identifiers always work. |
 | macOS build/signing needs hardware/credentials | Can't ship macOS | Linux primary; macOS CI/Mac early; signing tracked as external dependency; unsigned dev builds labeled. |
 | Wayland/WebKitGTK/keyboard/focus quirks under Hyprland | Poor primary-environment experience | CachyOS/Hyprland test matrix; optional compact chrome; keyboard-only audits; WebKit fallbacks; no Super interception. |
 | UI complexity overwhelms simplicity | “One simple app” lost | Three-pane default, palettes/sheets, progressive disclosure, component gallery reviews; no dashboard sprawl. |
@@ -841,6 +849,11 @@ These do not block implementation; defaults are recorded so the spec is actionab
 - **External adapter packaging/distribution.** 0.1 builds adapters in; a signed/permissioned external package model is future work.
 - **Language-server provisioning and additional grammars.** 0.1 uses bundled grammar/text providers and locally installed/configured LSP servers; automatic server installation, a server registry and additional grammar packs are future work.
 - **Semantic provider expansion.** Future optional providers may include SCIP/LSIF or other read-only code-intelligence indexes; the 0.1 baseline is bundled grammar/text plus optional LSP.
+- **Read-only MCP integration.** Post-0.1, exposing UCM/search and recorded evidence to external AI developer tools through the current MCP specification; 0.1 has no MCP surface. Read-only by default with explicit permissions and redaction.
+- **OS-level and profiling capture.** OTel eBPF Instrumentation (Linux, privileged/opt-in) and OTel Profiles/JFR/async-profiler sampled profiles are future capture channels; 0.1 stays with per-runtime agents and OTLP/HTTP/gRPC and no privileged capture.
+- **External-browser capture.** WebDriver BiDi is the intended standard for future capture outside the embedded preview; 0.1 captures browser Actions only in the preview.
+- **Alternative embedders/rerankers.** Code-specialized open-weight embedders and any reranker are evaluation-gated optional local models; EmbeddingGemma 2 remains the 0.1 default and generic rerankers are not enabled by default.
+- **Future product features under evaluation:** runtime coverage/impact overlays on the UCM, natural-language flow search over recorded Actions, guided walkthroughs/shareable tours, and run-environment detection from devcontainers/Nix/mise in addition to current sources.
 - **Optional feature timing:** multimodal indexing, Windows, remote/team features, deep inspect via DAP, external-browser capture. All are explicitly outside 0.1.
 - **Model artifact selection within the allowed precision.** The model card forbids fp16; the validated bf16/fp32 or quantized ONNX artifact is chosen by retrieval evaluation in M1, not by preference.
 - **AI provider expansion.** 0.1 ships OpenAI-compatible, Anthropic and Gemini profiles; additional providers can be added through the provider interface.
@@ -855,7 +868,7 @@ These do not block implementation; defaults are recorded so the spec is actionab
 - **Capability** — what the engine can actually do for this project, with reasons when absent.
 - **Evidence** — observed events, frames, timings, attributes and stored values supporting a Step/Action.
 - **Navigate/Insert** — the modal keyboard model; Insert is active when typing.
-- **Provider** — configured AI service profile (local endpoint or remote API).
+- **AI provider** — configured AI service profile (local endpoint or remote API).
 - **Run plan** — DAG of commands/services/ports/health/dependencies with detection evidence.
 - **Run session** — one engine-managed launch using a frozen plan snapshot.
 - **Source resolution** — direct / mapped / inferred / unknown; how a step's file:line was determined.
@@ -865,18 +878,24 @@ These do not block implementation; defaults are recorded so the spec is actionab
 - **UCM confidence** — `resolved`, `syntactic` or `heuristic`; how reliable a static fact is.
 - **Step** — one observed runtime event in an Action's flow.
 - **Story** — deterministic readable view of evidence, computed by the story builder.
+- **MCP** — Model Context Protocol; the planned read-only interface for exposing UCM/search/evidence to external AI developer tools after 0.1.
 - **Values mode** — opt-in per-session capture of redacted payload values.
 
 ### References
 
 - [EmbeddingGemma 2 model card](https://huggingface.co/google/embeddinggemma-2) and [Google's developer guide](https://developers.googleblog.com/embeddinggemma-2-the-developer-guide/) — model capabilities, task prefixes, precision guidance, MRL.
-- [Tauri 2](https://v2.tauri.app/) — desktop shell, Linux/macOS bundling and IPC.
+- [Tauri 2](https://v2.tauri.app/) — desktop shell, Linux/macOS bundling and IPC (current stable 2.13 at the time of this revision).
 - [W3C Trace Context](https://www.w3.org/TR/trace-context/) and [OpenTelemetry semantic conventions](https://opentelemetry.io/docs/specs/semconv/) / [OTLP](https://opentelemetry.io/docs/specs/otlp/) — trace propagation, span ingestion.
 - [Source Map specification (ECMA-426)](https://tc39.es/ecma426/) — generated-to-source position mapping.
-- [shadcn/ui](https://ui.shadcn.com/) and [Radix UI](https://www.radix-ui.com/) — interface component foundation and accessibility primitives.
+- [shadcn/ui](https://ui.shadcn.com/) with [Base UI](https://base-ui.com/) (current default since July 2026; [Radix UI](https://www.radix-ui.com/) remains selectable) — interface component foundation and accessibility primitives.
 - [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) — incremental parsing/grammar registry.
 - [Language Server Protocol](https://microsoft.github.io/language-server-protocol/) — standard protocol for optional semantic language providers.
 - [SCIP](https://github.com/sourcegraph/scip) — future precise code-intelligence index format (optional provider).
 - [SQLite FTS5](https://www.sqlite.org/fts5.html) — local full-text search.
 - [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/) — future deep-inspect surface.
+- [Technology review (2026-12-19)](../../research/2026-12-19-technology-review.md) — sources and evaluation of the technologies and models considered in revision 2.
+- [OpenTelemetry eBPF Instrumentation](https://opentelemetry.io/docs/zero-code/obi/) — future Linux OS-level capture (privileged, opt-in).
+- [OpenTelemetry Profiles — public alpha](https://opentelemetry.io/blog/2026/profiles-alpha/) — future sampled line-level profiles.
+- [Model Context Protocol 2026-07-28](https://modelcontextprotocol.org/specification/2026-07-28/changelog) — future read-only external-agent interface.
+- [WebDriver BiDi (W3C Working Draft)](https://www.w3.org/TR/2026/WD-webdriver-bidi-20261112/) — future external-browser capture.
 
