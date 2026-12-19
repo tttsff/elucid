@@ -68,7 +68,7 @@ mod tests {
         assert!(!tsx.is_binary);
 
         let sql = projects.find_exact("schema.sql").unwrap();
-        assert_eq!(sql.language, None);
+        assert_eq!(sql.language.as_deref(), Some("sql"));
         assert!(!sql.is_binary);
 
         let binary = projects.find_exact("assets/logo.bin").unwrap();

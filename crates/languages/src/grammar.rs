@@ -1,4 +1,5 @@
-use crate::{LanguageProvider, ProviderError, ProviderOutput, SourceFile};
+use crate::provider::{LanguageProvider, ProviderCapabilities, ProviderInfo};
+use crate::{ProviderError, ProviderOutput, SourceFile};
 use engine_ucm::{UcmConfidence, UcmNode, UcmNodeId, UcmNodeKind, UcmOrigin};
 use tree_sitter::{Language, Node, Parser};
 
@@ -21,8 +22,21 @@ impl GrammarProvider {
 }
 
 impl LanguageProvider for GrammarProvider {
-    fn provider_id(&self) -> &'static str {
-        "tree-sitter"
+    fn info(&self) -> ProviderInfo {
+        ProviderInfo {
+            id: "tree-sitter",
+            version: env!("CARGO_PKG_VERSION"),
+            origin: UcmOrigin::Grammar,
+            languages: vec!["typescript", "tsx", "javascript"],
+            capabilities: ProviderCapabilities {
+                structure: true,
+                symbols: true,
+                references: false,
+                calls: false,
+                types: true,
+                docs: false,
+            },
+        }
     }
 
     fn supports(&self, file: &SourceFile<'_>) -> bool {
@@ -45,6 +59,7 @@ impl LanguageProvider for GrammarProvider {
         Ok(ProviderOutput {
             nodes,
             edges: Vec::new(),
+            references: Vec::new(),
         })
     }
 }

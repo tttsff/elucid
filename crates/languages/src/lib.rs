@@ -1,10 +1,17 @@
 pub mod detect;
 pub mod grammar;
+pub mod provider;
+pub mod text;
 
-pub use detect::detect_language;
+pub use detect::{detect_language, detect_language_with_content};
 pub use grammar::GrammarProvider;
+pub use provider::{
+    LanguageProvider, ProviderCapabilities, ProviderFailure, ProviderInfo, ProviderRegistry,
+    ProviderRun,
+};
+pub use text::TextProvider;
 
-use engine_ucm::{UcmEdge, UcmNode};
+use engine_ucm::{UcmEdge, UcmEdgeKind, UcmNode, UcmNodeId};
 use thiserror::Error;
 
 #[derive(Debug, Clone, Copy)]
@@ -12,12 +19,24 @@ pub struct SourceFile<'a> {
     pub relative_path: &'a str,
     pub language: &'a str,
     pub text: &'a str,
+    pub file_hash: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderReference {
+    pub from: UcmNodeId,
+    pub name: String,
+    pub kind: UcmEdgeKind,
+    pub file: String,
+    pub line: u32,
+    pub column: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProviderOutput {
     pub nodes: Vec<UcmNode>,
     pub edges: Vec<UcmEdge>,
+    pub references: Vec<ProviderReference>,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -28,12 +47,6 @@ pub enum ProviderError {
     Language(String),
     #[error("tree-sitter produced no tree for {0}")]
     ParseFailed(String),
-}
-
-pub trait LanguageProvider: Send + Sync {
-    fn provider_id(&self) -> &'static str;
-    fn supports(&self, file: &SourceFile<'_>) -> bool;
-    fn extract(&self, file: &SourceFile<'_>) -> Result<ProviderOutput, ProviderError>;
 }
 
 #[cfg(test)]
@@ -54,7 +67,7 @@ mod tests {
         assert_eq!(detect_language("src/types.ts"), Some("typescript"));
         assert_eq!(detect_language("server.js"), Some("javascript"));
         assert_eq!(detect_language("server.mjs"), Some("javascript"));
-        assert_eq!(detect_language("README.md"), None);
+        assert_eq!(detect_language("README.md"), Some("markdown"));
     }
 
     #[test]
@@ -82,10 +95,12 @@ interface Props {
 
 type Result = { ok: boolean };
 "#,
+            file_hash: "tsx-hash",
         };
         assert!(provider.supports(&tsx));
         let output = provider.extract(&tsx).unwrap();
         assert!(output.edges.is_empty());
+        assert!(output.references.is_empty());
 
         let app = node(&output.nodes, "App", UcmNodeKind::Function);
         assert_eq!(app.start_line, 3);
@@ -116,10 +131,12 @@ class Store {
   }
 }
 "#,
+            file_hash: "js-hash",
         };
         assert!(provider.supports(&js));
         let output = provider.extract(&js).unwrap();
         assert!(output.edges.is_empty());
+        assert!(output.references.is_empty());
 
         let add = node(&output.nodes, "add", UcmNodeKind::Function);
         assert_eq!(add.start_line, 1);
@@ -133,12 +150,30 @@ class Store {
     }
 
     #[test]
+    fn grammar_provider_declares_languages_and_capabilities() {
+        let provider = GrammarProvider::new().unwrap();
+        let info = provider.info();
+        assert_eq!(info.id, "tree-sitter");
+        assert_eq!(info.origin, UcmOrigin::Grammar);
+        for language in ["typescript", "tsx", "javascript"] {
+            assert!(info.languages.contains(&language), "{language}");
+        }
+        assert!(info.capabilities.structure);
+        assert!(info.capabilities.symbols);
+        assert!(info.capabilities.types);
+        assert!(!info.capabilities.references);
+        assert!(!info.capabilities.calls);
+        assert!(!info.capabilities.docs);
+    }
+
+    #[test]
     fn grammar_provider_ignores_unsupported_language() {
         let provider = GrammarProvider::new().unwrap();
         let sql = SourceFile {
             relative_path: "schema.sql",
             language: "sql",
             text: "create table orders (id integer primary key);",
+            file_hash: "sql-hash",
         };
         assert!(!provider.supports(&sql));
         assert!(matches!(

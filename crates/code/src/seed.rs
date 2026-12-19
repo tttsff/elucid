@@ -78,10 +78,11 @@ pub fn load_project(root: &Path) -> Result<ProjectFiles, CodeError> {
             detect_language(&relative_path)
         };
 
+        let file_hash = sha256_hex(&bytes);
         files.push(ProjectFileInfo {
             relative_path: relative_path.clone(),
             language: language.map(str::to_owned),
-            file_hash: sha256_hex(&bytes),
+            file_hash: file_hash.clone(),
             size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
             is_binary,
         });
@@ -113,6 +114,7 @@ pub fn load_project(root: &Path) -> Result<ProjectFiles, CodeError> {
                 relative_path: &relative_path,
                 language,
                 text: &text,
+                file_hash: &file_hash,
             };
             if provider.supports(&source)
                 && let Ok(output) = provider.extract(&source)
