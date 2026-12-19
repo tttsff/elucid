@@ -8,8 +8,10 @@ engine-code = { path = "../code" }
 engine-domain = { path = "../domain" }
 engine-evidence = { path = "../evidence" }
 engine-gateway = { path = "../gateway" }
+engine-languages = { path = "../languages" }
 engine-launch = { path = "../launch" }
 engine-store = { path = "../store" }
+engine-ucm = { path = "../ucm" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
@@ -17,8 +19,8 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-engine-ucm = { path = "../ucm" }
 reqwest = { version = "0.13", default-features = false }
+serde_json = "1"
 tempfile = "3"
 
 [lints]

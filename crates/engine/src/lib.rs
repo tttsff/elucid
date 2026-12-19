@@ -1,9 +1,11 @@
 mod engine;
 mod error;
+mod index;
 mod pipeline;
 
 pub use engine::{Engine, ManualStart, ProjectSummary, SessionInfo, SourceContent};
 pub use error::EngineError;
+pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
 
 #[cfg(test)]
 mod tests {
@@ -13,6 +15,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::Path;
+    use std::time::{Duration, Instant};
     use tempfile::tempdir;
 
     fn write_project(root: &Path) {
@@ -23,6 +26,32 @@ mod tests {
             "export function App() { return <button>Load order</button>; }\n",
         )
         .unwrap();
+    }
+
+    async fn wait_for_index(engine: &Engine) -> IndexStatus {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let status = engine.index_status();
+            if status.state != IndexRunState::Running {
+                return status;
+            }
+            if Instant::now() >= deadline {
+                panic!("index did not finish before the deadline: {status:?}");
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    fn write_many_files(root: &Path, count: usize) {
+        let directory = root.join("many");
+        fs::create_dir_all(&directory).unwrap();
+        for index in 0..count {
+            fs::write(
+                directory.join(format!("file-{index:05}.txt")),
+                format!("plain text {index}\n"),
+            )
+            .unwrap();
+        }
     }
 
     fn assert_send_sync<T: Send + Sync + 'static>() {}
@@ -53,9 +82,22 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         assert_eq!(summary.root, expected_root);
-        assert_eq!(summary.files, 2);
-        assert!(summary.ucm_nodes > 0);
-        assert!(summary.ucm_edges > 0);
+        assert_eq!(summary.files, 0);
+        assert_eq!(summary.ucm_nodes, 0);
+
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 2);
+        assert!(status.ucm_nodes > 0);
+        assert!(status.ucm_edges > 0);
+        assert!(status.indexed_at_ms.is_some());
+        let report = engine.index_report().await.unwrap();
+        assert_eq!(report.root, expected_root);
+        assert_eq!(report.files.len(), 2);
+        assert_eq!(report.errors, Vec::new());
+        assert!(report.providers.iter().any(|provider| {
+            provider.id == "tree-sitter" && provider.nodes > 0 && provider.edges > 0
+        }));
 
         let not_a_directory = project_root.join("web/src/App.tsx");
         assert!(engine.open_project(&not_a_directory).await.is_err());
@@ -71,7 +113,10 @@ mod tests {
         fs::write(data_dir.join("secret.txt"), "engine state").unwrap();
 
         let summary = engine.open_project(&project_root).await.unwrap();
-        assert_eq!(summary.files, 1);
+        assert_eq!(summary.files, 0);
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 1);
         assert!(engine.read_source(".engine-data/secret.txt").await.is_err());
     }
 
@@ -88,6 +133,7 @@ mod tests {
         std::os::unix::fs::symlink(&outside, &link).unwrap();
         let engine = Engine::new(&data_dir).unwrap();
         engine.open_project(&project_root).await.unwrap();
+        wait_for_index(&engine).await;
 
         let source = engine.read_source("web/src/App.tsx").await.unwrap();
         assert!(source.content.contains("Load order"));
@@ -109,6 +155,7 @@ mod tests {
         fs::write(project_root.join("bad.txt"), [0xff, b'a']).unwrap();
         let engine = Engine::new(&data_dir).unwrap();
         engine.open_project(&project_root).await.unwrap();
+        wait_for_index(&engine).await;
 
         let source = engine.read_source("bad.txt").await.unwrap();
         assert_eq!(source.path, "bad.txt");
@@ -136,6 +183,7 @@ mod tests {
         ));
 
         engine.open_project(&project_root).await.unwrap();
+        wait_for_index(&engine).await;
         assert!(matches!(
             engine
                 .start_manual(ManualStart {
@@ -146,6 +194,140 @@ mod tests {
                 .await,
             Err(EngineError::InvalidPort)
         ));
+    }
+
+    #[tokio::test]
+    async fn reopening_serves_the_persisted_index_before_refreshing() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+
+        let first = Engine::new(&data_dir).unwrap();
+        first.open_project(&project_root).await.unwrap();
+        let first_status = wait_for_index(&first).await;
+        assert_eq!(first_status.state, IndexRunState::Ready);
+        assert_eq!(first_status.files, 1);
+        drop(first);
+
+        let second = Engine::new(&data_dir).unwrap();
+        let summary = second.open_project(&project_root).await.unwrap();
+        assert_eq!(summary.files, 1);
+        assert!(summary.ucm_nodes > 0);
+        let status = wait_for_index(&second).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 1);
+        let report = second.index_report().await.unwrap();
+        assert_eq!(report.files.len(), 1);
+        assert!(
+            report
+                .providers
+                .iter()
+                .any(|provider| provider.id == "tree-sitter")
+        );
+    }
+
+    #[tokio::test]
+    async fn index_report_requires_an_open_project_and_cancel_is_idempotent() {
+        let dir = tempdir().unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+        assert_eq!(engine.index_status().state, IndexRunState::Idle);
+        assert!(engine.index_status().root.is_none());
+        assert!(matches!(
+            engine.index_report().await,
+            Err(EngineError::ProjectNotOpen)
+        ));
+        engine.cancel_index().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_refresh_keeps_the_last_committed_snapshot() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        let first = Engine::new(&data_dir).unwrap();
+        first.open_project(&project_root).await.unwrap();
+        wait_for_index(&first).await;
+        drop(first);
+
+        write_many_files(&project_root, 2_000);
+        let second = Engine::new(&data_dir).unwrap();
+        let summary = second.open_project(&project_root).await.unwrap();
+        assert_eq!(summary.files, 1);
+        assert_eq!(second.index_status().state, IndexRunState::Running);
+        second.cancel_index().await.unwrap();
+        let cancelled = second.index_status();
+        assert_eq!(cancelled.state, IndexRunState::Cancelled);
+        assert_eq!(cancelled.files, 1);
+        assert_eq!(second.index_report().await.unwrap().files.len(), 1);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(second.index_status().state, IndexRunState::Cancelled);
+        assert_eq!(second.index_report().await.unwrap().files.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn switching_projects_ignores_an_older_running_job() {
+        let dir = tempdir().unwrap();
+        let first_root = dir.path().join("first");
+        let second_root = dir.path().join("second");
+        let data_dir = dir.path().join("data");
+        write_project(&first_root);
+        write_many_files(&first_root, 2_000);
+        write_project(&second_root);
+        let engine = Engine::new(&data_dir).unwrap();
+
+        engine.open_project(&first_root).await.unwrap();
+        assert_eq!(engine.index_status().state, IndexRunState::Running);
+        engine.open_project(&second_root).await.unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 1);
+        let report = engine.index_report().await.unwrap();
+        assert_eq!(
+            report.root,
+            second_root.canonicalize().unwrap().to_string_lossy()
+        );
+        assert_eq!(report.files.len(), 1);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let report = engine.index_report().await.unwrap();
+        assert_eq!(
+            report.root,
+            second_root.canonicalize().unwrap().to_string_lossy()
+        );
+        assert_eq!(report.files.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_refresh_keeps_the_last_committed_snapshot() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        let first = Engine::new(&data_dir).unwrap();
+        first.open_project(&project_root).await.unwrap();
+        wait_for_index(&first).await;
+        drop(first);
+
+        fs::set_permissions(&project_root, fs::Permissions::from_mode(0o000)).unwrap();
+        let unreadable_as_root = fs::read_dir(&project_root).is_ok();
+        if unreadable_as_root {
+            fs::set_permissions(&project_root, fs::Permissions::from_mode(0o755)).unwrap();
+            return;
+        }
+
+        let second = Engine::new(&data_dir).unwrap();
+        let summary = second.open_project(&project_root).await.unwrap();
+        assert_eq!(summary.files, 1);
+        let status = wait_for_index(&second).await;
+        assert_eq!(status.state, IndexRunState::Error);
+        assert!(status.error.is_some());
+        assert_eq!(status.files, 1);
+        assert_eq!(second.index_report().await.unwrap().files.len(), 1);
+        fs::set_permissions(&project_root, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[test]
@@ -181,6 +363,7 @@ mod tests {
         write_project(&project_root);
         let engine = Engine::new(&data_dir).unwrap();
         engine.open_project(&project_root).await.unwrap();
+        wait_for_index(&engine).await;
 
         let failed = engine
             .start_manual(ManualStart {

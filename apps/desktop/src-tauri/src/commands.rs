@@ -116,8 +116,24 @@ async fn read_source_core(engine: &Engine, path: String) -> Result<SourceContent
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine::{IndexRunState, IndexStatus};
     use std::cell::{Cell, RefCell};
     use std::fs;
+    use std::time::{Duration, Instant};
+
+    async fn wait_for_index(engine: &Engine) -> IndexStatus {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let status = engine.index_status();
+            if status.state != IndexRunState::Running {
+                return status;
+            }
+            if Instant::now() >= deadline {
+                panic!("command index did not finish before the deadline: {status:?}");
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
 
     #[test]
     fn opens_the_loopback_session_preview_origin() {
@@ -174,8 +190,11 @@ mod tests {
         let summary = open_project_core(&engine, root.to_string_lossy().into_owned())
             .await
             .unwrap();
-        assert_eq!(summary.files, 1);
+        assert_eq!(summary.files, 0);
         assert_eq!(summary.root, root.canonicalize().unwrap().to_string_lossy());
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 1);
 
         let session = start_manual_core(
             &engine,

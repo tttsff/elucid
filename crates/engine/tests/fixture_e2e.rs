@@ -1,4 +1,4 @@
-use engine::{Engine, EngineError, ManualStart};
+use engine::{Engine, EngineError, IndexRunState, IndexStatus, ManualStart};
 use engine_domain::{
     Action, ActionKind, ActionStatus, SourceResolution, StepKind, StepStatus, Story,
 };
@@ -88,6 +88,20 @@ fn story_has_all_kinds(story: &Story) -> bool {
             .iter()
             .any(|story_step| story_step.step.kind == *kind)
     })
+}
+
+async fn wait_for_index(engine: &Engine) -> IndexStatus {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let status = engine.index_status();
+        if status.state != IndexRunState::Running {
+            return status;
+        }
+        if Instant::now() >= deadline {
+            panic!("fixture index did not finish before the deadline: {status:?}");
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
 }
 
 async fn wait_for_preview(client: &reqwest::Client, preview_url: &str) -> Result<(), String> {
@@ -375,8 +389,14 @@ async fn fixture_click_produces_complete_story() {
         .open_project(&fixture_root)
         .await
         .expect("fixture project should open");
-    assert!(summary.files > 0, "fixture should expose files");
-    assert!(summary.ucm_nodes > 0, "fixture should expose UCM nodes");
+    assert_eq!(
+        summary.files, 0,
+        "the first open returns before background indexing completes"
+    );
+    let status = wait_for_index(engine).await;
+    assert_eq!(status.state, IndexRunState::Ready);
+    assert!(status.files > 0, "fixture should expose files");
+    assert!(status.ucm_nodes > 0, "fixture should expose UCM nodes");
 
     let projects = engine_code::load_project(&fixture_root).expect("fixture should reload");
     assert!(
@@ -532,4 +552,5 @@ async fn fixture_click_produces_complete_story() {
         .open_project(&fixture_root)
         .await
         .expect("an inactive engine should allow reopening the project");
+    wait_for_index(engine).await;
 }

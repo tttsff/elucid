@@ -1,18 +1,25 @@
 use crate::error::EngineError;
+use crate::index::{
+    IndexReport, IndexRunState, IndexRuntime, IndexStage, IndexStatus, JobObserver, RunningJob,
+    build_index_report,
+};
 use crate::pipeline::run_pipeline;
-use engine_code::{ProjectFiles, ScanPolicy, scan_project};
+use engine_code::{
+    CodeError, DEFAULT_MAX_TEXT_BYTES, ProjectFiles, ScanCache, ScanPolicy, scan_project_cached,
+};
 use engine_domain::{Action, ActionId, SessionId, Story};
 use engine_evidence::{
     ActionAssembler, ReqwestFetcher, ScriptFetcher, SourceMapResolver, build_story,
 };
 use engine_gateway::{GatewayConfig, GatewayHandle, start_gateway};
 use engine_launch::{ProcessSpec, RunningProcess, cleanup_stale_sessions, start_process};
-use engine_store::Store;
+use engine_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -65,11 +72,40 @@ struct EngineInner {
     store: Arc<Store>,
     data_dir: PathBuf,
     state: Mutex<EngineState>,
+    index: Arc<StdMutex<IndexRuntime>>,
+    commit_lock: tokio::sync::Mutex<()>,
 }
 
 struct EngineState {
-    project: Option<Arc<ProjectFiles>>,
+    project: Option<ActiveProject>,
     session: Option<ActiveSession>,
+}
+
+struct ActiveProject {
+    files: Arc<ProjectFiles>,
+    include_excluded: bool,
+    user_excluded: BTreeSet<String>,
+    indexed_at_ms: Option<i64>,
+}
+
+impl ActiveProject {
+    fn scan_policy(&self, data_dir: &Path) -> ScanPolicy {
+        ScanPolicy {
+            include_excluded: self.include_excluded,
+            max_text_bytes: DEFAULT_MAX_TEXT_BYTES,
+            user_excluded: self.user_excluded.clone(),
+            excluded_roots: vec![data_dir.to_path_buf()],
+        }
+    }
+
+    fn summary(&self) -> ProjectSummary {
+        ProjectSummary {
+            root: self.files.root.to_string_lossy().into_owned(),
+            files: self.files.files.len(),
+            ucm_nodes: self.files.ucm.nodes.len(),
+            ucm_edges: self.files.ucm.edges.len(),
+        }
+    }
 }
 
 struct ActiveSession {
@@ -100,33 +136,92 @@ impl Engine {
                     project: None,
                     session: None,
                 }),
+                index: Arc::new(StdMutex::new(IndexRuntime::new())),
+                commit_lock: tokio::sync::Mutex::new(()),
             }),
         })
     }
 
     pub async fn open_project(&self, root: &Path) -> Result<ProjectSummary, EngineError> {
-        let mut state = self.inner.state.lock().await;
-        if state.session.is_some() {
-            return Err(EngineError::SessionActive);
+        {
+            let state = self.inner.state.lock().await;
+            if state.session.is_some() {
+                return Err(EngineError::SessionActive);
+            }
         }
 
+        let root = root.canonicalize()?;
+        if !root.is_dir() {
+            return Err(CodeError::NotDirectory(root).into());
+        }
+
+        let store = Arc::clone(&self.inner.store);
+        let load_root = root.clone();
+        let name = project_name(&root);
+        let (record, loaded) = tokio::task::spawn_blocking(move || {
+            let record = store.ensure_project(&load_root, &name)?;
+            let loaded = store.load_project_index(&load_root)?;
+            Ok::<_, StoreError>((record, loaded))
+        })
+        .await??;
+
+        let (files, indexed_at_ms) = match loaded {
+            Some(stored) => {
+                if stored.index.root != root {
+                    return Err(StoreError::Conversion(format!(
+                        "stored index belongs to {} instead of {}",
+                        stored.index.root.display(),
+                        root.display()
+                    ))
+                    .into());
+                }
+                (Arc::new(stored.index), record.indexed_at_ms)
+            }
+            None => (Arc::new(empty_project(&root)), None),
+        };
+        let active = ActiveProject {
+            files,
+            include_excluded: record.include_excluded,
+            user_excluded: record.user_excluded.into_iter().collect(),
+            indexed_at_ms,
+        };
         let data_dir = self
             .inner
             .data_dir
             .canonicalize()
             .unwrap_or_else(|_| self.inner.data_dir.clone());
-        let policy = ScanPolicy {
-            excluded_roots: vec![data_dir],
-            ..ScanPolicy::default()
+        let policy = active.scan_policy(&data_dir);
+        let summary = active.summary();
+        let now = now_ms();
+
+        let mut state = self.inner.state.lock().await;
+        if state.session.is_some() {
+            return Err(EngineError::SessionActive);
+        }
+        let job = {
+            let mut runtime = lock_index(&self.inner.index);
+            let job = runtime.begin(true);
+            runtime.status = IndexStatus {
+                root: Some(summary.root.clone()),
+                state: IndexRunState::Running,
+                stage: None,
+                completed: 0,
+                total: 0,
+                files: summary.files,
+                ucm_nodes: summary.ucm_nodes,
+                ucm_edges: summary.ucm_edges,
+                indexed_at_ms: active.indexed_at_ms,
+                started_at_ms: Some(now),
+                finished_at_ms: None,
+                error: None,
+                watcher_error: None,
+                include_excluded: active.include_excluded,
+            };
+            job
         };
-        let files = Arc::new(scan_project(root, &policy)?);
-        let summary = ProjectSummary {
-            root: files.root.to_string_lossy().into_owned(),
-            files: files.files.len(),
-            ucm_nodes: files.ucm.nodes.len(),
-            ucm_edges: files.ucm.edges.len(),
-        };
-        state.project = Some(files);
+        state.project = Some(active);
+        drop(state);
+        spawn_index_worker(Arc::clone(&self.inner), job, root, policy);
         Ok(summary)
     }
 
@@ -135,7 +230,11 @@ impl Engine {
         if state.session.is_some() {
             return Err(EngineError::SessionActive);
         }
-        let project = state.project.clone().ok_or(EngineError::ProjectNotOpen)?;
+        let project = state
+            .project
+            .as_ref()
+            .map(|active| Arc::clone(&active.files))
+            .ok_or(EngineError::ProjectNotOpen)?;
         if request.port == 0 {
             return Err(EngineError::InvalidPort);
         }
@@ -277,9 +376,41 @@ impl Engine {
         Ok(Some(build_story(&action, &steps)))
     }
 
+    pub async fn cancel_index(&self) -> Result<(), EngineError> {
+        let _commit = self.inner.commit_lock.lock().await;
+        let mut runtime = lock_index(&self.inner.index);
+        let Some(job) = runtime.running.take() else {
+            return Ok(());
+        };
+        job.cancel.store(true, Ordering::SeqCst);
+        runtime.status.state = IndexRunState::Cancelled;
+        runtime.status.stage = None;
+        runtime.status.finished_at_ms = Some(now_ms());
+        runtime.status.error = None;
+        Ok(())
+    }
+
+    pub fn index_status(&self) -> IndexStatus {
+        lock_index(&self.inner.index).status.clone()
+    }
+
+    pub async fn index_report(&self) -> Result<IndexReport, EngineError> {
+        let (files, include_excluded, indexed_at_ms) = {
+            let state = self.inner.state.lock().await;
+            let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+            (
+                Arc::clone(&active.files),
+                active.include_excluded,
+                active.indexed_at_ms,
+            )
+        };
+        Ok(build_index_report(&files, include_excluded, indexed_at_ms))
+    }
+
     pub async fn read_source(&self, relative_path: &str) -> Result<SourceContent, EngineError> {
         let state = self.inner.state.lock().await;
-        let project = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        let project = &active.files;
         let relative = Path::new(relative_path);
         if relative.is_absolute()
             || relative.components().any(|component| {
@@ -306,6 +437,169 @@ impl Engine {
             content: String::from_utf8_lossy(&bytes).into_owned(),
         })
     }
+}
+
+fn project_name(root: &Path) -> String {
+    root.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| root.to_string_lossy().into_owned())
+}
+
+fn empty_project(root: &Path) -> ProjectFiles {
+    ProjectFiles {
+        root: root.to_path_buf(),
+        files: Vec::new(),
+        ucm: Default::default(),
+        providers: Vec::new(),
+        errors: Vec::new(),
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+fn lock_index(runtime: &StdMutex<IndexRuntime>) -> std::sync::MutexGuard<'_, IndexRuntime> {
+    runtime
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn fail_index_job(inner: &EngineInner, job: &RunningJob, message: String) {
+    let mut runtime = lock_index(&inner.index);
+    if !runtime.is_current(job) {
+        return;
+    }
+    runtime.running = None;
+    runtime.status.state = IndexRunState::Error;
+    runtime.status.stage = None;
+    runtime.status.finished_at_ms = Some(now_ms());
+    runtime.status.error = Some(message);
+}
+
+fn settle_cancelled_if_current(inner: &EngineInner, job: &RunningJob) {
+    let mut runtime = lock_index(&inner.index);
+    if !runtime.is_current(job) {
+        return;
+    }
+    runtime.running = None;
+    runtime.status.state = IndexRunState::Cancelled;
+    runtime.status.stage = None;
+    runtime.status.finished_at_ms = Some(now_ms());
+    runtime.status.error = None;
+}
+
+fn spawn_index_worker(inner: Arc<EngineInner>, job: RunningJob, root: PathBuf, policy: ScanPolicy) {
+    tokio::spawn(run_index_job(inner, job, root, policy));
+}
+
+async fn run_index_job(
+    inner: Arc<EngineInner>,
+    job: RunningJob,
+    root: PathBuf,
+    policy: ScanPolicy,
+) {
+    let observer = JobObserver::new(Arc::clone(&inner.index), job.clone());
+    let scan_root = root.clone();
+    let scan = tokio::task::spawn_blocking(move || {
+        let mut cache = ScanCache::default();
+        scan_project_cached(&scan_root, &policy, &observer, &mut cache)
+    })
+    .await;
+    let project = match scan {
+        Ok(Ok(project)) => project,
+        Ok(Err(CodeError::Cancelled)) => {
+            settle_cancelled_if_current(&inner, &job);
+            return;
+        }
+        Ok(Err(error)) => {
+            fail_index_job(&inner, &job, format!("project scan failed: {error}"));
+            return;
+        }
+        Err(error) => {
+            fail_index_job(&inner, &job, format!("project scan task failed: {error}"));
+            return;
+        }
+    };
+
+    {
+        let mut runtime = lock_index(&inner.index);
+        if !runtime.is_current(&job) {
+            return;
+        }
+        runtime.status.stage = Some(IndexStage::Persisting);
+    }
+
+    let commit_guard = inner.commit_lock.lock().await;
+    {
+        let runtime = lock_index(&inner.index);
+        if !runtime.is_current(&job) {
+            return;
+        }
+    }
+
+    let indexed_at_ms = now_ms();
+    let project = Arc::new(project);
+    let store = Arc::clone(&inner.store);
+    let save_project = Arc::clone(&project);
+    let saved =
+        tokio::task::spawn_blocking(move || store.save_project_index(&save_project, indexed_at_ms))
+            .await;
+    match saved {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            fail_index_job(&inner, &job, format!("could not save the index: {error}"));
+            return;
+        }
+        Err(error) => {
+            fail_index_job(&inner, &job, format!("index save task failed: {error}"));
+            return;
+        }
+    }
+
+    let mut state = inner.state.lock().await;
+    let mut runtime = lock_index(&inner.index);
+    if !runtime.is_current(&job) {
+        return;
+    }
+    let Some(active) = state.project.as_mut() else {
+        runtime.running = None;
+        runtime.status.state = IndexRunState::Error;
+        runtime.status.stage = None;
+        runtime.status.finished_at_ms = Some(now_ms());
+        runtime.status.error = Some("the active project changed while committing".to_owned());
+        return;
+    };
+    if active.files.root != project.root {
+        runtime.running = None;
+        runtime.status.state = IndexRunState::Error;
+        runtime.status.stage = None;
+        runtime.status.finished_at_ms = Some(now_ms());
+        runtime.status.error = Some("the active project changed while committing".to_owned());
+        return;
+    }
+    active.files = Arc::clone(&project);
+    active.indexed_at_ms = Some(indexed_at_ms);
+    let files = project.files.len();
+    runtime.running = None;
+    runtime.status.state = IndexRunState::Ready;
+    runtime.status.stage = None;
+    runtime.status.completed = files;
+    runtime.status.total = files;
+    runtime.status.files = files;
+    runtime.status.ucm_nodes = project.ucm.nodes.len();
+    runtime.status.ucm_edges = project.ucm.edges.len();
+    runtime.status.indexed_at_ms = Some(indexed_at_ms);
+    runtime.status.finished_at_ms = Some(now_ms());
+    runtime.status.error = None;
+    runtime.status.root = Some(project.root.to_string_lossy().into_owned());
+    runtime.status.include_excluded = active.include_excluded;
+    drop(runtime);
+    drop(state);
+    drop(commit_guard);
 }
 
 async fn finish_pipeline(mut pipeline: JoinHandle<()>) -> Result<(), EngineError> {
