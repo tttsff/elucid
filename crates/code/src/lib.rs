@@ -1,6 +1,11 @@
+pub mod accounting;
 pub mod inventory;
 pub mod seed;
 
+pub use accounting::{
+    DEFAULT_MAX_TEXT_BYTES, DecodedText, FileReason, FileReasonCode, FileState, binary_reason,
+    catalogued_reason, decode_text,
+};
 pub use inventory::{CodeError, ProjectFileInfo, ProjectFiles};
 pub use seed::load_project;
 
