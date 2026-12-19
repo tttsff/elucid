@@ -10,6 +10,7 @@ engine-evidence = { path = "../evidence" }
 engine-gateway = { path = "../gateway" }
 engine-languages = { path = "../languages" }
 engine-launch = { path = "../launch" }
+engine-search = { path = "../search", default-features = false }
 engine-store = { path = "../store" }
 engine-ucm = { path = "../ucm" }
 serde = { version = "1", features = ["derive"] }

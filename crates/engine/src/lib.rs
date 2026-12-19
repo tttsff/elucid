@@ -1613,4 +1613,169 @@ mod tests {
         );
         wait_for_log(&log, "shutdown").await;
     }
+
+    #[tokio::test]
+    async fn search_during_commit_uses_the_last_committed_snapshot() {
+        use engine_search::{SearchMode, SearchRequest};
+
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_text(
+            &project_root,
+            "web/src/cart.ts",
+            "export function oldSymbol() { return 1; }\n",
+        );
+        write_text(
+            &project_root,
+            "web/src/orders.ts",
+            "export function otherSymbol() { return 2; }\n",
+        );
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&project_root).await.unwrap();
+        assert_eq!(wait_for_index(&engine).await.state, IndexRunState::Ready);
+
+        write_text(
+            &project_root,
+            "web/src/cart.ts",
+            "export function newSymbol() { return 3; }\n",
+        );
+        let gate = Arc::new(CommitGate::new());
+        engine.install_commit_gate(gate.clone());
+        engine.rebuild_index().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), gate.wait_entered())
+            .await
+            .expect("rebuild did not reach the commit gate");
+
+        let old = engine
+            .search(SearchRequest {
+                query: "oldSymbol".into(),
+                mode: SearchMode::Literal,
+                limit: None,
+            })
+            .await
+            .unwrap();
+        assert!(
+            old.results
+                .iter()
+                .any(|result| result.path == "web/src/cart.ts")
+        );
+        let new = engine
+            .search(SearchRequest {
+                query: "newSymbol".into(),
+                mode: SearchMode::Literal,
+                limit: None,
+            })
+            .await
+            .unwrap();
+        assert!(new.results.is_empty());
+
+        gate.release();
+        assert_eq!(wait_for_index(&engine).await.state, IndexRunState::Ready);
+        let old = engine
+            .search(SearchRequest {
+                query: "oldSymbol".into(),
+                mode: SearchMode::Literal,
+                limit: None,
+            })
+            .await
+            .unwrap();
+        assert!(old.results.is_empty());
+        let new = engine
+            .search(SearchRequest {
+                query: "newSymbol".into(),
+                mode: SearchMode::Literal,
+                limit: None,
+            })
+            .await
+            .unwrap();
+        assert!(
+            new.results
+                .iter()
+                .any(|result| result.path == "web/src/cart.ts")
+        );
+    }
+
+    #[tokio::test]
+    async fn changed_source_at_chunk_build_time_is_reported_not_chunked() {
+        use engine_search::{SearchMode, SearchRequest};
+
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_text(
+            &project_root,
+            "web/src/cart.ts",
+            "export function oldSymbol() { return 1; }\n",
+        );
+        write_text(
+            &project_root,
+            "web/src/orders.ts",
+            "export function otherSymbol() { return 2; }\n",
+        );
+        let engine = Engine::new(&data_dir).unwrap();
+        let gate = Arc::new(CommitGate::new());
+        engine.install_commit_gate(gate.clone());
+        engine.open_project(&project_root).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), gate.wait_entered())
+            .await
+            .expect("initial index did not reach the commit gate");
+        write_text(
+            &project_root,
+            "web/src/cart.ts",
+            "export function changedSymbol() { return 3; }\n",
+        );
+        gate.release();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+
+        let old = engine
+            .search(SearchRequest {
+                query: "oldSymbol".into(),
+                mode: SearchMode::Literal,
+                limit: None,
+            })
+            .await
+            .unwrap();
+        assert!(old.results.is_empty());
+        let changed = engine
+            .search(SearchRequest {
+                query: "changedSymbol".into(),
+                mode: SearchMode::Literal,
+                limit: None,
+            })
+            .await
+            .unwrap();
+        assert!(changed.results.is_empty());
+        let other = engine
+            .search(SearchRequest {
+                query: "otherSymbol".into(),
+                mode: SearchMode::Literal,
+                limit: None,
+            })
+            .await
+            .unwrap();
+        assert!(
+            other
+                .results
+                .iter()
+                .any(|result| result.path == "web/src/orders.ts"),
+            "unaffected files must keep their chunks"
+        );
+
+        let report = engine.index_report().await.unwrap();
+        assert!(report.errors.iter().any(|error| {
+            error
+                .path
+                .as_deref()
+                .is_some_and(|path| path == "web/src/cart.ts")
+                && error.message.contains("search chunk")
+        }));
+        assert!(
+            other
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("search chunk"))
+        );
+    }
 }

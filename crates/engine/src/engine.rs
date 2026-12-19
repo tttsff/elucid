@@ -8,8 +8,8 @@ use crate::structure::{
     StructureOverview, build_file_outline, build_structure_overview, build_symbol_context,
 };
 use engine_code::{
-    CodeError, DEFAULT_MAX_TEXT_BYTES, ProjectFiles, ProjectWatcher, ScanCache, ScanPolicy,
-    scan_project_cached_with_lsp,
+    CodeError, DEFAULT_MAX_TEXT_BYTES, ProjectFiles, ProjectWatcher, ScanCache, ScanError,
+    ScanPolicy, read_indexed_sources_detailed, scan_project_cached_with_lsp,
 };
 use engine_domain::{Action, ActionId, SessionId, Story};
 use engine_evidence::{
@@ -21,6 +21,11 @@ use engine_languages::lsp::{
     LanguageServerStatus, LspLimits, LspManager, LspServerSetting, LspTimeouts, descriptor,
 };
 use engine_launch::{ProcessSpec, RunningProcess, cleanup_stale_sessions, start_process};
+use engine_search::{
+    DEFAULT_SEARCH_LIMIT, LexicalCandidate, MAX_SEARCH_LIMIT, SearchChunk, SearchError, SearchFile,
+    SearchMode, SearchRequest, SearchResponse, build_chunks, exact_results, fts_query, fuse_hybrid,
+    resolve_mode,
+};
 use engine_store::{Store, StoreError};
 use engine_ucm::{SymbolContext, UcmNode};
 use serde::{Deserialize, Serialize};
@@ -28,7 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -497,8 +502,11 @@ impl Engine {
         drop(previous_watcher);
         let store = Arc::clone(&self.inner.store);
         let delete_root = root.clone();
-        let deleted =
-            tokio::task::spawn_blocking(move || store.delete_project_index(&delete_root)).await;
+        let deleted = tokio::task::spawn_blocking(move || {
+            store.clear_search_index(&delete_root)?;
+            store.delete_project_index(&delete_root)
+        })
+        .await;
         match deleted {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
@@ -813,6 +821,88 @@ impl Engine {
         Ok(build_index_report(&files, include_excluded, indexed_at_ms))
     }
 
+    pub async fn search(&self, request: SearchRequest) -> Result<SearchResponse, EngineError> {
+        let started = Instant::now();
+        let (root, diagnostics) = {
+            let state = self.inner.state.lock().await;
+            let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+            (
+                active.files.root.clone(),
+                active
+                    .files
+                    .errors
+                    .iter()
+                    .filter(|error| error.message.starts_with("search chunk"))
+                    .map(|error| error.message.clone())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let raw_query = request.query.trim().to_owned();
+        if raw_query.is_empty() {
+            return Err(EngineError::Search("search query is empty".into()));
+        }
+        let limit = request
+            .limit
+            .unwrap_or(DEFAULT_SEARCH_LIMIT)
+            .min(MAX_SEARCH_LIMIT);
+        let (effective, normalized) = resolve_mode(&raw_query, request.mode)
+            .map_err(|error| EngineError::Search(error.to_string()))?;
+        let store = Arc::clone(&self.inner.store);
+        let mut response = tokio::task::spawn_blocking(move || {
+            let (results, semantic_used) = match effective {
+                SearchMode::Hybrid => {
+                    let lexical = match fts_query(&normalized) {
+                        Some(query) => store
+                            .search_lexical(
+                                &root,
+                                &query,
+                                limit
+                                    .saturating_mul(4)
+                                    .max(limit)
+                                    .min(MAX_SEARCH_LIMIT.saturating_mul(4)),
+                            )?
+                            .into_iter()
+                            .map(|hit| LexicalCandidate {
+                                chunk: hit.chunk,
+                                score: hit.score,
+                            })
+                            .collect::<Vec<_>>(),
+                        None => Vec::new(),
+                    };
+                    let results = fuse_hybrid(&normalized, &lexical, &[], limit);
+                    (results, false)
+                }
+                SearchMode::Literal | SearchMode::Regex => {
+                    let chunks = store.load_search_chunks(&root)?;
+                    let results = exact_results(&raw_query, effective, &chunks, limit)
+                        .map_err(search_error)?;
+                    (results, false)
+                }
+            };
+            let mut warnings = Vec::new();
+            if effective == SearchMode::Hybrid {
+                warnings.push(
+                    "semantic search is unavailable without a loaded embedding model; showing BM25 results"
+                        .to_owned(),
+                );
+            }
+            warnings.extend(diagnostics);
+            Ok::<_, EngineError>(SearchResponse {
+                query: raw_query.clone(),
+                requested_mode: request.mode,
+                effective_mode: effective,
+                total: results.len(),
+                results,
+                took_ms: 0,
+                semantic_used,
+                warnings,
+            })
+        })
+        .await??;
+        response.took_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        Ok(response)
+    }
+
     pub async fn read_source(&self, relative_path: &str) -> Result<SourceContent, EngineError> {
         let state = self.inner.state.lock().await;
         let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
@@ -902,6 +992,43 @@ fn project_name(root: &Path) -> String {
     root.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| root.to_string_lossy().into_owned())
+}
+
+fn build_search_snapshot(mut project: ProjectFiles) -> (ProjectFiles, Vec<SearchChunk>) {
+    match read_indexed_sources_detailed(&project) {
+        Ok(report) => {
+            let chunks = {
+                let files = report
+                    .sources
+                    .iter()
+                    .map(|source| SearchFile {
+                        relative_path: &source.relative_path,
+                        language: source.language.as_deref(),
+                        text: &source.text,
+                    })
+                    .collect::<Vec<_>>();
+                build_chunks(&project.ucm, &files)
+            };
+            for diagnostic in report.diagnostics {
+                project.errors.push(ScanError {
+                    path: Some(diagnostic.relative_path),
+                    message: format!("search chunk source unavailable: {}", diagnostic.message),
+                });
+            }
+            (project, chunks)
+        }
+        Err(error) => {
+            project.errors.push(ScanError {
+                path: None,
+                message: format!("search chunk source scan failed: {error}"),
+            });
+            (project, Vec::new())
+        }
+    }
+}
+
+fn search_error(error: SearchError) -> EngineError {
+    EngineError::Search(error.to_string())
 }
 
 fn empty_project(root: &Path) -> ProjectFiles {
@@ -1089,14 +1216,15 @@ async fn run_index_job(
     }
 
     let indexed_at_ms = now_ms();
-    let project = Arc::new(project);
     let store = Arc::clone(&inner.store);
-    let save_project = Arc::clone(&project);
-    let saved =
-        tokio::task::spawn_blocking(move || store.save_project_index(&save_project, indexed_at_ms))
-            .await;
-    match saved {
-        Ok(Ok(())) => {}
+    let saved = tokio::task::spawn_blocking(move || {
+        let (project, chunks) = build_search_snapshot(project);
+        store.save_project_index_with_search(&project, &chunks, indexed_at_ms)?;
+        Ok::<_, StoreError>(project)
+    })
+    .await;
+    let project = match saved {
+        Ok(Ok(project)) => Arc::new(project),
         Ok(Err(error)) => {
             fail_index_job(&inner, &job, format!("could not save the index: {error}"));
             return;
@@ -1105,7 +1233,7 @@ async fn run_index_job(
             fail_index_job(&inner, &job, format!("index save task failed: {error}"));
             return;
         }
-    }
+    };
 
     let mut state = inner.state.lock().await;
     let mut runtime = lock_index(&inner.index);

@@ -44,4 +44,6 @@ pub enum EngineError {
     PipelineTimeout,
     #[error("language server error: {0}")]
     LanguageServer(String),
+    #[error("search failed: {0}")]
+    Search(String),
 }

@@ -16,7 +16,10 @@ pub use scan::{
     scan_project_cached, scan_project_cached_with_lsp, scan_project_with_observer,
 };
 pub use seed::load_project;
-pub use sources::{IndexedSource, read_indexed_sources};
+pub use sources::{
+    IndexedSource, SourceReadDiagnostic, SourceReadReport, read_indexed_sources,
+    read_indexed_sources_detailed,
+};
 pub use watch::{ProjectWatcher, WatchError};
 
 #[cfg(test)]

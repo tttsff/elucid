@@ -153,7 +153,7 @@ pub fn fuse_hybrid(
     let mut merged: HashMap<String, Merged> = HashMap::new();
     let mut seen = HashSet::new();
     for (index, candidate) in lexical.iter().enumerate() {
-        if !seen.insert(candidate.chunk.id.clone()) {
+        if candidate.chunk.body.trim().is_empty() || !seen.insert(candidate.chunk.id.clone()) {
             continue;
         }
         let entry = merged
@@ -171,7 +171,7 @@ pub fn fuse_hybrid(
     }
     let mut seen = HashSet::new();
     for (index, candidate) in semantic.iter().enumerate() {
-        if !seen.insert(candidate.chunk.id.clone()) {
+        if candidate.chunk.body.trim().is_empty() || !seen.insert(candidate.chunk.id.clone()) {
             continue;
         }
         let entry = merged
@@ -253,6 +253,9 @@ pub fn exact_results(
     };
     let mut results = Vec::new();
     for chunk in chunks {
+        if chunk.body.trim().is_empty() {
+            continue;
+        }
         let (matches, snippet) = if let Some(regex) = &regex {
             let matches =
                 regex.find_iter(&chunk.path).count() + regex.find_iter(&chunk.document).count();

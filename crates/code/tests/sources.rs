@@ -1,4 +1,4 @@
-use engine_code::{ScanPolicy, read_indexed_sources, scan_project};
+use engine_code::{ScanPolicy, read_indexed_sources, read_indexed_sources_detailed, scan_project};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -58,10 +58,19 @@ fn reads_only_content_files_and_skips_changed_hashes() {
         "src/app.ts",
         b"export function changed(): string { return 'changed'; }\n",
     );
+    let report = read_indexed_sources_detailed(&project).unwrap();
+    assert_eq!(
+        report
+            .sources
+            .iter()
+            .map(|source| source.relative_path.as_str())
+            .collect::<Vec<_>>(),
+        vec!["notes/guide.unknown"]
+    );
+    assert!(report.diagnostics.iter().any(|diagnostic| {
+        diagnostic.relative_path == "src/app.ts"
+            && diagnostic.message.contains("changed since scan")
+    }));
     let sources = read_indexed_sources(&project).unwrap();
-    let paths = sources
-        .iter()
-        .map(|source| source.relative_path.as_str())
-        .collect::<Vec<_>>();
-    assert_eq!(paths, vec!["notes/guide.unknown"]);
+    assert_eq!(sources.len(), 1);
 }

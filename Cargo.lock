@@ -844,6 +844,7 @@ dependencies = [
  "engine-gateway",
  "engine-languages",
  "engine-launch",
+ "engine-search",
  "engine-store",
  "engine-ucm",
  "reqwest",
