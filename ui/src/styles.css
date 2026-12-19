@@ -2416,6 +2416,13 @@
   color: #e6d3ae;
 }
 
+.structure-context-title h4:focus,
+.structure-state h3:focus {
+  outline: 2px solid rgba(199, 245, 107, 0.52);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
 .structure-groups {
   display: flex;
   flex-direction: column;

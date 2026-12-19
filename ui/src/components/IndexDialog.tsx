@@ -225,6 +225,10 @@ export function IndexDialog({
   } | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionBusy, setActionBusy] = useState<BusyAction>(null)
+  const [includeOverride, setIncludeOverride] = useState<{
+    value: boolean
+    base: boolean
+  } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
 
@@ -284,7 +288,11 @@ export function IndexDialog({
     ] as const)
   }, [report])
 
-  const includeChecked = status?.includeExcluded ?? report?.includeExcluded ?? false
+  const statusInclude = status?.includeExcluded ?? report?.includeExcluded ?? false
+  const includeChecked =
+    includeOverride !== null && includeOverride.base === statusInclude
+      ? includeOverride.value
+      : statusInclude
   const controlsDisabled = actionBusy !== null || !projectOpen
   const lastCommitted = formatTimestamp(status?.indexedAtMs ?? null)
   const reportIsEmpty =
@@ -456,8 +464,16 @@ export function IndexDialog({
                   disabled={controlsDisabled}
                   onChange={(event) => {
                     const next = event.target.checked
+                    setIncludeOverride({ value: next, base: includeChecked })
                     setConfirmDelete(false)
-                    void runAction('include', () => setIncludeExcluded(next))
+                    void runAction('include', async () => {
+                      try {
+                        await setIncludeExcluded(next)
+                      } catch (error) {
+                        setIncludeOverride(null)
+                        throw error
+                      }
+                    })
                   }}
                 />
                 <span>Include ignored files</span>

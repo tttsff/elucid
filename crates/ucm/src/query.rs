@@ -1361,5 +1361,55 @@ mod tests {
         assert!(context.callers.iter().all(|related| related.edge.is_some()));
         assert!(context.types.iter().all(|related| related.edge.is_some()));
         assert!(symbol_context(&graph, &id("fn:missing")).is_none());
+
+        let encoded = serde_json::to_value(&context).unwrap();
+        for key in [
+            "node",
+            "definitions",
+            "references",
+            "callers",
+            "callees",
+            "imports",
+            "types",
+            "dependencies",
+            "dependents",
+            "impact",
+        ] {
+            assert!(encoded.get(key).is_some(), "missing context field {key}");
+        }
+        for key in [
+            "id",
+            "kind",
+            "name",
+            "qualifiedName",
+            "file",
+            "startLine",
+            "startColumn",
+            "endLine",
+            "endColumn",
+            "language",
+            "origin",
+            "confidence",
+            "attributes",
+        ] {
+            assert!(
+                encoded["node"].get(key).is_some(),
+                "missing node field {key}"
+            );
+        }
+        let caller = &encoded["callers"][0];
+        for key in ["node", "edge"] {
+            assert!(caller.get(key).is_some(), "missing related field {key}");
+        }
+        for key in ["from", "to", "kind", "origin", "confidence", "attributes"] {
+            assert!(
+                caller["edge"].get(key).is_some(),
+                "missing edge field {key}"
+            );
+        }
+        assert_eq!(encoded["node"]["kind"], "function");
+        assert_eq!(encoded["node"]["origin"], "grammar");
+        assert_eq!(encoded["node"]["confidence"], "syntactic");
+        assert_eq!(encoded["callers"][0]["edge"]["kind"], "calls");
     }
 }

@@ -211,6 +211,8 @@ export default function App() {
           ?.step ?? null)
       : null
   const stepLocation = selectedStep?.source ?? selectedStep?.callSite ?? null
+  const unresolvedStep =
+    selectedStep !== null && stepLocation === null && structureLocation === null
   const location = structureLocation ?? stepLocation
   const locationPath = location?.path ?? null
   const sourceForLocation =
@@ -460,6 +462,7 @@ export default function App() {
           location={location}
           loading={codeLoading}
           error={sourceErrorForLocation}
+          emptyReason={unresolvedStep ? 'unresolved-step' : 'none'}
           activeTab={codeTab}
           onTabChange={(tab) => setCodeTab(tab)}
           structure={

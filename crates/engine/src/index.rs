@@ -244,6 +244,101 @@ mod tests {
     }
 
     #[test]
+    fn index_report_uses_contract_field_names() {
+        let report = IndexReport {
+            root: "/repo".to_owned(),
+            indexed_at_ms: Some(100),
+            include_excluded: false,
+            files: vec![ProjectFileInfo {
+                relative_path: "web/src/App.tsx".to_owned(),
+                language: Some("tsx".to_owned()),
+                state: engine_code::FileState::Error,
+                reason: Some(engine_code::FileReason {
+                    code: engine_code::FileReasonCode::ParseError,
+                    detail: Some("unexpected token".to_owned()),
+                }),
+                size: 42,
+                file_hash: Some("abc123".to_owned()),
+                encoding: Some("utf-8".to_owned()),
+            }],
+            errors: vec![],
+            providers: vec![ProviderStatus {
+                id: "tree-sitter".to_owned(),
+                version: "0.1.0".to_owned(),
+                origin: UcmOrigin::Grammar,
+                languages: vec!["typescript".to_owned()],
+                capabilities: ProviderCapabilities {
+                    structure: true,
+                    symbols: true,
+                    references: true,
+                    calls: true,
+                    types: true,
+                    docs: false,
+                },
+                nodes: 1,
+                edges: 2,
+            }],
+            ucm_nodes: 3,
+            ucm_edges: 4,
+        };
+        let encoded = serde_json::to_value(&report).unwrap();
+        for key in [
+            "root",
+            "indexedAtMs",
+            "includeExcluded",
+            "files",
+            "errors",
+            "providers",
+            "ucmNodes",
+            "ucmEdges",
+        ] {
+            assert!(encoded.get(key).is_some(), "missing report field {key}");
+        }
+        let file = &encoded["files"][0];
+        for key in [
+            "relativePath",
+            "language",
+            "state",
+            "reason",
+            "size",
+            "fileHash",
+            "encoding",
+        ] {
+            assert!(file.get(key).is_some(), "missing file field {key}");
+        }
+        assert_eq!(file["state"], "error");
+        assert_eq!(file["reason"]["code"], "parse_error");
+        assert_eq!(file["reason"]["detail"], "unexpected token");
+        let provider = &encoded["providers"][0];
+        for key in [
+            "id",
+            "version",
+            "origin",
+            "languages",
+            "capabilities",
+            "nodes",
+            "edges",
+        ] {
+            assert!(provider.get(key).is_some(), "missing provider field {key}");
+        }
+        for key in [
+            "structure",
+            "symbols",
+            "references",
+            "calls",
+            "types",
+            "docs",
+        ] {
+            assert!(
+                provider["capabilities"].get(key).is_some(),
+                "missing capability field {key}"
+            );
+        }
+        assert_eq!(provider["capabilities"]["symbols"], true);
+        assert_eq!(provider["origin"], "grammar");
+    }
+
+    #[test]
     fn beginning_a_new_project_invalidates_the_previous_job() {
         let mut runtime = IndexRuntime::new();
         let first = runtime.begin(true);

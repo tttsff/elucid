@@ -20,6 +20,7 @@ const STEP_COLUMNS: &str = "trace_id, span_id, action_id, parent_span_id, kind, 
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, include_str!("migrations/0001_initial.sql")),
     (2, include_str!("migrations/0002_project_index.sql")),
+    (3, include_str!("migrations/0003_project_index_meta.sql")),
 ];
 
 #[derive(Debug, Error)]
@@ -42,6 +43,8 @@ pub enum StoreError {
     StepNotFound(String),
     #[error("project not found: {0}")]
     ProjectNotFound(String),
+    #[error("stored project index failed integrity validation: {0}")]
+    CorruptIndex(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,6 +81,7 @@ impl Store {
             );",
         )?;
 
+        let mut pending = Vec::new();
         for &(version, sql) in MIGRATIONS {
             let applied: i64 = conn.query_row(
                 "SELECT COUNT(*) FROM schema_migrations WHERE version = ?1",
@@ -85,6 +89,32 @@ impl Store {
                 |row| row.get(0),
             )?;
             if applied == 0 {
+                pending.push((version, sql));
+            }
+        }
+        if !pending.is_empty() {
+            let applied_count: i64 =
+                conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |row| {
+                    row.get(0)
+                })?;
+            if applied_count > 0 {
+                let current_version: i64 = conn.query_row(
+                    "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+                    [],
+                    |row| row.get(0),
+                )?;
+                let target_version = pending
+                    .last()
+                    .map(|(version, _)| *version)
+                    .unwrap_or(current_version);
+                let backup_path = next_backup_path(data_dir, current_version, target_version);
+                conn.backup(
+                    rusqlite::MAIN_DB,
+                    &backup_path,
+                    None::<fn(rusqlite::backup::Progress)>,
+                )?;
+            }
+            for (version, sql) in pending {
                 let tx = conn.transaction()?;
                 tx.execute_batch(sql)?;
                 tx.execute(
@@ -177,6 +207,7 @@ impl Store {
             "project_index_edges",
             "project_index_providers",
             "project_index_errors",
+            "project_index_meta",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE project_root = ?1"),
@@ -253,6 +284,20 @@ impl Store {
                 ])?;
             }
         }
+        tx.execute(
+            "INSERT INTO project_index_meta (
+                project_root, files_count, nodes_count, edges_count,
+                providers_count, errors_count
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                &project_root,
+                count_i64(index.files.len(), "files")?,
+                count_i64(index.ucm.nodes.len(), "nodes")?,
+                count_i64(index.ucm.edges.len(), "edges")?,
+                count_i64(index.providers.len(), "providers")?,
+                count_i64(index.errors.len(), "errors")?,
+            ],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -262,43 +307,50 @@ impl Store {
         root: &Path,
     ) -> Result<Option<StoredProjectIndex>, StoreError> {
         let root_text = path_text(root);
-        let conn = self.lock()?;
-        let Some(project) = query_project(&conn, &root_text)? else {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        let Some(project) = query_project(&tx, &root_text)? else {
             return Ok(None);
         };
         if project.indexed_at_ms.is_none() {
             return Ok(None);
         }
+        let meta = query_index_meta(&tx, &root_text)?.ok_or_else(|| {
+            StoreError::CorruptIndex("snapshot metadata row is missing".to_owned())
+        })?;
         let files: Vec<ProjectFileInfo> = load_payloads(
-            &conn,
+            &tx,
             "SELECT payload FROM project_index_files
              WHERE project_root = ?1 ORDER BY path",
             &root_text,
         )?;
         let nodes: Vec<UcmNode> = load_payloads(
-            &conn,
+            &tx,
             "SELECT payload FROM project_index_nodes
              WHERE project_root = ?1 ORDER BY rowid",
             &root_text,
         )?;
         let edges: Vec<UcmEdge> = load_payloads(
-            &conn,
+            &tx,
             "SELECT payload FROM project_index_edges
              WHERE project_root = ?1 ORDER BY rowid",
             &root_text,
         )?;
         let providers: Vec<ProviderInfo> = load_payloads(
-            &conn,
+            &tx,
             "SELECT payload FROM project_index_providers
              WHERE project_root = ?1 ORDER BY rowid",
             &root_text,
         )?;
         let errors: Vec<ScanError> = load_payloads(
-            &conn,
+            &tx,
             "SELECT payload FROM project_index_errors
              WHERE project_root = ?1 ORDER BY ordinal",
             &root_text,
         )?;
+        validate_index_counts(&meta, &files, &nodes, &edges, &providers, &errors)?;
+        validate_index_references(&files, &nodes, &edges)?;
+        tx.commit()?;
         let index = ProjectFiles {
             root: PathBuf::from(&project.root),
             files,
@@ -326,6 +378,7 @@ impl Store {
             "project_index_edges",
             "project_index_providers",
             "project_index_errors",
+            "project_index_meta",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE project_root = ?1"),
@@ -649,6 +702,107 @@ fn step_from_row(row: &Row<'_>) -> Result<Step, StoreError> {
     })
 }
 
+struct IndexMeta {
+    files_count: i64,
+    nodes_count: i64,
+    edges_count: i64,
+    providers_count: i64,
+    errors_count: i64,
+}
+
+fn query_index_meta(conn: &Connection, root: &str) -> Result<Option<IndexMeta>, StoreError> {
+    let mut statement = conn.prepare(
+        "SELECT files_count, nodes_count, edges_count, providers_count, errors_count
+         FROM project_index_meta WHERE project_root = ?1",
+    )?;
+    let mut rows = statement.query(params![root])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    Ok(Some(IndexMeta {
+        files_count: row.get(0)?,
+        nodes_count: row.get(1)?,
+        edges_count: row.get(2)?,
+        providers_count: row.get(3)?,
+        errors_count: row.get(4)?,
+    }))
+}
+
+fn count_i64(value: usize, label: &str) -> Result<i64, StoreError> {
+    i64::try_from(value)
+        .map_err(|_| StoreError::Conversion(format!("index {label} count exceeds i64")))
+}
+
+fn validate_index_counts(
+    meta: &IndexMeta,
+    files: &[ProjectFileInfo],
+    nodes: &[UcmNode],
+    edges: &[UcmEdge],
+    providers: &[ProviderInfo],
+    errors: &[ScanError],
+) -> Result<(), StoreError> {
+    for (label, expected, actual) in [
+        ("files", meta.files_count, files.len()),
+        ("nodes", meta.nodes_count, nodes.len()),
+        ("edges", meta.edges_count, edges.len()),
+        ("providers", meta.providers_count, providers.len()),
+        ("errors", meta.errors_count, errors.len()),
+    ] {
+        let actual = count_i64(actual, label)?;
+        if expected != actual {
+            return Err(StoreError::CorruptIndex(format!(
+                "{label} count is {actual}, expected {expected}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_index_references(
+    files: &[ProjectFileInfo],
+    nodes: &[UcmNode],
+    edges: &[UcmEdge],
+) -> Result<(), StoreError> {
+    let file_paths: std::collections::BTreeSet<&str> = files
+        .iter()
+        .map(|file| file.relative_path.as_str())
+        .collect();
+    let node_ids: std::collections::BTreeSet<&str> =
+        nodes.iter().map(|node| node.id.0.as_str()).collect();
+    for node in nodes {
+        if !file_paths.contains(node.file.as_str()) {
+            return Err(StoreError::CorruptIndex(format!(
+                "node {} references missing file {}",
+                node.id.0, node.file
+            )));
+        }
+    }
+    for edge in edges {
+        if !node_ids.contains(edge.from.0.as_str()) || !node_ids.contains(edge.to.0.as_str()) {
+            return Err(StoreError::CorruptIndex(format!(
+                "edge {} -> {} references a missing node",
+                edge.from.0, edge.to.0
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn next_backup_path(data_dir: &Path, from_version: i64, to_version: i64) -> PathBuf {
+    let base = data_dir.join(format!(
+        "engine.db.pre-migration-v{from_version}-to-v{to_version}-{}",
+        now_ms()
+    ));
+    let base = base.to_string_lossy();
+    let mut candidate = PathBuf::from(format!("{base}.bak"));
+    let mut suffix = 0_u32;
+    while candidate.exists() {
+        suffix += 1;
+        candidate = PathBuf::from(format!("{base}-{suffix}.bak"));
+    }
+    candidate
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -696,7 +850,7 @@ fn query_project(conn: &Connection, root: &str) -> Result<Option<ProjectRecord>,
 
 #[cfg(test)]
 mod tests {
-    use super::Store;
+    use super::{Store, StoreError};
     use engine_code::{ScanError, ScanPolicy, scan_project};
     use engine_domain::{
         Action, ActionId, ActionKind, ActionStatus, Frame, SessionId, SourceRef, SourceResolution,
@@ -962,7 +1116,7 @@ mod tests {
     }
 
     #[test]
-    fn store_applies_v2_to_an_existing_v1_database() {
+    fn store_applies_migrations_to_an_existing_v1_database() {
         let dir = tempdir().unwrap();
         let database = dir.path().join("engine.db");
         {
@@ -992,6 +1146,13 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
+        let version_three: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 3",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
         let projects: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'projects'",
@@ -999,8 +1160,144 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
+        let meta: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'project_index_meta'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(version_two, 1);
+        assert_eq!(version_three, 1);
         assert_eq!(projects, 1);
+        assert_eq!(meta, 1);
+    }
+
+    #[test]
+    fn index_load_rejects_snapshot_rows_that_disappeared() {
+        let dir = tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        let data = dir.path().join("data");
+        let index = scanned_fixture(&repo);
+        let root = index.root.clone();
+        {
+            let store = Store::open(&data).unwrap();
+            store.ensure_project(&root, "fixture").unwrap();
+            store.save_project_index(&index, 100).unwrap();
+        }
+        {
+            let conn = Connection::open(data.join("engine.db")).unwrap();
+            conn.execute(
+                "DELETE FROM project_index_nodes WHERE project_root = ?1",
+                params![root.to_string_lossy()],
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&data).unwrap();
+        let error = store.load_project_index(&root).unwrap_err();
+        assert!(
+            matches!(error, StoreError::CorruptIndex(_)),
+            "unexpected load result: {error:?}"
+        );
+    }
+
+    #[test]
+    fn migration_three_backfills_metadata_for_an_existing_snapshot() {
+        let dir = tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        let data = dir.path().join("data");
+        let index = scanned_fixture(&repo);
+        let root = index.root.clone();
+        {
+            let store = Store::open(&data).unwrap();
+            store.ensure_project(&root, "fixture").unwrap();
+            store.save_project_index(&index, 100).unwrap();
+        }
+        {
+            let conn = Connection::open(data.join("engine.db")).unwrap();
+            conn.execute_batch(
+                "DROP TABLE project_index_meta;
+                 DELETE FROM schema_migrations WHERE version = 3;",
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&data).unwrap();
+        let loaded = store
+            .load_project_index(&root)
+            .unwrap()
+            .expect("migration should rebuild metadata for the stored snapshot");
+        assert_eq!(loaded.index, index);
+        let conn = Connection::open(data.join("engine.db")).unwrap();
+        let files_count: i64 = conn
+            .query_row(
+                "SELECT files_count FROM project_index_meta WHERE project_root = ?1",
+                params![root.to_string_lossy()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(files_count, i64::try_from(index.files.len()).unwrap());
+        let version_three: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 3",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(version_three, 1);
+    }
+
+    #[test]
+    fn pending_migrations_back_up_existing_data_before_applying() {
+        let dir = tempdir().unwrap();
+        let data = dir.path().join("data");
+        let action = sample_action(
+            action_id("01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+            1_000,
+            vec![trace_id('a')],
+        );
+        {
+            let store = Store::open(&data).unwrap();
+            store.insert_action(&action).unwrap();
+        }
+        {
+            let conn = Connection::open(data.join("engine.db")).unwrap();
+            conn.execute_batch(
+                "DROP TABLE project_index_meta;
+                 DELETE FROM schema_migrations WHERE version = 3;",
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&data).unwrap();
+        assert_eq!(store.get_action(&action.id).unwrap(), Some(action));
+
+        let backups: Vec<_> = fs::read_dir(&data)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name().is_some_and(|name| {
+                    name.to_string_lossy()
+                        .starts_with("engine.db.pre-migration-v2-to-v3-")
+                })
+            })
+            .collect();
+        assert_eq!(backups.len(), 1, "expected one pre-migration backup");
+        let backup = Connection::open(&backups[0]).unwrap();
+        let actions: i64 = backup
+            .query_row("SELECT COUNT(*) FROM actions", [], |row| row.get(0))
+            .unwrap();
+        let version_three: i64 = backup
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 3",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(actions, 1);
+        assert_eq!(version_three, 0);
     }
 
     #[test]

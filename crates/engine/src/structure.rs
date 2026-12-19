@@ -80,3 +80,46 @@ pub(crate) fn build_symbol_context(
     engine_ucm::symbol_context(&files.ucm, &UcmNodeId(node_id.to_owned()))
         .ok_or_else(|| EngineError::UcmNodeNotFound(node_id.to_owned()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_ucm::ArchitectureGroup;
+
+    #[test]
+    fn structure_overview_uses_contract_field_names() {
+        let overview = StructureOverview {
+            root: "/repo".to_owned(),
+            architecture: vec![ArchitectureGroup {
+                key: "web".to_owned(),
+                language: Some("tsx".to_owned()),
+                nodes: 2,
+                files: 1,
+            }],
+            files: vec![StructureFile {
+                path: "web/src/App.tsx".to_owned(),
+                language: Some("tsx".to_owned()),
+                state: FileState::Parsed,
+                symbols: 2,
+            }],
+            total_symbols: 2,
+        };
+        let encoded = serde_json::to_value(&overview).unwrap();
+        for key in ["root", "architecture", "files", "totalSymbols"] {
+            assert!(encoded.get(key).is_some(), "missing overview field {key}");
+        }
+        for key in ["key", "language", "nodes", "files"] {
+            assert!(
+                encoded["architecture"][0].get(key).is_some(),
+                "missing architecture field {key}"
+            );
+        }
+        for key in ["path", "language", "state", "symbols"] {
+            assert!(
+                encoded["files"][0].get(key).is_some(),
+                "missing structure file field {key}"
+            );
+        }
+        assert_eq!(encoded["files"][0]["state"], "parsed");
+    }
+}

@@ -78,6 +78,16 @@ function edgeKindLabel(kind: UcmEdge['kind']): string {
   return kind.replaceAll('_', ' ')
 }
 
+function nodeSelectionLabel(node: UcmNode): string {
+  return `Select ${node.kind} ${node.name}, ${node.file} line ${node.startLine}, provider ${ORIGIN_LABELS[node.origin]}, confidence ${CONFIDENCE_LABELS[node.confidence]}`
+}
+
+function relatedSelectionLabel(related: RelatedNode): string {
+  const base = nodeSelectionLabel(related.node)
+  if (!related.edge) return base
+  return `${base}, ${edgeKindLabel(related.edge.kind)} edge, provider ${ORIGIN_LABELS[related.edge.origin]}, confidence ${CONFIDENCE_LABELS[related.edge.confidence]}`
+}
+
 function Provenance({
   origin,
   confidence,
@@ -129,7 +139,7 @@ function NodeGroup({
               <button
                 type="button"
                 className="structure-entry"
-                aria-label={`Select ${node.kind} ${node.name}, ${node.file} line ${node.startLine}`}
+                aria-label={nodeSelectionLabel(node)}
                 onClick={() => onSelect(node)}
               >
                 <span className="structure-entry-topline">
@@ -173,7 +183,7 @@ function RelatedGroup({
               <button
                 type="button"
                 className="structure-entry"
-                aria-label={`Select ${related.node.kind} ${related.node.name}, ${related.node.file} line ${related.node.startLine}`}
+                aria-label={relatedSelectionLabel(related)}
                 onClick={() => onSelect(related.node)}
               >
                 <span className="structure-entry-topline">
@@ -227,8 +237,11 @@ export function StructurePane({
   const [overviewRetry, setOverviewRetry] = useState(0)
   const [outlineRetry, setOutlineRetry] = useState(0)
   const [contextRetry, setContextRetry] = useState(0)
+  const [contextSelection, setContextSelection] = useState(0)
   const lastRootRef = useRef<string | null>(null)
   const selectedFileRef = useRef<string | null>(null)
+  const focusContextAfterLoadRef = useRef(false)
+  const contextHeadingRef = useRef<HTMLHeadingElement | null>(null)
 
   const overviewKey = `${projectRoot ?? 'none'}:${
     indexRevision ?? 'none'
@@ -264,7 +277,7 @@ export function StructurePane({
 
   const contextKey = `${projectRoot ?? 'none'}:${
     indexRevision ?? 'none'
-  }:${selectedNodeId ?? 'none'}:${contextRetry}`
+  }:${selectedNodeId ?? 'none'}:${contextSelection}:${contextRetry}`
   const contextCurrent =
     selectedNodeId !== null &&
     overview !== null &&
@@ -292,6 +305,7 @@ export function StructurePane({
         setOverviewState({ root: projectRoot, key, data, error: null })
         if (rootChanged) {
           selectedFileRef.current = null
+          focusContextAfterLoadRef.current = false
           setSelectedFile(null)
           setSelectedNodeId(null)
           setOutlineState(null)
@@ -303,6 +317,7 @@ export function StructurePane({
           !data.files.some((file) => file.path === selectedFileRef.current)
         ) {
           selectedFileRef.current = null
+          focusContextAfterLoadRef.current = false
           setSelectedFile(null)
           setSelectedNodeId(null)
           setOutlineState(null)
@@ -359,15 +374,30 @@ export function StructurePane({
     }
   }, [projectRoot, overview, selectedNodeId, contextKey])
 
+  useEffect(() => {
+    if (!focusContextAfterLoadRef.current || contextCurrent === null) return
+    const activeElement = document.activeElement
+    const focusLost =
+      activeElement === null ||
+      activeElement === document.body ||
+      activeElement === document.documentElement ||
+      !activeElement.isConnected
+    if (focusLost) contextHeadingRef.current?.focus()
+    focusContextAfterLoadRef.current = false
+  }, [contextCurrent])
+
   function selectFile(path: string) {
     selectedFileRef.current = path
+    focusContextAfterLoadRef.current = false
     setSelectedFile(path)
     setSelectedNodeId(null)
     setContextState(null)
     setOutlineRetry(0)
   }
 
-  function selectNode(node: UcmNode) {
+  function selectNode(node: UcmNode, fromContext = false) {
+    focusContextAfterLoadRef.current = fromContext
+    setContextSelection((value) => value + 1)
     setSelectedNodeId(node.id)
     setContextState(null)
     if (overview?.files.some((file) => file.path === node.file)) {
@@ -382,6 +412,7 @@ export function StructurePane({
   }
 
   function clearSelectedNode() {
+    focusContextAfterLoadRef.current = false
     setSelectedNodeId(null)
     setContextState(null)
   }
@@ -584,7 +615,7 @@ export function StructurePane({
                 isUnknownNodeMessage(contextError) ? (
                   <div className="structure-state structure-error" role="alert">
                     <CircleAlert size={17} aria-hidden="true" />
-                    <h3>Unknown symbol</h3>
+                    <h3 ref={contextHeadingRef} tabIndex={-1}>Unknown symbol</h3>
                     <p>This symbol is no longer in the active index.</p>
                     <Button
                       type="button"
@@ -598,7 +629,7 @@ export function StructurePane({
                 ) : (
                   <div className="structure-state structure-error" role="alert">
                     <CircleAlert size={17} aria-hidden="true" />
-                    <h3>Could not load symbol context</h3>
+                    <h3 ref={contextHeadingRef} tabIndex={-1}>Could not load symbol context</h3>
                     <p>{contextError}</p>
                     <Button
                       type="button"
@@ -618,7 +649,7 @@ export function StructurePane({
                         {context.node.kind} · {context.node.file}:
                         {context.node.startLine}
                       </p>
-                      <h4>{context.node.name}</h4>
+                      <h4 ref={contextHeadingRef} tabIndex={-1}>{context.node.name}</h4>
                       {context.node.qualifiedName ? (
                         <code className="structure-qualified">
                           {context.node.qualifiedName}
@@ -645,47 +676,47 @@ export function StructurePane({
                     <NodeGroup
                       title="Definitions"
                       nodes={context.definitions}
-                      onSelect={selectNode}
+                      onSelect={(node) => selectNode(node, true)}
                     />
                     <RelatedGroup
                       title="References"
                       entries={context.references}
-                      onSelect={selectNode}
+                      onSelect={(node) => selectNode(node, true)}
                     />
                     <RelatedGroup
                       title="Callers"
                       entries={context.callers}
-                      onSelect={selectNode}
+                      onSelect={(node) => selectNode(node, true)}
                     />
                     <RelatedGroup
                       title="Callees"
                       entries={context.callees}
-                      onSelect={selectNode}
+                      onSelect={(node) => selectNode(node, true)}
                     />
                     <RelatedGroup
                       title="Imports"
                       entries={context.imports}
-                      onSelect={selectNode}
+                      onSelect={(node) => selectNode(node, true)}
                     />
                     <RelatedGroup
                       title="Type references"
                       entries={context.types}
-                      onSelect={selectNode}
+                      onSelect={(node) => selectNode(node, true)}
                     />
                     <RelatedGroup
                       title="Dependencies"
                       entries={context.dependencies}
-                      onSelect={selectNode}
+                      onSelect={(node) => selectNode(node, true)}
                     />
                     <RelatedGroup
                       title="Dependents"
                       entries={context.dependents}
-                      onSelect={selectNode}
+                      onSelect={(node) => selectNode(node, true)}
                     />
                     <NodeGroup
                       title="Impact"
                       nodes={context.impact}
-                      onSelect={selectNode}
+                      onSelect={(node) => selectNode(node, true)}
                     />
                   </div>
                 </section>

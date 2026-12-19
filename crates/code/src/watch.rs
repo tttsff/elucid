@@ -242,4 +242,14 @@ mod tests {
         thread::sleep(Duration::from_millis(250));
         assert_eq!(count.load(Ordering::SeqCst), before);
     }
+    #[test]
+    fn missing_project_root_is_reported_as_a_watch_error() {
+        let dir = tempdir().unwrap();
+        let missing = dir.path().join("missing");
+        match ProjectWatcher::new(&missing, &[], Duration::from_millis(10), || {}) {
+            Err(WatchError::Root(_)) => {}
+            Err(other) => panic!("unexpected watcher error: {other}"),
+            Ok(_) => panic!("a missing root should not create a watcher"),
+        }
+    }
 }

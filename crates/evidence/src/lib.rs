@@ -1,6 +1,7 @@
 mod assembler;
 mod browser_event;
 mod normalize;
+mod project_handle;
 mod sourcemaps;
 mod story;
 
@@ -13,6 +14,7 @@ pub use browser_event::{
     resolve_browser_event,
 };
 pub use normalize::normalize_otlp_trace;
+pub use project_handle::ProjectFilesHandle;
 pub use sourcemaps::{ReqwestFetcher, ScriptFetcher, SourceMapResolver};
 pub use story::build_story;
 
@@ -576,6 +578,48 @@ mod tests {
         let mut expected_urls = vec![script_url.to_owned(), map_url.to_owned()];
         expected_urls.sort();
         assert_eq!(requested, expected_urls);
+    }
+
+    #[tokio::test]
+    async fn sourcemap_resolver_reads_the_live_project_snapshot() {
+        let (_dir, projects) = project(&[(
+            "web/src/App.tsx",
+            "export function App() { return null; }\n",
+        )]);
+        let handle = ProjectFilesHandle::default();
+        let origin = Url::parse("http://127.0.0.1:5173/").unwrap();
+        let script_url = "http://127.0.0.1:5173/assets/app.js";
+        let map_url = "http://127.0.0.1:5173/assets/app.js.map";
+        let script = "console.log('app');\n//# sourceMappingURL=app.js.map\n".to_owned();
+        let map = source_map(&["../src/App.tsx"], "AAAA");
+        let fetcher = Arc::new(FakeFetcher::new(vec![
+            (script_url.to_owned(), script),
+            (map_url.to_owned(), map),
+        ]));
+        let resolver = SourceMapResolver::with_handle(origin, handle.clone(), fetcher);
+
+        let before = resolver
+            .resolve(&[raw_frame(script_url, 1, 1, Some("App"))])
+            .await;
+        assert_eq!(before.source_resolution, SourceResolution::Unknown);
+
+        handle.replace(Arc::new(projects));
+        let after = resolver
+            .resolve(&[raw_frame(script_url, 1, 1, Some("App"))])
+            .await;
+        assert_eq!(after.source_resolution, SourceResolution::Mapped);
+        assert_eq!(after.frames[0].file, "web/src/App.tsx");
+        assert_eq!(
+            after
+                .best_source
+                .as_ref()
+                .map(|source| source.path.as_str()),
+            Some("web/src/App.tsx")
+        );
+        assert_eq!(
+            after.best_source.as_ref().map(|source| source.start_line),
+            Some(1)
+        );
     }
 
     #[tokio::test]

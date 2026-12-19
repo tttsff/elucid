@@ -304,6 +304,9 @@ describe('App index integration', () => {
       'aria-selected',
       'true',
     )
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: 'Code' })).toHaveFocus()
+    })
     const sourceLine = await screen.findByText('export function App() {}')
     expect(sourceLine.closest('[data-highlighted="true"]')).not.toBeNull()
   })
@@ -345,4 +348,47 @@ describe('App index integration', () => {
     })
     expect(await screen.findByText('const checkout = true')).toBeInTheDocument()
   })
+  it('replaces the project summary and index status when another project opens', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    expect(await screen.findByText('2 files')).toBeInTheDocument()
+    expect(await screen.findByTitle('/repo')).toBeInTheDocument()
+
+    mockGetIndexStatus.mockResolvedValue({
+      ...status,
+      root: '/other',
+      files: 1,
+      ucmNodes: 3,
+      ucmEdges: 1,
+      indexedAtMs: 1_700_000_020_000,
+    })
+    mockGetStructureOverview.mockResolvedValue({
+      root: '/other',
+      architecture: [],
+      files: [],
+      totalSymbols: 0,
+    })
+    mockOpenProject.mockResolvedValue({
+      root: '/other',
+      files: 0,
+      ucmNodes: 0,
+      ucmEdges: 0,
+    })
+    const input = screen.getByLabelText('Project path')
+    await user.clear(input)
+    await user.type(input, '/other')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+
+    expect(await screen.findByTitle('/other')).toBeInTheDocument()
+    expect(await screen.findByText('1 file')).toBeInTheDocument()
+    expect(screen.getByText('3 UCM nodes')).toBeInTheDocument()
+    expect(screen.queryByText('2 files')).toBeNull()
+    expect(
+      await screen.findByRole('button', { name: 'Index ready' }),
+    ).toBeInTheDocument()
+  })
+
 })

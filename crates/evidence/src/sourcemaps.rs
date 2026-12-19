@@ -1,5 +1,6 @@
 use crate::EvidenceError;
 use crate::browser_event::{RawFrame, ResolvedStack};
+use crate::project_handle::ProjectFilesHandle;
 use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -20,7 +21,7 @@ pub trait ScriptFetcher: Send + Sync {
 
 pub struct SourceMapResolver {
     preview_origin: Url,
-    projects: Arc<ProjectFiles>,
+    projects: ProjectFilesHandle,
     fetcher: Arc<dyn ScriptFetcher>,
     cache: Mutex<HashMap<String, String>>,
 }
@@ -29,6 +30,14 @@ impl SourceMapResolver {
     pub fn new(
         preview_origin: Url,
         projects: Arc<ProjectFiles>,
+        fetcher: Arc<dyn ScriptFetcher>,
+    ) -> Self {
+        Self::with_handle(preview_origin, ProjectFilesHandle::new(projects), fetcher)
+    }
+
+    pub fn with_handle(
+        preview_origin: Url,
+        projects: ProjectFilesHandle,
         fetcher: Arc<dyn ScriptFetcher>,
     ) -> Self {
         Self {
@@ -85,10 +94,10 @@ impl SourceMapResolver {
         let generated_column = frame.column.checked_sub(1)?;
         let token = source_map.lookup_token(generated_line, generated_column)?;
         let source = token.get_source()?;
-        let project_file = self
-            .projects
+        let projects = self.projects.current()?;
+        let project_file = projects
             .find_exact(source)
-            .or_else(|| self.projects.match_source_path(source))?;
+            .or_else(|| projects.match_source_path(source))?;
         let line = token.get_src_line().checked_add(1)?;
         let column = token.get_src_col().checked_add(1)?;
         let function = frame

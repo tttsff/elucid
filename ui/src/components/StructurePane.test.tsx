@@ -306,6 +306,11 @@ describe('StructurePane', () => {
     const callers = within(context).getByRole('region', { name: 'Callers' })
     expect(within(callers).getByText('run')).toBeInTheDocument()
     expect(within(callers).getByLabelText('Edge: calls')).toBeInTheDocument()
+    expect(
+      within(callers).getByRole('button', {
+        name: /Select function run, web\/src\/use\.ts line 1, provider grammar, confidence syntax, calls edge, provider grammar, confidence syntax/,
+      }),
+    ).toBeInTheDocument()
     const callees = within(context).getByRole('region', { name: 'Callees' })
     expect(within(callees).getByLabelText('Provider: lsp')).toBeInTheDocument()
     expect(within(callees).getByLabelText('Confidence: resolved')).toBeInTheDocument()
@@ -341,7 +346,11 @@ describe('StructurePane', () => {
     const nextContext = await screen.findByRole('region', {
       name: 'Symbol context',
     })
-    expect(within(nextContext).getByRole('heading', { name: 'run' })).toBeInTheDocument()
+    const nextHeading = within(nextContext).getByRole('heading', { name: 'run' })
+    expect(nextHeading).toBeInTheDocument()
+    await waitFor(() => {
+      expect(nextHeading).toHaveFocus()
+    })
   })
 
   it('refreshes on a new index revision and resets a selection removed from the file list', async () => {
@@ -441,6 +450,32 @@ describe('StructurePane', () => {
     expect(await screen.findByText('Could not load symbol context')).toBeInTheDocument()
     expect(screen.getByText('context offline')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Retry context' }))
+    expect(
+      await screen.findByRole('region', { name: 'Symbol context' }),
+    ).toBeInTheDocument()
+  })
+
+  it('reloads symbol context when the active symbol is selected again', async () => {
+    const user = userEvent.setup()
+    renderStructure()
+    const { context, outline } = await openAppSymbol(user)
+    const definitions = within(context).getByRole('region', { name: 'Definitions' })
+    await user.click(
+      within(definitions).getByRole('button', {
+        name: /Select function App, web\/src\/App\.tsx line 1/,
+      }),
+    )
+    await waitFor(() => {
+      expect(mockGetContext).toHaveBeenCalledTimes(2)
+    })
+    await screen.findByRole('region', { name: 'Symbol context' })
+
+    await user.click(
+      within(outline).getByRole('button', { name: /function App/ }),
+    )
+    await waitFor(() => {
+      expect(mockGetContext).toHaveBeenCalledTimes(3)
+    })
     expect(
       await screen.findByRole('region', { name: 'Symbol context' }),
     ).toBeInTheDocument()

@@ -4,6 +4,8 @@ mod index;
 mod pipeline;
 mod structure;
 
+#[cfg(test)]
+pub(crate) use engine::CommitGate;
 pub use engine::{Engine, ManualStart, ProjectSummary, SessionInfo, SourceContent};
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use error::EngineError;
@@ -605,6 +607,105 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn watcher_event_after_an_error_starts_a_new_refresh() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&project_root).await.unwrap();
+        wait_for_index(&engine).await;
+
+        fs::set_permissions(&project_root, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::read_dir(&project_root).is_ok() {
+            fs::set_permissions(&project_root, fs::Permissions::from_mode(0o755)).unwrap();
+            return;
+        }
+        engine.rebuild_index().await.unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Error);
+
+        fs::set_permissions(&project_root, fs::Permissions::from_mode(0o755)).unwrap();
+        write_text(
+            &project_root,
+            "web/src/AfterError.tsx",
+            "export function AfterError() { return <main />; }\n",
+        );
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let status = engine.index_status();
+            if status.state == IndexRunState::Ready && status.files == 2 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "watcher event after Error did not start a new refresh: {status:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let report = engine.index_report().await.unwrap();
+        assert!(
+            report
+                .files
+                .iter()
+                .any(|file| file.relative_path == "web/src/AfterError.tsx")
+        );
+    }
+
+    #[tokio::test]
+    async fn watcher_event_during_a_commit_becomes_a_pending_refresh() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        let engine = Engine::new(&data_dir).unwrap();
+        let gate = std::sync::Arc::new(CommitGate::new());
+        engine.install_commit_gate(gate.clone());
+        engine.open_project(&project_root).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), gate.wait_entered())
+            .await
+            .expect("initial index job did not reach the commit gate");
+
+        write_text(
+            &project_root,
+            "web/src/Pending.tsx",
+            "export function Pending() { return <main />; }\n",
+        );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !engine.index_pending_watch() {
+            assert!(
+                Instant::now() < deadline,
+                "watcher did not queue a pending refresh while the job was running"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        gate.release();
+
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let status = engine.index_status();
+            if status.state == IndexRunState::Ready && status.files == 2 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "pending refresh did not commit the new file: {status:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let report = engine.index_report().await.unwrap();
+        assert_eq!(report.files.len(), 2);
+        assert!(
+            report
+                .files
+                .iter()
+                .any(|file| file.relative_path == "web/src/Pending.tsx")
+        );
+    }
+
+    #[tokio::test]
     async fn watcher_refreshes_when_a_project_file_changes() {
         let dir = tempdir().unwrap();
         let project_root = dir.path().join("project");
@@ -987,6 +1088,263 @@ mod tests {
         assert!(record.exists());
         engine.stop_session().await.unwrap();
         assert!(!record.exists());
+        engine.stop_session().await.unwrap();
+    }
+    #[tokio::test]
+    async fn include_excluded_waits_for_an_in_flight_index_commit() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        write_text(
+            &project_root,
+            "node_modules/pkg/index.js",
+            "export function ignored() {}\n",
+        );
+        let engine = Engine::new(&data_dir).unwrap();
+        let gate = std::sync::Arc::new(CommitGate::new());
+        engine.install_commit_gate(gate.clone());
+        engine.open_project(&project_root).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), gate.wait_entered())
+            .await
+            .expect("initial index job did not reach the commit gate");
+
+        let setting_engine = engine.clone();
+        let setting = tokio::spawn(async move { setting_engine.set_include_excluded(true).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            !setting.is_finished(),
+            "an include-excluded decision completed while an older commit was in flight"
+        );
+
+        gate.release();
+        tokio::time::timeout(Duration::from_secs(10), setting)
+            .await
+            .expect("include-excluded decision did not resume after the commit")
+            .unwrap()
+            .unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert!(status.include_excluded);
+        let report = engine.index_report().await.unwrap();
+        assert!(report.include_excluded);
+        assert_eq!(
+            report
+                .files
+                .iter()
+                .find(|file| file.relative_path == "node_modules/pkg/index.js")
+                .unwrap()
+                .state,
+            FileState::Parsed
+        );
+    }
+
+    #[tokio::test]
+    async fn project_switch_waits_for_an_in_flight_index_commit() {
+        let dir = tempdir().unwrap();
+        let first_root = dir.path().join("first");
+        let second_root = dir.path().join("second");
+        let data_dir = dir.path().join("data");
+        write_project(&first_root);
+        write_project(&second_root);
+        let engine = Engine::new(&data_dir).unwrap();
+        let gate = std::sync::Arc::new(CommitGate::new());
+        engine.install_commit_gate(gate.clone());
+        engine.open_project(&first_root).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), gate.wait_entered())
+            .await
+            .expect("initial index job did not reach the commit gate");
+
+        let switch_engine = engine.clone();
+        let switch_root = second_root.clone();
+        let switching = tokio::spawn(async move { switch_engine.open_project(&switch_root).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            !switching.is_finished(),
+            "a project switch completed while an older commit was in flight"
+        );
+
+        gate.release();
+        let summary = tokio::time::timeout(Duration::from_secs(10), switching)
+            .await
+            .expect("project switch did not resume after the commit")
+            .unwrap()
+            .unwrap();
+        assert_eq!(summary.files, 0);
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(
+            engine.index_report().await.unwrap().root,
+            second_root
+                .canonicalize()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        );
+    }
+
+    #[tokio::test]
+    async fn delete_waits_for_an_in_flight_index_commit() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        let engine = Engine::new(&data_dir).unwrap();
+        let gate = std::sync::Arc::new(CommitGate::new());
+        engine.install_commit_gate(gate.clone());
+        engine.open_project(&project_root).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), gate.wait_entered())
+            .await
+            .expect("initial index job did not reach the commit gate");
+
+        let delete_engine = engine.clone();
+        let deleting = tokio::spawn(async move { delete_engine.delete_index().await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            !deleting.is_finished(),
+            "delete completed while an older commit was in flight"
+        );
+
+        gate.release();
+        tokio::time::timeout(Duration::from_secs(10), deleting)
+            .await
+            .expect("delete did not resume after the commit")
+            .unwrap()
+            .unwrap();
+        assert_eq!(engine.index_status().state, IndexRunState::Idle);
+        let root = project_root.canonicalize().unwrap();
+        let store = Store::open(&data_dir).unwrap();
+        assert!(store.load_project_index(&root).unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn session_started_before_the_first_commit_resolves_sources_once_ready() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        write_text(
+            &project_root,
+            "server.mjs",
+            "export function start() { return true; }\n",
+        );
+        let engine = Engine::new(&data_dir).unwrap();
+        let gate = std::sync::Arc::new(CommitGate::new());
+        engine.install_commit_gate(gate.clone());
+        let summary = engine.open_project(&project_root).await.unwrap();
+        assert_eq!(summary.files, 0);
+        assert_eq!(engine.index_status().state, IndexRunState::Running);
+
+        let session = engine
+            .start_manual(ManualStart {
+                program: "sleep".into(),
+                args: vec!["5".into()],
+                port: 43123,
+            })
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), gate.wait_entered())
+            .await
+            .expect("initial index job did not reach the commit gate");
+        gate.release();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        let (ingest_token, recorder_token) = engine
+            .session_tokens()
+            .await
+            .expect("session should expose its test tokens");
+
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let trace = "0123456789abcdef0123456789abcdef";
+        let root_span = "1111111111111111";
+        let event = serde_json::json!({
+            "type": "action_started",
+            "trace_id": trace,
+            "root_span_id": root_span,
+            "label": "Click test",
+            "timestamp_ms": 1_700_000_000_000_i64,
+            "frames": []
+        });
+        let response = client
+            .post(format!("{}_engine/events", session.preview_url))
+            .header("x-engine-token", &recorder_token)
+            .header("content-type", "application/json")
+            .body(serde_json::to_vec(&event).unwrap())
+            .send()
+            .await
+            .unwrap();
+        assert!(response.status().is_success());
+
+        let action = {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                if let Some(action) = engine.actions().unwrap().into_iter().next() {
+                    break action;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "browser evidence did not create an action"
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+
+        let otlp = serde_json::json!({
+            "resourceSpans": [{
+                "resource": {
+                    "attributes": [{
+                        "key": "service.name",
+                        "value": {"stringValue": "engine-lifecycle-test"}
+                    }]
+                },
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": trace,
+                        "spanId": "2222222222222222",
+                        "parentSpanId": root_span,
+                        "name": "GET /test",
+                        "kind": 2,
+                        "startTimeUnixNano": "1700000000000000000",
+                        "endTimeUnixNano": "1700000000005000000",
+                        "attributes": [
+                            {"key": "code.filepath", "value": {"stringValue": "server.mjs"}},
+                            {"key": "code.lineno", "value": {"intValue": "12"}}
+                        ],
+                        "status": {"code": 1}
+                    }]
+                }]
+            }]
+        });
+        let response = client
+            .post(format!("{}/v1/traces", session.ingest_url))
+            .header("authorization", format!("Bearer {ingest_token}"))
+            .header("content-type", "application/json")
+            .body(serde_json::to_vec(&otlp).unwrap())
+            .send()
+            .await
+            .unwrap();
+        assert!(response.status().is_success());
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(story) = engine.story(&action.id).unwrap()
+                && let Some(item) = story
+                    .steps
+                    .iter()
+                    .find(|item| item.step.name == "GET /test")
+                && let Some(source) = item.step.source.as_ref()
+            {
+                assert_eq!(source.path, "server.mjs");
+                assert_eq!(source.resolution, engine_domain::SourceResolution::Direct);
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "OTLP evidence did not resolve against the committed snapshot"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
         engine.stop_session().await.unwrap();
     }
 }

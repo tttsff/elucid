@@ -100,6 +100,18 @@ describe('CodePane', () => {
     ).toBeInTheDocument()
   })
 
+  it('distinguishes an unresolved Story step from no source selection', () => {
+    renderCodePane({
+      source: null,
+      location: null,
+      emptyReason: 'unresolved-step',
+    })
+    expect(screen.getByRole('heading', { name: 'Unknown location' })).toBeInTheDocument()
+    expect(
+      screen.getByText(/code location could not be resolved/),
+    ).toBeInTheDocument()
+  })
+
   it('renders accessible tabs and handles clicks and arrow keys', async () => {
     const user = userEvent.setup()
     const onTabChange = vi.fn()

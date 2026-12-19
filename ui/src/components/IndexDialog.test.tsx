@@ -255,6 +255,7 @@ describe('IndexDialog', () => {
     expect(include).not.toBeChecked()
     await user.click(include)
     expect(mockInclude).toHaveBeenCalledWith(true)
+    expect(include).toBeChecked()
 
     const deleteButton = within(dialog).getByRole('button', { name: 'Delete index' })
     await user.click(deleteButton)
@@ -270,6 +271,21 @@ describe('IndexDialog', () => {
     expect(
       within(dialog).getByRole('checkbox', { name: 'Include ignored files' }),
     ).toBeChecked()
+  })
+
+  it('reverts the include checkbox when the setting update fails', async () => {
+    renderDialog()
+    const { user, dialog } = await openDialog()
+    await within(dialog).findByRole('region', { name: 'File counts' })
+    mockInclude.mockRejectedValueOnce('include update denied')
+    const include = within(dialog).getByRole('checkbox', {
+      name: 'Include ignored files',
+    })
+    await user.click(include)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'include update denied',
+    )
+    expect(include).not.toBeChecked()
   })
 
   it('shows cancel only while the index is running', async () => {

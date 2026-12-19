@@ -13,7 +13,8 @@ use engine_code::{
 };
 use engine_domain::{Action, ActionId, SessionId, Story};
 use engine_evidence::{
-    ActionAssembler, ReqwestFetcher, ScriptFetcher, SourceMapResolver, build_story,
+    ActionAssembler, ProjectFilesHandle, ReqwestFetcher, ScriptFetcher, SourceMapResolver,
+    build_story,
 };
 use engine_gateway::{GatewayConfig, GatewayHandle, start_gateway};
 use engine_launch::{ProcessSpec, RunningProcess, cleanup_stale_sessions, start_process};
@@ -80,6 +81,8 @@ struct EngineInner {
     state: Mutex<EngineState>,
     index: Arc<StdMutex<IndexRuntime>>,
     commit_lock: tokio::sync::Mutex<()>,
+    #[cfg(test)]
+    commit_gate: StdMutex<Option<Arc<CommitGate>>>,
 }
 
 struct EngineState {
@@ -89,6 +92,7 @@ struct EngineState {
 
 struct ActiveProject {
     files: Arc<ProjectFiles>,
+    snapshot: ProjectFilesHandle,
     include_excluded: bool,
     user_excluded: BTreeSet<String>,
     indexed_at_ms: Option<i64>,
@@ -114,11 +118,45 @@ impl ActiveProject {
     }
 }
 
+#[cfg(test)]
+pub(crate) struct CommitGate {
+    armed: std::sync::atomic::AtomicBool,
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+impl CommitGate {
+    pub(crate) fn new() -> Self {
+        Self {
+            armed: std::sync::atomic::AtomicBool::new(true),
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+        }
+    }
+
+    pub(crate) async fn wait_entered(&self) {
+        self.entered.notified().await;
+    }
+
+    pub(crate) fn release(&self) {
+        self.release.notify_one();
+    }
+
+    fn take(&self) -> bool {
+        self.armed.swap(false, Ordering::SeqCst)
+    }
+}
+
 struct ActiveSession {
     session_id: SessionId,
     process: RunningProcess,
     gateway: GatewayHandle,
     pipeline: JoinHandle<()>,
+    #[cfg(test)]
+    ingest_token: String,
+    #[cfg(test)]
+    recorder_token: String,
 }
 
 impl Engine {
@@ -144,11 +182,37 @@ impl Engine {
                 }),
                 index: Arc::new(StdMutex::new(IndexRuntime::new())),
                 commit_lock: tokio::sync::Mutex::new(()),
+                #[cfg(test)]
+                commit_gate: StdMutex::new(None),
             }),
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn install_commit_gate(&self, gate: Arc<CommitGate>) {
+        *self
+            .inner
+            .commit_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(gate);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn index_pending_watch(&self) -> bool {
+        lock_index(&self.inner.index).pending_watch
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn session_tokens(&self) -> Option<(String, String)> {
+        let state = self.inner.state.lock().await;
+        state
+            .session
+            .as_ref()
+            .map(|session| (session.ingest_token.clone(), session.recorder_token.clone()))
+    }
+
     pub async fn open_project(&self, root: &Path) -> Result<ProjectSummary, EngineError> {
+        let _commit = self.inner.commit_lock.lock().await;
         {
             let state = self.inner.state.lock().await;
             if state.session.is_some() {
@@ -185,8 +249,10 @@ impl Engine {
             }
             None => (Arc::new(empty_project(&root)), None),
         };
+        let snapshot = ProjectFilesHandle::new(Arc::clone(&files));
         let active = ActiveProject {
             files,
+            snapshot,
             include_excluded: record.include_excluded,
             user_excluded: record.user_excluded.into_iter().collect(),
             indexed_at_ms,
@@ -223,6 +289,7 @@ impl Engine {
     }
 
     pub async fn rebuild_index(&self) -> Result<(), EngineError> {
+        let _commit = self.inner.commit_lock.lock().await;
         let state = self.inner.state.lock().await;
         let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
         let root = active.files.root.clone();
@@ -251,6 +318,7 @@ impl Engine {
     }
 
     pub async fn set_include_excluded(&self, include_excluded: bool) -> Result<(), EngineError> {
+        let _commit = self.inner.commit_lock.lock().await;
         let mut state = self.inner.state.lock().await;
         let root = state
             .project
@@ -341,7 +409,9 @@ impl Engine {
             }
         }
         let active = state.project.as_mut().ok_or(EngineError::ProjectNotOpen)?;
-        active.files = Arc::new(empty_project(&root));
+        let empty = Arc::new(empty_project(&root));
+        active.files = Arc::clone(&empty);
+        active.snapshot.replace(empty);
         active.indexed_at_ms = None;
         let include_excluded = active.include_excluded;
         {
@@ -443,10 +513,10 @@ impl Engine {
         if state.session.is_some() {
             return Err(EngineError::SessionActive);
         }
-        let project = state
+        let (project, snapshot) = state
             .project
             .as_ref()
-            .map(|active| Arc::clone(&active.files))
+            .map(|active| (Arc::clone(&active.files), active.snapshot.clone()))
             .ok_or(EngineError::ProjectNotOpen)?;
         if request.port == 0 {
             return Err(EngineError::InvalidPort);
@@ -461,7 +531,7 @@ impl Engine {
         let gateway = start_gateway(
             GatewayConfig {
                 ingest_token: ingest_token.clone(),
-                recorder_token,
+                recorder_token: recorder_token.clone(),
                 preview_target: format!("http://127.0.0.1:{}", request.port),
             },
             tx.clone(),
@@ -483,9 +553,9 @@ impl Engine {
         let preview_url = gateway.preview_url.clone();
         let ingest_url = gateway.ingest_url.clone();
         let fetcher: Arc<dyn ScriptFetcher> = Arc::new(fetcher);
-        let resolver = SourceMapResolver::new(preview_origin, Arc::clone(&project), fetcher);
+        let resolver = SourceMapResolver::with_handle(preview_origin, snapshot.clone(), fetcher);
         let assembler = ActionAssembler::new(Arc::clone(&self.inner.store), session_id.clone());
-        let pipeline = tokio::spawn(run_pipeline(rx, Arc::clone(&project), resolver, assembler));
+        let pipeline = tokio::spawn(run_pipeline(rx, snapshot, resolver, assembler));
 
         let mut env = BTreeMap::new();
         env.insert("PORT".to_owned(), request.port.to_string());
@@ -494,7 +564,7 @@ impl Engine {
             "ENGINE_OTLP_ENDPOINT".to_owned(),
             format!("{ingest_url}/v1/traces"),
         );
-        env.insert("ENGINE_OTLP_TOKEN".to_owned(), ingest_token);
+        env.insert("ENGINE_OTLP_TOKEN".to_owned(), ingest_token.clone());
         let spec = ProcessSpec {
             program: request.program,
             args: request.args,
@@ -524,6 +594,10 @@ impl Engine {
             process,
             gateway,
             pipeline,
+            #[cfg(test)]
+            ingest_token,
+            #[cfg(test)]
+            recorder_token,
         });
         Ok(SessionInfo {
             session_id,
@@ -542,6 +616,7 @@ impl Engine {
             mut process,
             gateway,
             pipeline,
+            ..
         } = session;
         let mut first_error = None;
 
@@ -847,6 +922,21 @@ async fn run_index_job(
         }
     }
 
+    #[cfg(test)]
+    {
+        let gate = inner
+            .commit_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(gate) = gate
+            && gate.take()
+        {
+            gate.entered.notify_one();
+            gate.release.notified().await;
+        }
+    }
+
     let indexed_at_ms = now_ms();
     let project = Arc::new(project);
     let store = Arc::clone(&inner.store);
@@ -890,6 +980,7 @@ async fn run_index_job(
         return;
     }
     active.files = Arc::clone(&project);
+    active.snapshot.replace(Arc::clone(&project));
     active.indexed_at_ms = Some(indexed_at_ms);
     let files = project.files.len();
     runtime.running = None;

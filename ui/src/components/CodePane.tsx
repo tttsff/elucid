@@ -1,5 +1,5 @@
 import { CircleAlert, FileCode2, ListTree, LoaderCircle } from 'lucide-react'
-import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import type { SourceContent, SourceRef } from '../types'
 
 export type CodeTab = 'code' | 'structure'
@@ -9,6 +9,7 @@ export type CodePaneProps = {
   location: SourceRef | null
   loading?: boolean
   error?: string | null
+  emptyReason?: 'none' | 'unresolved-step'
   activeTab: CodeTab
   onTabChange: (tab: CodeTab) => void
   structure: ReactNode
@@ -21,6 +22,7 @@ export function CodePane({
   location,
   loading = false,
   error,
+  emptyReason = 'none',
   activeTab,
   onTabChange,
   structure,
@@ -30,6 +32,7 @@ export function CodePane({
     code: null,
     structure: null,
   })
+  const previousTabRef = useRef<CodeTab>(activeTab)
   const lines = source ? source.content.split(/\r?\n/) : []
   const fileLevel = location !== null && location.startLine <= 0
   const locationLabel = location
@@ -45,6 +48,24 @@ export function CodePane({
   function panelId(tab: CodeTab) {
     return `${baseId}-${tab}-panel`
   }
+
+  useEffect(() => {
+    const previous = previousTabRef.current
+    previousTabRef.current = activeTab
+    if (previous === activeTab) return
+    const activeElement = document.activeElement
+    const previousPanel = document.getElementById(`${baseId}-${previous}-panel`)
+    const focusInHiddenPanel =
+      activeElement !== null && previousPanel?.contains(activeElement)
+    const focusLost =
+      activeElement === null ||
+      activeElement === document.body ||
+      activeElement === document.documentElement ||
+      !activeElement.isConnected
+    if (focusLost || focusInHiddenPanel) {
+      tabRefs.current[activeTab]?.focus()
+    }
+  }, [activeTab, baseId])
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const currentIndex = TABS.indexOf(activeTab)
@@ -120,16 +141,29 @@ export function CodePane({
         hidden={activeTab !== 'code'}
       >
         {!location ? (
-          <div className="empty-state code-empty">
-            <span className="empty-icon" aria-hidden="true">
-              <FileCode2 size={18} />
-            </span>
-            <h3>No source selected</h3>
-            <p>
-              Select a step in Story or choose a file or symbol in Structure to
-              read source.
-            </p>
-          </div>
+          emptyReason === 'unresolved-step' ? (
+            <div className="empty-state code-empty">
+              <span className="empty-icon" aria-hidden="true">
+                <FileCode2 size={18} />
+              </span>
+              <h3>Unknown location</h3>
+              <p>
+                This step is real evidence, but its code location could not be
+                resolved.
+              </p>
+            </div>
+          ) : (
+            <div className="empty-state code-empty">
+              <span className="empty-icon" aria-hidden="true">
+                <FileCode2 size={18} />
+              </span>
+              <h3>No source selected</h3>
+              <p>
+                Select a step in Story or choose a file or symbol in Structure
+                to read source.
+              </p>
+            </div>
+          )
         ) : loading && !source ? (
           <div className="empty-state code-empty" role="status">
             <span className="empty-icon" aria-hidden="true">
