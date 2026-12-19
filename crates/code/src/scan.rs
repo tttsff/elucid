@@ -15,6 +15,7 @@ use engine_ucm::{
 use ignore::WalkBuilder;
 use percent_encoding::{NON_ALPHANUMERIC, percent_encode};
 use rustix::fs::{CWD, Mode, OFlags, openat};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::btree_map::Entry;
@@ -75,16 +76,64 @@ impl Default for ScanPolicy {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScanStage {
+    Discovering,
+    Extracting,
+    Resolving,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanProgress {
+    pub stage: ScanStage,
+    pub completed: usize,
+    pub total: usize,
+}
+
+pub trait ScanObserver: Send + Sync {
+    fn progress(&self, progress: ScanProgress);
+    fn cancelled(&self) -> bool {
+        false
+    }
+}
+
+struct NoopObserver;
+
+impl ScanObserver for NoopObserver {
+    fn progress(&self, _progress: ScanProgress) {}
+}
+
 /// Scan `root` under `policy`, returning the full file accounting and normalized UCM.
 pub fn scan_project(root: &Path, policy: &ScanPolicy) -> Result<ProjectFiles, CodeError> {
     let registry = ProviderRegistry::new()?;
     scan_project_with_registry(root, policy, &registry)
 }
 
+/// Scan `root` while reporting progress and checking cancellation.
+pub fn scan_project_with_observer(
+    root: &Path,
+    policy: &ScanPolicy,
+    observer: &dyn ScanObserver,
+) -> Result<ProjectFiles, CodeError> {
+    let registry = ProviderRegistry::new()?;
+    scan_project_with_registry_and_observer(root, policy, &registry, observer)
+}
+
 pub(crate) fn scan_project_with_registry(
     root: &Path,
     policy: &ScanPolicy,
     registry: &ProviderRegistry,
+) -> Result<ProjectFiles, CodeError> {
+    scan_project_with_registry_and_observer(root, policy, registry, &NoopObserver)
+}
+
+fn scan_project_with_registry_and_observer(
+    root: &Path,
+    policy: &ScanPolicy,
+    registry: &ProviderRegistry,
+    observer: &dyn ScanObserver,
 ) -> Result<ProjectFiles, CodeError> {
     let root = root.canonicalize()?;
     if !root.is_dir() {
@@ -93,13 +142,33 @@ pub(crate) fn scan_project_with_registry(
     let excluded_roots = canonical_excluded_roots(&root, policy);
     let secure_root = SecureRoot::open(&root)?;
     let provider_infos = registry.providers();
+    observer.progress(ScanProgress {
+        stage: ScanStage::Discovering,
+        completed: 0,
+        total: 0,
+    });
+    if observer.cancelled() {
+        return Err(CodeError::Cancelled);
+    }
     let (all_files, included_files, walk_errors) = enumerate_files(&root, &excluded_roots);
+    let total = all_files.len();
     let mut files = Vec::new();
     let mut errors = walk_errors;
     let mut ucm = UcmGraph::default();
     let mut pending_references = Vec::new();
 
-    for path in all_files {
+    for (processed, path) in all_files.into_iter().enumerate() {
+        if observer.cancelled() {
+            return Err(CodeError::Cancelled);
+        }
+        observer.progress(ScanProgress {
+            stage: ScanStage::Extracting,
+            completed: processed,
+            total,
+        });
+        if observer.cancelled() {
+            return Err(CodeError::Cancelled);
+        }
         let Ok(relative) = path.strip_prefix(&root) else {
             errors.push(ScanError {
                 path: None,
@@ -362,6 +431,17 @@ pub(crate) fn scan_project_with_registry(
         });
     }
 
+    if observer.cancelled() {
+        return Err(CodeError::Cancelled);
+    }
+    observer.progress(ScanProgress {
+        stage: ScanStage::Extracting,
+        completed: total,
+        total,
+    });
+    if observer.cancelled() {
+        return Err(CodeError::Cancelled);
+    }
     files.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
     errors.sort_by(|left, right| {
         left.path
@@ -369,8 +449,21 @@ pub(crate) fn scan_project_with_registry(
             .then_with(|| left.message.cmp(&right.message))
     });
     errors.dedup();
+    observer.progress(ScanProgress {
+        stage: ScanStage::Resolving,
+        completed: 0,
+        total: 1,
+    });
+    if observer.cancelled() {
+        return Err(CodeError::Cancelled);
+    }
     resolve_references(&mut ucm, &mut pending_references);
     ucm.normalize();
+    observer.progress(ScanProgress {
+        stage: ScanStage::Resolving,
+        completed: 1,
+        total: 1,
+    });
 
     Ok(ProjectFiles {
         root,
@@ -1059,6 +1152,150 @@ mod tests {
         files
             .find_any(path)
             .unwrap_or_else(|| panic!("missing accounted file {path}"))
+    }
+
+    struct RecordingObserver {
+        progress: std::sync::Mutex<Vec<ScanProgress>>,
+        cancel_after: Option<usize>,
+        cancelled: std::sync::atomic::AtomicBool,
+    }
+
+    impl RecordingObserver {
+        fn new(cancel_after: Option<usize>) -> Self {
+            Self {
+                progress: std::sync::Mutex::new(Vec::new()),
+                cancel_after,
+                cancelled: std::sync::atomic::AtomicBool::new(false),
+            }
+        }
+
+        fn events(&self) -> Vec<ScanProgress> {
+            self.progress.lock().unwrap().clone()
+        }
+    }
+
+    impl ScanObserver for RecordingObserver {
+        fn progress(&self, progress: ScanProgress) {
+            self.progress.lock().unwrap().push(progress);
+            if progress.stage == ScanStage::Extracting
+                && self
+                    .cancel_after
+                    .is_some_and(|limit| progress.completed >= limit)
+            {
+                self.cancelled
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+
+        fn cancelled(&self) -> bool {
+            self.cancelled.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    #[test]
+    fn scan_progress_is_stage_ordered_and_reaches_every_file() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "a.ts", b"export function A() {}\n");
+        write(dir.path(), "b.py", b"def b():\n    pass\n");
+        write(dir.path(), "c.txt", b"plain text\n");
+        let observer = RecordingObserver::new(None);
+
+        let files = scan_project_with_observer(dir.path(), &ScanPolicy::default(), &observer)
+            .expect("scan should complete");
+        let events = observer.events();
+        assert_eq!(
+            events[0],
+            ScanProgress {
+                stage: ScanStage::Discovering,
+                completed: 0,
+                total: 0,
+            }
+        );
+        let extracting: Vec<_> = events
+            .iter()
+            .filter(|progress| progress.stage == ScanStage::Extracting)
+            .collect();
+        assert_eq!(extracting.len(), 4);
+        assert_eq!(
+            extracting
+                .iter()
+                .map(|progress| progress.completed)
+                .collect::<Vec<_>>(),
+            vec![0, 1, 2, 3]
+        );
+        assert!(extracting.iter().all(|progress| progress.total == 3));
+        assert_eq!(files.files.len(), 3);
+        let resolving: Vec<_> = events
+            .iter()
+            .filter(|progress| progress.stage == ScanStage::Resolving)
+            .collect();
+        assert_eq!(
+            resolving
+                .iter()
+                .map(|progress| (progress.completed, progress.total))
+                .collect::<Vec<_>>(),
+            vec![(0, 1), (1, 1)]
+        );
+        assert_eq!(events.last().unwrap().stage, ScanStage::Resolving);
+    }
+
+    #[test]
+    fn cancellation_after_a_file_stops_before_the_next_and_skips_resolution() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "a.ts", b"export function A() {}\n");
+        write(dir.path(), "b.py", b"def b():\n    pass\n");
+        write(dir.path(), "c.txt", b"plain text\n");
+        let observer = RecordingObserver::new(Some(1));
+
+        let result = scan_project_with_observer(dir.path(), &ScanPolicy::default(), &observer);
+        assert!(matches!(
+            result,
+            Err(crate::inventory::CodeError::Cancelled)
+        ));
+        let events = observer.events();
+        assert!(
+            events
+                .iter()
+                .all(|progress| progress.stage != ScanStage::Resolving)
+        );
+        let extracting: Vec<_> = events
+            .iter()
+            .filter(|progress| progress.stage == ScanStage::Extracting)
+            .collect();
+        assert_eq!(extracting.last().unwrap().completed, 1);
+    }
+
+    #[test]
+    fn a_cancelled_observer_stops_before_enumeration() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "a.ts", b"export function A() {}\n");
+        struct AlwaysCancelled;
+        impl ScanObserver for AlwaysCancelled {
+            fn progress(&self, _progress: ScanProgress) {}
+            fn cancelled(&self) -> bool {
+                true
+            }
+        }
+
+        let result =
+            scan_project_with_observer(dir.path(), &ScanPolicy::default(), &AlwaysCancelled);
+        assert!(matches!(
+            result,
+            Err(crate::inventory::CodeError::Cancelled)
+        ));
+    }
+
+    #[test]
+    fn scan_progress_serializes_with_contract_names() {
+        let progress = ScanProgress {
+            stage: ScanStage::Extracting,
+            completed: 2,
+            total: 5,
+        };
+        let encoded = serde_json::to_value(progress).unwrap();
+        assert_eq!(encoded["stage"], "extracting");
+        assert_eq!(encoded["completed"], 2);
+        assert_eq!(encoded["total"], 5);
     }
 
     #[test]

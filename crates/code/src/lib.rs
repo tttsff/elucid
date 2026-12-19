@@ -8,7 +8,9 @@ pub use accounting::{
     catalogued_reason, decode_text,
 };
 pub use inventory::{CodeError, ProjectFileInfo, ProjectFiles, ScanError};
-pub use scan::{ScanPolicy, scan_project};
+pub use scan::{
+    ScanObserver, ScanPolicy, ScanProgress, ScanStage, scan_project, scan_project_with_observer,
+};
 pub use seed::load_project;
 
 #[cfg(test)]

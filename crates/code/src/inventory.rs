@@ -137,6 +137,8 @@ pub enum CodeError {
     Provider(#[from] engine_languages::ProviderError),
     #[error("project path is not a directory: {0:?}")]
     NotDirectory(PathBuf),
+    #[error("project scan was cancelled")]
+    Cancelled,
 }
 
 fn normalize_relative_path(path: &str, strip_leading_parents: bool) -> Option<String> {
