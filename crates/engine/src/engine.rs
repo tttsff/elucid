@@ -495,7 +495,16 @@ impl Engine {
         let name = project_name(&root);
         let (record, loaded, lsp_settings) = tokio::task::spawn_blocking(move || {
             let record = store.ensure_project(&load_root, &name)?;
-            let loaded = store.load_project_index(&load_root)?;
+            // The index is derived data: a corrupt snapshot must not make the project
+            // impossible to open. Drop it and let the normal scan rebuild it.
+            let loaded = match store.load_project_index(&load_root) {
+                Ok(loaded) => loaded,
+                Err(StoreError::CorruptIndex(_)) => {
+                    store.delete_project_index(&load_root)?;
+                    None
+                }
+                Err(error) => return Err(error),
+            };
             let lsp_settings = store.lsp_server_settings()?;
             Ok::<_, StoreError>((record, loaded, lsp_settings))
         })
