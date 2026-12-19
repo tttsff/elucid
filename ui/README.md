@@ -35,3 +35,10 @@ The M2 surfaces are:
 - **Startup.** A data-directory or single-instance initialization failure is shown as an error screen instead of a half-working workspace.
 
 This is still a development UI, not the complete 0.1 product. M2 is complete and its single final whole-branch review found no remaining Important findings after fixes; the M3–M5 work (runtime adapters, AI, full keyboard keymap, final visual design, packaging) remains. The design spec, plans and root README describe the roadmap and current boundaries. Search chunking, the model artifact and the retrieval evaluation are documented in the [search README](../crates/search/README.md).
+
+## M3 UI additions
+
+- The capability badge separates runtime adapters, browser adapters and attached agents.
+- The Story step detail shows React component/handler/stack labels for captured UI events, inferred handler source provenance, bounded raw evidence, values payload previews and library-frame collapse.
+- The Session panel toggles values capture off/on for the active session; the Story pane only shows redacted payloads stored by the Engine.
+- The Code/Story/UCM drift behavior is unchanged; source drift warns while raw evidence remains inspectable.

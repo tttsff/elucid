@@ -96,7 +96,7 @@ fn spring_source(step: &Step, context: &MapContext<'_>) -> Option<SpringSource> 
         .or_else(|| {
             attribute(step, "code.filepath").and_then(|path| {
                 let path = Path::new(path);
-                path.strip_prefix(&context.root)
+                path.strip_prefix(context.root)
                     .ok()
                     .map(|relative| relative.to_string_lossy().into_owned())
             })

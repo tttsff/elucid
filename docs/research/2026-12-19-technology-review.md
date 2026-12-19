@@ -167,3 +167,7 @@ These reuse the UCM/evidence layers, so they are cheap relative to new infrastru
 - [WebDriver BiDi working draft 2026-11-12](https://www.w3.org/TR/2026/WD-webdriver-bidi-20261112/)
 - [shadcn/ui: Base UI as the default (July 2026)](https://ui.shadcn.com/docs/changelog/2026-07-base-ui-default), [Base UI](https://base-ui.com/)
 - [Tauri blog](https://v2.tauri.app/blog/) — 2.13 announcement dated 2026-12-07.
+
+## M3 implementation note (2026-12-19)
+
+M3 is implemented on the reference stack. The OpenTelemetry Java agent 2.34.0 (pinned SHA-256, downloaded only by the prepare/build script) and a thin Engine extension supply method spans, source/frames/errors and the agent hello; the JVM adapter is optional and fail-open, Spring enrichment is a separate removable adapter, and the React layer is a static script plus an inferred unique-symbol mapper. The Engine captures values only after per-session opt-in and applies the deterministic redactor at its boundary; payloads are content-addressed and bounded. External HTTP Steps use the observed host, with loopback app-internal calls remaining Network. On the jvm-plain reference fixture the extension measured +48 ms startup over the OTel agent and +0.37 ms per request (about +13%), within the recorded 250 ms/20% extension budget; these are fixture-specific measurements and should be re-run on release hardware. The M3 final review is the planned Alibaba open-code-review gate; M4/M5 remain.

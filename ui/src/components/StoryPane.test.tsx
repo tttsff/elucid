@@ -437,6 +437,10 @@ describe('StoryPane', () => {
 
   it('labels React component, handler and stack without hiding library frames', () => {
     const reactStep = step({
+      id: 'span-react',
+      kind: 'ui_event',
+      stage: 'ui',
+      name: 'Click "Load orders"',
       attributes: {
         'react.component': 'App',
         'react.stack': 'App > OrdersPanel',

@@ -32,6 +32,14 @@ jobs:
             ui/package-lock.json
             fixtures/web-sql/package-lock.json
             fixtures/web-generic/package-lock.json
+            fixtures/web-spring/web/package-lock.json
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -62,11 +70,21 @@ jobs:
         run: |
           npm ci --prefix fixtures/web-sql
           npm ci --prefix fixtures/web-generic
+          npm ci --prefix fixtures/web-spring/web
 
       - name: Build fixtures
         run: |
           npm --prefix fixtures/web-sql run build
           npm --prefix fixtures/web-generic run build
+          npm --prefix fixtures/web-spring/web run build
+
+      - name: Prepare OpenTelemetry Java agent
+        run: scripts/prepare-jvm-agent.sh
+
+      - name: Build and test Engine JVM extension
+        run: |
+          mvn -q -f agents/jvm/pom.xml package
+          mvn -q -f agents/jvm/pom.xml test
 
       # The Tauri crate embeds ui/dist (custom-protocol), so the UI must be
       # built before any cargo command that builds engine-desktop.
@@ -75,12 +93,14 @@ jobs:
 
       - name: Install Playwright Chromium
         run: |
-          cd fixtures/web-sql
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            npx playwright install --with-deps chromium
-          else
-            npx playwright install chromium
-          fi
+          for fixture in fixtures/web-sql fixtures/web-generic fixtures/web-spring/web; do
+            cd "$GITHUB_WORKSPACE/$fixture"
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              npx playwright install --with-deps chromium
+            else
+              npx playwright install chromium
+            fi
+          done
 
       - name: Check formatting
         run: cargo fmt --all --check
@@ -102,3 +122,11 @@ jobs:
 
       - name: Test fixture browser flow
         run: npm --prefix fixtures/web-sql run test:e2e
+
+      - name: Test JVM and Spring/React adapters
+        env:
+          ENGINE_JVM_MAVEN: mvn
+        run: |
+          export ENGINE_JVM_JAVA="$JAVA_HOME/bin/java"
+          cargo test -p engine --test jvm_adapter
+          cargo test -p engine --test spring_react_onboarding

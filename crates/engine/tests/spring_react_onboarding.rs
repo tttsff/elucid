@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use tempfile::tempdir;
 use tokio::time::sleep;
 
+static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -54,6 +56,7 @@ async fn wait_for_index(engine: &Engine) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn spring_react_onboarding_shows_the_observed_flow_with_react_and_spring_mapping() {
+    let _guard = SERIAL.lock().await;
     let repo = repo_root();
     let fixture = repo.join("fixtures/web-spring");
     let paths = JvmAgentPaths::from_environment(&repo);
@@ -278,6 +281,7 @@ async fn spring_react_onboarding_shows_the_observed_flow_with_react_and_spring_m
 
 #[tokio::test(flavor = "multi_thread")]
 async fn jvm_only_path_still_records_generic_evidence_and_keeps_search_and_read() {
+    let _guard = SERIAL.lock().await;
     let repo = repo_root();
     let fixture = repo.join("fixtures/web-spring");
     let paths = JvmAgentPaths::from_environment(&repo);

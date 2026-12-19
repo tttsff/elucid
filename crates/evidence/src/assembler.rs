@@ -221,6 +221,7 @@ impl ActionAssembler {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn start_action(
         &self,
         trace_id: TraceId,
