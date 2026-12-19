@@ -162,6 +162,15 @@ export function RunPlanScreen({
     }
   }
 
+  async function stop() {
+    setLocalError(null)
+    try {
+      await onStop()
+    } catch (stopError) {
+      setLocalError(stopError instanceof Error ? stopError.message : String(stopError))
+    }
+  }
+
   return (
     <section className="plan-screen" aria-label="Run plan">
       <header className="section-head">
@@ -544,7 +553,7 @@ export function RunPlanScreen({
                       variant="outline"
                       size="sm"
                       disabled={stopDisabled || session === null}
-                      onClick={() => void onStop()}
+                      onClick={() => void stop()}
                     >
                       <Square aria-hidden="true" />
                       Stop
