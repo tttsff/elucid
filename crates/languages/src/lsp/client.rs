@@ -858,15 +858,17 @@ fn read_loop(
                                 },
                             }),
                         };
+                        // Wait for the writer to drain instead of tearing down a healthy
+                        // server on transient queue pressure.
                         if outgoing
-                            .try_send(Outgoing {
+                            .send(Outgoing {
                                 message: reply,
                                 ack: None,
                             })
                             .is_err()
                         {
                             let _ = sender.try_send(ReaderEvent::Protocol(
-                                "language server reply queue is full".into(),
+                                "language server writer stopped while sending a reply".into(),
                             ));
                             return;
                         }
