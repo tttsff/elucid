@@ -82,6 +82,7 @@ fn collect_declarations(node: Node<'_>, file: &SourceFile<'_>, nodes: &mut Vec<U
             language: file.language.to_owned(),
             origin: UcmOrigin::Grammar,
             confidence: UcmConfidence::Syntactic,
+            attributes: Default::default(),
         });
     }
 

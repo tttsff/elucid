@@ -105,6 +105,7 @@ pub fn load_project(root: &Path) -> Result<ProjectFiles, CodeError> {
             language: language.unwrap_or("text").to_owned(),
             origin: UcmOrigin::Text,
             confidence: UcmConfidence::Syntactic,
+            attributes: Default::default(),
         });
 
         if let Some(language) = language {
@@ -126,6 +127,7 @@ pub fn load_project(root: &Path) -> Result<ProjectFiles, CodeError> {
                         kind: UcmEdgeKind::Contains,
                         origin: UcmOrigin::Grammar,
                         confidence: UcmConfidence::Syntactic,
+                        attributes: Default::default(),
                     });
                 }
                 ucm.nodes.extend(output.nodes);
