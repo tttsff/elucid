@@ -319,21 +319,30 @@ pub fn cleanup_stale_sessions(data_dir: &Path) -> CleanupReport {
 
         let identity = inspect_process(&mut system, record.pid);
         let group_exists = process_group_exists(record.pgid);
+        let marker = group_session_marker(&mut system, &record);
         match identity {
             Some(identity) if record_matches(&record, &identity) => {
                 // argv[0] is unreliable after a shell legitimately execs its
                 // last command. The inherited session environment is stable
                 // across exec and proves which Engine session owns the group.
-                if group_has_session_marker(&mut system, &record) {
-                    if terminate_stale_group(Some(record.pid), record.pgid) {
-                        let _ = fs::remove_file(&path);
-                        report.removed.push(record.session_id);
-                    } else {
+                match (marker, group_exists) {
+                    (SessionMarkerState::Present, _) => {
+                        if terminate_stale_group(Some(record.pid), record.pgid) {
+                            let _ = fs::remove_file(&path);
+                            report.removed.push(record.session_id);
+                        } else {
+                            report.skipped.push(record.session_id);
+                        }
+                    }
+                    (SessionMarkerState::Unknown, true) => {
+                        // Environments may be unreadable; a live group we cannot prove
+                        // is ours keeps its record as evidence.
                         report.skipped.push(record.session_id);
                     }
-                } else {
-                    let _ = fs::remove_file(&path);
-                    report.skipped.push(record.session_id);
+                    _ => {
+                        let _ = fs::remove_file(&path);
+                        report.skipped.push(record.session_id);
+                    }
                 }
             }
             Some(_) => {
@@ -348,13 +357,16 @@ pub fn cleanup_stale_sessions(data_dir: &Path) -> CleanupReport {
                     report.skipped.push(record.session_id);
                 }
             }
-            None if group_exists && group_has_session_marker(&mut system, &record) => {
+            None if group_exists && matches!(marker, SessionMarkerState::Present) => {
                 if terminate_stale_group(None, record.pgid) {
                     let _ = fs::remove_file(&path);
                     report.removed.push(record.session_id);
                 } else {
                     report.skipped.push(record.session_id);
                 }
+            }
+            None if group_exists && matches!(marker, SessionMarkerState::Unknown) => {
+                report.skipped.push(record.session_id);
             }
             None => {
                 let _ = fs::remove_file(&path);
@@ -448,12 +460,19 @@ fn tail_suffix(lines: &[String]) -> String {
     }
 }
 
-fn group_has_session_marker(system: &mut System, record: &SessionRecord) -> bool {
+#[derive(Clone, Copy)]
+enum SessionMarkerState {
+    Present,
+    Absent,
+    Unknown,
+}
+
+fn group_session_marker(system: &mut System, record: &SessionRecord) -> SessionMarkerState {
     let Ok(pgid_raw) = i32::try_from(record.pgid) else {
-        return false;
+        return SessionMarkerState::Absent;
     };
     if pgid_raw <= 1 {
-        return false;
+        return SessionMarkerState::Absent;
     }
     system.refresh_processes_specifics(
         ProcessesToUpdate::All,
@@ -461,19 +480,38 @@ fn group_has_session_marker(system: &mut System, record: &SessionRecord) -> bool
         ProcessRefreshKind::nothing().with_environ(UpdateKind::OnlyIfNotSet),
     );
     let expected = format!("ENGINE_SESSION_ID={}", record.session_id);
-    system.processes().iter().any(|(pid, process)| {
+    let mut observed_environ = false;
+    let mut group_found = false;
+    for (pid, process) in system.processes() {
         let Ok(pid_raw) = i32::try_from(pid.as_u32()) else {
-            return false;
+            continue;
         };
         let Ok(group) = getpgid(Some(Pid::from_raw(pid_raw))) else {
-            return false;
+            continue;
         };
-        group.as_raw() == pgid_raw
-            && process
-                .environ()
-                .iter()
-                .any(|value| value.to_str() == Some(expected.as_str()))
-    })
+        if group.as_raw() != pgid_raw {
+            continue;
+        }
+        group_found = true;
+        if !process.environ().is_empty() {
+            observed_environ = true;
+        }
+        if process
+            .environ()
+            .iter()
+            .any(|value| value.to_str() == Some(expected.as_str()))
+        {
+            return SessionMarkerState::Present;
+        }
+    }
+    if !group_found {
+        return SessionMarkerState::Unknown;
+    }
+    if observed_environ {
+        SessionMarkerState::Absent
+    } else {
+        SessionMarkerState::Unknown
+    }
 }
 
 fn reap_or_gone(pid_raw: i32) -> bool {
