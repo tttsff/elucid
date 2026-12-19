@@ -274,6 +274,8 @@ dependencies = [
  "engine-gateway",
  "engine-launch",
  "engine-store",
+ "engine-ucm",
+ "reqwest",
  "serde",
  "tempfile",
  "thiserror",
