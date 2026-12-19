@@ -79,7 +79,9 @@ pub(crate) fn spawn(
             .layer(policy)
             .add_service(service)
             .serve_with_incoming_shutdown(incoming, async move {
-                let _ = shutdown.changed().await;
+                // wait_for resolves immediately if shutdown is already true; changed()
+                // would wait for another notification that never comes.
+                let _ = shutdown.wait_for(|value| *value).await;
             })
             .await;
         if let Err(error) = result {
