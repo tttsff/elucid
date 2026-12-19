@@ -5,8 +5,10 @@ import {
   cancelIndex,
   deleteIndex,
   getIndexReport,
+  getLanguageServers,
   rebuildIndex,
   setIncludeExcluded,
+  setLanguageServer,
 } from '../api'
 import type { IndexReport, IndexStatus } from '../types'
 import { IndexDialog } from './IndexDialog'
@@ -15,8 +17,10 @@ vi.mock('../api', () => ({
   cancelIndex: vi.fn(),
   deleteIndex: vi.fn(),
   getIndexReport: vi.fn(),
+  getLanguageServers: vi.fn(),
   rebuildIndex: vi.fn(),
   setIncludeExcluded: vi.fn(),
+  setLanguageServer: vi.fn(),
 }))
 
 const mockReport = vi.mocked(getIndexReport)
@@ -24,6 +28,8 @@ const mockRebuild = vi.mocked(rebuildIndex)
 const mockCancel = vi.mocked(cancelIndex)
 const mockDelete = vi.mocked(deleteIndex)
 const mockInclude = vi.mocked(setIncludeExcluded)
+const mockGetLanguageServers = vi.mocked(getLanguageServers)
+const mockSetLanguageServer = vi.mocked(setLanguageServer)
 
 function makeStatus(overrides: Partial<IndexStatus> = {}): IndexStatus {
   return {
@@ -162,6 +168,8 @@ beforeEach(() => {
   mockCancel.mockResolvedValue(undefined)
   mockDelete.mockResolvedValue(undefined)
   mockInclude.mockResolvedValue(undefined)
+  mockGetLanguageServers.mockResolvedValue([])
+  mockSetLanguageServer.mockResolvedValue([])
 })
 
 describe('IndexDialog', () => {
@@ -198,6 +206,9 @@ describe('IndexDialog', () => {
     await waitFor(() => {
       expect(mockReport).toHaveBeenCalledTimes(1)
     })
+    expect(
+      await within(dialog).findByRole('region', { name: 'Language servers' }),
+    ).toBeInTheDocument()
     const fileCounts = await within(dialog).findByRole('region', {
       name: 'File counts',
     })

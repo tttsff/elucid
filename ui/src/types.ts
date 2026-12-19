@@ -202,6 +202,34 @@ export type IndexStatus = {
   includeExcluded: boolean
 }
 
+export type LanguageServerState =
+  | 'disabled'
+  | 'missing'
+  | 'idle'
+  | 'starting'
+  | 'ready'
+  | 'failed'
+
+export type LanguageServerStatus = {
+  id: string
+  name: string
+  languages: string[]
+  enabled: boolean
+  defaultCommand: string
+  configuredCommand: string | null
+  effectiveCommand: string
+  executable: string | null
+  state: LanguageServerState
+  reason: string | null
+  capabilities: ProviderCapabilities | null
+}
+
+export type LanguageServerUpdate = {
+  id: string
+  enabled: boolean
+  command: string | null
+}
+
 export type IndexReport = {
   root: string
   indexedAtMs: number | null

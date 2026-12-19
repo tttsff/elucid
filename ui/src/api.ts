@@ -3,6 +3,8 @@ import type {
   Action,
   IndexReport,
   IndexStatus,
+  LanguageServerStatus,
+  LanguageServerUpdate,
   ManualStart,
   ProjectSummary,
   SessionInfo,
@@ -63,6 +65,16 @@ export function deleteIndex(): Promise<void> {
 
 export function setIncludeExcluded(includeExcluded: boolean): Promise<void> {
   return invoke<void>('set_include_excluded', { includeExcluded })
+}
+
+export function getLanguageServers(): Promise<LanguageServerStatus[]> {
+  return invoke<LanguageServerStatus[]>('language_servers')
+}
+
+export function setLanguageServer(
+  update: LanguageServerUpdate,
+): Promise<LanguageServerStatus[]> {
+  return invoke<LanguageServerStatus[]>('set_language_server', { update })
 }
 
 export function getStructureOverview(): Promise<StructureOverview> {

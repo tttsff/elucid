@@ -24,6 +24,8 @@ pub fn run() -> tauri::Result<()> {
             commands::cancel_index,
             commands::delete_index,
             commands::set_include_excluded,
+            commands::language_servers,
+            commands::set_language_server,
             commands::structure_overview,
             commands::file_outline,
             commands::symbol_context,

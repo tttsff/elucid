@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { LanguageServersPanel } from './LanguageServersPanel'
 import {
   cancelIndex,
   deleteIndex,
@@ -525,6 +526,11 @@ export function IndexDialog({
                 {actionError}
               </p>
             ) : null}
+
+            <LanguageServersPanel
+              active={open && projectOpen}
+              revision={reportKey}
+            />
 
             <div className="index-report" aria-busy={reportLoading}>
               {reportError ? (

@@ -32,6 +32,7 @@ vi.mock('./api', () => ({
   getFileOutline: vi.fn(),
   getIndexReport: vi.fn(),
   getIndexStatus: vi.fn(),
+  getLanguageServers: vi.fn(),
   getStory: vi.fn(),
   getStructureOverview: vi.fn(),
   getSymbolContext: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock('./api', () => ({
   readSource: vi.fn(),
   rebuildIndex: vi.fn(),
   setIncludeExcluded: vi.fn(),
+  setLanguageServer: vi.fn(),
   startManual: vi.fn(),
   stopSession: vi.fn(),
 }))

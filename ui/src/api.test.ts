@@ -6,10 +6,12 @@ import {
   getFileOutline,
   getIndexReport,
   getIndexStatus,
+  getLanguageServers,
   getStructureOverview,
   getSymbolContext,
   rebuildIndex,
   setIncludeExcluded,
+  setLanguageServer,
 } from './api'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
@@ -37,6 +39,24 @@ describe('index and structure API', () => {
       includeExcluded: true,
     })
     expect(mockedInvoke).toHaveBeenCalledWith('delete_index')
+  })
+
+  it('uses the language-server command names and update argument', async () => {
+    await getLanguageServers()
+    await setLanguageServer({
+      id: 'typescript',
+      enabled: true,
+      command: 'custom-lsp --stdio',
+    })
+
+    expect(mockedInvoke).toHaveBeenCalledWith('language_servers')
+    expect(mockedInvoke).toHaveBeenCalledWith('set_language_server', {
+      update: {
+        id: 'typescript',
+        enabled: true,
+        command: 'custom-lsp --stdio',
+      },
+    })
   })
 
   it('uses the structure command names and argument keys', async () => {

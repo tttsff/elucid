@@ -1,6 +1,6 @@
 use engine::{
-    Engine, IndexReport, IndexStatus, ManualStart, ProjectSummary, SessionInfo, SourceContent,
-    StructureOverview, SymbolContext, UcmNode,
+    Engine, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, ManualStart,
+    ProjectSummary, SessionInfo, SourceContent, StructureOverview, SymbolContext, UcmNode,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -108,6 +108,21 @@ pub async fn set_include_excluded(
 }
 
 #[tauri::command]
+pub async fn language_servers(
+    engine: State<'_, Engine>,
+) -> Result<Vec<LanguageServerStatus>, String> {
+    language_servers_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn set_language_server(
+    engine: State<'_, Engine>,
+    update: LanguageServerUpdate,
+) -> Result<Vec<LanguageServerStatus>, String> {
+    set_language_server_core(engine.inner(), update).await
+}
+
+#[tauri::command]
 pub async fn structure_overview(engine: State<'_, Engine>) -> Result<StructureOverview, String> {
     structure_overview_core(engine.inner()).await
 }
@@ -202,6 +217,23 @@ async fn delete_index_core(engine: &Engine) -> Result<(), String> {
 async fn set_include_excluded_core(engine: &Engine, include_excluded: bool) -> Result<(), String> {
     engine
         .set_include_excluded(include_excluded)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn language_servers_core(engine: &Engine) -> Result<Vec<LanguageServerStatus>, String> {
+    engine
+        .language_servers()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn set_language_server_core(
+    engine: &Engine,
+    update: LanguageServerUpdate,
+) -> Result<Vec<LanguageServerStatus>, String> {
+    engine
+        .set_language_server(update)
         .await
         .map_err(|error| error.to_string())
 }
@@ -441,5 +473,104 @@ mod tests {
 
         let error = get_story_core(&engine, "not-a-ulid".into()).unwrap_err();
         assert!(error.contains("ULID"), "unexpected error: {error}");
+    }
+    #[tokio::test]
+    async fn language_server_command_cores_require_a_project_and_known_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        fs::create_dir_all(root.join("web/src")).unwrap();
+        fs::write(
+            root.join("web/src/App.tsx"),
+            "export function App() { return <button>Load order</button>; }\n",
+        )
+        .unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+
+        assert_eq!(
+            language_servers_core(&engine).await.unwrap_err(),
+            "no project is open"
+        );
+        assert_eq!(
+            set_language_server_core(
+                &engine,
+                engine::LanguageServerUpdate {
+                    id: "typescript".into(),
+                    enabled: true,
+                    command: None,
+                },
+            )
+            .await
+            .unwrap_err(),
+            "no project is open"
+        );
+
+        open_project_core(&engine, root.to_string_lossy().into_owned())
+            .await
+            .unwrap();
+        let statuses = language_servers_core(&engine).await.unwrap();
+        assert_eq!(statuses.len(), 5);
+        assert!(
+            statuses
+                .iter()
+                .all(|status| status.state == engine::LanguageServerState::Disabled)
+        );
+        let unknown = set_language_server_core(
+            &engine,
+            engine::LanguageServerUpdate {
+                id: "not-a-language-server".into(),
+                enabled: true,
+                command: None,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(unknown.contains("unknown language server"), "{unknown}");
+        wait_for_index(&engine).await;
+    }
+
+    #[tokio::test]
+    async fn language_server_setting_round_trips_through_the_command_core() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        fs::create_dir_all(root.join("web/src")).unwrap();
+        fs::write(
+            root.join("web/src/App.tsx"),
+            "export function App() { return <button>Load order</button>; }\n",
+        )
+        .unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+        open_project_core(&engine, root.to_string_lossy().into_owned())
+            .await
+            .unwrap();
+        wait_for_index(&engine).await;
+        let statuses = set_language_server_core(
+            &engine,
+            engine::LanguageServerUpdate {
+                id: "typescript".into(),
+                enabled: true,
+                command: Some("definitely-missing-typescript-lsp".into()),
+            },
+        )
+        .await
+        .unwrap();
+        let typescript = statuses
+            .iter()
+            .find(|status| status.id == "typescript")
+            .unwrap();
+        assert!(typescript.enabled);
+        assert_eq!(
+            typescript.configured_command.as_deref(),
+            Some("definitely-missing-typescript-lsp")
+        );
+        assert_eq!(typescript.state, engine::LanguageServerState::Missing);
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        let report = index_report_core(&engine).await.unwrap();
+        assert!(
+            report
+                .providers
+                .iter()
+                .all(|provider| provider.id != "lsp:typescript")
+        );
     }
 }
