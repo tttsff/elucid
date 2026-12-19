@@ -239,9 +239,17 @@ fn package_plans(
         let args = match manager {
             "npm" if has_lock => vec!["ci".to_owned()],
             "npm" => vec!["install".to_owned()],
-            "pnpm" => vec!["install".to_owned(), "--frozen-lockfile".to_owned()],
-            "bun" => vec!["install".to_owned(), "--frozen-lockfile".to_owned()],
-            _ => vec!["install".to_owned(), "--frozen-lockfile".to_owned()],
+            "pnpm" if input.files.contains_key("pnpm-lock.yaml") => {
+                vec!["install".to_owned(), "--frozen-lockfile".to_owned()]
+            }
+            "bun"
+                if input.files.contains_key("bun.lock")
+                    || input.files.contains_key("bun.lockb") =>
+            {
+                vec!["install".to_owned(), "--frozen-lockfile".to_owned()]
+            }
+            // yarn classic rejects --frozen-lockfile; other managers install normally.
+            _ => vec!["install".to_owned()],
         };
         prep.push(PrepStep {
             label: format!("Install dependencies ({manager})"),
