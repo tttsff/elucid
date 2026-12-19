@@ -1,8 +1,10 @@
 //! On-device code search over Engine's Universal Code Model.
 
+mod chunk;
 mod embedder;
 mod tokens;
 
+pub use chunk::{CHUNK_MAX_CHARS, CHUNK_OVERLAP_CHARS, SearchChunk, SearchFile, build_chunks};
 pub use embedder::{
     EMBEDDING_DIMENSION, Embedder, EmbeddingInput, EmbeddingModelInfo, HashingEmbedder,
     PROMPT_VERSION, QUERY_PREFIX,

@@ -1,21 +1,12 @@
 //! Safe LSP source reads and contribution merge for the blocking scan worker.
 
 use crate::CodeError;
-use crate::accounting::{binary_reason, decode_text};
 use crate::inventory::ProjectFileInfo;
-use crate::scan::{SecureRoot, sha256_hex};
+use crate::scan::SecureRoot;
+use crate::sources::{ValidatedSource, read_validated_source};
 use engine_languages::lsp::{LspContribution, LspManager, LspSourceFile};
 use engine_ucm::UcmGraph;
 use std::collections::BTreeSet;
-use std::io::Read;
-use std::path::Path;
-
-struct SourceDocument {
-    relative_path: String,
-    language: String,
-    text: String,
-    file_hash: String,
-}
 
 pub(crate) fn enrich_project(
     secure_root: &SecureRoot,
@@ -32,9 +23,9 @@ pub(crate) fn enrich_project(
     let sources = documents
         .iter()
         .map(|document| LspSourceFile {
-            relative_path: &document.relative_path,
-            language: &document.language,
-            text: &document.text,
+            relative_path: &document.source.relative_path,
+            language: document.source.language.as_deref().unwrap_or("text"),
+            text: &document.source.text,
             file_hash: &document.file_hash,
         })
         .collect::<Vec<_>>();
@@ -65,7 +56,7 @@ fn read_sources(
     secure_root: &SecureRoot,
     files: &[ProjectFileInfo],
     manager: &LspManager,
-) -> Vec<SourceDocument> {
+) -> Vec<ValidatedSource> {
     let wanted = manager.wanted_languages();
     files
         .iter()
@@ -77,7 +68,7 @@ fn read_source(
     secure_root: &SecureRoot,
     file: &ProjectFileInfo,
     wanted: &BTreeSet<String>,
-) -> Option<SourceDocument> {
+) -> Option<ValidatedSource> {
     if !file.is_content() {
         return None;
     }
@@ -85,34 +76,7 @@ fn read_source(
     if !wanted.contains(language) {
         return None;
     }
-    let file_hash = file.file_hash.as_deref()?;
-    let encoding = file.encoding.as_deref()?;
-    let mut handle = secure_root.open_file(Path::new(&file.relative_path)).ok()?;
-    if handle.metadata().ok()?.len() != file.size {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    handle
-        .by_ref()
-        .take(file.size.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 != file.size || binary_reason(&bytes).is_some() {
-        return None;
-    }
-    if sha256_hex(&bytes) != file_hash {
-        return None;
-    }
-    let decoded = decode_text(&bytes);
-    if decoded.encoding != encoding || decoded.had_errors {
-        return None;
-    }
-    Some(SourceDocument {
-        relative_path: file.relative_path.clone(),
-        language: language.to_owned(),
-        text: decoded.text,
-        file_hash: file_hash.to_owned(),
-    })
+    read_validated_source(secure_root, file)
 }
 
 #[cfg(test)]
