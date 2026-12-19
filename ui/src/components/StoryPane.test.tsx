@@ -1,0 +1,210 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { StoryPane } from './StoryPane'
+import type { Action, SourceRef, Step, Story, StoryStep } from '../types'
+
+function ref(
+  fields: Pick<SourceRef, 'path' | 'startLine' | 'resolution'> &
+    Partial<SourceRef>,
+): SourceRef {
+  return {
+    startColumn: 1,
+    endLine: null,
+    endColumn: null,
+    symbol: null,
+    language: null,
+    resolvedBy: null,
+    fileHash: null,
+    ...fields,
+  }
+}
+
+function step(fields: Partial<Step> & Pick<Step, 'id' | 'kind' | 'stage' | 'name'>): Step {
+  return {
+    traceId: 'trace-click',
+    actionId: 'action-1',
+    parentId: null,
+    service: null,
+    status: 'ok',
+    error: null,
+    startedAtMs: 1000,
+    durationMs: 5,
+    attributes: {},
+    source: null,
+    sourceResolution: 'unknown',
+    callSite: null,
+    frames: [],
+    ...fields,
+  }
+}
+
+const action: Action = {
+  id: 'action-1',
+  sessionId: 'session-1',
+  kind: 'ui',
+  label: 'Click "Load order"',
+  trigger: 'Load order',
+  rootTraceIds: ['trace-click'],
+  startedAtMs: 1000,
+  endedAtMs: 1600,
+  durationMs: 600,
+  status: 'completed',
+  sourceRefs: [],
+}
+
+const uiStep = step({
+  id: 'span-ui',
+  kind: 'ui_event',
+  stage: 'ui',
+  name: 'Click "Load order"',
+  startedAtMs: 1000,
+  durationMs: 2,
+})
+
+const fetchStep = step({
+  id: 'span-fetch',
+  parentId: 'span-ui',
+  kind: 'http_client',
+  stage: 'network',
+  name: 'GET /api/orders/1',
+  startedAtMs: 1010,
+  durationMs: 18,
+  sourceResolution: 'mapped',
+  callSite: ref({
+    path: 'web/src/App.tsx',
+    startLine: 36,
+    resolution: 'mapped',
+    resolvedBy: 'sourcemap',
+    language: 'tsx',
+  }),
+})
+
+const serverStep = step({
+  id: 'span-server',
+  parentId: 'span-fetch',
+  kind: 'http_server',
+  stage: 'backend',
+  name: 'GET /api/orders/1',
+  startedAtMs: 1020,
+  durationMs: 7,
+  source: ref({
+    path: 'server.mjs',
+    startLine: 175,
+    resolution: 'direct',
+    resolvedBy: 'otlp',
+    language: 'javascript',
+  }),
+  sourceResolution: 'direct',
+})
+
+const dbStep = step({
+  id: 'span-db',
+  parentId: 'span-server',
+  kind: 'db_query',
+  stage: 'data',
+  name: 'SELECT order',
+  startedAtMs: 1024,
+  durationMs: 2,
+  source: ref({
+    path: 'server.mjs',
+    startLine: 190,
+    resolution: 'direct',
+    resolvedBy: 'otlp',
+    language: 'javascript',
+  }),
+  sourceResolution: 'direct',
+})
+
+const story: Story = {
+  action,
+  steps: [
+    { step: uiStep, title: uiStep.name, depth: 0 },
+    { step: fetchStep, title: fetchStep.name, depth: 1 },
+    { step: serverStep, title: serverStep.name, depth: 2 },
+    { step: dbStep, title: dbStep.name, depth: 3 },
+  ] satisfies StoryStep[],
+}
+
+describe('StoryPane', () => {
+  it('renders action, step labels, indentation, and provenance, and reports step selection', () => {
+    const onSelectAction = vi.fn()
+    const onSelectStep = vi.fn()
+
+    render(
+      <StoryPane
+        actions={[action]}
+        selectedActionId={action.id}
+        story={story}
+        selectedStepId={null}
+        onSelectAction={onSelectAction}
+        onSelectStep={onSelectStep}
+      />,
+    )
+
+    expect(screen.getByText('Completed')).toBeInTheDocument()
+    expect(screen.getAllByText('Click "Load order"')).toHaveLength(2)
+    expect(screen.getAllByText('GET /api/orders/1')).toHaveLength(2)
+    expect(screen.getByText('SELECT order')).toBeInTheDocument()
+
+    expect(screen.getByText('UI event')).toBeInTheDocument()
+    expect(screen.getByText('HTTP client')).toBeInTheDocument()
+    expect(screen.getByText('HTTP server')).toBeInTheDocument()
+    expect(screen.getByText('DB query')).toBeInTheDocument()
+    expect(screen.getByText('Network')).toBeInTheDocument()
+    expect(screen.getByText('Backend')).toBeInTheDocument()
+    expect(screen.getByText('Data')).toBeInTheDocument()
+
+    expect(screen.getByText('observed · unknown')).toBeInTheDocument()
+    expect(screen.getByText('observed · mapped')).toBeInTheDocument()
+    expect(screen.getAllByText('observed · direct')).toHaveLength(2)
+    expect(screen.getByText('web/src/App.tsx:36')).toBeInTheDocument()
+    expect(screen.getAllByText('server.mjs:190')).toHaveLength(1)
+
+    const uiRow = screen.getByText('UI event').closest('button')
+    const dbRow = screen.getByText('DB query').closest('button')
+    expect(uiRow).toHaveAttribute('data-depth', '0')
+    expect(dbRow).toHaveAttribute('data-depth', '3')
+    expect(uiRow).toHaveStyle({ paddingLeft: '12px' })
+    expect(dbRow).toHaveStyle({ paddingLeft: '66px' })
+
+    fireEvent.click(screen.getByText('SELECT order'))
+    expect(onSelectStep).toHaveBeenCalledWith('span-db')
+    expect(onSelectAction).not.toHaveBeenCalled()
+  })
+
+  it('activates a focused step from the keyboard', async () => {
+    const onSelectStep = vi.fn()
+    const user = userEvent.setup()
+
+    render(
+      <StoryPane
+        actions={[action]}
+        selectedActionId={action.id}
+        story={story}
+        selectedStepId={null}
+        onSelectAction={vi.fn()}
+        onSelectStep={onSelectStep}
+      />,
+    )
+
+    screen.getByText('DB query').closest('button')?.focus()
+    await user.keyboard('{Enter}')
+    expect(onSelectStep).toHaveBeenCalledWith('span-db')
+  })
+
+  it('shows a clear empty state when there are no actions', () => {
+    render(
+      <StoryPane
+        actions={[]}
+        selectedActionId={null}
+        story={null}
+        selectedStepId={null}
+        onSelectAction={vi.fn()}
+        onSelectStep={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('No actions yet')).toBeInTheDocument()
+  })
+})

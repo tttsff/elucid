@@ -1,0 +1,219 @@
+import { FolderOpen, LoaderCircle, Play, Square } from 'lucide-react'
+import type { ProjectSummary } from '../types'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+
+export type StartFormBusyAction = 'open' | 'start' | 'stop' | null
+
+export type StartFormProps = {
+  projectPath: string
+  program: string
+  args: string
+  port: string
+  summary: ProjectSummary | null
+  sessionActive: boolean
+  busy: boolean
+  busyAction: StartFormBusyAction
+  error: string | null
+  onProjectPathChange: (value: string) => void
+  onProgramChange: (value: string) => void
+  onArgsChange: (value: string) => void
+  onPortChange: (value: string) => void
+  onOpenProject: () => void
+  onStart: () => void
+  onStop: () => void
+}
+
+function countLabel(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`
+}
+
+export function StartForm({
+  projectPath,
+  program,
+  args,
+  port,
+  summary,
+  sessionActive,
+  busy,
+  busyAction,
+  error,
+  onProjectPathChange,
+  onProgramChange,
+  onArgsChange,
+  onPortChange,
+  onOpenProject,
+  onStart,
+  onStop,
+}: StartFormProps) {
+  const openDisabled =
+    busy || sessionActive || projectPath.trim().length === 0
+  const startDisabled = busy || sessionActive || summary === null
+  const stopDisabled = busy || !sessionActive
+
+  return (
+    <section className="start-form" aria-label="Project and session">
+      <header className="section-head">
+        <p className="section-kicker">Local control</p>
+        <h2 className="section-title">Project &amp; session</h2>
+      </header>
+
+      <form
+        className="project-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!openDisabled) onOpenProject()
+        }}
+      >
+        <label className="form-label" htmlFor="project-path">
+          Project path
+        </label>
+        <Input
+          id="project-path"
+          className="control-input"
+          value={projectPath}
+          onChange={(event) => onProjectPathChange(event.target.value)}
+          placeholder="/path/to/project"
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          autoFocus
+        />
+
+        <div className="project-meta-row">
+          {summary ? (
+            <div className="project-summary" aria-live="polite">
+              <span>
+                <strong>{countLabel(summary.files, 'file', 'files')}</strong>
+              </span>
+              <span>
+                <strong>
+                  {countLabel(summary.ucmNodes, 'UCM node', 'UCM nodes')}
+                </strong>
+              </span>
+              <span>
+                <strong>{countLabel(summary.ucmEdges, 'edge', 'edges')}</strong>
+              </span>
+            </div>
+          ) : (
+            <span className="project-summary-empty">No project open</span>
+          )}
+          <Button
+            type="submit"
+            variant="secondary"
+            size="sm"
+            className="open-button"
+            disabled={openDisabled}
+            aria-busy={busyAction === 'open'}
+          >
+            {busyAction === 'open' ? (
+              <LoaderCircle className="spin" aria-hidden="true" />
+            ) : (
+              <FolderOpen aria-hidden="true" />
+            )}
+            {busyAction === 'open' ? 'Opening…' : 'Open project'}
+          </Button>
+        </div>
+      </form>
+
+      <form
+        className="session-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!startDisabled) onStart()
+        }}
+      >
+        <div className="session-heading">
+          <span className="form-label">Manual session</span>
+          <span className="form-note">one local process</span>
+        </div>
+
+        <div className="field-row">
+          <div className="field">
+            <label className="form-label" htmlFor="program">
+              Program
+            </label>
+            <Input
+              id="program"
+              className="control-input"
+              value={program}
+              onChange={(event) => onProgramChange(event.target.value)}
+              placeholder="node"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+            />
+          </div>
+          <div className="field">
+            <label className="form-label" htmlFor="port">
+              Port
+            </label>
+            <Input
+              id="port"
+              className="control-input"
+              value={port}
+              onChange={(event) => onPortChange(event.target.value)}
+              placeholder="8787"
+              inputMode="numeric"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+        </div>
+
+        <div className="field field-full">
+          <label className="form-label" htmlFor="args">
+            Arguments
+          </label>
+          <Input
+            id="args"
+            className="control-input"
+            value={args}
+            onChange={(event) => onArgsChange(event.target.value)}
+            placeholder="server.mjs"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+          />
+        </div>
+
+        <div className="form-actions">
+          <Button
+            type="submit"
+            className="run-button start-button"
+            disabled={startDisabled}
+            aria-busy={busyAction === 'start'}
+          >
+            {busyAction === 'start' ? (
+              <LoaderCircle className="spin" aria-hidden="true" />
+            ) : (
+              <Play aria-hidden="true" />
+            )}
+            {busyAction === 'start' ? 'Starting…' : 'Start'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="run-button stop-button"
+            disabled={stopDisabled}
+            aria-busy={busyAction === 'stop'}
+            onClick={onStop}
+          >
+            {busyAction === 'stop' ? (
+              <LoaderCircle className="spin" aria-hidden="true" />
+            ) : (
+              <Square aria-hidden="true" />
+            )}
+            {busyAction === 'stop' ? 'Stopping…' : 'Stop'}
+          </Button>
+        </div>
+      </form>
+
+      {error ? (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  )
+}

@@ -1,0 +1,380 @@
+import { useEffect, useRef, useState } from 'react'
+import { Waypoints } from 'lucide-react'
+import { CodePane } from './components/CodePane'
+import { PreviewPane } from './components/PreviewPane'
+import { StartForm } from './components/StartForm'
+import { StoryPane } from './components/StoryPane'
+import {
+  getStory,
+  listActions,
+  openExternal,
+  openProject,
+  readSource,
+  startManual,
+  stopSession,
+} from './api'
+import type {
+  Action,
+  ProjectSummary,
+  SessionInfo,
+  SourceContent,
+  Story,
+} from './types'
+
+type BusyAction = 'open' | 'start' | 'stop' | 'preview' | null
+
+const POLL_MS = 500
+
+function errorMessage(error: unknown): string {
+  if (typeof error === 'string') return error
+  if (error instanceof Error) return error.message
+  return 'The engine reported an unexpected error.'
+}
+
+function sortActions(actions: Action[]): Action[] {
+  return [...actions].sort(
+    (left, right) =>
+      right.startedAtMs - left.startedAtMs || right.id.localeCompare(left.id),
+  )
+}
+
+export default function App() {
+  const [projectPath, setProjectPath] = useState('')
+  const [program, setProgram] = useState('node')
+  const [args, setArgs] = useState('server.mjs')
+  const [port, setPort] = useState('8787')
+  const [summary, setSummary] = useState<ProjectSummary | null>(null)
+  const [session, setSession] = useState<SessionInfo | null>(null)
+
+  const [actions, setActions] = useState<Action[]>([])
+  const [selectedActionId, setSelectedActionId] = useState<string | null>(null)
+  const [story, setStory] = useState<Story | null>(null)
+  const [selectedStepId, setSelectedStepId] = useState<string | null>(null)
+
+  const [source, setSource] = useState<SourceContent | null>(null)
+  const [sourceError, setSourceError] = useState<{
+    path: string
+    message: string
+  } | null>(null)
+
+  const [busy, setBusy] = useState<BusyAction>(null)
+  const [commandError, setCommandError] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+  const [actionPollError, setActionPollError] = useState<string | null>(null)
+  const [storyPollError, setStoryPollError] = useState<string | null>(null)
+
+  const selectedActionRef = useRef<string | null>(null)
+  const selectedStepRef = useRef<string | null>(null)
+  const operationRef = useRef(false)
+
+  useEffect(() => {
+    let mounted = true
+    let timer: number | undefined
+
+    async function poll() {
+      try {
+        const next = sortActions(await listActions())
+        if (!mounted) return
+        setActions(next)
+        setActionPollError(null)
+
+        const current = selectedActionRef.current
+        const stillExists =
+          current !== null && next.some((action) => action.id === current)
+        const nextSelected = stillExists ? current : (next[0]?.id ?? null)
+        if (nextSelected !== current) {
+          selectedActionRef.current = nextSelected
+          selectedStepRef.current = null
+          setSelectedActionId(nextSelected)
+          setSelectedStepId(null)
+          setStory(null)
+          setStoryPollError(null)
+        }
+      } catch (error) {
+        if (mounted) setActionPollError(errorMessage(error))
+      }
+
+      if (mounted) {
+        timer = window.setTimeout(poll, POLL_MS)
+      }
+    }
+
+    void poll()
+    return () => {
+      mounted = false
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!selectedActionId) return
+
+    const actionId = selectedActionId
+    let mounted = true
+    let timer: number | undefined
+
+    async function poll() {
+      try {
+        const next = await getStory(actionId)
+        if (!mounted) return
+        setStory(next)
+        setStoryPollError(null)
+        const selectedStep = selectedStepRef.current
+        if (
+          selectedStep !== null &&
+          (!next || !next.steps.some((item) => item.step.id === selectedStep))
+        ) {
+          selectedStepRef.current = null
+          setSelectedStepId(null)
+        }
+      } catch (error) {
+        if (!mounted) return
+        setStoryPollError(errorMessage(error))
+      }
+
+      if (mounted) {
+        timer = window.setTimeout(poll, POLL_MS)
+      }
+    }
+
+    void poll()
+    return () => {
+      mounted = false
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [selectedActionId])
+
+  const currentStory =
+    selectedActionId !== null && story?.action.id === selectedActionId
+      ? story
+      : null
+  const selectedStep =
+    selectedStepId && currentStory
+      ? (currentStory.steps.find((item) => item.step.id === selectedStepId)
+          ?.step ?? null)
+      : null
+  const location = selectedStep?.source ?? selectedStep?.callSite ?? null
+  const locationPath = location?.path ?? null
+  const sourceForLocation =
+    location !== null && source?.path === location.path ? source : null
+  const sourceErrorForLocation =
+    location !== null && sourceError?.path === location.path
+      ? sourceError.message
+      : null
+  const codeLoading =
+    location !== null &&
+    sourceForLocation === null &&
+    sourceErrorForLocation === null
+
+  useEffect(() => {
+    if (!locationPath) return
+
+    const path = locationPath
+    let mounted = true
+    void readSource(path)
+      .then((next) => {
+        if (!mounted) return
+        setSource(next)
+        setSourceError(null)
+      })
+      .catch((error) => {
+        if (!mounted) return
+        setSourceError({ path, message: errorMessage(error) })
+      })
+
+    return () => {
+      mounted = false
+    }
+  }, [locationPath, selectedStepId])
+
+  async function handleOpenProject() {
+    if (operationRef.current || session) return
+    const path = projectPath.trim()
+    if (!path) {
+      setCommandError('Enter a project path first.')
+      return
+    }
+
+    operationRef.current = true
+    setBusy('open')
+    setCommandError(null)
+    try {
+      const next = await openProject(path)
+      setSummary(next)
+      setProjectPath(next.root)
+    } catch (error) {
+      setCommandError(errorMessage(error))
+    } finally {
+      operationRef.current = false
+      setBusy(null)
+    }
+  }
+
+  async function handleStart() {
+    if (operationRef.current || session || !summary) return
+    const programValue = program.trim()
+    if (!programValue) {
+      setCommandError('Enter a program to run.')
+      return
+    }
+    const portValue = Number(port.trim())
+    if (
+      port.trim().length === 0 ||
+      !Number.isInteger(portValue) ||
+      portValue < 1 ||
+      portValue > 65535
+    ) {
+      setCommandError('Port must be a whole number between 1 and 65535.')
+      return
+    }
+
+    operationRef.current = true
+    setBusy('start')
+    setCommandError(null)
+    setPreviewError(null)
+    try {
+      const next = await startManual({
+        program: programValue,
+        args: args.trim().length === 0 ? [] : args.trim().split(/\s+/),
+        port: portValue,
+      })
+      setSession(next)
+    } catch (error) {
+      setCommandError(errorMessage(error))
+    } finally {
+      operationRef.current = false
+      setBusy(null)
+    }
+  }
+
+  async function handleStop() {
+    if (operationRef.current || !session) return
+    operationRef.current = true
+    setBusy('stop')
+    setCommandError(null)
+    try {
+      await stopSession()
+      setSession(null)
+      setPreviewError(null)
+    } catch (error) {
+      setCommandError(errorMessage(error))
+    } finally {
+      operationRef.current = false
+      setBusy(null)
+    }
+  }
+
+  async function handleOpenPreview() {
+    if (operationRef.current || !session) return
+    operationRef.current = true
+    setBusy('preview')
+    setPreviewError(null)
+    try {
+      await openExternal(session.previewUrl)
+    } catch (error) {
+      setPreviewError(errorMessage(error))
+    } finally {
+      operationRef.current = false
+      setBusy(null)
+    }
+  }
+
+  function handleSelectAction(actionId: string) {
+    if (selectedActionRef.current === actionId) return
+    selectedActionRef.current = actionId
+    selectedStepRef.current = null
+    setSelectedActionId(actionId)
+    setSelectedStepId(null)
+    setStory(null)
+    setStoryPollError(null)
+  }
+
+  function handleSelectStep(stepId: string) {
+    selectedStepRef.current = stepId
+    setSelectedStepId(stepId)
+  }
+
+  const formBusyAction =
+    busy === 'open' || busy === 'start' || busy === 'stop' ? busy : null
+  const pollError =
+    [actionPollError, storyPollError].filter(Boolean).join(' ') || null
+
+  return (
+    <div className="app-shell">
+      <header className="topbar" aria-label="Engine workspace">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            <Waypoints size={17} />
+          </span>
+          <span className="brand-name">Engine</span>
+          <span className="brand-badge">M0</span>
+        </div>
+
+        <div className="topbar-context">
+          <span className="topbar-project" title={summary?.root ?? undefined}>
+            <span className="topbar-project-label">project</span>
+            <span
+              className={`topbar-project-path${summary ? '' : ' is-empty'}`}
+            >
+              {summary?.root ?? 'No project open'}
+            </span>
+          </span>
+          <span
+            className={`session-pill${session ? ' is-live' : ''}`}
+            aria-live="polite"
+          >
+            <span className="session-dot" aria-hidden="true" />
+            {session ? 'Session live' : 'No session'}
+          </span>
+        </div>
+      </header>
+
+      <main className="workspace">
+        <aside className="rail" aria-label="Control and preview">
+          <StartForm
+            projectPath={projectPath}
+            program={program}
+            args={args}
+            port={port}
+            summary={summary}
+            sessionActive={session !== null}
+            busy={busy !== null}
+            busyAction={formBusyAction}
+            error={commandError}
+            onProjectPathChange={setProjectPath}
+            onProgramChange={setProgram}
+            onArgsChange={setArgs}
+            onPortChange={setPort}
+            onOpenProject={handleOpenProject}
+            onStart={handleStart}
+            onStop={handleStop}
+          />
+          <PreviewPane
+            session={session}
+            opening={busy === 'preview'}
+            disabled={busy !== null}
+            error={previewError}
+            onOpen={handleOpenPreview}
+          />
+        </aside>
+
+        <StoryPane
+          actions={actions}
+          selectedActionId={selectedActionId}
+          story={currentStory}
+          selectedStepId={selectedStepId}
+          error={pollError}
+          onSelectAction={handleSelectAction}
+          onSelectStep={handleSelectStep}
+        />
+
+        <CodePane
+          source={sourceForLocation}
+          location={location}
+          loading={codeLoading}
+          error={sourceErrorForLocation}
+        />
+      </main>
+    </div>
+  )
+}
