@@ -357,7 +357,7 @@
 
 .pane-kicker {
   margin: 0 0 5px;
-  color: #667488;
+  color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: 0.58rem;
   font-weight: 500;
@@ -367,7 +367,7 @@
 
 .pane-title {
   margin: 0;
-  color: #f2f5f9;
+  color: var(--foreground);
   font-size: 1.01rem;
   font-weight: 600;
   letter-spacing: -0.025em;
@@ -377,7 +377,7 @@
   max-width: 58%;
   padding-bottom: 3px;
   overflow: hidden;
-  color: #7f8ca0;
+  color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: 0.62rem;
   text-overflow: ellipsis;
@@ -399,7 +399,7 @@
   margin: 0 0 8px;
   padding: 0 8px;
   overflow: hidden;
-  color: #627084;
+  color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: 0.58rem;
   letter-spacing: 0.13em;
@@ -475,7 +475,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: #e9eef7;
+  color: var(--foreground);
   font-size: 0.8rem;
   font-weight: 550;
   text-overflow: ellipsis;
@@ -5238,6 +5238,10 @@
   --sidebar-accent: #e3eaf3;
   --sidebar-accent-foreground: #121822;
   --sidebar-border: rgba(18, 24, 34, 0.13);
+  --panel: #f8fafc;
+  --code-bg: #ffffff;
+  --signal: #4f7d00;
+  --hairline: rgba(18, 24, 34, 0.1);
 }
 
 :root[data-theme="light"] .topbar,
@@ -5313,6 +5317,10 @@
   --sidebar-accent: #141414;
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: rgba(255, 255, 255, 0.45);
+  --panel: #000000;
+  --code-bg: #000000;
+  --signal: #ffe600;
+  --hairline: rgba(255, 255, 255, 0.4);
 }
 
 :root[data-theme="contrast"] .topbar,
