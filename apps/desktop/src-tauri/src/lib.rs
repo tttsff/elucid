@@ -96,7 +96,19 @@ fn initialize_engine<R: tauri::Runtime>(app: &tauri::App<R>) -> io::Result<Engin
         ))
     })?;
     let mut adapters = AdapterRegistry::new();
-    let paths = JvmAgentPaths::from_environment(&workspace_root());
+    let mut paths = JvmAgentPaths::from_environment(&workspace_root());
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        let bundled_agent = resource_dir
+            .join("agents")
+            .join("opentelemetry-javaagent.jar");
+        let bundled_extension = resource_dir.join("agents").join("engine-jvm-agent.jar");
+        if std::env::var_os("ENGINE_JVM_OTEL_AGENT_JAR").is_none() && bundled_agent.is_file() {
+            paths.otel_agent = bundled_agent;
+        }
+        if std::env::var_os("ENGINE_JVM_AGENT_JAR").is_none() && bundled_extension.is_file() {
+            paths.extension = bundled_extension;
+        }
+    }
     adapters.register_runtime(Arc::new(JvmAdapter::new(paths)));
     adapters.register_runtime(Arc::new(SpringBootAdapter::new()));
     adapters.register_browser(Arc::new(ReactAdapter::new()));

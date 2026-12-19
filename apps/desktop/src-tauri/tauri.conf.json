@@ -35,6 +35,10 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "resources": {
+      "../../../agents/jvm/target/otel/opentelemetry-javaagent.jar": "agents/opentelemetry-javaagent.jar",
+      "../../../agents/jvm/target/engine-jvm-agent.jar": "agents/engine-jvm-agent.jar"
+    },
     "macOS": {
       "minimumSystemVersion": "11.0"
     },

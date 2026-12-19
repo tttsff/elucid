@@ -23,7 +23,7 @@ Engine's source is not published in this repository snapshot; no final workspace
 | `onnx-community/embeddinggemma-2-ONNX` @ `daa72c51243991dfcaf9f9137d2c573d8f7790c0` | pinned ONNX text conversion used by Engine's search | Apache-2.0 |
 | `EmbeddingGemma` text model files | downloaded only after an explicit user action, cached under the application data directory | Apache-2.0 (per upstream model card) |
 
-The EmbeddingGemma 2 model is **not** bundled with Engine 0.1. The app downloads only the pinned quantized text ONNX artifact after an explicit user action, verifies pinned byte lengths and SHA-256 hashes, and never automatically checks for model updates. Attribution and licence text must accompany any distribution that bundles or redistributes the model files. The OpenTelemetry agent is likewise not committed; the prepare script pins its download to agent 2.34.0 with a published SHA-256.
+The EmbeddingGemma 2 model is **not** bundled with Engine 0.1. The app downloads only the pinned quantized text ONNX artifact after an explicit user action, verifies pinned byte lengths and SHA-256 hashes, and never automatically checks for model updates. Attribution and licence text must accompany any distribution that bundles or redistributes the model files. The OpenTelemetry agent is likewise not committed to source control; the prepare script pins its download to agent 2.34.0 with a published SHA-256. Built desktop packages bundle that pinned agent and the Engine extension under `agents/`; any redistributed package must include the agent's Apache-2.0 licence/notices.
 
 ## SBOM/release inputs and gaps
 
