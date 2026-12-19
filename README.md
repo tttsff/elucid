@@ -40,12 +40,12 @@ The [UI README](ui/README.md) documents the frontend stack and commands. The [fi
 
 ## Code-understanding foundation (M1A)
 
-The M1A library is implemented and tested, but it is not yet persisted or exposed by the Tauri UI. It provides:
+The M1A library is implemented, independently reviewed and tested, but it is not yet persisted or exposed by the Tauri UI. It provides:
 
-- full project accounting with explicit `parsed`, `indexed-text`, `catalogued`, `excluded` and `error` states, reasons, hashing, decoding, symlink safety and an include-excluded policy;
-- 16 bundled tree-sitter language IDs plus a text provider that keeps file facts for decodable files;
-- deterministic UCM assembly with provider/file-hash provenance, name-resolved call/reference edges, import module placeholders and visibly `ucm.unresolved` targets;
-- deterministic navigation queries: outline, definition lookup, references, callers/callees, dependencies/dependents, impact, architecture, neighborhood and symbol search; and
+- full project accounting with explicit `parsed`, `indexed-text`, `catalogued`, `excluded` and `error` states, reasons, hashing, decoding, symlink-safe descriptor-relative reads and an include-excluded policy; directory-walk failures are reported as `ProjectFiles.errors`, non-UTF-8 names become synthetic error records, and the Engine data root is passed as an excluded root so it is never listed or served as source;
+- 16 bundled tree-sitter language IDs plus a text provider that keeps file facts for decodable files; malformed grammar input is reported as an error state while text facts are retained;
+- deterministic UCM assembly with provider/file-hash provenance, symbol-kind-filtered name resolution, import module placeholders and visibly `ucm.unresolved` targets; same-provider call/reference occurrences are grouped into one edge whose `source.sites` attribute preserves every occurrence;
+- deterministic navigation queries: outline, definition lookup, references, callers/callees, dependencies/dependents, impact, architecture, neighborhood (including the containing file's imports for symbol targets) and symbol search; and
 - the committed [polyglot acceptance fixture](fixtures/polyglot-code/README.md) and a library-only scan test covering TypeScript, Java, Python, YAML, HCL, Markdown and unknown text.
 
 M1B (index persistence, background indexing, watcher, Index report and Code/Structure UI), M1C (optional LSP provider) and M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search, search UI and retrieval evaluation) are still required before M1 is complete. M2-M5 remain as designed.
@@ -53,8 +53,9 @@ M1B (index persistence, background indexing, watcher, Index report and Code/Stru
 Current M1A boundaries are recorded so they do not become silent omissions:
 
 - Grammar lowering uses one shared AST traversal with per-language rules; tree-sitter query packs, deeper Rust/Go containment and richer SQL/CSS/HTML structure remain follow-up provider work (see the [languages README](crates/languages/README.md)).
-- Call/reference resolution is a deterministic name heuristic; ambiguous or missing targets stay unresolved and are never upgraded. There is no optional LSP provider yet.
-- The decoder is intentionally permissive (replacement for invalid bytes), so the `DecodeError` state is reserved rather than emitted; per-file read and provider failures are reported. Engine data lives outside the project root; a project root that contains it needs an explicit exclusion.
+- Call/reference resolution is a deterministic name heuristic filtered by symbol kind; ambiguous or missing targets stay unresolved and are never upgraded. There is no optional LSP provider yet.
+- The decoder is intentionally permissive (replacement for invalid bytes), so the `DecodeError` state is reserved rather than emitted; per-file read and provider failures (including provider panics) are reported. VCS ignore handling uses repository/ancestor rules and built-in vendor defaults; user-global gitignore is not consulted.
+- Architecture is a top-level path-segment/language summary, not a semantic package graph. UCM semantic nodes cover parsed/indexed text; excluded, catalogued and unreadable files remain inventory records (plus any `ProjectFiles.errors` diagnostics). Provider capabilities and versions are at provider/pack granularity rather than per language or per grammar crate.
 - M1A does not yet add the Structure/Code UI, persistent index, background job control or search.
 
 ## Prerequisites

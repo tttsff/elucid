@@ -5,6 +5,8 @@
 **Goal:** Account for every file in an opened project, build a polyglot Universal Code Model (UCM) from bundled grammar/text providers without a runtime or framework adapter, and answer deterministic code-navigation queries.
 
 > **Execution status (2026-12-19):** Tasks 1-8 are complete. This plan is only M1A; M1B-M1D remain required before M1 is complete. See the [repository README](../../../README.md) for current boundaries and follow-ups.
+>
+> **Final review (2026-12-19):** A fresh-context whole-branch review found and had fixed: Engine data exclusion, walker error diagnostics, path/symlink handling, UTF-8-BOM binary detection, symbol-kind-filtered name resolution, grammar parse-error reporting, role-aware reference extraction, preservation of all reference occurrence sites, and containing-file imports in symbol neighborhoods. The post-review implementation adds `ScanPolicy.excluded_roots` and `ProjectFiles.errors`/`ScanError` beyond the Task 7 interface shown below. Accepted M1A boundaries remain documented in the README.
 
 **Architecture:** The scanner enumerates the canonical project root, classifies and decodes files, and runs a provider registry. Grammar providers are data-driven tree-sitter syntax packs that emit neutral definitions/imports/call candidates; the text provider guarantees a file fact for every decodable file. A project assembler resolves candidates by name, records unresolved facts, and feeds an extended UCM graph with provenance, confidence, attributes and deterministic merge rules; a query module provides the navigation primitives. Persistence/background jobs, LSP, search/embeddings and UI integration are follow-up plans that build on these library contracts.
 
@@ -343,6 +345,19 @@ pub fn search_symbols(graph: &UcmGraph, query: &str) -> Vec<UcmNode>;
 - [x] Implement the query module and deterministic sorting.
 - [x] Add the committed polyglot fixture and an acceptance test that scans it with no runtime/adapters and asserts: TS/Java/Python/YAML/HCL/Markdown facts exist; unknown-language files are `indexed-text`; imports/call candidates and unresolved facts are labelled; outline/references/callers/impact queries work; scanning twice yields identical IDs and order; no provider failures for valid files.
 - [x] Run `cargo test --workspace`, `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`; commit: `feat: add UCM navigation queries and polyglot acceptance`.
+
+## Final Review Refinements
+
+The whole-branch review is complete; the actionable findings were fixed rather than deferred, and there was no second review after fixes.
+
+- Engine-owned data is pruned via canonical `ScanPolicy.excluded_roots`; the Engine passes its data directory and `read_source` only serves accounted project files.
+- Directory-walk failures become `ProjectFiles.errors`; symlinked path components and symlink swaps are refused by descriptor-relative no-follow opens; text limits are enforced on bytes actually read; non-UTF-8 names are surfaced as synthetic error entries instead of collisions.
+- Binary detection no longer exempts a UTF-8 BOM from NUL/control checks.
+- Name resolution only considers symbol kinds compatible with the reference kind, so calls cannot resolve to Markdown headings and references cannot resolve to config entities.
+- Tree-sitter error-recovery trees produce a parse failure, while text facts remain available for the file.
+- General references now cover declaration-excluded identifiers such as JSX names, Java annotations, parameter types, generic bounds/defaults and operand positions; parameter/type-parameter binding names remain excluded.
+- Repeated occurrences from one provider are grouped into one edge with all sites in `source.sites`; distinct providers still merge through the normal conflict machinery. Neighborhood imports include the containing file's imports for symbol targets.
+- Accepted residual boundaries: architecture uses a top-level path/language proxy; provider capabilities/versions are provider/pack-level; semantic UCM nodes cover parsed/indexed files while excluded/catalogued/read-error files remain inventory/error records.
 
 ## Follow-up Plans Required Before M1 Is Complete
 
