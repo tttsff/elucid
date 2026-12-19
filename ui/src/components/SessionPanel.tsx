@@ -157,8 +157,8 @@ export function SessionPanel({
             </p>
           ) : null}
           <ul className="session-readiness">
-            {selected.readiness.map((check) => (
-              <li key={`${check.kind}-${'port' in check ? check.port : check.timeoutMs}`}>
+            {selected.readiness.map((check, index) => (
+              <li key={`${index}-${check.kind}-${readinessLabel(check)}`}>
                 {readinessLabel(check)}
               </li>
             ))}
