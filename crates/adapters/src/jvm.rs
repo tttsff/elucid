@@ -390,8 +390,8 @@ impl RuntimeAdapter for JvmAdapter {
         }
         let confidence = match (has_pom, has_gradle, java_count > 0) {
             (true, _, true) => DetectionConfidence::High,
-            (_, true, true) => DetectionConfidence::Medium,
             (true, _, false) => DetectionConfidence::Medium,
+            // Gradle projects have no Maven-backed instrumentable plan yet.
             _ => DetectionConfidence::Low,
         };
         vec![AdapterDetection {
