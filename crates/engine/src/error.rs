@@ -42,4 +42,6 @@ pub enum EngineError {
     Task(#[from] tokio::task::JoinError),
     #[error("the evidence pipeline did not stop in time")]
     PipelineTimeout,
+    #[error("language server error: {0}")]
+    LanguageServer(String),
 }

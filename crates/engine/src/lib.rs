@@ -6,7 +6,10 @@ mod structure;
 
 #[cfg(test)]
 pub(crate) use engine::CommitGate;
-pub use engine::{Engine, ManualStart, ProjectSummary, SessionInfo, SourceContent};
+pub use engine::{
+    Engine, LanguageServerUpdate, ManualStart, ProjectSummary, SessionInfo, SourceContent,
+};
+pub use engine_languages::lsp::{LanguageServerState, LanguageServerStatus};
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use error::EngineError;
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
@@ -17,11 +20,13 @@ mod tests {
     use super::*;
     use engine_code::FileState;
     use engine_domain::{ActionId, SessionId};
+    use engine_languages::lsp::LspServerSetting;
     use engine_launch::{ProcessSpec, start_process};
     use engine_store::Store;
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::Path;
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
     use tempfile::tempdir;
 
@@ -68,6 +73,70 @@ mod tests {
                 panic!("index did not finish before the deadline: {status:?}");
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    fn lsp_test_server() -> std::path::PathBuf {
+        let executable = std::env::current_exe().unwrap();
+        let name = format!("engine-lsp-test-server{}", std::env::consts::EXE_SUFFIX);
+        executable
+            .ancestors()
+            .skip(1)
+            .map(|directory| directory.join(&name))
+            .find(|candidate| candidate.is_file())
+            .unwrap_or_else(|| {
+                panic!("build the test server first: cargo build -p engine-lsp-test-server")
+            })
+    }
+
+    fn lsp_fixture_root() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/lsp-provider")
+            .canonicalize()
+            .unwrap()
+    }
+
+    fn lsp_command(mode: &str, log: &Path) -> String {
+        format!(
+            "'{}' --mode {mode} --log-methods '{}'",
+            lsp_test_server().display(),
+            log.display()
+        )
+    }
+
+    fn store_enabled_typescript(data_dir: &Path, command: String) {
+        let store = Store::open(data_dir).unwrap();
+        store
+            .set_lsp_server_setting(&LspServerSetting {
+                server_id: "typescript".into(),
+                enabled: true,
+                command: Some(command),
+            })
+            .unwrap();
+    }
+
+    async fn wait_for_log(path: &Path, needle: &str) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            if let Ok(text) = fs::read_to_string(path)
+                && text.contains(needle)
+            {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "test-server log {} never contained {needle:?}",
+                path.display()
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    fn lsp_update(enabled: bool, command: Option<String>) -> LanguageServerUpdate {
+        LanguageServerUpdate {
+            id: "typescript".into(),
+            enabled,
+            command,
         }
     }
 
@@ -1346,5 +1415,202 @@ mod tests {
         }
 
         engine.stop_session().await.unwrap();
+    }
+    #[tokio::test]
+    async fn language_server_apis_require_a_project_and_known_catalog_ids() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        let engine = Engine::new(&data_dir).unwrap();
+
+        assert!(matches!(
+            engine.language_servers().await,
+            Err(EngineError::ProjectNotOpen)
+        ));
+        assert!(matches!(
+            engine.set_language_server(lsp_update(true, None)).await,
+            Err(EngineError::ProjectNotOpen)
+        ));
+
+        engine.open_project(&project_root).await.unwrap();
+        let statuses = engine.language_servers().await.unwrap();
+        assert_eq!(statuses.len(), 5);
+        assert!(
+            statuses
+                .iter()
+                .all(|status| status.state == LanguageServerState::Disabled)
+        );
+        let error = engine
+            .set_language_server(LanguageServerUpdate {
+                id: "not-a-catalog-server".into(),
+                enabled: true,
+                command: None,
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(error, EngineError::LanguageServer(_)));
+        wait_for_index(&engine).await;
+    }
+
+    #[tokio::test]
+    async fn include_toggle_waits_for_commit_and_replaces_the_lsp_manager() {
+        let dir = tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let log = dir.path().join("methods.log");
+        store_enabled_typescript(&data_dir, lsp_command("full", &log));
+        let engine = Engine::new(&data_dir).unwrap();
+        let gate = Arc::new(CommitGate::new());
+        engine.install_commit_gate(gate.clone());
+        engine.open_project(&lsp_fixture_root()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), gate.wait_entered())
+            .await
+            .expect("initial LSP index job did not reach the commit gate");
+        assert!(!engine.language_servers().await.unwrap().is_empty());
+
+        let setting_engine = engine.clone();
+        let setting = tokio::spawn(async move { setting_engine.set_include_excluded(true).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            !setting.is_finished(),
+            "include-excluded completed while an older commit was in flight"
+        );
+        gate.release();
+        tokio::time::timeout(Duration::from_secs(10), setting)
+            .await
+            .expect("include-excluded did not resume after the commit")
+            .unwrap()
+            .unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert!(status.include_excluded);
+        let report = engine.index_report().await.unwrap();
+        assert!(report.include_excluded);
+        assert!(
+            report
+                .providers
+                .iter()
+                .any(|provider| provider.id == "lsp:typescript")
+        );
+        let status = engine
+            .language_servers()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|status| status.id == "typescript")
+            .unwrap();
+        assert_eq!(status.state, LanguageServerState::Ready);
+        wait_for_log(&log, "shutdown").await;
+    }
+
+    #[tokio::test]
+    async fn language_server_update_waits_for_commit_and_removes_lsp_facts() {
+        let dir = tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let log = dir.path().join("methods.log");
+        store_enabled_typescript(&data_dir, lsp_command("full", &log));
+        let engine = Engine::new(&data_dir).unwrap();
+        let gate = Arc::new(CommitGate::new());
+        engine.install_commit_gate(gate.clone());
+        engine.open_project(&lsp_fixture_root()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), gate.wait_entered())
+            .await
+            .expect("initial LSP index job did not reach the commit gate");
+
+        let setting_engine = engine.clone();
+        let setting = tokio::spawn(async move {
+            setting_engine
+                .set_language_server(lsp_update(false, None))
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            !setting.is_finished(),
+            "a settings update completed while an older commit was in flight"
+        );
+        gate.release();
+        let statuses = tokio::time::timeout(Duration::from_secs(10), setting)
+            .await
+            .expect("settings update did not resume after the commit")
+            .unwrap()
+            .unwrap();
+        assert!(
+            statuses
+                .iter()
+                .find(|status| status.id == "typescript")
+                .is_some_and(|status| !status.enabled)
+        );
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        let report = engine.index_report().await.unwrap();
+        assert!(
+            report
+                .providers
+                .iter()
+                .all(|provider| provider.id != "lsp:typescript")
+        );
+        assert!(
+            report
+                .providers
+                .iter()
+                .any(|provider| provider.id == "tree-sitter")
+        );
+        let status = engine
+            .language_servers()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|status| status.id == "typescript")
+            .unwrap();
+        assert_eq!(status.state, LanguageServerState::Disabled);
+        wait_for_log(&log, "shutdown").await;
+    }
+    #[tokio::test]
+    async fn language_server_update_supersedes_a_scan_paused_before_commit() {
+        let dir = tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let log = dir.path().join("methods.log");
+        store_enabled_typescript(&data_dir, lsp_command("full", &log));
+        let engine = Engine::new(&data_dir).unwrap();
+        let gate = Arc::new(CommitGate::new());
+        engine.install_scan_gate(gate.clone());
+        engine.open_project(&lsp_fixture_root()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), gate.wait_entered())
+            .await
+            .expect("initial LSP scan did not reach the scan gate");
+
+        let statuses = tokio::time::timeout(
+            Duration::from_secs(10),
+            engine.set_language_server(lsp_update(false, None)),
+        )
+        .await
+        .expect("a settings update must proceed while an old scan is only paused")
+        .unwrap();
+        assert!(
+            statuses
+                .iter()
+                .find(|status| status.id == "typescript")
+                .is_some_and(|status| !status.enabled)
+        );
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        let report = engine.index_report().await.unwrap();
+        assert!(
+            report
+                .providers
+                .iter()
+                .all(|provider| provider.id != "lsp:typescript")
+        );
+        gate.release();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        let report = engine.index_report().await.unwrap();
+        assert!(
+            report
+                .providers
+                .iter()
+                .all(|provider| provider.id != "lsp:typescript")
+        );
+        wait_for_log(&log, "shutdown").await;
     }
 }

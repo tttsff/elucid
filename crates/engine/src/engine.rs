@@ -9,7 +9,7 @@ use crate::structure::{
 };
 use engine_code::{
     CodeError, DEFAULT_MAX_TEXT_BYTES, ProjectFiles, ProjectWatcher, ScanCache, ScanPolicy,
-    scan_project_cached,
+    scan_project_cached_with_lsp,
 };
 use engine_domain::{Action, ActionId, SessionId, Story};
 use engine_evidence::{
@@ -17,6 +17,9 @@ use engine_evidence::{
     build_story,
 };
 use engine_gateway::{GatewayConfig, GatewayHandle, start_gateway};
+use engine_languages::lsp::{
+    LanguageServerStatus, LspLimits, LspManager, LspServerSetting, LspTimeouts, descriptor,
+};
 use engine_launch::{ProcessSpec, RunningProcess, cleanup_stale_sessions, start_process};
 use engine_store::{Store, StoreError};
 use engine_ucm::{SymbolContext, UcmNode};
@@ -70,6 +73,14 @@ pub struct SourceContent {
     pub content: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageServerUpdate {
+    pub id: String,
+    pub enabled: bool,
+    pub command: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct Engine {
     inner: Arc<EngineInner>,
@@ -83,6 +94,8 @@ struct EngineInner {
     commit_lock: tokio::sync::Mutex<()>,
     #[cfg(test)]
     commit_gate: StdMutex<Option<Arc<CommitGate>>>,
+    #[cfg(test)]
+    scan_gate: StdMutex<Option<Arc<CommitGate>>>,
 }
 
 struct EngineState {
@@ -96,6 +109,8 @@ struct ActiveProject {
     include_excluded: bool,
     user_excluded: BTreeSet<String>,
     indexed_at_ms: Option<i64>,
+    lsp: Arc<LspManager>,
+    lsp_settings: Vec<LspServerSetting>,
 }
 
 impl ActiveProject {
@@ -184,6 +199,8 @@ impl Engine {
                 commit_lock: tokio::sync::Mutex::new(()),
                 #[cfg(test)]
                 commit_gate: StdMutex::new(None),
+                #[cfg(test)]
+                scan_gate: StdMutex::new(None),
             }),
         })
     }
@@ -193,6 +210,15 @@ impl Engine {
         *self
             .inner
             .commit_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(gate);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn install_scan_gate(&self, gate: Arc<CommitGate>) {
+        *self
+            .inner
+            .scan_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(gate);
     }
@@ -228,10 +254,11 @@ impl Engine {
         let store = Arc::clone(&self.inner.store);
         let load_root = root.clone();
         let name = project_name(&root);
-        let (record, loaded) = tokio::task::spawn_blocking(move || {
+        let (record, loaded, lsp_settings) = tokio::task::spawn_blocking(move || {
             let record = store.ensure_project(&load_root, &name)?;
             let loaded = store.load_project_index(&load_root)?;
-            Ok::<_, StoreError>((record, loaded))
+            let lsp_settings = store.lsp_server_settings()?;
+            Ok::<_, StoreError>((record, loaded, lsp_settings))
         })
         .await??;
 
@@ -250,12 +277,15 @@ impl Engine {
             None => (Arc::new(empty_project(&root)), None),
         };
         let snapshot = ProjectFilesHandle::new(Arc::clone(&files));
+        let lsp = new_lsp_manager(&root, &lsp_settings);
         let active = ActiveProject {
             files,
             snapshot,
             include_excluded: record.include_excluded,
             user_excluded: record.user_excluded.into_iter().collect(),
             indexed_at_ms,
+            lsp: Arc::clone(&lsp),
+            lsp_settings,
         };
         let data_dir = policy_data_dir(&self.inner);
         let policy = active.scan_policy(&data_dir);
@@ -266,6 +296,7 @@ impl Engine {
         if state.session.is_some() {
             return Err(EngineError::SessionActive);
         }
+        let old_lsp = state.project.as_ref().map(|active| Arc::clone(&active.lsp));
         let (job, cache) = {
             let mut runtime = lock_index(&self.inner.index);
             let job = runtime.begin(true);
@@ -283,16 +314,21 @@ impl Engine {
         };
         state.project = Some(active);
         drop(state);
+        if let Some(old_lsp) = old_lsp {
+            retire_lsp_manager(old_lsp);
+        }
         self.ensure_watcher().await;
-        spawn_index_worker(Arc::clone(&self.inner), job, root, policy, cache);
+        spawn_index_worker(Arc::clone(&self.inner), job, root, policy, cache, lsp);
         Ok(summary)
     }
 
     pub async fn rebuild_index(&self) -> Result<(), EngineError> {
         let _commit = self.inner.commit_lock.lock().await;
-        let state = self.inner.state.lock().await;
-        let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        let mut state = self.inner.state.lock().await;
+        let active = state.project.as_mut().ok_or(EngineError::ProjectNotOpen)?;
         let root = active.files.root.clone();
+        let lsp = new_lsp_manager(&root, &active.lsp_settings);
+        let old_lsp = std::mem::replace(&mut active.lsp, Arc::clone(&lsp));
         let policy = active.scan_policy(&policy_data_dir(&self.inner));
         let now = now_ms();
         let (job, cache) = {
@@ -312,8 +348,9 @@ impl Engine {
             (job, cache)
         };
         drop(state);
+        retire_lsp_manager(old_lsp);
         self.ensure_watcher().await;
-        spawn_index_worker(Arc::clone(&self.inner), job, root, policy, cache);
+        spawn_index_worker(Arc::clone(&self.inner), job, root, policy, cache, lsp);
         Ok(())
     }
 
@@ -335,6 +372,8 @@ impl Engine {
         .await??;
         let active = state.project.as_mut().ok_or(EngineError::ProjectNotOpen)?;
         active.include_excluded = include_excluded;
+        let lsp = new_lsp_manager(&root, &active.lsp_settings);
+        let old_lsp = std::mem::replace(&mut active.lsp, Arc::clone(&lsp));
         let policy = active.scan_policy(&policy_data_dir(&self.inner));
         let now = now_ms();
         let (job, cache) = {
@@ -354,9 +393,84 @@ impl Engine {
             (job, cache)
         };
         drop(state);
+        retire_lsp_manager(old_lsp);
         self.ensure_watcher().await;
-        spawn_index_worker(Arc::clone(&self.inner), job, root, policy, cache);
+        spawn_index_worker(Arc::clone(&self.inner), job, root, policy, cache, lsp);
         Ok(())
+    }
+
+    pub async fn language_servers(&self) -> Result<Vec<LanguageServerStatus>, EngineError> {
+        let lsp = {
+            let state = self.inner.state.lock().await;
+            let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+            Arc::clone(&active.lsp)
+        };
+        Ok(lsp.statuses())
+    }
+
+    pub async fn set_language_server(
+        &self,
+        update: LanguageServerUpdate,
+    ) -> Result<Vec<LanguageServerStatus>, EngineError> {
+        if descriptor(&update.id).is_none() {
+            return Err(EngineError::LanguageServer(format!(
+                "unknown language server id: {}",
+                update.id
+            )));
+        }
+        let _commit = self.inner.commit_lock.lock().await;
+        let root = {
+            let state = self.inner.state.lock().await;
+            let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+            active.files.root.clone()
+        };
+        let setting = LspServerSetting {
+            server_id: update.id,
+            enabled: update.enabled,
+            command: update.command,
+        };
+        let store = Arc::clone(&self.inner.store);
+        let lsp_settings = tokio::task::spawn_blocking(move || {
+            store.set_lsp_server_setting(&setting)?;
+            store.lsp_server_settings()
+        })
+        .await??;
+
+        let lsp = new_lsp_manager(&root, &lsp_settings);
+        let mut state = self.inner.state.lock().await;
+        let active = state.project.as_mut().ok_or(EngineError::ProjectNotOpen)?;
+        active.lsp_settings = lsp_settings;
+        let old_lsp = std::mem::replace(&mut active.lsp, Arc::clone(&lsp));
+        let policy = active.scan_policy(&policy_data_dir(&self.inner));
+        let now = now_ms();
+        let (job, cache) = {
+            let mut runtime = lock_index(&self.inner.index);
+            let watcher_error = runtime.status.watcher_error.clone();
+            let job = runtime.begin(false);
+            let cache = new_scan_cache();
+            runtime.cache = Some(Arc::clone(&cache));
+            runtime.status = running_index_status(
+                &root,
+                &active.files,
+                active.include_excluded,
+                active.indexed_at_ms,
+                now,
+                watcher_error,
+            );
+            (job, cache)
+        };
+        drop(state);
+        retire_lsp_manager(old_lsp);
+        self.ensure_watcher().await;
+        spawn_index_worker(
+            Arc::clone(&self.inner),
+            job,
+            root,
+            policy,
+            cache,
+            Arc::clone(&lsp),
+        );
+        Ok(lsp.statuses())
     }
 
     pub async fn delete_index(&self) -> Result<(), EngineError> {
@@ -409,6 +523,8 @@ impl Engine {
             }
         }
         let active = state.project.as_mut().ok_or(EngineError::ProjectNotOpen)?;
+        let lsp = new_lsp_manager(&root, &active.lsp_settings);
+        let old_lsp = std::mem::replace(&mut active.lsp, lsp);
         let empty = Arc::new(empty_project(&root));
         active.files = Arc::clone(&empty);
         active.snapshot.replace(empty);
@@ -435,6 +551,7 @@ impl Engine {
             };
         }
         drop(state);
+        retire_lsp_manager(old_lsp);
         Ok(())
     }
 
@@ -765,6 +882,22 @@ fn new_scan_cache() -> Arc<StdMutex<ScanCache>> {
     Arc::new(StdMutex::new(ScanCache::default()))
 }
 
+fn new_lsp_manager(root: &Path, settings: &[LspServerSetting]) -> Arc<LspManager> {
+    Arc::new(LspManager::new(
+        root,
+        settings.to_vec(),
+        LspTimeouts::default(),
+        LspLimits::default(),
+    ))
+}
+
+/// Close a replaced manager off the command/index path. `close` is idempotent
+/// and prevents a stale job holding this Arc from restarting any server.
+fn retire_lsp_manager(manager: Arc<LspManager>) {
+    // Detach the close task; dropping the JoinHandle does not cancel it.
+    drop(tokio::task::spawn_blocking(move || manager.close()));
+}
+
 fn project_name(root: &Path) -> String {
     root.file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -826,6 +959,7 @@ async fn schedule_watch(inner: Arc<EngineInner>, epoch: u64) {
         return;
     };
     let root = active.files.root.clone();
+    let lsp = Arc::clone(&active.lsp);
     let policy = active.scan_policy(&policy_data_dir(&inner));
     let now = now_ms();
     let (job, cache) = {
@@ -859,7 +993,7 @@ async fn schedule_watch(inner: Arc<EngineInner>, epoch: u64) {
         (job, cache)
     };
     drop(state);
-    spawn_index_worker(inner, job, root, policy, cache);
+    spawn_index_worker(inner, job, root, policy, cache, lsp);
 }
 
 fn spawn_index_worker(
@@ -868,8 +1002,9 @@ fn spawn_index_worker(
     root: PathBuf,
     policy: ScanPolicy,
     cache: Arc<StdMutex<ScanCache>>,
+    lsp: Arc<LspManager>,
 ) {
-    tokio::spawn(run_index_job(inner, job, root, policy, cache));
+    tokio::spawn(run_index_job(inner, job, root, policy, cache, lsp));
 }
 
 async fn run_index_job(
@@ -878,6 +1013,7 @@ async fn run_index_job(
     root: PathBuf,
     policy: ScanPolicy,
     cache: Arc<StdMutex<ScanCache>>,
+    lsp: Arc<LspManager>,
 ) {
     let observer = JobObserver::new(Arc::clone(&inner.index), job.clone());
     let scan_root = root.clone();
@@ -887,7 +1023,7 @@ async fn run_index_job(
         let mut cache = scan_cache
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        scan_project_cached(&scan_root, &scan_policy, &observer, &mut cache)
+        scan_project_cached_with_lsp(&scan_root, &scan_policy, &observer, &mut cache, Some(&lsp))
     })
     .await;
     let project = match scan {
@@ -905,6 +1041,21 @@ async fn run_index_job(
             return;
         }
     };
+
+    #[cfg(test)]
+    {
+        let gate = inner
+            .scan_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(gate) = gate
+            && gate.take()
+        {
+            gate.entered.notify_one();
+            gate.release.notified().await;
+        }
+    }
 
     {
         let mut runtime = lock_index(&inner.index);
@@ -1001,6 +1152,7 @@ async fn run_index_job(
         let watcher_error = runtime.status.watcher_error.clone();
         let next_job = runtime.begin(false);
         let next_policy = active.scan_policy(&policy_data_dir(&inner));
+        let next_lsp = Arc::clone(&active.lsp);
         runtime.cache = Some(Arc::clone(&cache));
         runtime.status = running_index_status(
             &root,
@@ -1010,15 +1162,22 @@ async fn run_index_job(
             now_ms(),
             watcher_error,
         );
-        Some((next_job, next_policy))
+        Some((next_job, next_policy, next_lsp))
     } else {
         None
     };
     drop(runtime);
     drop(state);
     drop(commit_guard);
-    if let Some((next_job, next_policy)) = next {
-        spawn_index_worker(Arc::clone(&inner), next_job, root, next_policy, cache);
+    if let Some((next_job, next_policy, next_lsp)) = next {
+        spawn_index_worker(
+            Arc::clone(&inner),
+            next_job,
+            root,
+            next_policy,
+            cache,
+            next_lsp,
+        );
     }
 }
 
