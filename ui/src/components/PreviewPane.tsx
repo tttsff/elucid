@@ -48,6 +48,8 @@ function injectionLabel(injection: RecorderInjection | null): {
       return { label: 'Recorder injection failed', tone: 'error' }
     case null:
       return { label: 'Waiting for the first page', tone: 'muted' }
+    default:
+      return { label: 'Recorder status unavailable', tone: 'muted' }
   }
 }
 

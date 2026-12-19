@@ -52,7 +52,15 @@ export const COMMAND_LABELS: Record<string, string> = {
 }
 
 export function isMacPlatform(): boolean {
-  return /Mac|iPhone|iPad|iPod/.test(navigator.platform)
+  const navigatorWithData = navigator as Navigator & {
+    userAgentData?: { platform?: string }
+  }
+  const platform =
+    navigatorWithData.userAgentData?.platform ||
+    navigator.platform ||
+    navigator.userAgent ||
+    ''
+  return /mac|iphone|ipad|ipod/i.test(platform)
 }
 
 export function isEditableTarget(target: EventTarget | null): boolean {
