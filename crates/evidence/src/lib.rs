@@ -429,6 +429,7 @@ mod tests {
                 trigger,
                 timestamp_ms,
                 raw_frames,
+                attributes: _,
             } => {
                 assert_eq!(trace_id, TraceId::parse(trace).unwrap());
                 assert_eq!(root_span_id, SpanId::parse("1111111111111111").unwrap());
@@ -859,6 +860,7 @@ mod tests {
                 trigger: Some("button#load-order".into()),
                 timestamp_ms: start,
                 stack,
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         assembler
@@ -938,6 +940,7 @@ mod tests {
                 trigger: None,
                 timestamp_ms: 1_000,
                 stack: empty_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
@@ -976,6 +979,7 @@ mod tests {
                 trigger: None,
                 timestamp_ms: 1_000,
                 stack: empty_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         let action_two = store.find_action_by_trace(&trace_two).unwrap().unwrap();
@@ -1009,6 +1013,7 @@ mod tests {
                     trigger: None,
                     timestamp_ms: 1_000,
                     stack: empty_stack(),
+                    attributes: serde_json::Value::Null,
                 })
                 .unwrap();
         }
@@ -1038,6 +1043,7 @@ mod tests {
                 trigger: None,
                 timestamp_ms: 1_000,
                 stack: empty_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         assembler
@@ -1096,6 +1102,7 @@ mod tests {
                 trigger: None,
                 timestamp_ms: 1_000,
                 stack: empty_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         assembler
@@ -1300,6 +1307,7 @@ mod tests {
                 trigger: Some("input#customer".into()),
                 timestamp_ms: start,
                 stack: empty_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         let steps = [
@@ -1448,6 +1456,7 @@ mod tests {
                 trigger: None,
                 timestamp_ms: 1_000,
                 stack: empty_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
@@ -1995,6 +2004,7 @@ mod tests {
                 trigger: Some("button#load-order".into()),
                 timestamp_ms: 1_000,
                 stack: mapped_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
@@ -2066,6 +2076,7 @@ mod tests {
                 trigger: None,
                 timestamp_ms: 1_000,
                 stack: empty_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         browser_client(&assembler, &trace_two, &root, "2222222222222222", 1_010, 15);
@@ -2102,6 +2113,7 @@ mod tests {
                 trigger: None,
                 timestamp_ms: 1_000,
                 stack: empty_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         browser_client(&assembler, &trace, &root, "2222222222222222", 1_010, 20);
@@ -2131,6 +2143,7 @@ mod tests {
                 trigger: None,
                 timestamp_ms: 1_000,
                 stack: empty_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         browser_client(
@@ -2192,6 +2205,7 @@ mod tests {
                 trigger: None,
                 timestamp_ms: 1_000,
                 stack: empty_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         browser_client(
@@ -2244,6 +2258,7 @@ mod tests {
                 trigger: None,
                 timestamp_ms: 1_000,
                 stack: empty_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         browser_client(&assembler, &trace, &root, "2222222222222222", 1_010, 20);
@@ -2433,6 +2448,7 @@ mod tests {
                 trigger: None,
                 timestamp_ms: 1_000,
                 stack: empty_stack(),
+                attributes: serde_json::Value::Null,
             })
             .unwrap();
         assembler

@@ -1,6 +1,8 @@
 use crate::EvidenceError;
+use crate::ProjectFilesHandle;
 use crate::browser_event::{BrowserValue, ResolvedBrowserEvent, ResolvedStack};
 use crate::redact::{redact_action, redact_content, redact_step_evidence, redact_text};
+use engine_adapter_api::{AdapterRegistry, MapContext};
 use engine_domain::{
     Action, ActionId, ActionKind, ActionProvenance, ActionSource, ActionStatus, LinkProvenance,
     Payload, RawEvidence, RedactionState, SessionId, SpanId, Stage, Step, StepKind, StepLink,
@@ -32,6 +34,7 @@ pub struct ActionAssembler {
     session_id: SessionId,
     pending_ends: Mutex<HashMap<TraceId, PendingActionEnd>>,
     values_mode: Arc<AtomicBool>,
+    mapping: Option<(Arc<AdapterRegistry>, ProjectFilesHandle)>,
 }
 
 impl ActionAssembler {
@@ -49,7 +52,33 @@ impl ActionAssembler {
             session_id,
             pending_ends: Mutex::new(HashMap::new()),
             values_mode,
+            mapping: None,
         }
+    }
+
+    pub fn with_mapping(
+        mut self,
+        adapters: Arc<AdapterRegistry>,
+        files: ProjectFilesHandle,
+    ) -> Self {
+        self.mapping = Some((adapters, files));
+        self
+    }
+
+    fn map_step(&self, step: &mut Step) {
+        let Some((adapters, files)) = &self.mapping else {
+            return;
+        };
+        let Some(project) = files.current() else {
+            return;
+        };
+        adapters.map(
+            step,
+            &MapContext {
+                root: &project.root,
+                files: &project,
+            },
+        );
     }
 
     pub fn handle_browser_event(&self, event: ResolvedBrowserEvent) -> Result<(), EvidenceError> {
@@ -61,7 +90,16 @@ impl ActionAssembler {
                 trigger,
                 timestamp_ms,
                 stack,
-            } => self.start_action(trace_id, root_span_id, label, trigger, timestamp_ms, stack),
+                attributes,
+            } => self.start_action(
+                trace_id,
+                root_span_id,
+                label,
+                trigger,
+                timestamp_ms,
+                stack,
+                attributes,
+            ),
             ResolvedBrowserEvent::Step {
                 trace_id,
                 span_id,
@@ -191,6 +229,7 @@ impl ActionAssembler {
         trigger: Option<String>,
         timestamp_ms: i64,
         stack: ResolvedStack,
+        attributes: Value,
     ) -> Result<(), EvidenceError> {
         let ResolvedStack {
             frames,
@@ -217,8 +256,10 @@ impl ActionAssembler {
                 frames,
                 best_source.clone(),
                 source_resolution,
+                attributes.clone(),
             );
             redact_step_evidence(&mut ui_step);
+            self.map_step(&mut ui_step);
             self.store.insert_step(&ui_step)?;
             self.store.merge_action_ui(
                 &action_id,
@@ -263,8 +304,10 @@ impl ActionAssembler {
             frames,
             best_source,
             source_resolution,
+            attributes,
         );
         redact_step_evidence(&mut ui_step);
+        self.map_step(&mut ui_step);
         self.store.insert_action(&action)?;
         self.store.insert_step(&ui_step)?;
         self.store.attach_steps_by_trace(&trace_id, &action_id)?;
@@ -283,6 +326,7 @@ impl ActionAssembler {
         frames: Vec<engine_domain::Frame>,
         best_source: Option<engine_domain::SourceRef>,
         source_resolution: engine_domain::SourceResolution,
+        attributes: Value,
     ) -> Step {
         let raw_evidence = Some(RawEvidence::bounded(
             "browser",
@@ -292,6 +336,7 @@ impl ActionAssembler {
                 "label": label,
                 "timestampMs": timestamp_ms,
                 "frames": frames,
+                "attributes": attributes,
             }),
         ));
         Step {
@@ -307,7 +352,7 @@ impl ActionAssembler {
             error: None,
             started_at_ms: timestamp_ms,
             duration_ms: 0,
-            attributes: Value::Null,
+            attributes,
             source: None,
             source_resolution,
             call_site: best_source,
@@ -420,6 +465,7 @@ impl ActionAssembler {
             values: Vec::new(),
         };
         redact_step_evidence(&mut step);
+        self.map_step(&mut step);
         self.store.insert_step(&step)?;
         if kind == StepKind::HttpClient {
             self.infer_link_for_client(&step)?;

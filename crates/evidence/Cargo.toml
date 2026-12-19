@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 async-trait = "0.1"
 base64 = "0.23"
+engine-adapter-api = { path = "../adapter-api" }
 engine-code = { path = "../code" }
 engine-domain = { path = "../domain" }
 engine-store = { path = "../store" }

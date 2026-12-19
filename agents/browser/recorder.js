@@ -233,6 +233,28 @@
     return requestValueFromBody(init ? init.body : undefined, mediaType, 'request body');
   }
 
+  function adapterUiAttributes(target) {
+    const attributes = {};
+    for (const adapter of window.__ENGINE_RECORDER_ADAPTERS__ || []) {
+      try {
+        const values = adapter.uiStep(target);
+        if (!values || typeof values !== 'object') continue;
+        for (const [key, value] of Object.entries(values)) {
+          if (
+            typeof value === 'string' ||
+            typeof value === 'number' ||
+            typeof value === 'boolean'
+          ) {
+            attributes[key] = value;
+          }
+        }
+      } catch {
+        // An adapter mapping must never affect the application.
+      }
+    }
+    return attributes;
+  }
+
   function postValuesEvent(action, spanId, values) {
     if (!valuesMode || values.length === 0) return;
     postEvent({
@@ -429,6 +451,7 @@
       trigger: info.trigger,
       timestamp_ms: timestampMs,
       frames: frames || captureFrames(),
+      attributes: info.attributes || {},
     });
     scheduleIdleEnd(action);
     return action;
@@ -449,6 +472,7 @@
       trigger: target.id
         ? `${target.tagName.toLowerCase()}#${target.id}`
         : fieldLabel(target),
+      attributes: adapterUiAttributes(target),
     });
     inputSession = { action, element: target };
     return action;
@@ -526,7 +550,7 @@
       const targetInfo = describeTarget(target);
       if (!targetInfo) return;
       inputSession = null;
-      startAction(targetInfo);
+      startAction({ ...targetInfo, attributes: adapterUiAttributes(target) });
     } catch {
       // The recorder must never interfere with the application.
     }
@@ -541,7 +565,7 @@
         action,
         'focus',
         `focus "${fieldLabel(target)}"`,
-        { 'ui.target': fieldLabel(target) },
+        { 'ui.target': fieldLabel(target), ...adapterUiAttributes(target) },
         captureFrames(),
       );
     } catch {
@@ -558,7 +582,7 @@
         action,
         'input',
         `input "${fieldLabel(target)}"`,
-        { 'ui.target': fieldLabel(target) },
+        { 'ui.target': fieldLabel(target), ...adapterUiAttributes(target) },
         [],
       );
     } catch {

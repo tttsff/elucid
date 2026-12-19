@@ -70,4 +70,22 @@ describe('CapabilityBadge', () => {
     )
     expect(document.body.textContent).toContain('Recorder failed')
   })
+  it('shows browser adapter identity and version separately from runtime adapters', () => {
+    const capabilities = capabilitiesFixture()
+    render(
+      <CapabilityBadge
+        capabilities={{
+          ...capabilities,
+          browserAdapters: [
+            { adapterId: 'react', version: '0.1.0', state: 'available', reason: 'browser adapter script is available' },
+          ],
+        }}
+        error={null}
+      />,
+    )
+    expect(document.body.textContent).toContain(
+      'react 0.1.0: available (browser adapter script is available)',
+    )
+  })
+
 })

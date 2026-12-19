@@ -89,6 +89,17 @@ export function CapabilityBadge({ capabilities, error }: CapabilityBadgeProps) {
                 .join(', ')}
         </p>
         <p>
+          <strong>Browser adapters</strong>{' '}
+          {capabilities.browserAdapters.length === 0
+            ? 'none'
+            : capabilities.browserAdapters
+                .map(
+                  (adapter) =>
+                    `${adapter.adapterId}${adapter.version ? ` ${adapter.version}` : ''}: ${stateLabel(adapter.state)}${adapter.reason ? ` (${adapter.reason})` : ''}`,
+                )
+                .join(', ')}
+        </p>
+        <p>
           <strong>Agents</strong>{' '}
           {capabilities.agents.length === 0
             ? 'none attached'

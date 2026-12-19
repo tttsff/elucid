@@ -224,11 +224,13 @@ Per user instruction (round 55), the single M3 whole-branch review gate must be 
 - `fixtures/web-spring`: Spring Boot 4.2.1 + React/Vite frontend, H2/JDBC SQL, an external HTTP call, source maps; starts as one confirmed Maven/JVM plan through the JVM adapter and has a React control from Task 10. Build/test gated on JDK 21/Maven; CI configures both and the pinned OTel agent.
 - Capability readout reports Spring enrichment separately from the JVM adapter; removing it is tested.
 
-- [ ] **Step 1: Write failing adapter tests** for Spring detection/mapping/removal and a fixture metadata test for React+Spring+JDBC+external call.
-- [ ] **Step 2: Run; expect missing Spring adapter/fixture.**
-- [ ] **Step 3: Implement Spring mapping, fixture, build wiring and CI setup; keep Spring mapping out of the JVM adapter.**
-- [ ] **Step 4: Build the fixture and run gated adapter/fixture checks; verify JVM-only and JVM+Spring paths.**
-- [ ] **Step 5: Commit** — `feat: add optional Spring Boot enrichment and Spring+React fixture`.
+- [x] **Step 1: Write failing adapter tests** for Spring detection/mapping/removal and a fixture metadata test for React+Spring+JDBC+external call.
+- [x] **Step 2: Run; expect missing Spring adapter/fixture.**
+- [x] **Step 3: Implement Spring mapping, fixture, build wiring and CI setup; keep Spring mapping out of the JVM adapter.**
+- [x] **Step 4: Build the fixture and run gated adapter/fixture checks; verify JVM-only and JVM+Spring paths.**
+- [x] **Step 5: Commit** — `feat: add optional Spring Boot enrichment and Spring+React fixture`.
+
+**Task 9 result (2026-12-19):** Added the optional `SpringBootAdapter`, registered separately from the JVM adapter. It detects the Spring Boot POM marker, enriches observed HTTP server Steps from `http.route`, method Steps from controller/service/repository/component annotations and class/method mapping annotations (component, route, handler) and database Steps with `spring.data_access`; it never creates Steps or plans and reports a separate capability. Added `fixtures/web-spring` (Spring Boot 4.2.1, Java 21, H2/JDBC, actuator, `ExternalClient` using `java.net.http`, React 19/Vite frontend with source maps and committed static build) and its metadata test. The fixture builds as one Maven jar and the JVM adapter plans it with `/actuator/health` readiness and `SERVER_PORT`. The Spring fixture's full onboarding and JVM-only removal paths are exercised in Task 10; the 4 Spring adapter unit/meta tests and build pass.
 
 ### Task 10: React component/handler mapping and onboarding acceptance
 
@@ -241,11 +243,13 @@ Per user instruction (round 55), the single M3 whole-branch review gate must be 
 - Gateway preview injection appends registered adapter scripts after the generic recorder and exposes their version/IDs in capability/recorder config; the extension is removable. The `fixtures/web-spring` React control produces a Story with UI→network→controller→service→SQL→external-call→response, every Step direct/mapped/inferred/unknown with provenance, source links, UCM links, raw evidence and drift behavior.
 - Onboarding acceptance: one confirmed Maven/JVM plan starts the fixture, the embedded preview is usable, a click yields the complete Story on the Spring+React fixture with the JVM+Spring+React built-ins; the same fixture with Spring/React adapters removed still launches/records generic evidence and keeps code understanding/search working.
 
-- [ ] **Step 1: Write failing React mapping and injection tests**, plus the gated onboarding e2e that asserts the full ordered Story and provenance, and the adapter-removed generic-recorder test.
-- [ ] **Step 2: Run; expect missing script/adapter/injection.**
-- [ ] **Step 3: Implement the React script/adapter, script injection, mapping and onboarding fixture wiring.**
-- [ ] **Step 4: Run gated onboarding + React-removed + M0–M2 browser suites.**
-- [ ] **Step 5: Commit** — `feat: map React components and prove the Spring+React onboarding flow`.
+- [x] **Step 1: Write failing React mapping and injection tests**, plus the gated onboarding e2e that asserts the full ordered Story and provenance, and the adapter-removed generic-recorder test.
+- [x] **Step 2: Run; expect missing script/adapter/injection.**
+- [x] **Step 3: Implement the React script/adapter, script injection, mapping and onboarding fixture wiring.**
+- [x] **Step 4: Run gated onboarding + React-removed + M0–M2 browser suites.**
+- [x] **Step 5: Commit** — `feat: map React components and prove the Spring+React onboarding flow`.
+
+**Task 10 result (2026-12-19):** Added `ReactAdapter` (nested `web/package.json` detection, static script, unique-handler inferred source with generated-bundle preference, ambiguity left unknown), `agents/browser/react.js` (fiber/props component stack and handler name, never changes app behavior), the generic recorder adapter hook, ActionStarted attribute carriage through evidence/assembler, browser-Step adapter mapping in the assembler, gateway adapter-script injection with IDs/versions in the recorder config, Engine start-session script injection and `browser_adapters` capability, and UI React labels in the Story plus browser adapters in the capability badge. The gated onboarding e2e starts the Spring+React fixture through the JVM adapter plan, drives the React control with Playwright, and asserts one ordered Story: React click (App / loadOrders, inferred `web/src/App.tsx`), browser fetch, controller (Spring component/route), service, repository, H2 SQL (data access), external `192.0.2.1` Step, and HTTP server/response. A second gated JVM-only e2e (Spring/React adapters removed) asserts the generic recorder and JVM/OTel path still record the browser click, controller/service/SQL/external Steps without Spring/React attributes, and that `read_source` and literal search still find the React source. Tasks 9 and 10 were delivered in one commit because the shared fixture and onboarding acceptance span both; tests: 4 Spring, 3 React, gateway script injection, 2 gated onboarding/removal e2es (run locally with JDK 21/Maven/Node/Playwright/OTel agent), 100 UI tests, full workspace gates, desktop check, lint/build. Commit `feat: add Spring Boot enrichment and React onboarding mapping`.
 
 ### Task 11: External/cloud calls, contract suite, overhead, docs and final review
 

@@ -15,6 +15,7 @@ function capabilitiesFixture(): Capabilities {
     externalFallback: true,
     otlp: { state: 'available', reason: 'loopback OTLP JSON/protobuf and gRPC endpoints' },
     runtimeAdapters: [{ adapterId: 'none', version: null, state: 'unavailable', reason: 'no runtime adapter is registered' }],
+  browserAdapters: [],
     agents: [],
   correlation: { state: 'available', reason: 'otlp and browser evidence' },
     ai: { state: 'not_configured', reason: 'not configured in M2' },

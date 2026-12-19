@@ -40,6 +40,7 @@ pub enum BrowserEvent {
         trigger: Option<String>,
         timestamp_ms: i64,
         raw_frames: Vec<RawFrame>,
+        attributes: Value,
     },
     Step {
         trace_id: TraceId,
@@ -83,6 +84,7 @@ pub enum ResolvedBrowserEvent {
         trigger: Option<String>,
         timestamp_ms: i64,
         stack: ResolvedStack,
+        attributes: Value,
     },
     Step {
         trace_id: TraceId,
@@ -121,6 +123,8 @@ enum IncomingBrowserEvent {
         trigger: Option<String>,
         timestamp_ms: i64,
         frames: Vec<RawFrame>,
+        #[serde(default)]
+        attributes: Value,
     },
     Step {
         trace_id: String,
@@ -161,6 +165,7 @@ pub fn parse_browser_event(value: &Value) -> Result<BrowserEvent, EvidenceError>
             trigger,
             timestamp_ms,
             frames,
+            attributes,
         } => Ok(BrowserEvent::ActionStarted {
             trace_id: TraceId::parse(&trace_id)?,
             root_span_id: SpanId::parse(&root_span_id)?,
@@ -168,6 +173,7 @@ pub fn parse_browser_event(value: &Value) -> Result<BrowserEvent, EvidenceError>
             trigger,
             timestamp_ms,
             raw_frames: frames,
+            attributes,
         }),
         IncomingBrowserEvent::Step {
             trace_id,
@@ -229,6 +235,7 @@ pub async fn resolve_browser_event(
             trigger,
             timestamp_ms,
             raw_frames,
+            attributes,
         } => ResolvedBrowserEvent::ActionStarted {
             trace_id,
             root_span_id,
@@ -236,6 +243,7 @@ pub async fn resolve_browser_event(
             trigger,
             timestamp_ms,
             stack: resolver.resolve(&raw_frames).await,
+            attributes,
         },
         BrowserEvent::Step {
             trace_id,

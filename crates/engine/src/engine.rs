@@ -31,7 +31,9 @@ use engine_evidence::{
     ActionAssembler, ProjectFilesHandle, ReqwestFetcher, ScriptFetcher, SourceMapResolver,
     build_story, redact_action, redact_step_evidence,
 };
-use engine_gateway::{GatewayConfig, GatewayHandle, RecorderInjection, start_gateway};
+use engine_gateway::{
+    GatewayConfig, GatewayHandle, PreviewScript, RecorderInjection, start_gateway,
+};
 use engine_languages::lsp::{
     LanguageServerState, LanguageServerStatus, LspLimits, LspManager, LspServerSetting,
     LspTimeouts, descriptor,
@@ -945,7 +947,7 @@ impl Engine {
             }
         }
         validate_plan(&plan).map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
-        self.start_session(&mut state, plan, project_root, snapshot)
+        self.start_session(&mut state, plan, project_root, snapshot, files)
             .await?;
         drop(state);
         self.session_status()
@@ -958,10 +960,16 @@ impl Engine {
         if state.session.is_some() {
             return Err(EngineError::SessionActive);
         }
-        let (project_root, snapshot) = state
+        let (project_root, snapshot, files) = state
             .project
             .as_ref()
-            .map(|active| (active.files.root.clone(), active.snapshot.clone()))
+            .map(|active| {
+                (
+                    active.files.root.clone(),
+                    active.snapshot.clone(),
+                    std::sync::Arc::clone(&active.files),
+                )
+            })
             .ok_or(EngineError::ProjectNotOpen)?;
         if request.port == 0 {
             return Err(EngineError::InvalidPort);
@@ -970,7 +978,7 @@ impl Engine {
         let json = serde_json::to_string(&plan)
             .map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
         self.inner.store.save_run_plan(&project_root, &json)?;
-        self.start_session(&mut state, plan, project_root, snapshot)
+        self.start_session(&mut state, plan, project_root, snapshot, files)
             .await?;
         drop(state);
         self.session_status()
@@ -984,12 +992,27 @@ impl Engine {
         plan: RunPlan,
         project_root: PathBuf,
         snapshot: ProjectFilesHandle,
+        files: std::sync::Arc<engine_code::ProjectFiles>,
     ) -> Result<(), EngineError> {
         let session_id = SessionId::generate();
         let ingest_token = Uuid::new_v4().simple().to_string();
         let recorder_token = Uuid::new_v4().simple().to_string();
         let values_mode = Arc::new(AtomicBool::new(false));
         let fetcher = ReqwestFetcher::new()?;
+        let browser_scripts = self
+            .inner
+            .adapters
+            .browser_scripts(&DetectionContext {
+                root: &project_root,
+                files: &files,
+            })
+            .into_iter()
+            .map(|script| PreviewScript {
+                id: script.id,
+                version: script.version,
+                source: script.source.to_owned(),
+            })
+            .collect();
         let (tx, rx) = mpsc::channel(CHANNEL_CAPACITY);
         let gateway = start_gateway(
             GatewayConfig {
@@ -997,6 +1020,7 @@ impl Engine {
                 recorder_token: recorder_token.clone(),
                 preview_target: "http://127.0.0.1:1".to_owned(),
                 values_mode: Arc::clone(&values_mode),
+                adapter_scripts: browser_scripts,
             },
             tx.clone(),
         )
@@ -1021,7 +1045,8 @@ impl Engine {
             Arc::clone(&self.inner.store),
             session_id.clone(),
             Arc::clone(&values_mode),
-        );
+        )
+        .with_mapping(Arc::clone(&self.inner.adapters), snapshot.clone());
         let agents = Arc::new(StdMutex::new(Vec::new()));
         let pipeline = tokio::spawn(run_pipeline(
             rx,
@@ -1266,6 +1291,13 @@ impl Engine {
             .as_ref()
             .map(|data| data.agents.clone())
             .unwrap_or_default();
+        let browser_adapters = match (project_root.as_deref(), project_files.as_deref()) {
+            (Some(root), Some(files)) => self
+                .inner
+                .adapters
+                .browser_capabilities(&DetectionContext { root, files }),
+            _ => Vec::new(),
+        };
         let mut runtime_adapters = self
             .inner
             .adapters
@@ -1489,6 +1521,7 @@ impl Engine {
             external_fallback: has_session,
             otlp,
             runtime_adapters,
+            browser_adapters,
             agents: active_agents,
             correlation,
             ai: Capability::state(

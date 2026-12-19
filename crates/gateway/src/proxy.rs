@@ -50,6 +50,7 @@ pub(crate) struct PreviewState {
     pub(crate) allowed_origins: Arc<Vec<String>>,
     pub(crate) recorder_injection: Arc<Mutex<Option<RecorderInjection>>>,
     pub(crate) values_mode: Arc<AtomicBool>,
+    pub(crate) adapter_scripts: Arc<Vec<crate::PreviewScript>>,
 }
 
 pub(crate) fn router(state: PreviewState) -> Router {
@@ -221,7 +222,12 @@ async fn proxy_fallback(State(state): State<PreviewState>, request: Request) -> 
             }
         };
         let values_mode = state.values_mode.load(Ordering::Relaxed);
-        let (injected, outcome) = inject_recorder(&body, &state.recorder_token, values_mode);
+        let (injected, outcome) = inject_recorder(
+            &body,
+            &state.recorder_token,
+            values_mode,
+            &state.adapter_scripts,
+        );
         set_injection(&state, outcome);
         injected
     } else {
@@ -607,12 +613,27 @@ fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
     upgrade && connection && headers.contains_key("sec-websocket-key")
 }
 
-fn inject_recorder(body: &[u8], token: &str, values_mode: bool) -> (Vec<u8>, RecorderInjection) {
+fn inject_recorder(
+    body: &[u8],
+    token: &str,
+    values_mode: bool,
+    scripts: &[crate::PreviewScript],
+) -> (Vec<u8>, RecorderInjection) {
+    let adapters = scripts
+        .iter()
+        .map(|script| serde_json::json!({"id": script.id, "version": script.version}))
+        .collect::<Vec<_>>();
+    let adapters_json = serde_json::to_string(&adapters).unwrap_or_else(|_| "[]".to_owned());
     let token_json = serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_owned());
-    let injection = format!(
-        "<script>window.__ENGINE_RECORDER__={{\"token\":{token_json},\"events\":\"/_engine/events\",\"values\":{values_mode},\"config\":\"/_engine/config\"}};</script><script src=\"/_engine/recorder.js\"></script>"
-    )
-    .into_bytes();
+    let mut injection = format!(
+        "<script>window.__ENGINE_RECORDER__={{\"token\":{token_json},\"events\":\"/_engine/events\",\"values\":{values_mode},\"config\":\"/_engine/config\",\"adapters\":{adapters_json}}};</script><script src=\"/_engine/recorder.js\"></script>"
+    );
+    for script in scripts {
+        injection.push_str("<script>");
+        injection.push_str(&script.source);
+        injection.push_str("</script>");
+    }
+    let injection = injection.into_bytes();
 
     match find_head_close(body) {
         Some(index) => {

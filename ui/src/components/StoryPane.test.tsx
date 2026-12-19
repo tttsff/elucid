@@ -435,4 +435,33 @@ describe('StoryPane', () => {
     expect(mockReadPayload).toHaveBeenCalledWith('value-hash')
   })
 
+  it('labels React component, handler and stack without hiding library frames', () => {
+    const reactStep = step({
+      attributes: {
+        'react.component': 'App',
+        'react.stack': 'App > OrdersPanel',
+        'react.handler': 'loadOrders',
+      },
+    })
+    const reactStory: Story = {
+      action,
+      steps: [{ step: reactStep, title: reactStep.name, depth: 0 }],
+    }
+    render(
+      <StoryPane
+        actions={[action]}
+        selectedActionId={action.id}
+        story={reactStory}
+        selectedStepId={reactStep.id}
+        onSelectAction={() => {}}
+        onSelectStep={() => {}}
+      />,
+    )
+    const detail = screen.getByRole('region', { name: 'Selected step detail' })
+    expect(within(detail).getByText('React')).toBeInTheDocument()
+    expect(within(detail).getByText('App')).toBeInTheDocument()
+    expect(within(detail).getByText('loadOrders')).toBeInTheDocument()
+    expect(within(detail).getByText('Stack: App > OrdersPanel')).toBeInTheDocument()
+  })
+
 })

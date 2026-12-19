@@ -8,6 +8,8 @@ engine-adapter-api = { path = "../adapter-api" }
 engine-code = { path = "../code" }
 engine-domain = { path = "../domain" }
 engine-launch = { path = "../launch" }
+engine-ucm = { path = "../ucm" }
+regex = "1"
 roxmltree = "0.21"
 serde_json = "1"
 

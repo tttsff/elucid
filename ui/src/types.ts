@@ -316,6 +316,7 @@ export type Capabilities = {
   externalFallback: boolean
   otlp: Capability
   runtimeAdapters: RuntimeCapability[]
+  browserAdapters: RuntimeCapability[]
   agents: AgentSummary[]
   correlation: Capability
   ai: Capability

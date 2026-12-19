@@ -308,6 +308,31 @@ impl AdapterRegistry {
         capabilities
     }
 
+    pub fn browser_capabilities(&self, context: &DetectionContext<'_>) -> Vec<RuntimeCapability> {
+        let mut capabilities = Vec::new();
+        for adapter in &self.browser {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| adapter.detect(context)))
+            {
+                Ok(Some(_)) => capabilities.push(RuntimeCapability {
+                    adapter_id: adapter.id().to_owned(),
+                    version: Some(adapter.version().to_owned()),
+                    state: "available".to_owned(),
+                    reason: Some("browser adapter script is available".to_owned()),
+                }),
+                Ok(None) => {}
+                Err(_) => capabilities.push(RuntimeCapability {
+                    adapter_id: adapter.id().to_owned(),
+                    version: Some(adapter.version().to_owned()),
+                    state: "failed".to_owned(),
+                    reason: Some(
+                        "adapter panicked while detecting the browser framework".to_owned(),
+                    ),
+                }),
+            }
+        }
+        capabilities
+    }
+
     pub fn browser_scripts(&self, context: &DetectionContext<'_>) -> Vec<BrowserScript> {
         let mut scripts = Vec::new();
         for adapter in &self.browser {

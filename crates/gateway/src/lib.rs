@@ -49,12 +49,20 @@ pub struct AgentHello {
     pub attributes: Value,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewScript {
+    pub id: String,
+    pub version: String,
+    pub source: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct GatewayConfig {
     pub ingest_token: String,
     pub recorder_token: String,
     pub preview_target: String,
     pub values_mode: Arc<AtomicBool>,
+    pub adapter_scripts: Vec<PreviewScript>,
 }
 
 pub struct GatewayHandle {
@@ -171,6 +179,7 @@ pub async fn start_gateway(
         allowed_origins: Arc::clone(&preview_origins),
         recorder_injection: Arc::clone(&recorder_injection),
         values_mode: Arc::clone(&config.values_mode),
+        adapter_scripts: Arc::new(config.adapter_scripts.clone()),
     };
     let ingest_task = spawn_server(
         ingest_listener,
@@ -491,6 +500,7 @@ mod tests {
                 recorder_token: RECORDER_TOKEN.into(),
                 preview_target: target.into(),
                 values_mode: Arc::new(AtomicBool::new(false)),
+                adapter_scripts: Vec::new(),
             },
             tx,
         )
@@ -510,7 +520,7 @@ mod tests {
 
     fn expected_injection(token: &str) -> String {
         format!(
-            "<script>window.__ENGINE_RECORDER__={{\"token\":\"{token}\",\"events\":\"/_engine/events\",\"values\":false,\"config\":\"/_engine/config\"}};</script><script src=\"/_engine/recorder.js\"></script>"
+            "<script>window.__ENGINE_RECORDER__={{\"token\":\"{token}\",\"events\":\"/_engine/events\",\"values\":false,\"config\":\"/_engine/config\",\"adapters\":[]}};</script><script src=\"/_engine/recorder.js\"></script>"
         )
     }
 
@@ -1078,6 +1088,7 @@ mod tests {
                 recorder_token: RECORDER_TOKEN.into(),
                 preview_target: "http://127.0.0.1:80".into(),
                 values_mode: Arc::new(AtomicBool::new(false)),
+                adapter_scripts: Vec::new(),
             },
             tx,
         )
@@ -1104,6 +1115,7 @@ mod tests {
                     recorder_token: RECORDER_TOKEN.into(),
                     preview_target: target.into(),
                     values_mode: Arc::new(AtomicBool::new(false)),
+                    adapter_scripts: Vec::new(),
                 },
                 tx,
             )
@@ -1329,6 +1341,7 @@ mod tests {
                 recorder_token: RECORDER_TOKEN.into(),
                 preview_target: target,
                 values_mode: Arc::clone(&values_mode),
+                adapter_scripts: Vec::new(),
             },
             tx,
         )
@@ -1381,6 +1394,44 @@ mod tests {
             .await
             .unwrap();
         assert!(html.contains("\"values\":true"), "{html}");
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_appends_adapter_scripts_after_the_recorder_and_exposes_ids() {
+        let (target, _state) = start_upstream().await;
+        let (tx, _rx) = mpsc::channel(4);
+        let handle = start_gateway(
+            GatewayConfig {
+                ingest_token: INGEST_TOKEN.into(),
+                recorder_token: RECORDER_TOKEN.into(),
+                preview_target: target,
+                values_mode: Arc::new(AtomicBool::new(false)),
+                adapter_scripts: vec![PreviewScript {
+                    id: "react".to_owned(),
+                    version: "0.1.0".to_owned(),
+                    source: "window.__REACT_PROBE__ = true;".to_owned(),
+                }],
+            },
+            tx,
+        )
+        .await
+        .unwrap();
+        let html = test_client()
+            .get(&handle.preview_url)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(
+            html.contains("\"adapters\":[{\"id\":\"react\",\"version\":\"0.1.0\"}]"),
+            "{html}"
+        );
+        let recorder = html.find("/_engine/recorder.js").expect("recorder script");
+        let probe = html.find("window.__REACT_PROBE__").expect("adapter script");
+        assert!(recorder < probe, "adapter script must follow the recorder");
         handle.shutdown().await.unwrap();
     }
 }

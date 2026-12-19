@@ -153,6 +153,7 @@ pub struct Capabilities {
     pub external_fallback: bool,
     pub otlp: Capability,
     pub runtime_adapters: Vec<RuntimeCapability>,
+    pub browser_adapters: Vec<RuntimeCapability>,
     pub agents: Vec<AgentSummary>,
     pub correlation: Capability,
     pub ai: Capability,

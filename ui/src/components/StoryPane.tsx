@@ -97,6 +97,18 @@ export function StoryPane({
       : null
   const selectedStep = selectedStoryStep?.step ?? null
   const selectedValues = selectedStep?.values ?? []
+  const reactComponent =
+    typeof selectedStep?.attributes['react.component'] === 'string'
+      ? selectedStep.attributes['react.component']
+      : null
+  const reactHandler =
+    typeof selectedStep?.attributes['react.handler'] === 'string'
+      ? selectedStep.attributes['react.handler']
+      : null
+  const reactStack =
+    typeof selectedStep?.attributes['react.stack'] === 'string'
+      ? selectedStep.attributes['react.stack']
+      : null
   const selectedValueHashes = selectedValues
     .filter((value) => !value.binary && value.hash)
     .map((value) => value.hash)
@@ -301,6 +313,24 @@ export function StoryPane({
                     <p className="step-detail-note">
                       No backend trace observed in this trace.
                     </p>
+                  ) : null}
+                  {reactComponent || reactHandler ? (
+                    <div className="step-detail-section">
+                      <h4>React</h4>
+                      {reactComponent ? (
+                        <p className="react-detail">
+                          Component: <code>{reactComponent}</code>
+                        </p>
+                      ) : null}
+                      {reactHandler ? (
+                        <p className="react-detail">
+                          Handler: <code>{reactHandler}</code>
+                        </p>
+                      ) : null}
+                      {reactStack ? (
+                        <p className="react-stack">Stack: {reactStack}</p>
+                      ) : null}
+                    </div>
                   ) : null}
                   {selectedStep.links && selectedStep.links.length > 0 ? (
                     <div className="step-detail-section">

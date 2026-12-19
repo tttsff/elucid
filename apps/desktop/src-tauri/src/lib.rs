@@ -1,7 +1,7 @@
 mod commands;
 
 use engine::{AdapterRegistry, Engine};
-use engine_adapters::{JvmAdapter, JvmAgentPaths};
+use engine_adapters::{JvmAdapter, JvmAgentPaths, ReactAdapter, SpringBootAdapter};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -75,6 +75,8 @@ fn initialize_engine<R: tauri::Runtime>(app: &tauri::App<R>) -> io::Result<Engin
     let mut adapters = AdapterRegistry::new();
     let paths = JvmAgentPaths::from_environment(&workspace_root());
     adapters.register_runtime(Arc::new(JvmAdapter::new(paths)));
+    adapters.register_runtime(Arc::new(SpringBootAdapter::new()));
+    adapters.register_browser(Arc::new(ReactAdapter::new()));
     Engine::new_with_adapters(&data_dir, Arc::new(adapters)).map_err(|error| {
         io::Error::other(format!(
             "could not initialize Engine at {}: {error}",

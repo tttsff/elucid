@@ -32,6 +32,7 @@ export function capabilitiesFixture(): Capabilities {
     runtimeAdapters: [
       { adapterId: 'none', version: null, state: 'unavailable', reason: 'no runtime adapter is registered' },
     ],
+    browserAdapters: [],
     agents: [],
     correlation: { state: 'available', reason: 'OTLP/HTTP and browser evidence' },
     ai: { state: 'not_configured', reason: 'AI provider is not configured in M2' },
