@@ -56,7 +56,7 @@ import {
   resetKeymap,
   type Keymap,
 } from './keymap'
-import { applyTheme, cycleTheme, loadTheme, themeLabel, type Theme } from './theme'
+import { applyTheme, cycleTheme, loadTheme, saveTheme, themeLabel, type Theme } from './theme'
 import type {
   Action,
   AiTarget,
@@ -419,6 +419,7 @@ export default function App() {
 
   useEffect(() => {
     applyTheme(theme)
+    saveTheme(theme)
   }, [theme])
 
   useEffect(() => {

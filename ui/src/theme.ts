@@ -19,7 +19,13 @@ export function cycleTheme(theme: Theme): Theme {
 }
 
 export function applyTheme(theme: Theme): void {
-  document.documentElement.dataset.theme = theme
+  const root = document.documentElement
+  root.dataset.theme = theme
+  root.classList.toggle('dark', theme !== 'light')
+  root.style.colorScheme = theme === 'light' ? 'light' : 'dark'
+}
+
+export function saveTheme(theme: Theme): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, theme)
   } catch {
