@@ -1125,6 +1125,7 @@ dependencies = [
 name = "engine"
 version = "0.1.0"
 dependencies = [
+ "engine-adapter-api",
  "engine-code",
  "engine-domain",
  "engine-evidence",
@@ -1137,11 +1138,25 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "engine-adapter-api"
+version = "0.1.0"
+dependencies = [
+ "engine-code",
+ "engine-domain",
+ "engine-launch",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

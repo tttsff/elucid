@@ -105,7 +105,7 @@ export type RunCommand = {
   args: string[]
 }
 
-export type PlanSource = 'manual' | 'generic_launcher' | 'compose'
+export type PlanSource = 'manual' | 'generic_launcher' | 'compose' | 'adapter'
 
 export type NodeKind = 'app' | 'service' | 'database' | 'compose' | 'other'
 
@@ -209,6 +209,13 @@ export type Capability = {
   reason: string | null
 }
 
+export type RuntimeCapability = {
+  adapterId: string
+  version: string | null
+  state: string
+  reason: string | null
+}
+
 export type ReadingCapability = {
   state: string
   reason: string | null
@@ -243,7 +250,7 @@ export type Capabilities = {
   recorder: Capability
   externalFallback: boolean
   otlp: Capability
-  runtimeAdapters: Capability[]
+  runtimeAdapters: RuntimeCapability[]
   correlation: Capability
   ai: Capability
 }

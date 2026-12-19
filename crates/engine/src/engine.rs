@@ -14,6 +14,7 @@ use crate::search::{EmbeddingJobStatus, SearchRuntime, SearchStatus};
 use crate::structure::{
     StructureOverview, build_file_outline, build_structure_overview, build_symbol_context,
 };
+use engine_adapter_api::{AdapterRegistry, CapabilityContext, DetectionContext, RuntimeCapability};
 use engine_code::{
     CodeError, DEFAULT_MAX_TEXT_BYTES, ProjectFiles, ProjectWatcher, ScanCache, ScanError,
     ScanPolicy, read_indexed_sources_detailed, scan_project_cached_with_lsp,
@@ -44,6 +45,7 @@ use engine_search::{
 use engine_store::{RunSessionRecord, SearchCoverage, Store, StoreError};
 use engine_ucm::{SymbolContext, UcmNode};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -127,6 +129,7 @@ struct EngineInner {
     index: Arc<StdMutex<IndexRuntime>>,
     search: Arc<SearchRuntime>,
     commit_lock: tokio::sync::Mutex<()>,
+    adapters: Arc<AdapterRegistry>,
     #[cfg(test)]
     commit_gate: StdMutex<Option<Arc<CommitGate>>>,
     #[cfg(test)]
@@ -285,7 +288,33 @@ impl Engine {
         }
         files.adopt_cache();
         let search = Arc::new(SearchRuntime::new_gemma(files));
-        Self::from_store(data_dir, store, search, instance_lock)
+        Self::from_store(
+            data_dir,
+            store,
+            search,
+            instance_lock,
+            Arc::new(AdapterRegistry::default()),
+        )
+    }
+
+    pub fn new_with_adapters(
+        data_dir: &Path,
+        adapters: Arc<AdapterRegistry>,
+    ) -> Result<Self, EngineError> {
+        std::fs::create_dir_all(data_dir)?;
+        let instance_lock = acquire_instance_lock(data_dir)?;
+        let store = Arc::new(Store::open(data_dir)?);
+        let files = Arc::new(ModelFiles::new(
+            data_dir.join("models").join("embeddinggemma-2"),
+        ));
+        if let Some(directory) = store.search_setting(SEARCH_MODEL_DIRECTORY_SETTING)?
+            && let Err(error) = files.use_directory(Path::new(&directory))
+        {
+            eprintln!("engine: persisted search model directory {directory} is invalid: {error}");
+        }
+        files.adopt_cache();
+        let search = Arc::new(SearchRuntime::new_gemma(files));
+        Self::from_store(data_dir, store, search, instance_lock, adapters)
     }
 
     pub fn new_with_embedder(
@@ -297,7 +326,13 @@ impl Engine {
         let store = Arc::new(Store::open(data_dir)?);
         let info = embedder.info();
         let search = Arc::new(SearchRuntime::new_injected(embedder, info));
-        Self::from_store(data_dir, store, search, instance_lock)
+        Self::from_store(
+            data_dir,
+            store,
+            search,
+            instance_lock,
+            Arc::new(AdapterRegistry::default()),
+        )
     }
 
     fn from_store(
@@ -305,6 +340,7 @@ impl Engine {
         store: Arc<Store>,
         search: Arc<SearchRuntime>,
         instance_lock: std::fs::File,
+        adapters: Arc<AdapterRegistry>,
     ) -> Result<Self, EngineError> {
         let report = cleanup_stale_sessions(data_dir);
         if !report.removed.is_empty() || !report.skipped.is_empty() {
@@ -331,6 +367,7 @@ impl Engine {
                 index: Arc::new(StdMutex::new(IndexRuntime::new())),
                 search,
                 commit_lock: tokio::sync::Mutex::new(()),
+                adapters,
                 #[cfg(test)]
                 commit_gate: StdMutex::new(None),
                 #[cfg(test)]
@@ -762,6 +799,24 @@ impl Engine {
         }
     }
 
+    fn detect_current(&self, root: &Path, files: &ProjectFiles) -> engine_launch::DetectionOutcome {
+        let mut detection = detect_project(files, root);
+        let adapter_plans = self
+            .inner
+            .adapters
+            .plan_candidates(&DetectionContext { root, files });
+        if adapter_plans.is_empty() {
+            return detection;
+        }
+        let fingerprint = combined_detection_fingerprint(&detection.fingerprint, &adapter_plans);
+        detection.candidates.extend(adapter_plans);
+        for candidate in &mut detection.candidates {
+            candidate.detected_fingerprint = Some(fingerprint.clone());
+        }
+        detection.fingerprint = fingerprint;
+        detection
+    }
+
     async fn run_plan_context(&self) -> Result<(PathBuf, Arc<ProjectFiles>), EngineError> {
         let state = self.inner.state.lock().await;
         let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
@@ -780,7 +835,7 @@ impl Engine {
     pub async fn run_plan_view(&self) -> Result<RunPlanView, EngineError> {
         let (root, files) = self.run_plan_context().await?;
         let saved = self.load_saved_plan(&root)?;
-        let detection = detect_project(&files, &root);
+        let detection = self.detect_current(&root, &files);
         let changed = saved.as_ref().is_some_and(|plan| {
             plan.detected_fingerprint
                 .as_deref()
@@ -835,7 +890,7 @@ impl Engine {
 
     pub async fn confirm_run_plan(&self) -> Result<RunPlanView, EngineError> {
         let (root, files) = self.run_plan_context().await?;
-        let detection = detect_project(&files, &root);
+        let detection = self.detect_current(&root, &files);
         let mut plan = self
             .load_saved_plan(&root)?
             .ok_or(EngineError::RunPlanMissing)?;
@@ -875,7 +930,7 @@ impl Engine {
             return Err(EngineError::RunPlanUnconfirmed);
         }
         if plan.detected_fingerprint.is_some() {
-            let detection = detect_project(&files, &project_root);
+            let detection = self.detect_current(&project_root, &files);
             if plan.detected_fingerprint.as_deref() != Some(detection.fingerprint.as_str()) {
                 return Err(EngineError::RunPlanChanged);
             }
@@ -1111,9 +1166,17 @@ impl Engine {
     }
 
     pub async fn capabilities(&self) -> Capabilities {
-        let (project_open, lsp_statuses, session_data) = {
+        let (project_open, project_root, project_files, lsp_statuses, session_data) = {
             let state = self.inner.state.lock().await;
             let project_open = state.project.is_some();
+            let project_root = state
+                .project
+                .as_ref()
+                .map(|active| active.files.root.clone());
+            let project_files = state
+                .project
+                .as_ref()
+                .map(|active| Arc::clone(&active.files));
             let lsp_statuses = state
                 .project
                 .as_ref()
@@ -1124,8 +1187,27 @@ impl Engine {
                 recorder: session.gateway.recorder_injection(),
                 has_session: true,
             });
-            (project_open, lsp_statuses, session_data)
+            (
+                project_open,
+                project_root,
+                project_files,
+                lsp_statuses,
+                session_data,
+            )
         };
+        let mut runtime_adapters = self
+            .inner
+            .adapters
+            .runtime_capabilities(&CapabilityContext {
+                root: project_root.as_deref(),
+                files: project_files.as_deref(),
+            });
+        if runtime_adapters.is_empty() {
+            runtime_adapters.push(RuntimeCapability::unavailable(
+                "none",
+                "no runtime adapter is registered",
+            ));
+        }
 
         let index = self.index_status();
         let reading = if !project_open {
@@ -1275,7 +1357,8 @@ impl Engine {
                         let state = match plan.source {
                             engine_launch::PlanSource::Manual => "manual",
                             engine_launch::PlanSource::GenericLauncher
-                            | engine_launch::PlanSource::Compose => "detected",
+                            | engine_launch::PlanSource::Compose
+                            | engine_launch::PlanSource::Adapter => "detected",
                         };
                         Capability::state(
                             state,
@@ -1333,7 +1416,7 @@ impl Engine {
             recorder,
             external_fallback: has_session,
             otlp,
-            runtime_adapters: vec![Capability::unavailable("No runtime adapters ship in M2")],
+            runtime_adapters,
             correlation,
             ai: Capability::state(
                 "not_configured",
@@ -2536,4 +2619,30 @@ async fn finish_pipeline(mut pipeline: JoinHandle<()>) -> Result<(), EngineError
             Err(EngineError::PipelineTimeout)
         }
     }
+}
+
+fn combined_detection_fingerprint(generic: &str, adapter_plans: &[RunPlan]) -> String {
+    if adapter_plans.is_empty() {
+        return generic.to_owned();
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(generic.as_bytes());
+    hasher.update(b"engine-adapter-plans-v1");
+    for plan in adapter_plans {
+        hasher.update(plan.title.as_bytes());
+        hasher.update(plan_fingerprint(plan).as_bytes());
+        let evidence = plan
+            .nodes
+            .iter()
+            .flat_map(|node| node.evidence.iter())
+            .collect::<Vec<_>>();
+        if let Ok(bytes) = serde_json::to_vec(&evidence) {
+            hasher.update(bytes);
+        }
+    }
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }

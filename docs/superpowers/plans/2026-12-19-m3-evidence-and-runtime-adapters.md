@@ -71,6 +71,8 @@ fixtures/web-spring      Spring Boot 4 + React + H2 + external-call onboarding f
 - [ ] **Step 4: Add the zero-adapter Engine test** (read/search/manual session and browser/OTLP evidence still work; runtime adapters empty) and a fake-adapter capability test. Run the targeted tests and the M0–M2 suites.
 - [ ] **Step 5: Commit** — `feat: define runtime adapter contract and registry`.
 
+**Task 1 result (2026-12-19):** Created `crates/adapter-api` (runtime/browser adapter contracts, ordered registry with panic isolation, plan candidates, instrumentation application, mapping, capabilities, browser scripts), added `PlanSource::Adapter`, `Engine::new_with_adapters` and adapter plan candidates with a combined detection fingerprint while `Engine::new` stays adapter-free. The Engine now reports an explicit no-registered-adapter capability instead of a hard-coded M2 string; capability/plan-source DTOs and UI readout include adapter identity/version. Tests: 4 adapter contract tests, 3 Engine integration tests (zero-adapter, adapter plan/capability/combined fingerprint/confirm/start), updated M2 capability tests, 87 UI tests. Gate: fmt/clippy/workspace tests/desktop check/UI tests/lint/build pass. Instrumentation application to sessions and browser-script injection remain Tasks 8/10. Commit `feat: define runtime adapter contract and registry`.
+
 ### Task 2: Evidence model, migration 0008, raw evidence and payload storage
 
 **Files:**

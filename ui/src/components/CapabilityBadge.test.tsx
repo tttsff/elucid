@@ -14,7 +14,7 @@ describe('CapabilityBadge', () => {
       'Preview available',
       'Recorder pending',
       'AI not configured',
-      'No runtime adapters ship in M2',
+      'no runtime adapter is registered',
     ]) {
       expect(text).toContain(expected)
     }
@@ -25,6 +25,22 @@ describe('CapabilityBadge', () => {
     expect(screen.getByText('Capabilities loading')).toBeInTheDocument()
     rerender(<CapabilityBadge capabilities={capabilitiesFixture()} error="not available" />)
     expect(screen.getByText('Capabilities unavailable')).toBeInTheDocument()
+  })
+
+  it('shows registered adapter identity and version', () => {
+    const capabilities = capabilitiesFixture()
+    render(
+      <CapabilityBadge
+        capabilities={{
+          ...capabilities,
+          runtimeAdapters: [
+            { adapterId: 'jvm', version: '0.1.0', state: 'available', reason: 'runtime ready' },
+          ],
+        }}
+        error={null}
+      />,
+    )
+    expect(document.body.textContent).toContain('jvm 0.1.0: available (runtime ready)')
   })
 
   it('shows a failure state for the recorder', () => {

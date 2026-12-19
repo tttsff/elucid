@@ -1,3 +1,4 @@
+use engine_adapter_api::RuntimeCapability;
 use engine_code::ProjectFiles;
 use engine_domain::{ActionId, ActionStatus};
 use engine_launch::{
@@ -151,7 +152,7 @@ pub struct Capabilities {
     pub recorder: Capability,
     pub external_fallback: bool,
     pub otlp: Capability,
-    pub runtime_adapters: Vec<Capability>,
+    pub runtime_adapters: Vec<RuntimeCapability>,
     pub correlation: Capability,
     pub ai: Capability,
 }

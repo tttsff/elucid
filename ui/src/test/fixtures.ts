@@ -30,7 +30,7 @@ export function capabilitiesFixture(): Capabilities {
     externalFallback: true,
     otlp: { state: 'available', reason: 'loopback OTLP JSON endpoint' },
     runtimeAdapters: [
-      { state: 'unavailable', reason: 'No runtime adapters ship in M2' },
+      { adapterId: 'none', version: null, state: 'unavailable', reason: 'no runtime adapter is registered' },
     ],
     correlation: { state: 'available', reason: 'OTLP/HTTP and browser evidence' },
     ai: { state: 'not_configured', reason: 'AI provider is not configured in M2' },

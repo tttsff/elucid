@@ -26,6 +26,7 @@ pub enum PlanSource {
     Manual,
     GenericLauncher,
     Compose,
+    Adapter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

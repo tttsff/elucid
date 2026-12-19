@@ -14,7 +14,7 @@ function capabilitiesFixture(): Capabilities {
     recorder: { state: 'available', reason: 'recorder injected' },
     externalFallback: true,
     otlp: { state: 'available', reason: 'loopback OTLP JSON endpoint' },
-    runtimeAdapters: [{ state: 'unavailable', reason: 'No runtime adapters ship in M2' }],
+    runtimeAdapters: [{ adapterId: 'none', version: null, state: 'unavailable', reason: 'no runtime adapter is registered' }],
     correlation: { state: 'available', reason: 'otlp and browser evidence' },
     ai: { state: 'not_configured', reason: 'not configured in M2' },
   }

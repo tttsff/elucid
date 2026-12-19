@@ -84,7 +84,7 @@ export function CapabilityBadge({ capabilities, error }: CapabilityBadgeProps) {
             : capabilities.runtimeAdapters
                 .map(
                   (adapter) =>
-                    `${stateLabel(adapter.state)}${adapter.reason ? ` (${adapter.reason})` : ''}`,
+                    `${adapter.adapterId}${adapter.version ? ` ${adapter.version}` : ''}: ${stateLabel(adapter.state)}${adapter.reason ? ` (${adapter.reason})` : ''}`,
                 )
                 .join(', ')}
         </p>
