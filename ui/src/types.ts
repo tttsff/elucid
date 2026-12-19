@@ -12,6 +12,11 @@ export type StepKind =
   | 'web_socket'
   | 'navigation'
   | 'console'
+  | 'cache'
+  | 'queue_publish'
+  | 'queue_consume'
+  | 'cloud_call'
+  | 'log'
   | 'error'
   | 'other'
 
@@ -21,6 +26,7 @@ export type Stage =
   | 'backend'
   | 'data'
   | 'external'
+  | 'cloud'
   | 'process'
   | 'unknown'
 
@@ -46,7 +52,49 @@ export type Frame = {
   file: string
   line: number
   column: number
+  module?: string | null
   isApplication: boolean
+}
+
+export type LinkProvenance = 'propagated' | 'inferred' | 'related'
+
+export type StepLink = {
+  traceId: string
+  spanId: string
+  provenance: LinkProvenance
+  reason: string | null
+  confidence: number | null
+}
+
+export type AdapterProvenance = {
+  adapterId: string
+  version: string
+  agentId: string | null
+  agentVersion: string | null
+}
+
+export type RawEvidence = {
+  source: string
+  receivedAtMs: number
+  payload: unknown
+  truncated: boolean
+}
+
+export type RedactionState = 'clean' | 'redacted' | 'partial'
+
+export type ValueRef = {
+  hash: string
+  mediaType: string | null
+  size: number
+  truncated: boolean
+  redaction: RedactionState
+}
+
+export type ActionSource = 'browser' | 'otlp' | 'command' | 'engine' | 'other'
+
+export type ActionProvenance = {
+  source: ActionSource
+  adapter: AdapterProvenance | null
 }
 
 export type Action = {
@@ -61,6 +109,7 @@ export type Action = {
   durationMs: number | null
   status: ActionStatus
   sourceRefs: SourceRef[]
+  rootProvenance?: ActionProvenance | null
 }
 
 export type Step = {
@@ -81,6 +130,12 @@ export type Step = {
   sourceResolution: SourceResolution
   callSite: SourceRef | null
   frames: Frame[]
+  links?: StepLink[]
+  language?: string | null
+  processId?: string | null
+  adapter?: AdapterProvenance | null
+  rawEvidence?: RawEvidence | null
+  values?: ValueRef[]
 }
 
 export type StoryStep = {

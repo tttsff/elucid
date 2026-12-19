@@ -50,6 +50,11 @@ fn action_label(kind: StepKind) -> &'static str {
         StepKind::WebSocket => "WebSocket",
         StepKind::Navigation => "navigation",
         StepKind::Console => "console",
+        StepKind::Cache => "cache",
+        StepKind::QueuePublish => "queue publish",
+        StepKind::QueueConsume => "queue consume",
+        StepKind::CloudCall => "cloud call",
+        StepKind::Log => "log",
         StepKind::Error => "error",
         StepKind::Other => "other",
     }

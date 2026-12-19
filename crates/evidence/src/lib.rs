@@ -103,6 +103,7 @@ mod tests {
                 file: "web/src/App.tsx".into(),
                 line: 12,
                 column: 5,
+                module: None,
                 is_application: true,
             }],
             best_source: Some(source),
@@ -145,6 +146,12 @@ mod tests {
             source_resolution: SourceResolution::Unknown,
             call_site: None,
             frames: Vec::new(),
+            links: Vec::new(),
+            language: None,
+            process_id: None,
+            adapter: None,
+            raw_evidence: None,
+            values: Vec::new(),
         }
     }
 
@@ -1116,6 +1123,7 @@ mod tests {
             duration_ms: None,
             status: ActionStatus::Running,
             source_refs: Vec::new(),
+            root_provenance: None,
         };
         let step = |id: &str,
                     parent: Option<&str>,

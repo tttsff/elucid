@@ -127,6 +127,60 @@ const story: Story = {
 }
 
 describe('StoryPane', () => {
+  it('labels runtime queue, cache, cloud and log steps and the cloud stage', () => {
+    const queue = step({
+      id: 'span-queue',
+      kind: 'queue_publish',
+      stage: 'external',
+      name: 'orders.published',
+    })
+    const cache = step({
+      id: 'span-cache',
+      parentId: 'span-queue',
+      kind: 'cache',
+      stage: 'data',
+      name: 'GET order:42',
+    })
+    const cloud = step({
+      id: 'span-cloud',
+      parentId: 'span-cache',
+      kind: 'cloud_call',
+      stage: 'cloud',
+      name: 'PutObject orders/42',
+    })
+    const log = step({
+      id: 'span-log',
+      parentId: 'span-cloud',
+      kind: 'log',
+      stage: 'unknown',
+      name: 'Order exported',
+    })
+    const cloudStory: Story = {
+      action,
+      steps: [
+        { step: queue, title: queue.name, depth: 0 },
+        { step: cache, title: cache.name, depth: 1 },
+        { step: cloud, title: cloud.name, depth: 2 },
+        { step: log, title: log.name, depth: 3 },
+      ] satisfies StoryStep[],
+    }
+    render(
+      <StoryPane
+        actions={[action]}
+        selectedActionId={action.id}
+        story={cloudStory}
+        selectedStepId={null}
+        onSelectAction={() => {}}
+        onSelectStep={() => {}}
+      />,
+    )
+    expect(screen.getByText('Queue publish')).toBeInTheDocument()
+    expect(screen.getByText('Cache')).toBeInTheDocument()
+    expect(screen.getByText('Cloud call')).toBeInTheDocument()
+    expect(screen.getByText('Log')).toBeInTheDocument()
+    expect(screen.getByText('Cloud')).toBeInTheDocument()
+  })
+
   it('renders action, step labels, indentation, and provenance, and reports step selection', () => {
     const onSelectAction = vi.fn()
     const onSelectStep = vi.fn()

@@ -32,6 +32,11 @@ pub enum StepKind {
     WebSocket,
     Navigation,
     Console,
+    Cache,
+    QueuePublish,
+    QueueConsume,
+    CloudCall,
+    Log,
     Error,
     Other,
 }
@@ -44,6 +49,7 @@ pub enum Stage {
     Backend,
     Data,
     External,
+    Cloud,
     Process,
     Unknown,
 }
@@ -87,7 +93,137 @@ pub struct Frame {
     pub file: String,
     pub line: u32,
     pub column: u32,
+    #[serde(default)]
+    pub module: Option<String>,
     pub is_application: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepLink {
+    pub trace_id: TraceId,
+    pub span_id: SpanId,
+    pub provenance: LinkProvenance,
+    pub reason: Option<String>,
+    pub confidence: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkProvenance {
+    Propagated,
+    Inferred,
+    Related,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdapterProvenance {
+    pub adapter_id: String,
+    pub version: String,
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    #[serde(default)]
+    pub agent_version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RawEvidence {
+    pub source: String,
+    pub received_at_ms: i64,
+    #[serde(default)]
+    pub payload: Value,
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+pub const RAW_EVIDENCE_MAX_BYTES: usize = 32 * 1024;
+
+impl RawEvidence {
+    /// Build raw evidence that is guaranteed to stay within the stored bound.
+    /// The payload is kept intact when it fits; otherwise a bounded textual
+    /// preview is stored and the truncation is marked explicitly.
+    pub fn bounded(source: impl Into<String>, received_at_ms: i64, payload: Value) -> Self {
+        let serialized = serde_json::to_vec(&payload).unwrap_or_default();
+        if serialized.len() <= RAW_EVIDENCE_MAX_BYTES {
+            return Self {
+                source: source.into(),
+                received_at_ms,
+                payload,
+                truncated: false,
+            };
+        }
+        let mut preview = serde_json::to_string(&payload).unwrap_or_default();
+        let limit = RAW_EVIDENCE_MAX_BYTES / 2;
+        if preview.len() > limit {
+            let mut end = limit;
+            while end > 0 && !preview.is_char_boundary(end) {
+                end -= 1;
+            }
+            preview.truncate(end);
+            preview.push_str("\n…[truncated]");
+        }
+        Self {
+            source: source.into(),
+            received_at_ms,
+            payload: Value::String(preview),
+            truncated: true,
+        }
+    }
+
+    pub fn serialized_len(&self) -> usize {
+        serde_json::to_vec(self)
+            .map(|value| value.len())
+            .unwrap_or(usize::MAX)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ValueRef {
+    pub hash: String,
+    #[serde(default)]
+    pub media_type: Option<String>,
+    pub size: u64,
+    #[serde(default)]
+    pub truncated: bool,
+    pub redaction: RedactionState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RedactionState {
+    Clean,
+    Redacted,
+    Partial,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Payload {
+    pub hash: String,
+    pub media_type: Option<String>,
+    pub content: Vec<u8>,
+    pub truncated: bool,
+    pub redaction: RedactionState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionSource {
+    Browser,
+    Otlp,
+    Command,
+    Engine,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionProvenance {
+    pub source: ActionSource,
+    pub adapter: Option<AdapterProvenance>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +240,8 @@ pub struct Action {
     pub duration_ms: Option<u64>,
     pub status: ActionStatus,
     pub source_refs: Vec<SourceRef>,
+    #[serde(default)]
+    pub root_provenance: Option<ActionProvenance>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -126,6 +264,18 @@ pub struct Step {
     pub source_resolution: SourceResolution,
     pub call_site: Option<SourceRef>,
     pub frames: Vec<Frame>,
+    #[serde(default)]
+    pub links: Vec<StepLink>,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub process_id: Option<String>,
+    #[serde(default)]
+    pub adapter: Option<AdapterProvenance>,
+    #[serde(default)]
+    pub raw_evidence: Option<RawEvidence>,
+    #[serde(default)]
+    pub values: Vec<ValueRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -163,12 +313,17 @@ mod tests {
             duration_ms: None,
             status: ActionStatus::Running,
             source_refs: vec![],
+            root_provenance: Some(ActionProvenance {
+                source: ActionSource::Browser,
+                adapter: None,
+            }),
         };
 
         let action_json = serde_json::to_value(&action).unwrap();
         assert!(action_json.get("sessionId").is_some());
         assert!(action_json.get("rootTraceIds").is_some());
         assert_eq!(action_json["kind"].as_str(), Some("ui"));
+        assert_eq!(action_json["rootProvenance"]["source"], "browser");
         let roundtrip: Action = serde_json::from_value(action_json).unwrap();
         assert_eq!(roundtrip, action);
 
@@ -206,7 +361,35 @@ mod tests {
                 file: "web/src/App.tsx".into(),
                 line: 14,
                 column: 5,
+                module: Some("orders".into()),
                 is_application: true,
+            }],
+            links: vec![StepLink {
+                trace_id: "0123456789abcdef0123456789abcdef".parse().unwrap(),
+                span_id: "0123456789abcdef".parse().unwrap(),
+                provenance: LinkProvenance::Propagated,
+                reason: Some("upstream context".into()),
+                confidence: Some(0.9),
+            }],
+            language: Some("typescript".into()),
+            process_id: Some("4242".into()),
+            adapter: Some(AdapterProvenance {
+                adapter_id: "jvm".into(),
+                version: "0.1.0".into(),
+                agent_id: Some("engine-jvm".into()),
+                agent_version: Some("0.1.0".into()),
+            }),
+            raw_evidence: Some(RawEvidence::bounded(
+                "otlp",
+                1_800_000_000_100,
+                json!({"span": "raw"}),
+            )),
+            values: vec![ValueRef {
+                hash: "abc123".into(),
+                media_type: Some("application/json".into()),
+                size: 12,
+                truncated: false,
+                redaction: RedactionState::Redacted,
             }],
         };
 
@@ -214,7 +397,86 @@ mod tests {
         assert!(step_json.get("sourceResolution").is_some());
         assert_eq!(step_json["kind"].as_str(), Some("http_client"));
         assert_eq!(step_json["sourceResolution"].as_str(), Some("mapped"));
+        assert_eq!(
+            step_json["links"][0]["traceId"],
+            "0123456789abcdef0123456789abcdef"
+        );
+        assert_eq!(step_json["links"][0]["provenance"], "propagated");
+        assert_eq!(step_json["language"], "typescript");
+        assert_eq!(step_json["processId"], "4242");
+        assert_eq!(step_json["adapter"]["adapterId"], "jvm");
+        assert_eq!(step_json["rawEvidence"]["source"], "otlp");
+        assert_eq!(step_json["values"][0]["hash"], "abc123");
+        assert_eq!(step_json["values"][0]["redaction"], "redacted");
+        assert_eq!(step_json["frames"][0]["module"], "orders");
         let roundtrip: Step = serde_json::from_value(step_json).unwrap();
         assert_eq!(roundtrip, step);
+    }
+
+    #[test]
+    fn old_step_json_without_evidence_fields_deserializes_with_defaults() {
+        let mut legacy = json!({
+            "id": "0123456789abcdef",
+            "traceId": "0123456789abcdef0123456789abcdef",
+            "actionId": null,
+            "parentId": null,
+            "kind": "http_client",
+            "stage": "network",
+            "name": "GET /api",
+            "service": "browser",
+            "status": "ok",
+            "error": null,
+            "startedAtMs": 1,
+            "durationMs": 2,
+            "attributes": {},
+            "source": null,
+            "sourceResolution": "unknown",
+            "callSite": null,
+            "frames": []
+        });
+        let parsed: Step = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(parsed.links.is_empty());
+        assert_eq!(parsed.language, None);
+        assert_eq!(parsed.process_id, None);
+        assert_eq!(parsed.adapter, None);
+        assert_eq!(parsed.raw_evidence, None);
+        assert!(parsed.values.is_empty());
+        assert!(legacy.as_object_mut().unwrap().remove("links").is_none());
+    }
+
+    #[test]
+    fn raw_evidence_is_bounded_and_marks_truncation() {
+        let small_payload = json!({"span": "small"});
+        let small = RawEvidence::bounded("otlp", 10, small_payload.clone());
+        assert!(!small.truncated);
+        assert_eq!(small.payload, small_payload);
+        assert!(small.serialized_len() < RAW_EVIDENCE_MAX_BYTES);
+
+        let big = RawEvidence::bounded(
+            "otlp",
+            10,
+            json!({"text": "x".repeat(RAW_EVIDENCE_MAX_BYTES * 2)}),
+        );
+        assert!(big.truncated);
+        assert!(big.serialized_len() <= RAW_EVIDENCE_MAX_BYTES);
+        assert!(
+            big.payload
+                .as_str()
+                .is_some_and(|text| text.contains("truncated"))
+        );
+    }
+
+    #[test]
+    fn new_step_kinds_and_cloud_stage_use_snake_case() {
+        assert_eq!(
+            serde_json::to_string(&StepKind::QueuePublish).unwrap(),
+            "\"queue_publish\""
+        );
+        assert_eq!(
+            serde_json::to_string(&StepKind::CloudCall).unwrap(),
+            "\"cloud_call\""
+        );
+        assert_eq!(serde_json::to_string(&StepKind::Log).unwrap(), "\"log\"");
+        assert_eq!(serde_json::to_string(&Stage::Cloud).unwrap(), "\"cloud\"");
     }
 }

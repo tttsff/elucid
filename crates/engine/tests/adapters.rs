@@ -173,6 +173,12 @@ fn step() -> Step {
         source_resolution: SourceResolution::Unknown,
         call_site: None,
         frames: Vec::new(),
+        links: Vec::new(),
+        language: None,
+        process_id: None,
+        adapter: None,
+        raw_evidence: None,
+        values: Vec::new(),
     }
 }
 

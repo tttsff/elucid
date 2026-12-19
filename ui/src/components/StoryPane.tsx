@@ -27,6 +27,11 @@ const stepKindLabel: Record<StepKind, string> = {
   web_socket: 'WebSocket',
   navigation: 'Navigation',
   console: 'Console',
+  cache: 'Cache',
+  queue_publish: 'Queue publish',
+  queue_consume: 'Queue consume',
+  cloud_call: 'Cloud call',
+  log: 'Log',
   error: 'Error',
   other: 'Other',
 }
@@ -37,6 +42,7 @@ const stageLabel: Record<Stage, string> = {
   backend: 'Backend',
   data: 'Data',
   external: 'External',
+  cloud: 'Cloud',
   process: 'Process',
   unknown: 'Unknown',
 }

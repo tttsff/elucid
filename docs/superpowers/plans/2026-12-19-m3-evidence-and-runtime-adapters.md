@@ -81,7 +81,7 @@ fixtures/web-spring      Spring Boot 4 + React + H2 + external-call onboarding f
 
 **Interfaces:**
 - `Step` gains defaulted fields: `links: Vec<StepLink>`, `language: Option<String>`, `process_id: Option<String>`, `adapter: Option<AdapterProvenance>`, `raw_evidence: Option<RawEvidence>`, `values: Vec<ValueRef>`. `StepKind` gains `Cache`, `QueuePublish`, `QueueConsume`, `CloudCall` and `Log`; `Stage` gains `Cloud`; `Frame` gains `module: Option<String>`. `Action` gains optional root provenance (`source: browser|otlp|command|other`, optional adapter/agent metadata) so the UI can show where an Action came from without inferring it from labels.
-- `StepLink { trace_id: TraceId, span_id: SpanId, provenance: LinkProvenance, reason: Option<String>, confidence: Option<f32> }`; `LinkProvenance { Propagated, Inferred, Related }`; `AdapterProvenance { adapter_id, version, agent_id: Option<String>, agent_version: Option<String> }`; `RawEvidence { source: String, received_at_ms: i64, payload: Value }`; `ValueRef { hash: String, media_type: Option<String>, size: u64, truncated: bool, redaction: RedactionState }`; `RedactionState { Clean, Redacted, Partial }`; `Payload { hash, media_type, content: Vec<u8>, truncated: bool, redaction }`.
+- `StepLink { trace_id: TraceId, span_id: SpanId, provenance: LinkProvenance, reason: Option<String>, confidence: Option<f32> }`; `LinkProvenance { Propagated, Inferred, Related }`; `AdapterProvenance { adapter_id, version, agent_id: Option<String>, agent_version: Option<String> }`; `RawEvidence { source: String, received_at_ms: i64, payload: Value, truncated: bool }`; `ValueRef { hash: String, media_type: Option<String>, size: u64, truncated: bool, redaction: RedactionState }`; `RedactionState { Clean, Redacted, Partial }`; `Payload { hash, media_type, content: Vec<u8>, truncated: bool, redaction }`.
 - Migration 0008 adds nullable/defaulted Step columns (`links`, `language`, `process_id`, `adapter`, `raw_evidence`, `values`), an Action root-provenance column, and a content-addressed `payloads` table; old rows deserialize to defaults. Store methods `insert_step`/`list_steps`/`load_payload`/`insert_payload` round-trip all fields; raw evidence is size-bounded before storage; payload content is returned only through explicit store APIs.
 - Existing Step producers get defaults; `Save`/`Story`/UI Step JSON includes the new fields (undefined-safe for old stored rows).
 
@@ -90,6 +90,10 @@ fixtures/web-spring      Spring Boot 4 + React + H2 + external-call onboarding f
 - [ ] **Step 3: Add domain types, migration, store mapping and deserialization defaults; update constructors and TS types.**
 - [ ] **Step 4: Run store/domain/evidence tests and M0–M2 regression suites.**
 - [ ] **Step 5: Commit** — `feat: extend evidence with links, raw evidence and payload references`.
+
+**Task 2 result (2026-12-19):** Added Step `links`/`language`/`process_id`/`adapter`/`raw_evidence`/`values`, Action root provenance, StepKinds `cache`/`queue_publish`/`queue_consume`/`cloud_call`/`log`, Stage `cloud`, and Frame `module`. Migration 0008 adds the evidence columns (value references use the non-reserved `value_refs` column), the action provenance and a content-addressed `payloads` table; the migration runner now names backups from the applied prefix before pending migrations. The store round-trips all new fields, keeps old rows defaulted, verifies payload SHA-256 hashes, dedupes payloads by hash, and rejects raw evidence above its explicit bound (bounded helpers mark truncation). UI types and Story labels cover the new kinds/stage; old Step JSON is undefined-safe. Tests: domain 5, store suites (v7→v8 preservation/backup, evidence round-trip, payload hash/dedupe, raw-evidence bound), 88 UI tests; full gates pass. Raw-evidence production/redaction remains Tasks 4/6, UCM linkage Task 5, values UI Task 6. Commit `feat: extend evidence with links, raw evidence and payload references`.
+
+Per user instruction (round 55), the single M3 whole-branch review gate must be run with Alibaba's `open-code-review` (OCR) skill; fix every Critical/High/Important finding and do not run a second review.
 
 ### Task 3: OTLP HTTP/protobuf + gRPC, agent handshake and authenticated ingest
 
@@ -246,10 +250,10 @@ fixtures/web-spring      Spring Boot 4 + React + H2 + external-call onboarding f
 - [ ] **Step 2: Implement external/cloud mapping, shared contract suite, benchmark and CI/docs updates.**
 - [ ] **Step 3: Run the full gate matrix including gated JVM/Spring/React/onboarding suites; record results in the plan/status.**
 - [ ] **Step 4: Commit** — `test: prove M3 evidence and adapter acceptance` (status still pending review).
-- [ ] **Step 5: Run the single fresh-context whole-branch review; fix every Important finding; update the review record; no second review.** Commit the fixes.
+- [ ] **Step 5: Run the single whole-branch review with Alibaba's `open-code-review` (OCR) as instructed by the user; fix every Critical/High/Important finding; update the review record; no second review.** Commit the fixes.
 
 ## Final Review Gate
 
-After Task 11, run one fresh-context whole-branch review of the complete M3 range against this plan and the spec, fix every Important finding before starting M4, and do not run a second review after fixes. Record reviewer, Important findings/fixes, acceptance/test results, accepted non-blocking limitations and the no-second-review confirmation here.
+After Task 11, run one whole-branch review of the complete M3 range against this plan and the spec using Alibaba's `open-code-review` (OCR), as the user instructed in round 55 (the single fresh-context review gate is replaced by that OCR review). Fix every Critical/High/Important finding before starting M4, and do not run a second review after fixes. Record the OCR invocation/range, findings/fixes, acceptance/test results, accepted non-blocking limitations and the no-second-review confirmation here. If OCR credentials are unavailable, follow the skill's credential rule and do not silently switch review modes.
 
 **Review result (pending):** to be completed after implementation.

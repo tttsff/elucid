@@ -66,6 +66,7 @@ impl SourceMapResolver {
                     line: frame.line,
                     column: frame.column,
                     is_application: false,
+                    module: None,
                 }),
             }
         }
@@ -122,6 +123,7 @@ impl SourceMapResolver {
             line,
             column,
             is_application: true,
+            module: None,
         };
         Some((mapped, source_ref))
     }

@@ -1,8 +1,9 @@
 use engine_code::{ProjectFileInfo, ProjectFiles, ScanError};
 use engine_domain::ids::IdError;
 use engine_domain::{
-    Action, ActionId, ActionKind, ActionStatus, Frame, SessionId, SourceRef, SourceResolution,
-    SpanId, Stage, Step, StepKind, StepStatus, TraceId,
+    Action, ActionId, ActionKind, ActionProvenance, ActionStatus, AdapterProvenance, Frame,
+    Payload, RAW_EVIDENCE_MAX_BYTES, RawEvidence, RedactionState, SessionId, SourceRef,
+    SourceResolution, SpanId, Stage, Step, StepKind, StepLink, StepStatus, TraceId, ValueRef,
 };
 use engine_languages::ProviderInfo;
 use engine_languages::lsp::LspServerSetting;
@@ -12,6 +13,7 @@ use rusqlite::{Connection, Row, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -22,8 +24,8 @@ mod search;
 pub use run::RunSessionRecord;
 pub use search::{LexicalHit, SearchCoverage};
 
-const ACTION_COLUMNS: &str = "id, session_id, kind, label, trigger_text, root_trace_ids, started_at_ms, ended_at_ms, duration_ms, status, source_refs";
-const STEP_COLUMNS: &str = "trace_id, span_id, action_id, parent_span_id, kind, stage, name, service, status, error, started_at_ms, duration_ms, attributes, source, source_resolution, call_site, frames";
+const ACTION_COLUMNS: &str = "id, session_id, kind, label, trigger_text, root_trace_ids, started_at_ms, ended_at_ms, duration_ms, status, source_refs, root_provenance";
+const STEP_COLUMNS: &str = "trace_id, span_id, action_id, parent_span_id, kind, stage, name, service, status, error, started_at_ms, duration_ms, attributes, source, source_resolution, call_site, frames, links, language, process_id, adapter, raw_evidence, value_refs";
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, include_str!("migrations/0001_initial.sql")),
     (2, include_str!("migrations/0002_project_index.sql")),
@@ -32,6 +34,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (5, include_str!("migrations/0005_search.sql")),
     (6, include_str!("migrations/0006_run_plans.sql")),
     (7, include_str!("migrations/0007_run_sessions.sql")),
+    (8, include_str!("migrations/0008_evidence.sql")),
 ];
 
 #[derive(Debug, Error)]
@@ -109,9 +112,14 @@ impl Store {
                     row.get(0)
                 })?;
             if applied_count > 0 {
+                // Back up from the highest applied migration below the first
+                // pending one. Normally this is simply the current maximum;
+                // using the contiguous baseline keeps legacy/gap tests and
+                // diagnostics honest when a newer migration is already present.
+                let first_pending = pending.first().map(|(version, _)| *version).unwrap_or(0);
                 let current_version: i64 = conn.query_row(
-                    "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-                    [],
+                    "SELECT COALESCE(MAX(version), 0) FROM schema_migrations WHERE version < ?1",
+                    params![first_pending],
                     |row| row.get(0),
                 )?;
                 let target_version = pending
@@ -465,6 +473,7 @@ impl Store {
         let status = enum_text(&action.status)?;
         let root_trace_ids = serde_json::to_string(&action.root_trace_ids)?;
         let source_refs = serde_json::to_string(&action.source_refs)?;
+        let root_provenance = serde_json::to_string(&action.root_provenance)?;
         let duration_ms = action
             .duration_ms
             .map(|value| {
@@ -479,8 +488,8 @@ impl Store {
         tx.execute(
             "INSERT INTO actions (
                 id, session_id, kind, label, trigger_text, root_trace_ids, started_at_ms,
-                ended_at_ms, duration_ms, status, source_refs
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                ended_at_ms, duration_ms, status, source_refs, root_provenance
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 &action.id.0,
                 &action.session_id.0,
@@ -493,6 +502,7 @@ impl Store {
                 &duration_ms,
                 &status,
                 &source_refs,
+                &root_provenance,
             ],
         )?;
         for trace_id in &action.root_trace_ids {
@@ -553,6 +563,21 @@ impl Store {
         let source = serde_json::to_string(&step.source)?;
         let call_site = serde_json::to_string(&step.call_site)?;
         let frames = serde_json::to_string(&step.frames)?;
+        let links = serde_json::to_string(&step.links)?;
+        let adapter = serde_json::to_string(&step.adapter)?;
+        let raw_evidence = match &step.raw_evidence {
+            Some(raw) => {
+                if raw.serialized_len() > RAW_EVIDENCE_MAX_BYTES {
+                    return Err(StoreError::Conversion(format!(
+                        "raw evidence for {}/{} exceeds {RAW_EVIDENCE_MAX_BYTES} bytes",
+                        step.trace_id.0, step.id.0
+                    )));
+                }
+                Some(serde_json::to_string(raw)?)
+            }
+            None => None,
+        };
+        let values = serde_json::to_string(&step.values)?;
         let duration_ms = i64::try_from(step.duration_ms).map_err(|_| {
             StoreError::Conversion(format!("step duration {} exceeds i64", step.duration_ms))
         })?;
@@ -564,10 +589,17 @@ impl Store {
             "INSERT INTO steps (
                 trace_id, span_id, action_id, parent_span_id, kind, stage, name, service,
                 status, error, started_at_ms, duration_ms, attributes, source, source_resolution,
-                call_site, frames
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                call_site, frames, links, language, process_id, adapter, raw_evidence, value_refs
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                ?18, ?19, ?20, ?21, ?22, ?23)
             ON CONFLICT(trace_id, span_id) DO UPDATE SET
-                action_id = COALESCE(steps.action_id, excluded.action_id)",
+                action_id = COALESCE(steps.action_id, excluded.action_id),
+                links = CASE WHEN excluded.links = '[]' THEN steps.links ELSE excluded.links END,
+                language = COALESCE(excluded.language, steps.language),
+                process_id = COALESCE(excluded.process_id, steps.process_id),
+                adapter = COALESCE(excluded.adapter, steps.adapter),
+                raw_evidence = COALESCE(excluded.raw_evidence, steps.raw_evidence),
+                value_refs = CASE WHEN excluded.value_refs = '[]' THEN steps.value_refs ELSE excluded.value_refs END",
             params![
                 &step.trace_id.0,
                 &step.id.0,
@@ -586,9 +618,63 @@ impl Store {
                 &source_resolution,
                 &call_site,
                 &frames,
+                &links,
+                &step.language,
+                &step.process_id,
+                &adapter,
+                &raw_evidence,
+                &values,
             ],
         )?;
         Ok(())
+    }
+
+    pub fn insert_payload(&self, payload: &Payload) -> Result<(), StoreError> {
+        let digest = sha256_hex(&payload.content);
+        if digest != payload.hash {
+            return Err(StoreError::Conversion(format!(
+                "payload hash {} does not match content hash {digest}",
+                payload.hash
+            )));
+        }
+        let truncated = i64::from(payload.truncated);
+        let redaction = enum_text(&payload.redaction)?;
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO payloads (hash, media_type, content, truncated, redaction)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(hash) DO NOTHING",
+            params![
+                &payload.hash,
+                &payload.media_type,
+                &payload.content,
+                &truncated,
+                &redaction,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn load_payload(&self, hash: &str) -> Result<Option<Payload>, StoreError> {
+        let conn = self.lock()?;
+        let mut statement = conn.prepare(
+            "SELECT hash, media_type, content, truncated, redaction FROM payloads WHERE hash = ?1",
+        )?;
+        let mut rows = statement.query(params![hash])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let media_type: Option<String> = row.get(1)?;
+        let content: Vec<u8> = row.get(2)?;
+        let truncated = row.get::<_, i64>(3)? != 0;
+        let redaction: RedactionState = enum_from_text(&row.get::<_, String>(4)?)?;
+        Ok(Some(Payload {
+            hash: row.get(0)?,
+            media_type,
+            content,
+            truncated,
+            redaction,
+        }))
     }
 
     pub fn attach_steps_by_trace(
@@ -708,6 +794,10 @@ fn action_from_row(row: &Row<'_>) -> Result<Action, StoreError> {
     let duration_ms = optional_duration(row.get(8)?)?;
     let status: ActionStatus = enum_from_text(&row.get::<_, String>(9)?)?;
     let source_refs: Vec<SourceRef> = serde_json::from_str(&row.get::<_, String>(10)?)?;
+    let root_provenance: Option<ActionProvenance> = serde_json::from_str(
+        &row.get::<_, Option<String>>(11)?
+            .unwrap_or_else(|| "null".to_owned()),
+    )?;
 
     Ok(Action {
         id: ActionId::parse(&id)?,
@@ -721,6 +811,7 @@ fn action_from_row(row: &Row<'_>) -> Result<Action, StoreError> {
         duration_ms,
         status,
         source_refs,
+        root_provenance,
     })
 }
 
@@ -751,6 +842,18 @@ fn step_from_row(row: &Row<'_>) -> Result<Step, StoreError> {
     let source_resolution: SourceResolution = enum_from_text(&row.get::<_, String>(14)?)?;
     let call_site: Option<SourceRef> = serde_json::from_str(&row.get::<_, String>(15)?)?;
     let frames: Vec<Frame> = serde_json::from_str(&row.get::<_, String>(16)?)?;
+    let links: Vec<StepLink> = serde_json::from_str(&row.get::<_, String>(17)?)?;
+    let language: Option<String> = row.get(18)?;
+    let process_id: Option<String> = row.get(19)?;
+    let adapter: Option<AdapterProvenance> = serde_json::from_str(
+        &row.get::<_, Option<String>>(20)?
+            .unwrap_or_else(|| "null".to_owned()),
+    )?;
+    let raw_evidence: Option<RawEvidence> = row
+        .get::<_, Option<String>>(21)?
+        .map(|text| serde_json::from_str(&text))
+        .transpose()?;
+    let values: Vec<ValueRef> = serde_json::from_str(&row.get::<_, String>(22)?)?;
 
     Ok(Step {
         id,
@@ -770,6 +873,12 @@ fn step_from_row(row: &Row<'_>) -> Result<Step, StoreError> {
         source_resolution,
         call_site,
         frames,
+        links,
+        language,
+        process_id,
+        adapter,
+        raw_evidence,
+        values,
     })
 }
 
@@ -859,6 +968,13 @@ fn validate_index_references(
     Ok(())
 }
 
+fn sha256_hex(content: &[u8]) -> String {
+    Sha256::digest(content)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 fn next_backup_path(data_dir: &Path, from_version: i64, to_version: i64) -> PathBuf {
     let base = data_dir.join(format!(
         "engine.db.pre-migration-v{from_version}-to-v{to_version}-{}",
@@ -921,11 +1037,13 @@ fn query_project(conn: &Connection, root: &str) -> Result<Option<ProjectRecord>,
 
 #[cfg(test)]
 mod tests {
-    use super::{Store, StoreError};
+    use super::{MIGRATIONS, Store, StoreError, sha256_hex};
     use engine_code::{ScanError, ScanPolicy, scan_project};
     use engine_domain::{
-        Action, ActionId, ActionKind, ActionStatus, Frame, SessionId, SourceRef, SourceResolution,
-        SpanId, Stage, Step, StepKind, StepStatus, TraceId,
+        Action, ActionId, ActionKind, ActionProvenance, ActionSource, ActionStatus,
+        AdapterProvenance, Frame, LinkProvenance, Payload, RAW_EVIDENCE_MAX_BYTES, RawEvidence,
+        RedactionState, SessionId, SourceRef, SourceResolution, SpanId, Stage, Step, StepKind,
+        StepLink, StepStatus, TraceId, ValueRef,
     };
     use engine_languages::lsp::LspServerSetting;
     use rusqlite::{Connection, params};
@@ -977,6 +1095,7 @@ mod tests {
             duration_ms: None,
             status: ActionStatus::Running,
             source_refs: vec![sample_source()],
+            root_provenance: None,
         }
     }
 
@@ -1008,8 +1127,15 @@ mod tests {
                 file: "web/src/App.tsx".into(),
                 line: 14,
                 column: 5,
+                module: None,
                 is_application: true,
             }],
+            links: Vec::new(),
+            language: None,
+            process_id: None,
+            adapter: None,
+            raw_evidence: None,
+            values: Vec::new(),
         }
     }
 
@@ -1450,7 +1576,7 @@ mod tests {
             .filter(|path| {
                 path.file_name().is_some_and(|name| {
                     name.to_string_lossy()
-                        .starts_with("engine.db.pre-migration-v2-to-v7-")
+                        .starts_with("engine.db.pre-migration-")
                 })
             })
             .collect();
@@ -1542,6 +1668,257 @@ mod tests {
         assert_eq!(steps.len(), 1);
         assert_eq!(steps[0].id, span_id("1111111111111111"));
         assert_eq!(steps[0].action_id, Some(action.id));
+    }
+
+    #[test]
+    fn migration_eight_preserves_v7_actions_and_steps_and_creates_payloads() {
+        let dir = tempdir().unwrap();
+        let data = dir.path().join("data");
+        fs::create_dir_all(&data).unwrap();
+        let database = data.join("engine.db");
+        let action_id = action_id("01ARZ3NDEKTSV4RRFFQ69G5FAV");
+        let trace = trace_id('a');
+        let span = span_id("1111111111111111");
+        {
+            let conn = Connection::open(&database).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY NOT NULL,
+                    applied_at_ms INTEGER NOT NULL
+                );",
+            )
+            .unwrap();
+            for &(version, sql) in MIGRATIONS.iter().filter(|(version, _)| *version <= 7) {
+                conn.execute_batch(sql).unwrap();
+                conn.execute(
+                    "INSERT INTO schema_migrations (version, applied_at_ms) VALUES (?1, 0)",
+                    params![version],
+                )
+                .unwrap();
+            }
+            conn.execute(
+                "INSERT INTO actions (id, session_id, kind, label, trigger_text, root_trace_ids,
+                    started_at_ms, ended_at_ms, duration_ms, status, source_refs)
+                 VALUES (?1, ?2, 'ui', 'legacy action', NULL, ?3, 1000, NULL, NULL, 'completed', '[]')",
+                params![
+                    &action_id.0,
+                    "01ARZ3NDEKTSV4RRFFQ69G5FAX",
+                    format!("[\"{}\"]", trace.0),
+                ],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO steps (trace_id, span_id, action_id, parent_span_id, kind, stage, name,
+                    service, status, error, started_at_ms, duration_ms, attributes, source,
+                    source_resolution, call_site, frames)
+                 VALUES (?1, ?2, ?3, NULL, 'http_server', 'backend', 'legacy step', 'svc', 'unset',
+                    NULL, 1100, 0, '{}', 'null', 'unknown', 'null', '[]')",
+                params![&trace.0, &span.0, &action_id.0],
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&data).unwrap();
+        let action = store
+            .get_action(&action_id)
+            .unwrap()
+            .expect("legacy action survives migration");
+        assert_eq!(action.label, "legacy action");
+        assert_eq!(action.root_provenance, None);
+        let steps = store.steps_for_action(&action_id).unwrap();
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].name, "legacy step");
+        assert!(steps[0].links.is_empty());
+        assert_eq!(steps[0].language, None);
+        assert_eq!(steps[0].process_id, None);
+        assert_eq!(steps[0].adapter, None);
+        assert_eq!(steps[0].raw_evidence, None);
+        assert!(steps[0].values.is_empty());
+        let payload = Payload {
+            hash: sha256_hex(b"legacy payload"),
+            media_type: Some("text/plain".to_owned()),
+            content: b"legacy payload".to_vec(),
+            truncated: false,
+            redaction: RedactionState::Clean,
+        };
+        store.insert_payload(&payload).unwrap();
+        assert_eq!(store.load_payload(&payload.hash).unwrap(), Some(payload));
+
+        let conn = Connection::open(&database).unwrap();
+        let version_eight: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 8",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let payload_table: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'payloads'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(version_eight, 1);
+        assert_eq!(payload_table, 1);
+        let backup = fs::read_dir(&data)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("engine.db.pre-migration-v7-to-v8-")
+            })
+            .count();
+        assert_eq!(
+            backup, 1,
+            "migration must back up a v7 database before upgrading"
+        );
+    }
+
+    #[test]
+    fn insert_step_round_trips_evidence_fields_and_action_provenance() {
+        let dir = tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let trace = trace_id('b');
+        let action = Action {
+            root_provenance: Some(ActionProvenance {
+                source: ActionSource::Otlp,
+                adapter: Some(AdapterProvenance {
+                    adapter_id: "jvm".to_owned(),
+                    version: "0.1.0".to_owned(),
+                    agent_id: Some("engine-jvm".to_owned()),
+                    agent_version: Some("0.1.0".to_owned()),
+                }),
+            }),
+            ..sample_action(
+                action_id("01ARZ3NDEKTSV4RRFFQ69G5FAW"),
+                1_000,
+                vec![trace.clone()],
+            )
+        };
+        store.insert_action(&action).unwrap();
+        let stored_action = store.get_action(&action.id).unwrap().unwrap();
+        assert_eq!(stored_action, action);
+
+        let payload_bytes = b"order id 42".to_vec();
+        let value_ref = ValueRef {
+            hash: sha256_hex(&payload_bytes),
+            media_type: Some("text/plain".to_owned()),
+            size: payload_bytes.len() as u64,
+            truncated: false,
+            redaction: RedactionState::Redacted,
+        };
+        let mut step = sample_step(
+            trace.clone(),
+            Some(action.id.clone()),
+            span_id("2222222222222222"),
+            1_100,
+        );
+        step.links = vec![StepLink {
+            trace_id: trace.clone(),
+            span_id: span_id("2222222222222222"),
+            provenance: LinkProvenance::Inferred,
+            reason: Some("unique method/path/time match".to_owned()),
+            confidence: Some(0.75),
+        }];
+        step.language = Some("java".to_owned());
+        step.process_id = Some("4242".to_owned());
+        step.adapter = Some(AdapterProvenance {
+            adapter_id: "jvm".to_owned(),
+            version: "0.1.0".to_owned(),
+            agent_id: Some("engine-jvm".to_owned()),
+            agent_version: Some("0.1.0".to_owned()),
+        });
+        step.raw_evidence = Some(RawEvidence::bounded(
+            "otlp",
+            1_100,
+            serde_json::json!({"name": "GET /api/orders/1", "kind": "http_server"}),
+        ));
+        step.values = vec![value_ref];
+        store.insert_step(&step).unwrap();
+
+        let steps = store.steps_for_action(&action.id).unwrap();
+        assert_eq!(steps, vec![step]);
+    }
+
+    #[test]
+    fn payloads_are_content_addressed_and_reject_wrong_hashes() {
+        let dir = tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let content = b"response body".to_vec();
+        let payload = Payload {
+            hash: sha256_hex(&content),
+            media_type: Some("application/json".to_owned()),
+            content: content.clone(),
+            truncated: false,
+            redaction: RedactionState::Clean,
+        };
+        store.insert_payload(&payload).unwrap();
+        store.insert_payload(&payload).unwrap();
+        let conn = Connection::open(dir.path().join("engine.db")).unwrap();
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM payloads", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(store.load_payload(&payload.hash).unwrap(), Some(payload));
+
+        let bad = Payload {
+            hash: sha256_hex(b"different content"),
+            media_type: None,
+            content,
+            truncated: true,
+            redaction: RedactionState::Partial,
+        };
+        let error = store.insert_payload(&bad).unwrap_err();
+        assert!(
+            error.to_string().contains("does not match content hash"),
+            "{error}"
+        );
+        assert_eq!(store.load_payload("missing").unwrap(), None);
+    }
+
+    #[test]
+    fn raw_evidence_is_bounded_on_insert() {
+        let dir = tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let trace = trace_id('c');
+        let oversized = RawEvidence {
+            source: "otlp".to_owned(),
+            received_at_ms: 1,
+            payload: serde_json::json!({"text": "x".repeat(RAW_EVIDENCE_MAX_BYTES * 2)}),
+            truncated: false,
+        };
+        let mut step = sample_step(trace.clone(), None, span_id("3333333333333333"), 1_000);
+        step.raw_evidence = Some(oversized);
+        let error = store.insert_step(&step).unwrap_err();
+        assert!(error.to_string().contains("raw evidence"), "{error}");
+
+        step.raw_evidence = Some(RawEvidence::bounded(
+            "otlp",
+            1_000,
+            serde_json::json!({"text": "x".repeat(RAW_EVIDENCE_MAX_BYTES * 2)}),
+        ));
+        store.insert_step(&step).unwrap();
+        let loaded = store
+            .steps_for_action(&ActionId::parse("01ARZ3NDEKTSV4RRFFQ69G5FAV").unwrap())
+            .unwrap();
+        assert!(
+            loaded.is_empty(),
+            "unattached step is not part of an action"
+        );
+        let conn = Connection::open(dir.path().join("engine.db")).unwrap();
+        let raw: String = conn
+            .query_row(
+                "SELECT raw_evidence FROM steps WHERE trace_id = ?1 AND span_id = ?2",
+                params![&trace.0, "3333333333333333"],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let raw: RawEvidence = serde_json::from_str(&raw).unwrap();
+        assert!(raw.truncated);
+        assert!(raw.serialized_len() <= RAW_EVIDENCE_MAX_BYTES);
     }
 
     #[test]

@@ -1564,6 +1564,7 @@ impl Engine {
                 ActionStatus::Failed
             },
             source_refs: Vec::new(),
+            root_provenance: None,
         };
         let step = Step {
             id: root_span_id,
@@ -1593,6 +1594,12 @@ impl Engine {
             source_resolution: SourceResolution::Unknown,
             call_site: None,
             frames: Vec::new(),
+            links: Vec::new(),
+            language: None,
+            process_id: None,
+            adapter: None,
+            raw_evidence: None,
+            values: Vec::new(),
         };
         self.inner.store.insert_action(&action)?;
         self.inner.store.insert_step(&step)?;

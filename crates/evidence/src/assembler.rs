@@ -116,6 +116,7 @@ impl ActionAssembler {
             duration_ms: None,
             status: ActionStatus::Running,
             source_refs: best_source.iter().cloned().collect(),
+            root_provenance: None,
         };
         let ui_step = Step {
             id: root_span_id,
@@ -135,6 +136,12 @@ impl ActionAssembler {
             source_resolution,
             call_site: best_source,
             frames,
+            links: Vec::new(),
+            language: None,
+            process_id: None,
+            adapter: None,
+            raw_evidence: None,
+            values: Vec::new(),
         };
 
         self.store.insert_action(&action)?;
@@ -195,6 +202,12 @@ impl ActionAssembler {
             source_resolution,
             call_site: best_source,
             frames,
+            links: Vec::new(),
+            language: None,
+            process_id: None,
+            adapter: None,
+            raw_evidence: None,
+            values: Vec::new(),
         };
         self.store.insert_step(&step)?;
         Ok(())
@@ -244,9 +257,10 @@ fn stage_for(kind: StepKind) -> Stage {
         StepKind::UiEvent | StepKind::Navigation | StepKind::Console | StepKind::Error => Stage::Ui,
         StepKind::HttpClient | StepKind::WebSocket => Stage::Network,
         StepKind::HttpServer => Stage::Backend,
-        StepKind::DbQuery => Stage::Data,
+        StepKind::DbQuery | StepKind::Cache => Stage::Data,
+        StepKind::QueuePublish | StepKind::QueueConsume | StepKind::CloudCall => Stage::External,
         StepKind::Process => Stage::Process,
-        StepKind::Method | StepKind::Other => Stage::Unknown,
+        StepKind::Method | StepKind::Log | StepKind::Other => Stage::Unknown,
     }
 }
 
