@@ -111,6 +111,15 @@ The Tauri app stores its Engine data under the platform application data directo
 
 The preview is opened in the system browser in M0. There is no embedded iframe yet. The minimal dark UI frame uses native Tab/Enter focus and clickable Action/Step buttons; the full keyboard keymap and final visual design belong to M5.
 
+## Known follow-ups from the M0 review
+
+M0 deliberately stops short of a few requirements that belong to the full 0.1 product. They are tracked here so they do not disappear while the later milestones are built:
+
+- The gateway binds loopback and authenticates ingestion and browser events with per-session tokens, but Host/Origin validation and deny-by-default CORS from spec §11.3 are not implemented yet. Add them with the M2/M3 gateway hardening.
+- A browser `ActionEnded` that arrives before its `ActionStarted` is ignored by the M0 assembler (the recorder normally posts start roughly 700 ms before end). Out-of-order end reconciliation belongs to the evidence/agent hardening milestone.
+- There is no single-instance/session-ownership lock. A second Engine process using the same data directory can treat a verified live session from the first instance as stale; session ownership moves into the M2 lifecycle work.
+- Initialization failures are returned from Tauri setup with the data-directory path and cause; Tauri reports them as a startup failure, not a native error dialog. A dedicated error surface is later UI work.
+
 ## CI
 
 `.github/workflows/ci.yml` runs a Linux/macOS matrix. It installs Node 24 and Rust, the Linux Tauri dependencies, Playwright Chromium, builds both frontend assets, and runs the same Rust, UI and fixture checks listed above. Dependency installation is the only networked setup; the tests themselves use loopback/local resources. Local M0 verification was performed on Linux. The macOS job is part of the CI matrix but was not executed in this development environment; signing and notarization remain outside M0.
