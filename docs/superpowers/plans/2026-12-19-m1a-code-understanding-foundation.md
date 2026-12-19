@@ -4,7 +4,7 @@
 
 **Goal:** Account for every file in an opened project, build a polyglot Universal Code Model (UCM) from bundled grammar/text providers without a runtime or framework adapter, and answer deterministic code-navigation queries.
 
-> **Execution status (2026-12-19):** Tasks 1-8 are complete. This plan is only M1A; M1B-M1D remain required before M1 is complete. See the [repository README](../../../README.md) for current boundaries and follow-ups.
+> **Execution status (2026-12-19):** Tasks 1-8 are complete. M1B tasks are also complete in the [M1B plan](2026-12-19-m1b-index-lifecycle-and-structure.md), with its final whole-branch review gate next; M1C-M1D remain required before M1 is complete. See the [repository README](../../../README.md) for current boundaries and follow-ups.
 >
 > **Final review (2026-12-19):** A fresh-context whole-branch review found and had fixed: Engine data exclusion, walker error diagnostics, path/symlink handling, UTF-8-BOM binary detection, symbol-kind-filtered name resolution, grammar parse-error reporting, role-aware reference extraction, preservation of all reference occurrence sites, and containing-file imports in symbol neighborhoods. The post-review implementation adds `ScanPolicy.excluded_roots` and `ProjectFiles.errors`/`ScanError` beyond the Task 7 interface shown below. Accepted M1A boundaries remain documented in the README.
 
@@ -22,7 +22,7 @@
 - File states are exactly `parsed`, `indexed-text`, `catalogued` (binary/media/archive/oversized/unsupported), `excluded` (VCS/vendor/user) and `error`. Reasons are explicit; no file is silently dropped.
 - UCM facts record provider origin/confidence, file content hash and provider version in attributes; provider facts are merged deterministically. Grammar facts are syntactic; name-resolved call candidates are heuristic; language-server facts are reserved for the later LSP plan.
 - Engine↔UI JSON is camelCase and enum values snake_case. IDs must be stable across rebuilds; result ordering must be deterministic.
-- This plan is **M1A**: file accounting, UCM/provider foundation, grammar/text providers and navigation queries. M1B (store/background lifecycle, watcher, Index report and Structure UI), M1C (optional LSP provider), and M1D (chunks/FTS5/EmbeddingGemma 2/hybrid search and search UI) are separate plans and remain required before M1 is complete.
+- This plan is **M1A**: file accounting, UCM/provider foundation, grammar/text providers and navigation queries. M1B (store/background lifecycle, watcher, Index report and Structure UI) is complete in the [M1B plan](2026-12-19-m1b-index-lifecycle-and-structure.md) pending its final review gate; M1C (optional LSP provider) and M1D (chunks/FTS5/EmbeddingGemma 2/hybrid search and search UI) are separate plans and remain required before M1 is complete.
 - Commit after each task.
 
 ## Review Focus
@@ -360,6 +360,8 @@ The whole-branch review is complete; the actionable findings were fixed rather t
 - Accepted residual boundaries: architecture uses a top-level path/language proxy; provider capabilities/versions are provider/pack-level; semantic UCM nodes cover parsed/indexed files while excluded/catalogued/read-error files remain inventory/error records.
 
 ## Follow-up Plans Required Before M1 Is Complete
+
+> Status (2026-12-19): M1B tasks are complete in the [M1B plan](2026-12-19-m1b-index-lifecycle-and-structure.md). The M1B bullet below records the original M1A-era follow-up scope; M1C and M1D remain required.
 
 - **M1B:** persistence of project/file/UCM facts, background indexing with progress/cancel, watcher/debounce, rebuild/delete, Index report and provider status UI, Code/Structure navigation surfaces.
 - **M1C:** optional LSP provider (detected/configured user servers only, read-only request subset, timeouts/restart limits, provenance and clean disappearance).

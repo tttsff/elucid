@@ -7,6 +7,8 @@
 **Working title:** Engine (final product name deferred)  
 **Project folder:** `~/Developer/engine`
 
+**Execution status:** M0, M1A and M1B tasks are implemented and tested; M1B's whole-branch review gate and M1C-M5 remain. See the [repository README](../../../README.md) for current boundaries.
+
 > One command starts a project. Before you even run it, Engine reads and understands the whole repository through a framework-independent Universal Code Model. While you use the app, it records the causal chain behind every interaction and points each step at the code that ran. The same model powers on-device, natural-language search, and an optional AI layer can explain code and flows with a model you choose.
 
 ## Contents

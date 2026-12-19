@@ -10,6 +10,8 @@
 
 **Spec:** [docs/superpowers/specs/2026-12-19-universal-engine-design.md](../specs/2026-12-19-universal-engine-design.md), especially §5.2, §6.7, §9.3, §9.4, §11 and milestone M1. The M1A foundation is [the M1A plan](2026-12-19-m1a-code-understanding-foundation.md).
 
+> **Execution status (2026-12-19):** Tasks 1-11 are complete and verified. M1B is implemented; the fresh-context whole-branch review gate is next. M1C/M1D remain separate plans.
+
 ## Global Constraints
 
 - Rust 2024; no `unsafe` in project crates. Tests are deterministic, offline and do not require a running project, display, network, model or language server.
@@ -512,9 +514,16 @@ impl Engine {
 - Replace the relevant M0/M1A README status/boundaries with M1B-complete wording; record current remaining M1C/M1D work, the in-memory extraction cache boundary, watcher behavior after delete, and the code-viewer/syntax-highlighting boundary. Keep the spec and prior plans consistent (do not rewrite history; add execution status).
 
 **Steps:**
-- [ ] Write the failing lifecycle acceptance test; implement any missing integration only from this plan; make it pass with bounded waits.
-- [ ] Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`; from `ui/` run `npm test -- --run`, `npm run lint`, `npm run build`.
-- [ ] Update README/plan execution notes; commit: `test: verify index lifecycle and document M1B`.
+- [x] Write the failing lifecycle acceptance test; implement any missing integration only from this plan; make it pass with bounded waits.
+- [x] Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`; from `ui/` run `npm test -- --run`, `npm run lint`, `npm run build`.
+- [x] Update README/plan execution notes; commit: `test: verify index lifecycle and document M1B`.
+
+## Execution Notes (2026-12-19)
+
+- Tasks 1-11 are checked. The lifecycle acceptance test is `crates/engine/tests/index_lifecycle.rs`; the M1A polyglot test and M0 session/evidence tests remain green.
+- Verified with `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and from `ui/` with `npm test -- --run`, `npm run lint` and `npm run build` (35 UI tests).
+- The README and design spec now record M0-M1B implementation status, M1C/M1D follow-up scope, the in-memory extraction-cache boundary, watcher shutdown after delete, one-active-snapshot persistence and the plain read-only code-viewer boundary.
+- The fresh-context whole-branch review gate below has not yet been run.
 
 ## Final Review Gate
 

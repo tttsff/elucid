@@ -2,7 +2,7 @@
 
 Engine is a local-first desktop tool for seeing what actually happens when you use a project: from a UI event through the network and backend code to data, side by side with the source. The engine core is Rust. The visible interface is a TypeScript UI inside a Tauri desktop app. The longer-term design adds framework-independent code understanding, search, runtime adapters and AI explanations.
 
-**Status: M0 remains the running desktop skeleton; the M1A code-understanding foundation is implemented as library code, not yet wired into the app or desktop UI.** The M0 path still proves one complete path with one manual session:
+**Status: Engine 0.1 is in development. M0, M1A and M1B are implemented and tested: the desktop app opens a project, builds and persists a background index, watches for changes, exposes the Index report and Code/Structure navigation, and still proves the M0 runtime-evidence path.** The M0 path proves one complete path with one manual session:
 
 - open a local project and seed a Universal Code Model (UCM)
 - run one manually configured process
@@ -12,7 +12,7 @@ Engine is a local-first desktop tool for seeing what actually happens when you u
 - show the Story and highlighted source in a minimal Tauri desktop UI
 - open the preview in the system browser and stop the session cleanly
 
-The app still has no code-search UI, persistent/background index, language-server integration, AI explanations, embedded preview, tray, automatic updates, installers or final visual design. The remaining M1 work and M2-M5 are later milestones in the [design spec](docs/superpowers/specs/2026-12-19-universal-engine-design.md). Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs.
+The app still has no code-search UI, language-server integration, AI explanations, embedded preview, tray, automatic updates, installers or final visual design. M1C (optional LSP provider), M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search and search UI) and M2-M5 remain required for 0.1. Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md), the [M1B index-lifecycle plan](docs/superpowers/plans/2026-12-19-m1b-index-lifecycle-and-structure.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs.
 
 ## Workspace layout
 
@@ -22,25 +22,25 @@ agents/browser           Out-of-tree browser recorder injected by the preview pr
 crates/
   code                   File accounting, decoding, UCM assembly and name resolution
   domain                 IDs, Actions, Steps, Stories and source references
-  engine                 Engine facade, session lifecycle and evidence pipeline
+  engine                 Engine facade, session and index lifecycle and evidence pipeline
   evidence               OTLP normalization, source maps, action assembly and stories
   gateway                Loopback ingest/receiver gateway and preview proxy
   languages              Provider contract, registry, bundled grammars and detection
   launch                 Process supervision and crash-safe session records
-  store                  SQLite persistence
+  store                  SQLite persistence and project-index snapshots
   ucm                    Universal Code Model graph, merge rules and navigation queries
 fixtures/web-sql         Owned reference project: React UI, Node server and SQLite
 fixtures/polyglot-code   Grammar-only TS/Java/Python/YAML/HCL/Markdown acceptance project
-ui                       React/TypeScript/shadcn UI
+ui                       React/TypeScript index, structure and code-navigation UI
 docs                     Design spec, plans and research
 .github/workflows        Linux/macOS CI
 ```
 
 The [UI README](ui/README.md) documents the frontend stack and commands. The [fixture README](fixtures/web-sql/README.md) documents the fixture's server, recorder checks and source-map layout. The [languages README](crates/languages/README.md) documents the bundled provider pack.
 
-## Code-understanding foundation (M1A)
+## Code understanding and indexing (M1A + M1B)
 
-The M1A library is implemented, independently reviewed and tested, but it is not yet persisted or exposed by the Tauri UI. It provides:
+The M1A foundation and M1B index lifecycle are implemented and tested. M1A provides:
 
 - full project accounting with explicit `parsed`, `indexed-text`, `catalogued`, `excluded` and `error` states, reasons, hashing, decoding, symlink-safe descriptor-relative reads and an include-excluded policy; directory-walk failures are reported as `ProjectFiles.errors`, non-UTF-8 names become synthetic error records, and the Engine data root is passed as an excluded root so it is never listed or served as source;
 - 16 bundled tree-sitter language IDs plus a text provider that keeps file facts for decodable files; malformed grammar input is reported as an error state while text facts are retained;
@@ -48,15 +48,26 @@ The M1A library is implemented, independently reviewed and tested, but it is not
 - deterministic navigation queries: outline, definition lookup, references, callers/callees, dependencies/dependents, impact, architecture, neighborhood (including the containing file's imports for symbol targets) and symbol search; and
 - the committed [polyglot acceptance fixture](fixtures/polyglot-code/README.md) and a library-only scan test covering TypeScript, Java, Python, YAML, HCL, Markdown and unknown text.
 
-M1B (index persistence, background indexing, watcher, Index report and Code/Structure UI), M1C (optional LSP provider) and M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search, search UI and retrieval evaluation) are still required before M1 is complete. M2-M5 remain as designed.
+### Background index, watcher and navigation UI (M1B)
 
-Current M1A boundaries are recorded so they do not become silent omissions:
+- Opening a project returns immediately with the persisted or empty snapshot; indexing runs in the background with progress, cancellation and stage reporting.
+- Committed snapshots (project settings, file inventory, provider metadata, UCM nodes and edges, and diagnostics) are persisted transactionally in SQLite. Reopening loads the last committed snapshot before refreshing it.
+- Index jobs are guarded by a project epoch, per-job token and commit lock, so a stale or cancelled job cannot overwrite a newer decision. Rebuild, Delete, include-excluded and Cancel use the same guards.
+- A recursive `notify` watcher debounces bursts at 250 ms, ignores access events, `.git` and Engine data roots, coalesces events while a job is running into one pending refresh, and starts watcher-triggered jobs from the shared extraction cache.
+- The Index trigger and dialog show status, file-state and reason counts, provider facts and coverage, scan diagnostics and every accounted file, with rebuild, cancel, delete and include-excluded controls. The Code/Structure tabs provide architecture, file, outline and symbol-context navigation with provider/confidence labels and open-source actions.
+
+M1C (optional LSP provider) and M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search, search UI and retrieval evaluation) are still required before M1 is complete. M2-M5 remain as designed.
+
+Current code-understanding and indexing boundaries are recorded so they do not become silent omissions:
 
 - Grammar lowering uses one shared AST traversal with per-language rules; tree-sitter query packs, deeper Rust/Go containment and richer SQL/CSS/HTML structure remain follow-up provider work (see the [languages README](crates/languages/README.md)).
 - Call/reference resolution is a deterministic name heuristic filtered by symbol kind; ambiguous or missing targets stay unresolved and are never upgraded. There is no optional LSP provider yet.
 - The decoder is intentionally permissive (replacement for invalid bytes), so the `DecodeError` state is reserved rather than emitted; per-file read and provider failures (including provider panics) are reported. VCS ignore handling uses repository/ancestor rules and built-in vendor defaults; user-global gitignore is not consulted.
 - Architecture is a top-level path-segment/language summary, not a semantic package graph. UCM semantic nodes cover parsed/indexed text; excluded, catalogued and unreadable files remain inventory records (plus any `ProjectFiles.errors` diagnostics). Provider capabilities and versions are at provider/pack granularity rather than per language or per grammar crate.
-- M1A does not yet add the Structure/Code UI, persistent index, background job control or search.
+- The provider-extraction cache is in memory only. It is owned by the active Engine, reused for watcher and pending refreshes, and discarded on Engine restart and on explicit open, rebuild and include-excluded jobs. There is no on-disk provider-extraction cache.
+- Delete clears the persisted index and stops the watcher. Automatic refresh remains stopped until an explicit rebuild or reopening the project. Watcher startup failures are reported in Index status but do not block manual rebuild.
+- M1B persists one active project snapshot at a time; there is no cross-project navigation, index history, versioning or export.
+- The Code view remains a read-only, line-numbered plain-text viewer with line highlighting. Syntax highlighting, an embedded preview and the M1D search overlay are not implemented. LSP and chunks/embeddings are also not implemented.
 
 ## Prerequisites
 
@@ -72,13 +83,13 @@ sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3
   librsvg2-dev libxdo-dev libssl-dev pkg-config patchelf
 ```
 
-On Arch/CachyOS, install `webkit2gtk-4.1`, `gtk3`, `librsvg`, `pkgconf`, `patchelf` and the base development toolchain (`base-devel`). The M0 app has no tray, so no AppIndicator package is required. Check the webview with:
+On Arch/CachyOS, install `webkit2gtk-4.1`, `gtk3`, `librsvg`, `pkgconf`, `patchelf` and the base development toolchain (`base-devel`). The app has no tray yet, so no AppIndicator package is required. Check the webview with:
 
 ```sh
 pkg-config --modversion webkit2gtk-4.1
 ```
 
-macOS uses the system WebKit and needs the Xcode command-line tools. macOS signing and notarization are not part of M0.
+macOS uses the system WebKit and needs the Xcode command-line tools. macOS signing and notarization remain external release dependencies.
 
 ## Install and build
 
@@ -111,9 +122,9 @@ npm --prefix ui run lint
 npm --prefix fixtures/web-sql run test:e2e
 ```
 
-`cargo test --workspace` includes the Rust unit tests, the desktop command tests, the grammar-only polyglot acceptance test and the fixture end-to-end test that drives a real browser click through the browser recorder, preview proxy, OTLP ingest, assembler and store. The end-to-end test requires the fixture to be built and Playwright Chromium to be installed; the polyglot acceptance test needs neither a browser nor a started project. The separate fixture e2e command runs the fixture's standalone browser test.
+`cargo test --workspace` includes the Rust unit tests, the desktop command tests, the grammar-only polyglot acceptance test, the M1B index lifecycle acceptance test (`crates/engine/tests/index_lifecycle.rs`) and the fixture end-to-end test that drives a real browser click through the browser recorder, preview proxy, OTLP ingest, assembler and store. The lifecycle test copies the polyglot fixture, adds malformed, catalogued and excluded files, and verifies background indexing, watched refresh, delete, rebuild and reopen persistence. The end-to-end test requires the fixture to be built and Playwright Chromium to be installed; the polyglot scan and index-lifecycle acceptance tests need neither a browser nor a running project. The separate fixture e2e command runs the fixture's standalone browser test.
 
-Run the M0 UI alone with the native window:
+Run the desktop UI with the native window:
 
 ```sh
 npm --prefix ui run build
@@ -122,15 +133,16 @@ cargo run -p engine-desktop
 
 The Tauri app stores its Engine data under the platform application data directory, for example `~/.local/share/dev.engine.desktop` on Linux or `~/Library/Application Support/dev.engine.desktop` on macOS.
 
-### Manual M0 flow
+### Manual M0 + M1B walkthrough
 
-1. In the Engine window, enter the absolute path to `fixtures/web-sql` and choose **Open project**. You should see the file and UCM counts.
-2. Leave the program as `node`, the arguments as `server.mjs`, and choose a free port (the default is `8787`). Choose **Start**.
-3. Choose **Open in browser** in the Preview pane and click **Load order** on the fixture page. Keep the page open for about a second so the recorder's 700 ms idle timer can close the Action.
-4. Back in Engine, the Action and its UI, network, backend and data steps should appear. Select a step to read and highlight its source in the code pane.
-5. Choose **Stop**, or close the window. Both stop the active session; crash leftovers are cleaned up on the next Engine start.
+1. In the Engine window, enter the absolute path to `fixtures/web-sql` and choose **Open project**. The summary starts at zero while indexing runs in the background. Wait for the top-bar trigger to read **Index ready**, then open **Index** to inspect the file states, reasons, providers, diagnostics and every accounted file.
+2. Switch to the **Structure** tab, select a file, then a symbol, and inspect its definitions, callers, callees and impact with provider/confidence labels. Choose **Open source** to read and highlight its line in the **Code** tab.
+3. Leave the program as `node`, the arguments as `server.mjs`, and choose a free port (the default is `8787`). Choose **Start**.
+4. Choose **Open in browser** in the Preview pane and click **Load order** on the fixture page. Keep the page open for about a second so the recorder's 700 ms idle timer can close the Action.
+5. Back in Engine, the Action and its UI, network, backend and data steps should appear. Select a step to read and highlight its source in the code pane.
+6. Choose **Stop**, or close the window. Both stop the active session; crash leftovers are cleaned up on the next Engine start.
 
-The preview is opened in the system browser in M0. There is no embedded iframe yet. The minimal dark UI frame uses native Tab/Enter focus and clickable Action/Step buttons; the full keyboard keymap and final visual design belong to M5.
+The preview is opened in the system browser in M0. There is no embedded iframe yet. The minimal dark UI frame now includes the Index dialog and a keyboard-operable Code/Structure tablist; the full keyboard keymap and final visual design belong to M5. The Code viewer is plain text with line highlighting, not syntax highlighting.
 
 ## Known follow-ups from the M0 review
 
@@ -143,7 +155,7 @@ M0 deliberately stops short of a few requirements that belong to the full 0.1 pr
 
 ## CI
 
-`.github/workflows/ci.yml` runs a Linux/macOS matrix. It installs Node 24 and Rust, the Linux Tauri dependencies, Playwright Chromium, builds both frontend assets, and runs the same Rust, UI and fixture checks listed above. Dependency installation is the only networked setup; the tests themselves use loopback/local resources. Local M0 verification was performed on Linux. The macOS job is part of the CI matrix but was not executed in this development environment; signing and notarization remain outside M0.
+`.github/workflows/ci.yml` runs a Linux/macOS matrix. It installs Node 24 and Rust, the Linux Tauri dependencies, Playwright Chromium, builds both frontend assets, and runs the same Rust, UI and fixture checks listed above. Dependency installation is the only networked setup; the tests themselves use loopback/local resources. Local verification was performed on Linux. The macOS job is part of the CI matrix but was not executed in this development environment; signing and notarization remain external release dependencies.
 
 ## Troubleshooting
 
