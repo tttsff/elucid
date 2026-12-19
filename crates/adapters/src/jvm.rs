@@ -660,6 +660,31 @@ fn read_server_port(root: &Path) -> Option<u16> {
         let Ok(text) = fs::read_to_string(root.join(relative)) else {
             continue;
         };
+        if relative.ends_with(".yml") || relative.ends_with(".yaml") {
+            let mut in_server = false;
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() || trimmed.starts_with('#') {
+                    continue;
+                }
+                let indent = line.len() - line.trim_start().len();
+                if indent == 0 {
+                    in_server = trimmed == "server:";
+                    continue;
+                }
+                if !in_server {
+                    continue;
+                }
+                let Some(value) = trimmed.strip_prefix("port:") else {
+                    continue;
+                };
+                let value = value.trim().trim_matches(['"', '\'']);
+                if let Ok(port) = value.parse::<u16>() {
+                    return Some(port);
+                }
+            }
+            continue;
+        }
         for line in text.lines() {
             let line = line.trim();
             let Some(value) = line

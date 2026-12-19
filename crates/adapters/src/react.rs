@@ -127,9 +127,7 @@ impl BrowserAdapter for ReactAdapter {
                         && node.name == handler
                 })
                 .collect();
-            if matches.len() > 1 {
-                matches.retain(|node| !looks_generated(&node.file));
-            }
+            matches.retain(|node| !looks_generated(&node.file));
             if matches.len() == 1 {
                 let node = matches[0];
                 let file_hash = context

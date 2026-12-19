@@ -145,6 +145,9 @@ fn find_method(text: &str, method: &str, from: usize) -> Option<usize> {
 }
 
 fn join_route(class: Option<&str>, method: Option<&str>) -> Option<String> {
+    if class.is_none() && method.is_none() {
+        return None;
+    }
     let prefix = class.unwrap_or("").trim_end_matches('/');
     let method = method.unwrap_or("");
     if method.is_empty() || method == "/" {
