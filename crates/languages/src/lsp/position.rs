@@ -1,11 +1,11 @@
 use lsp_types::{Position, Range};
 use thiserror::Error;
 
-pub(crate) type UcmPosition = (u32, u32);
-pub(crate) type UcmRange = (UcmPosition, UcmPosition);
+pub type UcmPosition = (u32, u32);
+pub type UcmRange = (UcmPosition, UcmPosition);
 
 #[derive(Debug, Error, PartialEq, Eq)]
-pub(crate) enum PositionError {
+pub enum PositionError {
     #[error("UCM line {line} is outside 1..={lines}")]
     UcmLine { line: u32, lines: usize },
     #[error("UCM column {column} is outside line {line}")]
@@ -24,11 +24,7 @@ pub(crate) enum PositionError {
 
 /// Convert a one-based line/byte-column UCM position to a zero-based
 /// line/UTF-16-character LSP position.
-pub(crate) fn ucm_position_to_lsp(
-    text: &str,
-    line: u32,
-    column: u32,
-) -> Result<Position, PositionError> {
+pub fn ucm_position_to_lsp(text: &str, line: u32, column: u32) -> Result<Position, PositionError> {
     let lines = text.split('\n').collect::<Vec<_>>();
     if line == 0 || line as usize > lines.len() {
         return Err(PositionError::UcmLine {
@@ -56,10 +52,7 @@ pub(crate) fn ucm_position_to_lsp(
 
 /// Convert a zero-based line/UTF-16-character LSP position to a one-based
 /// line/byte-column UCM position.
-pub(crate) fn lsp_position_to_ucm(
-    text: &str,
-    position: Position,
-) -> Result<UcmPosition, PositionError> {
+pub fn lsp_position_to_ucm(text: &str, position: Position) -> Result<UcmPosition, PositionError> {
     let lines = text.split('\n').collect::<Vec<_>>();
     let line_index = position.line as usize;
     if line_index >= lines.len() {
@@ -98,7 +91,7 @@ pub(crate) fn lsp_position_to_ucm(
     Ok((position.line + 1, column))
 }
 
-pub(crate) fn ucm_range_to_lsp(
+pub fn ucm_range_to_lsp(
     text: &str,
     start_line: u32,
     start_column: u32,
@@ -116,7 +109,7 @@ pub(crate) fn ucm_range_to_lsp(
     Ok(Range::new(start, end))
 }
 
-pub(crate) fn lsp_range_to_ucm(text: &str, range: Range) -> Result<UcmRange, PositionError> {
+pub fn lsp_range_to_ucm(text: &str, range: Range) -> Result<UcmRange, PositionError> {
     if (range.end.line, range.end.character) < (range.start.line, range.start.character) {
         return Err(PositionError::ReversedRange);
     }

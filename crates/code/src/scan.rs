@@ -5,6 +5,7 @@ use crate::accounting::{
     catalogued_reason, decode_text,
 };
 use crate::inventory::{CodeError, ProjectFileInfo, ProjectFiles, ScanError};
+use engine_languages::lsp::LspManager;
 use engine_languages::{
     ProviderFailure, ProviderInfo, ProviderReference, ProviderRegistry, ProviderRun, SourceFile,
     detect_language, detect_language_with_content,
@@ -147,6 +148,29 @@ pub fn scan_project_cached(
     scan_project_with_registry_cached(root, policy, &registry, observer, cache)
 }
 
+/// Scan and merge optional LSP contributions when a manager is supplied.
+///
+/// Passing `None` is equivalent to the existing cached scan. LSP source reads
+/// repeat the secure descriptor-relative read and skip changed, unreadable,
+/// binary or non-content files; failures never alter the file inventory.
+pub fn scan_project_cached_with_lsp(
+    root: &Path,
+    policy: &ScanPolicy,
+    observer: &dyn ScanObserver,
+    cache: &mut ScanCache,
+    lsp_manager: Option<&LspManager>,
+) -> Result<ProjectFiles, CodeError> {
+    let registry = ProviderRegistry::new()?;
+    scan_project_with_registry_cached_with_lsp(
+        root,
+        policy,
+        &registry,
+        observer,
+        cache,
+        lsp_manager,
+    )
+}
+
 pub(crate) fn scan_project_with_registry(
     root: &Path,
     policy: &ScanPolicy,
@@ -163,13 +187,24 @@ fn scan_project_with_registry_cached(
     observer: &dyn ScanObserver,
     cache: &mut ScanCache,
 ) -> Result<ProjectFiles, CodeError> {
+    scan_project_with_registry_cached_with_lsp(root, policy, registry, observer, cache, None)
+}
+
+fn scan_project_with_registry_cached_with_lsp(
+    root: &Path,
+    policy: &ScanPolicy,
+    registry: &ProviderRegistry,
+    observer: &dyn ScanObserver,
+    cache: &mut ScanCache,
+    lsp_manager: Option<&LspManager>,
+) -> Result<ProjectFiles, CodeError> {
     let root = root.canonicalize()?;
     if !root.is_dir() {
         return Err(CodeError::NotDirectory(root));
     }
     let excluded_roots = canonical_excluded_roots(&root, policy);
     let secure_root = SecureRoot::open(&root)?;
-    let provider_infos = registry.providers();
+    let mut provider_infos = registry.providers();
     let registry_key = provider_registry_key(&provider_infos);
     let mut cached_paths = BTreeSet::new();
     observer.progress(ScanProgress {
@@ -516,6 +551,16 @@ fn scan_project_with_registry_cached(
     }
     resolve_references(&mut ucm, &mut pending_references);
     ucm.normalize();
+    if let Some(manager) = lsp_manager {
+        crate::lsp::enrich_project(
+            &secure_root,
+            &files,
+            &mut ucm,
+            &mut provider_infos,
+            manager,
+            &|| observer.cancelled(),
+        )?;
+    }
     observer.progress(ScanProgress {
         stage: ScanStage::Resolving,
         completed: 1,
@@ -531,12 +576,12 @@ fn scan_project_with_registry_cached(
     })
 }
 
-struct SecureRoot {
+pub(crate) struct SecureRoot {
     dir: File,
 }
 
 impl SecureRoot {
-    fn open(root: &Path) -> io::Result<Self> {
+    pub(crate) fn open(root: &Path) -> io::Result<Self> {
         let fd = openat(
             CWD,
             root,
@@ -554,7 +599,7 @@ impl SecureRoot {
         Ok(Self { dir })
     }
 
-    fn open_file(&self, relative: &Path) -> io::Result<File> {
+    pub(crate) fn open_file(&self, relative: &Path) -> io::Result<File> {
         let components = relative.components().collect::<Vec<_>>();
         if components.is_empty() {
             return Err(io::Error::new(
@@ -836,7 +881,7 @@ fn file_reason(code: FileReasonCode, detail: impl Into<String>) -> FileReason {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))

@@ -21,6 +21,8 @@ enum Mode {
     Hang,
     NoReferences,
     OutsideDefinition,
+    DefinitionsOnly,
+    TypeDefinitionsOnly,
     RequestEdit,
 }
 
@@ -55,7 +57,7 @@ fn parse_args() -> Result<Option<Config>, String> {
         match argument.as_str() {
             "--help" | "-h" => {
                 println!(
-                    "Usage: engine-lsp-test-server [--mode full|crash|hang|no-references|outside-definition|request-edit] [--log-methods PATH] [--root-log PATH] [--request-edit-log PATH]"
+                    "Usage: engine-lsp-test-server [--mode full|crash|hang|no-references|outside-definition|definitions-only|type-definitions-only|request-edit] [--log-methods PATH] [--root-log PATH] [--request-edit-log PATH]"
                 );
                 return Ok(None);
             }
@@ -67,6 +69,8 @@ fn parse_args() -> Result<Option<Config>, String> {
                     "hang" => Mode::Hang,
                     "no-references" => Mode::NoReferences,
                     "outside-definition" => Mode::OutsideDefinition,
+                    "definitions-only" => Mode::DefinitionsOnly,
+                    "type-definitions-only" => Mode::TypeDefinitionsOnly,
                     "request-edit" => Mode::RequestEdit,
                     other => return Err(format!("unknown mode: {other}")),
                 });
@@ -144,16 +148,38 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
                         )
                         .map_err(|e| format!("could not write root log: {e}"))?;
                     }
-                    let capabilities = json!({
-                        "documentSymbolProvider": true,
-                        "workspaceSymbolProvider": true,
-                        "definitionProvider": true,
-                        "referencesProvider": mode != Mode::NoReferences,
-                        "typeDefinitionProvider": true,
-                        "hoverProvider": true,
-                        "callHierarchyProvider": true,
-                        "textDocumentSync": 1,
-                    });
+                    let capabilities = match mode {
+                        Mode::OutsideDefinition | Mode::DefinitionsOnly => json!({
+                            "documentSymbolProvider": false,
+                            "workspaceSymbolProvider": false,
+                            "definitionProvider": true,
+                            "referencesProvider": false,
+                            "typeDefinitionProvider": false,
+                            "hoverProvider": false,
+                            "callHierarchyProvider": false,
+                            "textDocumentSync": 1,
+                        }),
+                        Mode::TypeDefinitionsOnly => json!({
+                            "documentSymbolProvider": true,
+                            "workspaceSymbolProvider": true,
+                            "definitionProvider": false,
+                            "referencesProvider": false,
+                            "typeDefinitionProvider": true,
+                            "hoverProvider": false,
+                            "callHierarchyProvider": false,
+                            "textDocumentSync": 1,
+                        }),
+                        _ => json!({
+                            "documentSymbolProvider": true,
+                            "workspaceSymbolProvider": true,
+                            "definitionProvider": true,
+                            "referencesProvider": mode != Mode::NoReferences,
+                            "typeDefinitionProvider": true,
+                            "hoverProvider": true,
+                            "callHierarchyProvider": true,
+                            "textDocumentSync": 1,
+                        }),
+                    };
                     let result = json!({
                         "capabilities": capabilities,
                         "serverInfo": {

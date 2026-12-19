@@ -1,8 +1,10 @@
 use engine_languages::lsp::{
     LanguageServerState, LspLimits, LspManager, LspServerSetting, LspSourceFile, LspTimeouts,
 };
-use engine_ucm::{UcmConfidence, UcmGraph, UcmNode, UcmNodeId, UcmNodeKind, UcmOrigin};
-use serde_json::json;
+use engine_ucm::{
+    UcmConfidence, UcmEdge, UcmEdgeKind, UcmGraph, UcmNode, UcmNodeId, UcmNodeKind, UcmOrigin,
+};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -104,6 +106,34 @@ fn grammar_node(
     }
 }
 
+fn grammar_edge(
+    from: &str,
+    to: &str,
+    kind: UcmEdgeKind,
+    file_hash: &str,
+    line: u32,
+    column: u32,
+) -> UcmEdge {
+    let mut attributes = BTreeMap::new();
+    attributes.insert("provider.id".into(), json!("tree-sitter"));
+    attributes.insert("provider.version".into(), json!("0.1.0"));
+    attributes.insert("file.hash".into(), json!(file_hash));
+    attributes.insert("source.line".into(), json!(line));
+    attributes.insert("source.column".into(), json!(column));
+    attributes.insert(
+        "source.sites".into(),
+        json!([{"line": line, "column": column}]),
+    );
+    UcmEdge {
+        from: UcmNodeId(from.into()),
+        to: UcmNodeId(to.into()),
+        kind,
+        origin: UcmOrigin::Grammar,
+        confidence: UcmConfidence::Heuristic,
+        attributes,
+    }
+}
+
 fn grammar_graph(with_order: bool) -> UcmGraph {
     let mut graph = UcmGraph::default();
     if with_order {
@@ -132,6 +162,30 @@ fn grammar_graph(with_order: bool) -> UcmGraph {
         3,
         5,
     ));
+    graph.insert_edge(grammar_edge(
+        "grammar:shipOrder",
+        "grammar:sendOrder",
+        UcmEdgeKind::Calls,
+        "shipping-hash",
+        4,
+        10,
+    ));
+    graph.insert_edge(grammar_edge(
+        "grammar:sendOrder",
+        "grammar:order",
+        UcmEdgeKind::References,
+        "orders-hash",
+        5,
+        40,
+    ));
+    graph.insert_edge(grammar_edge(
+        "grammar:shipOrder",
+        "grammar:order",
+        UcmEdgeKind::References,
+        "shipping-hash",
+        3,
+        40,
+    ));
     graph
 }
 
@@ -140,6 +194,24 @@ fn node<'a>(nodes: &'a [UcmNode], name: &str) -> &'a UcmNode {
         .iter()
         .find(|node| node.name == name)
         .unwrap_or_else(|| panic!("missing node {name}"))
+}
+
+fn edge<'a>(edges: &'a [UcmEdge], from: &str, to: &str, kind: UcmEdgeKind) -> &'a UcmEdge {
+    edges
+        .iter()
+        .find(|edge| edge.from.0 == from && edge.to.0 == to && edge.kind == kind)
+        .unwrap_or_else(|| panic!("missing {kind:?} edge {from} -> {to}"))
+}
+
+fn has_site(attributes: &BTreeMap<String, Value>, line: u32, column: u32) -> bool {
+    attributes
+        .get("source.sites")
+        .and_then(Value::as_array)
+        .is_some_and(|sites| {
+            sites
+                .iter()
+                .any(|site| site["line"] == line && site["column"] == column)
+        })
 }
 
 #[test]
@@ -227,7 +299,6 @@ fn full_scan_produces_matched_nodes_provider_metadata_and_ready_status() {
     assert!(contribution.provider.capabilities.types);
     assert!(contribution.provider.capabilities.docs);
     assert_eq!(contribution.output.nodes.len(), 3);
-    assert!(contribution.output.edges.is_empty());
 
     let ready = status(&manager, "typescript");
     assert_eq!(ready.state, LanguageServerState::Ready);
@@ -519,4 +590,241 @@ fn document_changes_and_closes_are_synchronized_between_collects() {
 fn manager_is_send_and_sync() {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<LspManager>();
+}
+
+#[test]
+fn full_scan_emits_resolved_relationships_hover_and_only_read_only_requests() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    write_fixture(&root);
+    let log = dir.path().join("methods.log");
+    let manager = manager(
+        &root,
+        vec![setting(&test_server(), "full", &log)],
+        LspTimeouts::default(),
+    );
+    let contribution = &manager.collect(&grammar_graph(true), &source_files(), &|| false)[0];
+    let edges = &contribution.output.edges;
+
+    let call = edge(
+        edges,
+        "grammar:shipOrder",
+        "grammar:sendOrder",
+        UcmEdgeKind::Calls,
+    );
+    assert_eq!(call.origin, UcmOrigin::Lsp);
+    assert_eq!(call.confidence, UcmConfidence::Resolved);
+    assert_eq!(call.attributes["provider.id"], "lsp:typescript");
+    assert_eq!(call.attributes["provider.version"], "0.1.0");
+    assert_eq!(call.attributes["file.hash"], "shipping-hash");
+    assert!(has_site(&call.attributes, 4, 10), "{:?}", call.attributes);
+    let call_reference = edge(
+        edges,
+        "grammar:shipOrder",
+        "grammar:sendOrder",
+        UcmEdgeKind::References,
+    );
+    assert_eq!(call_reference.origin, UcmOrigin::Lsp);
+    assert_eq!(call_reference.confidence, UcmConfidence::Resolved);
+    assert!(
+        has_site(&call_reference.attributes, 4, 10),
+        "{:?}",
+        call_reference.attributes
+    );
+
+    for (from, line, column, file_hash) in [
+        ("grammar:sendOrder", 5, 40, "orders-hash"),
+        ("grammar:shipOrder", 3, 40, "shipping-hash"),
+    ] {
+        let reference = edge(edges, from, "grammar:order", UcmEdgeKind::References);
+        assert_eq!(reference.origin, UcmOrigin::Lsp);
+        assert_eq!(reference.confidence, UcmConfidence::Resolved);
+        assert_eq!(reference.attributes["file.hash"], file_hash);
+        assert!(
+            has_site(&reference.attributes, line, column),
+            "{:?}",
+            reference.attributes
+        );
+    }
+
+    let send_order = node(&contribution.output.nodes, "sendOrder");
+    assert!(
+        send_order.attributes["doc"]
+            .as_str()
+            .is_some_and(|doc| doc.contains("Hover for sendOrder")),
+        "{:?}",
+        send_order.attributes
+    );
+
+    let logged = fs::read_to_string(&log).unwrap();
+    for method in [
+        "textDocument/definition",
+        "textDocument/references",
+        "textDocument/typeDefinition",
+        "textDocument/hover",
+        "textDocument/prepareCallHierarchy",
+        "callHierarchy/outgoingCalls",
+        "callHierarchy/incomingCalls",
+    ] {
+        assert!(logged.contains(method), "{method} missing from {logged:?}");
+    }
+    for forbidden in [
+        "textDocument/rename",
+        "textDocument/formatting",
+        "workspace/executeCommand",
+        "workspace/applyEdit",
+    ] {
+        assert!(
+            !logged.contains(forbidden),
+            "unexpected method {forbidden}: {logged:?}"
+        );
+    }
+    manager.close();
+}
+
+#[test]
+fn outside_definitions_produce_no_lsp_symbols_or_edges() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    write_fixture(&root);
+    let log = dir.path().join("methods.log");
+    let manager = manager(
+        &root,
+        vec![setting(&test_server(), "outside-definition", &log)],
+        LspTimeouts::default(),
+    );
+    let contributions = manager.collect(&grammar_graph(true), &source_files(), &|| false);
+    assert_eq!(contributions.len(), 1);
+    assert!(contributions[0].output.nodes.is_empty());
+    assert!(contributions[0].output.edges.is_empty());
+    let ready = status(&manager, "typescript");
+    assert_eq!(ready.state, LanguageServerState::Ready);
+    let logged = fs::read_to_string(&log).unwrap();
+    assert!(logged.contains("textDocument/definition"), "{logged:?}");
+    assert!(
+        !logged.contains("textDocument/documentSymbol"),
+        "{logged:?}"
+    );
+    manager.close();
+}
+
+#[test]
+fn no_references_capability_suppresses_references_requests_from_the_manager() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    write_fixture(&root);
+    let log = dir.path().join("methods.log");
+    let manager = manager(
+        &root,
+        vec![setting(&test_server(), "no-references", &log)],
+        LspTimeouts::default(),
+    );
+    let contributions = manager.collect(&grammar_graph(true), &source_files(), &|| false);
+    assert_eq!(contributions[0].output.nodes.len(), 3);
+    assert!(
+        contributions[0]
+            .output
+            .edges
+            .iter()
+            .all(|edge| !(edge.from.0 == "grammar:shipOrder"
+                && edge.to.0 == "grammar:sendOrder"
+                && edge.kind == UcmEdgeKind::References))
+    );
+    let logged = fs::read_to_string(&log).unwrap();
+    assert!(
+        !logged.contains("textDocument/references"),
+        "references should not be requested without the capability: {logged:?}"
+    );
+    assert!(logged.contains("textDocument/definition"), "{logged:?}");
+    manager.close();
+}
+
+#[test]
+fn grammar_reference_definitions_produce_resolved_edges_without_symbol_capabilities() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    write_fixture(&root);
+    let log = dir.path().join("methods.log");
+    let manager = manager(
+        &root,
+        vec![setting(&test_server(), "definitions-only", &log)],
+        LspTimeouts::default(),
+    );
+    let contributions = manager.collect(&grammar_graph(true), &source_files(), &|| false);
+    assert_eq!(contributions.len(), 1);
+    assert!(contributions[0].output.nodes.is_empty());
+    let edges = &contributions[0].output.edges;
+    let call = edge(
+        edges,
+        "grammar:shipOrder",
+        "grammar:sendOrder",
+        UcmEdgeKind::Calls,
+    );
+    assert_eq!(call.origin, UcmOrigin::Lsp);
+    assert_eq!(call.confidence, UcmConfidence::Resolved);
+    assert!(has_site(&call.attributes, 4, 10), "{:?}", call.attributes);
+    let type_reference = edge(
+        edges,
+        "grammar:sendOrder",
+        "grammar:order",
+        UcmEdgeKind::References,
+    );
+    assert!(has_site(&type_reference.attributes, 5, 40));
+    let logged = fs::read_to_string(&log).unwrap();
+    assert!(logged.contains("textDocument/definition"), "{logged:?}");
+    assert!(
+        !logged.contains("textDocument/documentSymbol"),
+        "{logged:?}"
+    );
+    assert!(!logged.contains("textDocument/references"), "{logged:?}");
+    manager.close();
+}
+
+#[test]
+fn type_definitions_produce_resolved_type_edges_at_grammar_reference_sites() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    write_fixture(&root);
+    let log = dir.path().join("methods.log");
+    let manager = manager(
+        &root,
+        vec![setting(&test_server(), "type-definitions-only", &log)],
+        LspTimeouts::default(),
+    );
+    let contribution = &manager.collect(&grammar_graph(true), &source_files(), &|| false)[0];
+    assert_eq!(contribution.output.nodes.len(), 3);
+    for (from, line) in [("grammar:sendOrder", 5), ("grammar:shipOrder", 3)] {
+        let type_edge = edge(
+            &contribution.output.edges,
+            from,
+            "grammar:order",
+            UcmEdgeKind::References,
+        );
+        assert_eq!(type_edge.origin, UcmOrigin::Lsp);
+        assert_eq!(type_edge.confidence, UcmConfidence::Resolved);
+        assert!(
+            has_site(&type_edge.attributes, line, 40),
+            "{:?}",
+            type_edge.attributes
+        );
+    }
+    assert!(
+        contribution
+            .output
+            .edges
+            .iter()
+            .all(|edge| edge.kind != UcmEdgeKind::Calls),
+        "type-definition mode must not fabricate calls"
+    );
+    let logged = fs::read_to_string(&log).unwrap();
+    assert!(logged.contains("textDocument/typeDefinition"), "{logged:?}");
+    for absent in [
+        "textDocument/definition",
+        "textDocument/references",
+        "textDocument/hover",
+        "textDocument/prepareCallHierarchy",
+    ] {
+        assert!(!logged.contains(absent), "{absent} in {logged:?}");
+    }
+    manager.close();
 }

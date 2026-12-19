@@ -1,8 +1,10 @@
 use super::client::LspSymbol;
 use super::position::lsp_position_to_ucm;
 use crate::ProviderInfo;
-use engine_ucm::{UcmConfidence, UcmGraph, UcmNode, UcmNodeId, UcmNodeKind, UcmOrigin};
-use lsp_types::SymbolKind;
+use engine_ucm::{
+    UcmConfidence, UcmEdgeKind, UcmGraph, UcmNode, UcmNodeId, UcmNodeKind, UcmOrigin,
+};
+use lsp_types::{Hover, HoverContents, MarkedString, Position, SymbolKind};
 use serde_json::json;
 
 const PROVENANCE_KEYS: &[&str] = &[
@@ -88,6 +90,126 @@ pub(crate) fn symbol_node(
     })
 }
 
+pub(crate) fn is_unresolved(node: &UcmNode) -> bool {
+    node.attributes.get("ucm.unresolved") == Some(&json!(true))
+}
+
+pub(crate) fn edge_kind_allows_node(edge_kind: UcmEdgeKind, node_kind: UcmNodeKind) -> bool {
+    match edge_kind {
+        UcmEdgeKind::Calls => matches!(
+            node_kind,
+            UcmNodeKind::Function | UcmNodeKind::Method | UcmNodeKind::Type
+        ),
+        UcmEdgeKind::ConfigReference => matches!(
+            node_kind,
+            UcmNodeKind::ConfigEntity
+                | UcmNodeKind::Field
+                | UcmNodeKind::Namespace
+                | UcmNodeKind::Module
+        ),
+        _ => matches!(
+            node_kind,
+            UcmNodeKind::Type
+                | UcmNodeKind::Function
+                | UcmNodeKind::Method
+                | UcmNodeKind::Field
+                | UcmNodeKind::Namespace
+                | UcmNodeKind::Module
+                | UcmNodeKind::ConfigEntity
+        ),
+    }
+}
+
+/// Extract the identifier under an LSP position using UTF-16 units.
+pub(crate) fn word_at_lsp(text: &str, position: Position) -> Option<String> {
+    let line = text.lines().nth(position.line as usize)?;
+    tokens_in_line(line)
+        .into_iter()
+        .find(|(start, end, _)| position.character >= *start && position.character < *end)
+        .map(|(_, _, token)| token.to_owned())
+}
+
+/// Find a position that names the symbol. Document symbols point at the name
+/// through `selectionRange`; workspace symbols may only report the enclosing
+/// range, so fall back to the first matching token inside that range.
+pub(crate) fn symbol_query_position(text: &str, symbol: &LspSymbol) -> Option<Position> {
+    if word_at_lsp(text, symbol.selection_range.start).as_deref() == Some(symbol.name.as_str()) {
+        return Some(symbol.selection_range.start);
+    }
+    let lines = text.lines().collect::<Vec<_>>();
+    for line in symbol.range.start.line..=symbol.range.end.line {
+        let Some(line_text) = lines.get(line as usize) else {
+            continue;
+        };
+        for (start, end, token) in tokens_in_line(line_text) {
+            if token != symbol.name {
+                continue;
+            }
+            let start_position = Position::new(line, start);
+            let end_position = Position::new(line, end);
+            if (start_position.line, start_position.character)
+                < (symbol.range.start.line, symbol.range.start.character)
+                || (end_position.line, end_position.character)
+                    > (symbol.range.end.line, symbol.range.end.character)
+            {
+                continue;
+            }
+            return Some(start_position);
+        }
+    }
+    None
+}
+
+pub(crate) fn hover_documentation(hover: &Hover) -> Option<String> {
+    let text = match &hover.contents {
+        HoverContents::Scalar(marked) => marked_string(marked),
+        HoverContents::Array(marked) => marked
+            .iter()
+            .map(marked_string)
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        HoverContents::Markup(content) => content.value.clone(),
+    };
+    let text = text.trim();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text.chars().take(8192).collect())
+    }
+}
+
+fn marked_string(marked: &MarkedString) -> String {
+    match marked {
+        MarkedString::String(text) => text.clone(),
+        MarkedString::LanguageString(language) => {
+            format!("```{}\n{}\n```", language.language, language.value)
+        }
+    }
+}
+
+fn tokens_in_line(line: &str) -> Vec<(u32, u32, &str)> {
+    let mut tokens = Vec::new();
+    let mut units = 0_u32;
+    let mut token_start: Option<(usize, u32)> = None;
+    for (byte_index, character) in line.char_indices() {
+        let character_units = character.len_utf16() as u32;
+        if is_identifier_char(character) {
+            token_start.get_or_insert((byte_index, units));
+        } else if let Some((start_byte, start_units)) = token_start.take() {
+            tokens.push((start_units, units, &line[start_byte..byte_index]));
+        }
+        units += character_units;
+    }
+    if let Some((start_byte, start_units)) = token_start {
+        tokens.push((start_units, units, &line[start_byte..]));
+    }
+    tokens
+}
+
+fn is_identifier_char(character: char) -> bool {
+    character.is_alphanumeric() || character == '_' || character == '$'
+}
+
 pub(crate) fn node_kind(kind: SymbolKind) -> Option<UcmNodeKind> {
     if kind == SymbolKind::FILE {
         None
@@ -142,7 +264,7 @@ fn node_kind_key(kind: UcmNodeKind) -> &'static str {
 mod tests {
     use super::*;
     use crate::ProviderCapabilities;
-    use lsp_types::{Position, Range, Uri};
+    use lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position, Range, Uri};
     use std::collections::BTreeMap;
     use std::str::FromStr;
 
@@ -253,5 +375,35 @@ mod tests {
         .unwrap();
         assert_eq!(node.id.0, "lsp:typescript:web/src/orders.ts:type:Order:1");
         assert_eq!(node.attributes["signature"], "detail for Order");
+    }
+    #[test]
+    fn finds_symbol_names_when_only_the_enclosing_range_is_selected() {
+        let mut symbol = symbol(
+            "Order",
+            SymbolKind::INTERFACE,
+            Position::new(0, 0),
+            Position::new(2, 1),
+        );
+        symbol.selection_range = Range::new(Position::new(0, 0), Position::new(2, 1));
+        symbol.detail = None;
+        assert_eq!(
+            symbol_query_position(source().text, &symbol),
+            Some(Position::new(0, 17))
+        );
+    }
+
+    #[test]
+    fn hover_documentation_is_trimmed_and_bounded() {
+        let hover = Hover {
+            contents: HoverContents::Markup(MarkupContent {
+                kind: MarkupKind::Markdown,
+                value: "  resolved hover  ".into(),
+            }),
+            range: None,
+        };
+        assert_eq!(
+            hover_documentation(&hover).as_deref(),
+            Some("resolved hover")
+        );
     }
 }

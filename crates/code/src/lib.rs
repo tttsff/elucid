@@ -1,5 +1,6 @@
 pub mod accounting;
 pub mod inventory;
+mod lsp;
 pub mod scan;
 pub mod seed;
 pub mod watch;
@@ -11,7 +12,7 @@ pub use accounting::{
 pub use inventory::{CodeError, ProjectFileInfo, ProjectFiles, ScanError};
 pub use scan::{
     ScanCache, ScanObserver, ScanPolicy, ScanProgress, ScanStage, scan_project,
-    scan_project_cached, scan_project_with_observer,
+    scan_project_cached, scan_project_cached_with_lsp, scan_project_with_observer,
 };
 pub use seed::load_project;
 pub use watch::{ProjectWatcher, WatchError};
