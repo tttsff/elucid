@@ -1057,6 +1057,17 @@ impl Store {
         let root_trace_ids = serde_json::to_string(&action.root_trace_ids)?;
         let mut conn = self.lock()?;
         let tx = conn.transaction()?;
+        let conflict: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM action_traces WHERE trace_id = ?1 AND action_id <> ?2",
+            params![&trace_id.0, &action_id.0],
+            |row| row.get(0),
+        )?;
+        if conflict > 0 {
+            return Err(StoreError::Conversion(format!(
+                "trace {} already belongs to another action",
+                trace_id.0
+            )));
+        }
         tx.execute(
             "UPDATE actions SET root_trace_ids = ?1 WHERE id = ?2",
             params![&root_trace_ids, &action_id.0],
