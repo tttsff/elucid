@@ -5550,3 +5550,25 @@
   background: rgba(0, 92, 148, 0.08);
   color: #005c94;
 }
+
+/* Search-answer side sheet: the ranked results stay visible alongside */
+.ai-sheet.is-side {
+  top: 0;
+  right: 0;
+  left: auto;
+  bottom: 0;
+  width: min(620px, 48vw);
+  max-height: 100vh;
+  height: 100vh;
+  border-radius: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  transform: none;
+}
+
+@media (max-width: 900px) {
+  .ai-sheet.is-side {
+    width: min(100vw, 620px);
+  }
+}

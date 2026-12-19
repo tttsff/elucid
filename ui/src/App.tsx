@@ -1234,7 +1234,6 @@ export default function App() {
         indexRevision={indexStatus?.indexedAtMs ?? null}
         onOpenSource={handleOpenStructureSource}
         onExplainSearch={(query) => {
-          setSearchOpen(false)
           setAiTarget({ kind: 'search', query })
           setAiOpen(true)
         }}
@@ -1245,6 +1244,7 @@ export default function App() {
         onOpenChange={setAiOpen}
         target={aiTarget}
         valuesMode={session?.valuesMode ?? false}
+        side={aiTarget?.kind === 'search'}
         onOpenSource={handleOpenStructureSource}
         onProvidersChanged={() => {
           void getCapabilities()

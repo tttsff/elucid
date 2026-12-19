@@ -45,6 +45,7 @@ export type AiSheetProps = {
   valuesMode: boolean
   onOpenSource: (path: string, line: number) => void
   onProvidersChanged: () => void
+  side?: boolean
 }
 
 type FormState = {
@@ -158,6 +159,7 @@ export function AiSheet({
   valuesMode,
   onOpenSource,
   onProvidersChanged,
+  side = false,
 }: AiSheetProps) {
   const [providers, setProviders] = useState<AiProvider[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -475,10 +477,10 @@ export function AiSheet({
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={onOpenChange} modal={!side}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="ai-backdrop" />
-        <Dialog.Popup className="ai-sheet">
+        {side ? null : <Dialog.Backdrop className="ai-backdrop" />}
+        <Dialog.Popup className={`ai-sheet${side ? ' is-side' : ''}`}>
           <header className="ai-sheet-head">
             <div>
               <Dialog.Title className="ai-sheet-title">
