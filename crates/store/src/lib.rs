@@ -1016,8 +1016,10 @@ impl Store {
             "UPDATE actions SET
                 kind = ?1, label = ?2, trigger_text = ?3,
                 started_at_ms = MIN(started_at_ms, ?4),
-                ended_at_ms = NULL, duration_ms = NULL, status = ?5, source_refs = ?6,
-                root_provenance = ?7
+                ended_at_ms = CASE WHEN status = ?5 THEN NULL ELSE ended_at_ms END,
+                duration_ms = CASE WHEN status = ?5 THEN NULL ELSE duration_ms END,
+                status = CASE WHEN status = ?5 THEN ?5 ELSE status END,
+                source_refs = ?6, root_provenance = ?7
              WHERE id = ?8",
             params![
                 &kind,
@@ -2244,9 +2246,9 @@ mod tests {
         let merged = store.get_action(&action.id).unwrap().unwrap();
         assert_eq!(merged.kind, ActionKind::Ui);
         assert_eq!(merged.label, "Click");
-        assert_eq!(merged.status, ActionStatus::Running);
-        assert_eq!(merged.ended_at_ms, None);
-        assert_eq!(merged.duration_ms, None);
+        assert_eq!(merged.status, ActionStatus::Completed);
+        assert!(merged.ended_at_ms.is_some());
+        assert!(merged.duration_ms.is_some());
         assert_eq!(merged.started_at_ms, 900);
         assert_eq!(
             merged.root_provenance.as_ref().unwrap().source,
