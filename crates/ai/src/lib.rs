@@ -243,6 +243,18 @@ fn transport_error(error: reqwest::Error) -> AiError {
     }
 }
 
+fn encode_path_segment(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
 fn join_url(base: &str, suffix: &str) -> String {
     format!(
         "{}/{}",
@@ -363,7 +375,10 @@ fn gemini_request(
     } else {
         "generateContent"
     };
-    let suffix = format!("v1beta/models/{}:{action}", profile.model);
+    let suffix = format!(
+        "v1beta/models/{}:{action}",
+        encode_path_segment(&profile.model)
+    );
     let url = if stream {
         format!("{}?alt=sse", join_url(&profile.base_url, &suffix))
     } else {

@@ -20,6 +20,19 @@ pub(crate) const RECORDER_JS: &str = include_str!("../../../agents/browser/recor
 /// Protocol version spoken between Engine runtime agents and the agent intake.
 pub const AGENT_PROTOCOL_VERSION: u32 = 1;
 
+pub(crate) fn constant_time_eq(left: &str, right: &str) -> bool {
+    let left = left.as_bytes();
+    let right = right.as_bytes();
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut difference = 0_u8;
+    for (left_byte, right_byte) in left.iter().zip(right) {
+        difference |= left_byte ^ right_byte;
+    }
+    difference == 0
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RecorderInjection {

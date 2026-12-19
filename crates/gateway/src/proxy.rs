@@ -81,7 +81,7 @@ async fn receive_config(State(state): State<PreviewState>, headers: HeaderMap) -
     let authorized = headers
         .get("x-engine-token")
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|token| token == state.recorder_token.as_ref());
+        .is_some_and(|token| crate::constant_time_eq(token, state.recorder_token.as_ref()));
     if !authorized {
         return text(StatusCode::UNAUTHORIZED, "unauthorized", None);
     }
@@ -107,7 +107,7 @@ async fn receive_event(
     let authorized = headers
         .get("x-engine-token")
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|token| token == state.recorder_token.as_ref());
+        .is_some_and(|token| crate::constant_time_eq(token, state.recorder_token.as_ref()));
     if !authorized {
         return text(StatusCode::UNAUTHORIZED, "unauthorized", None);
     }

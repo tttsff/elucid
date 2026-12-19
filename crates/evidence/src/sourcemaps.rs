@@ -62,7 +62,7 @@ impl SourceMapResolver {
                 }
                 None => resolved_frames.push(Frame {
                     function: frame.function.clone(),
-                    file: frame.url.clone(),
+                    file: sanitized_frame_url(&frame.url),
                     line: frame.line,
                     column: frame.column,
                     is_application: false,
@@ -133,6 +133,9 @@ impl SourceMapResolver {
     async fn load_source_map(&self, script_url: &Url, script: &str) -> Option<SourceMap> {
         let mapping_url = find_source_mapping_url(script)?;
         let map_text = if mapping_url.starts_with("data:") {
+            if mapping_url.len() > 8 * 1024 * 1024 {
+                return None;
+            }
             decode_data_url(&mapping_url)?
         } else {
             let map_url = script_url.join(&mapping_url).ok()?;
@@ -214,6 +217,17 @@ fn find_source_mapping_url(script: &str) -> Option<String> {
         None
     } else {
         Some(value.to_owned())
+    }
+}
+
+fn sanitized_frame_url(url: &str) -> String {
+    match Url::parse(url) {
+        Ok(mut parsed) => {
+            parsed.set_query(None);
+            parsed.set_fragment(None);
+            parsed.to_string()
+        }
+        Err(_) => url.split(['?', '#']).next().unwrap_or("").to_owned(),
     }
 }
 

@@ -172,7 +172,7 @@ pub(crate) fn authorized_bearer_value(value: &str, expected: &str) -> bool {
     let Some((scheme, token)) = value.split_once(' ') else {
         return false;
     };
-    scheme.eq_ignore_ascii_case("bearer") && token == expected
+    scheme.eq_ignore_ascii_case("bearer") && crate::constant_time_eq(token, expected)
 }
 
 fn text(status: StatusCode, message: &'static str) -> Response {

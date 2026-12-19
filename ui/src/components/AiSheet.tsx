@@ -164,6 +164,10 @@ export function AiSheet({
   const [providers, setProviders] = useState<AiProvider[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showSettings, setShowSettings] = useState(false)
+
+  useEffect(() => {
+    if (!showSettings) setKeyInput('')
+  }, [showSettings])
   const [form, setForm] = useState<FormState>(emptyForm)
   const [formError, setFormError] = useState<string | null>(null)
   const [keyInput, setKeyInput] = useState('')
@@ -333,10 +337,11 @@ export function AiSheet({
     try {
       const status = await setAiKey(form.id, keyInput)
       setKeyStatus(status)
-      setKeyInput('')
       await reloadProviders(form.id)
     } catch (error) {
       setFormError(errorText(error))
+    } finally {
+      setKeyInput('')
     }
   }
 
