@@ -127,6 +127,24 @@ export function assignBinding(keymap: Keymap, id: string, binding: string): Keym
   return next
 }
 
+export type KeymapConflict = { binding: string; commands: string[] }
+
+export function keymapConflicts(keymap: Keymap): KeymapConflict[] {
+  const byBinding = new Map<string, string[]>()
+  for (const [id, binding] of Object.entries(keymap)) {
+    for (const item of binding.split(',')) {
+      const key = item.trim().toLowerCase()
+      if (!key) continue
+      const current = byBinding.get(key) ?? []
+      current.push(id)
+      byBinding.set(key, current)
+    }
+  }
+  return [...byBinding.entries()]
+    .filter(([, commands]) => commands.length > 1)
+    .map(([binding, commands]) => ({ binding, commands }))
+}
+
 export function findCommandForKey(keymap: Keymap, pressed: string): string | null {
   for (const [id, binding] of Object.entries(keymap)) {
     if (bindingMatches(binding, pressed)) return id

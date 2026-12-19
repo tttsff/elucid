@@ -6,6 +6,7 @@ import {
   assignBinding,
   findCommandForKey,
   isEditableTarget,
+  keymapConflicts,
 } from './keymap'
 
 describe('keymap', () => {
@@ -53,5 +54,18 @@ describe('keymap', () => {
     expect(isEditableTarget(div)).toBe(true)
     expect(isEditableTarget(document.createElement('button'))).toBe(false)
     expect(isEditableTarget(null)).toBe(false)
+  })
+})
+
+describe('keymap conflicts', () => {
+  it('reports bindings shared by commands', () => {
+    expect(keymapConflicts(STANDARD_KEYMAP)).toEqual([])
+    const conflicts = keymapConflicts({
+      ...STANDARD_KEYMAP,
+      'theme.cycle': 'Mod+K',
+    })
+    expect(conflicts).toHaveLength(1)
+    expect(conflicts[0].binding).toBe('mod+k')
+    expect(conflicts[0].commands.sort()).toEqual(['search.open', 'theme.cycle'])
   })
 })

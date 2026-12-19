@@ -1,6 +1,11 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { Keyboard, RotateCcw, X } from 'lucide-react'
-import { COMMAND_LABELS, LEADER, type Keymap } from '../keymap'
+import {
+  COMMAND_LABELS,
+  LEADER,
+  keymapConflicts,
+  type Keymap,
+} from '../keymap'
 
 export type KeymapDialogProps = {
   open: boolean
@@ -39,6 +44,7 @@ export function KeymapDialog({
   onCancelCapture,
   onReset,
 }: KeymapDialogProps) {
+  const conflicts = keymapConflicts(keymap)
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -59,6 +65,19 @@ export function KeymapDialog({
               <X size={14} aria-hidden="true" />
             </Dialog.Close>
           </header>
+          {conflicts.length > 0 ? (
+            <div className="keymap-conflict" role="alert">
+              {conflicts.map((conflict) => (
+                <p key={conflict.binding}>
+                  Conflict: <kbd>{conflict.binding}</kbd> is used by{' '}
+                  {conflict.commands
+                    .map((id) => COMMAND_LABELS[id] ?? id)
+                    .join(' and ')}
+                  .
+                </p>
+              ))}
+            </div>
+          ) : null}
           <div className="keymap-scroll">
             <ul className="keymap-list">
               {order.map((id) => (

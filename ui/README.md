@@ -42,3 +42,10 @@ This is still a development UI, not the complete 0.1 product. M2 is complete and
 - The Story step detail shows React component/handler/stack labels for captured UI events, inferred handler source provenance, bounded raw evidence, values payload previews and library-frame collapse.
 - The Session panel toggles values capture off/on for the active session; the Story pane only shows redacted payloads stored by the Engine.
 - The Code/Story/UCM drift behavior is unchanged; source drift warns while raw evidence remains inspectable.
+
+## M4 UI additions
+
+- AI sheet: provider settings (add/edit/delete/default, key status, test, model fetch, local/remote badge), evidence preview with token usage and sources, per-send remote consent, streaming answer labelled AI-generated with provider/model, clickable citations (unmatched flagged), sources used, retry, stop, follow-up turns and local history delete/clear.
+- Command palette, keymap help/rebind with Standard reset, Navigate/Insert status bar, Space-leader chords, and dark/light/high-contrast theme cycle.
+- Data & diagnostics: retention policy, evidence usage, prune now, guarded delete-evidence and diagnostics JSON export.
+- Keyboard shortcuts are paused for bare keys and the leader while typing; modified shortcuts remain global. Remaps and theme persist in local storage.
