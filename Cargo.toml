@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "apps/desktop/src-tauri",
     "crates/adapter-api",
+    "crates/ai",
     "crates/adapters",
     "crates/code",
     "crates/domain",
