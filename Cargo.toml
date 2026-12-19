@@ -1,6 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/store"]
+members = [
+    "crates/code",
+    "crates/domain",
+    "crates/languages",
+    "crates/store",
+    "crates/ucm",
+]
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

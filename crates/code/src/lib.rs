@@ -1,0 +1,206 @@
+pub mod inventory;
+pub mod seed;
+
+pub use inventory::{CodeError, ProjectFileInfo, ProjectFiles};
+pub use seed::load_project;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_ucm::{UcmEdgeKind, UcmNodeKind};
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::path::Path;
+    use tempfile::tempdir;
+
+    fn write(root: &Path, relative: &str, bytes: &[u8]) {
+        let path = root.join(relative);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, bytes).unwrap();
+    }
+
+    fn fixture_project(root: &Path) {
+        write(
+            root,
+            "web/src/App.tsx",
+            b"export function App() {\n  return <button>Load order</button>;\n}\n",
+        );
+        write(
+            root,
+            "server.mjs",
+            b"export function start() {\n  return true;\n}\n",
+        );
+        write(
+            root,
+            "schema.sql",
+            b"CREATE TABLE orders (id INTEGER PRIMARY KEY);\n",
+        );
+        write(root, "assets/logo.bin", &[0, 255, 1, 2]);
+        write(
+            root,
+            "node_modules/ignored/index.js",
+            b"export function ignored() {}\n",
+        );
+    }
+
+    #[test]
+    fn load_project_returns_inventory_and_ucm_seed() {
+        let dir = tempdir().unwrap();
+        fixture_project(dir.path());
+        let projects = load_project(dir.path()).unwrap();
+
+        assert_eq!(projects.files.len(), 4);
+        assert!(
+            projects
+                .find_exact("node_modules/ignored/index.js")
+                .is_none()
+        );
+
+        let tsx = projects.find_exact("web/src/App.tsx").unwrap();
+        assert_eq!(tsx.language.as_deref(), Some("tsx"));
+        assert!(!tsx.is_binary);
+
+        let sql = projects.find_exact("schema.sql").unwrap();
+        assert_eq!(sql.language, None);
+        assert!(!sql.is_binary);
+
+        let binary = projects.find_exact("assets/logo.bin").unwrap();
+        assert!(binary.is_binary);
+        assert_eq!(binary.language, None);
+
+        let file_nodes: Vec<_> = projects
+            .ucm
+            .nodes
+            .iter()
+            .filter(|node| node.kind == UcmNodeKind::File)
+            .collect();
+        assert_eq!(file_nodes.len(), 3);
+        assert!(file_nodes.iter().any(|node| node.file == "web/src/App.tsx"));
+        assert!(file_nodes.iter().any(|node| node.file == "schema.sql"));
+
+        let app_file = file_nodes
+            .iter()
+            .find(|node| node.file == "web/src/App.tsx")
+            .unwrap();
+        let app = projects
+            .ucm
+            .nodes
+            .iter()
+            .find(|node| node.kind == UcmNodeKind::Function && node.name == "App")
+            .unwrap();
+        assert!(projects.ucm.edges.iter().any(|edge| {
+            edge.from == app_file.id && edge.to == app.id && edge.kind == UcmEdgeKind::Contains
+        }));
+        assert!(projects.ucm.nodes.iter().any(|node| {
+            node.kind == UcmNodeKind::Function && node.name == "start" && node.file == "server.mjs"
+        }));
+        assert!(
+            projects
+                .ucm
+                .nodes
+                .iter()
+                .all(|node| node.file != "assets/logo.bin")
+        );
+
+        let first_ids: BTreeSet<_> = projects
+            .ucm
+            .nodes
+            .iter()
+            .map(|node| node.id.0.clone())
+            .collect();
+        let second = load_project(dir.path()).unwrap();
+        let second_ids: BTreeSet<_> = second
+            .ucm
+            .nodes
+            .iter()
+            .map(|node| node.id.0.clone())
+            .collect();
+        assert_eq!(first_ids, second_ids);
+    }
+
+    #[test]
+    fn match_source_path_requires_a_unique_project_suffix() {
+        let dir = tempdir().unwrap();
+        write(
+            dir.path(),
+            "web/src/App.tsx",
+            b"export function App() { return null; }\n",
+        );
+        let projects = load_project(dir.path()).unwrap();
+
+        assert_eq!(
+            projects
+                .match_source_path("src/App.tsx")
+                .unwrap()
+                .relative_path,
+            "web/src/App.tsx"
+        );
+        assert_eq!(
+            projects
+                .match_source_path("web/src/App.tsx")
+                .unwrap()
+                .relative_path,
+            "web/src/App.tsx"
+        );
+        assert_eq!(
+            projects
+                .match_source_path("src/%41pp.tsx?cache=1#frag")
+                .unwrap()
+                .relative_path,
+            "web/src/App.tsx"
+        );
+        assert!(projects.match_source_path("../../etc/passwd").is_none());
+        assert!(projects.match_source_path("src/../App.tsx").is_none());
+        assert_eq!(
+            projects
+                .find_exact("./web/src/App.tsx")
+                .unwrap()
+                .relative_path,
+            "web/src/App.tsx"
+        );
+        assert!(projects.find_exact("src/App.tsx").is_none());
+        assert!(projects.find_exact("../web/src/App.tsx").is_none());
+
+        let ambiguous = tempdir().unwrap();
+        write(
+            ambiguous.path(),
+            "web/src/shared.ts",
+            b"export function a() {}\n",
+        );
+        write(
+            ambiguous.path(),
+            "api/src/shared.ts",
+            b"export function b() {}\n",
+        );
+        let projects = load_project(ambiguous.path()).unwrap();
+        assert!(projects.match_source_path("src/shared.ts").is_none());
+        assert_eq!(
+            projects
+                .match_source_path("web/src/shared.ts")
+                .unwrap()
+                .relative_path,
+            "web/src/shared.ts"
+        );
+    }
+
+    #[test]
+    fn file_hashes_are_sha256_and_repeatable() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "hello.txt", b"hello");
+
+        let first = load_project(dir.path()).unwrap();
+        let info = first.find_exact("hello.txt").unwrap();
+        assert_eq!(
+            info.file_hash,
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        );
+
+        let second = load_project(dir.path()).unwrap();
+        assert_eq!(
+            second.find_exact("hello.txt").unwrap().file_hash,
+            info.file_hash
+        );
+    }
+}
