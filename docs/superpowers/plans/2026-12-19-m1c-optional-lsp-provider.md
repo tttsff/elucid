@@ -10,7 +10,7 @@
 
 **Spec:** [docs/superpowers/specs/2026-12-19-universal-engine-design.md](../specs/2026-12-19-universal-engine-design.md), especially §4.3, §9.1-§9.4, §9.8, §12.2-§12.3 and milestone M1. The M1A/M1B implementations are in [the M1A plan](2026-12-19-m1a-code-understanding-foundation.md) and [the M1B plan](2026-12-19-m1b-index-lifecycle-and-structure.md).
 
-> **Execution status (2026-12-19):** Tasks 1-9 complete, including the M1C acceptance/provider-contract tests and documentation. The final whole-branch review is pending. M1D and M2-M5 remain separate plans.
+> **Execution status (2026-12-19):** Tasks 1-9 are complete, including the M1C acceptance/provider-contract tests and documentation. The final whole-branch review is complete, all Important findings are fixed and M1C is closed. M1D and M2-M5 remain separate plans.
 
 ## Global Constraints
 
@@ -525,4 +525,15 @@ git commit -m "test: verify LSP lifecycle and document M1C"
 
 After all tasks, run a fresh-context whole-branch review of the M1C range against this plan and the spec, then fix every Important finding before starting M1D. Do not start M1D/chunk/embedding/search scope in M1C. Follow the established no-second-review-after-fixes rule.
 
-**Review result (pending):** To be completed after implementation. Record reviewers, Important findings and fixes, test results, any accepted non-blocking limitations, and confirm that no second review was run after fixes.
+**Review result (complete):** A fresh-context reviewer (`m1c-review`, no implementation context, no file changes) reviewed `ff03c20..3e67d9c` against this plan and the design spec. Verdict: CHANGES REQUESTED with four Important findings; all were fixed in `019ad8c` before starting M1D.
+
+- **I1 — unbounded LSP writes.** Request and notification writes now run through a dedicated writer behind a bounded queue; request/notification deadlines include enqueue, write and acknowledgement. A server that stops reading stdin fails within the timeout instead of blocking indexing. Fixed and covered by a no-read peer mode and a manager test with a large file and short timeouts.
+- **I2 — unbounded incoming reads/queues and unchecked deadlines.** Header lines have a bounded reader, stderr capture is chunk-bounded, response events use a bounded channel with pending-id filtering, unsolicited/stale responses are dropped, and the request loop rechecks its deadline after every event. Fixed and covered by an endless-header unit test, overlong-header mode, idle-flood mode, request-flood mode and client tests.
+- **I3 — descendants and unbounded joins.** LSP peers now start in their own process group; shutdown/failure/drop kill the group, use bounded child/group waits and only join finished threads (unfinished threads are detached after a grace). Fixed and covered by helper/helper-child peer modes, a manager close test that observes the helper exit, and the engine cleanup assertions.
+- **I4 — interpreter lookup through the child PATH.** The child PATH drops empty, relative and project-local entries (including symlink-resolved entries), and command resolution rejects lexical project-local symlinks as well as resolved ones. Fixed and covered by command tests and a launcher-shebang client test proving a project interpreter is not executed.
+
+The non-blocking findings M1–M6 were also addressed: lexical symlink rejection, definition-capability propagation, focus retention after Apply, documentation alignment, engine cleanup wait/exit assertions, and a missing-command recheck test.
+
+Post-fix verification (2026-12-19): `cargo build -p engine-lsp-test-server`; `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace` exit 0 (engine-languages 89 unit + 20 manager + 1 provider_contract, engine 40 unit + 7 lsp_lifecycle, engine-code 42 unit + enrichment, desktop 8); UI 47 tests, 0 lint warnings and a successful build; `cargo check -p engine-desktop` and `cargo test -p engine-desktop`. No second review was run after the fixes, per the agreed rule.
+
+Accepted non-blocking limitations: no real language server is installed in this environment, so compatibility is exercised through the controlled peer rather than a real server; there is no explicit project-close/engine-close API (Engine drop and process exit are the close paths); a user-installed server that deliberately daemonizes into another process group can outlive group cleanup; the Engine default-timeout path shares the managed-session code exercised with short-timeout manager tests rather than a separate engine test. M1C adds no search/chunk/embedding scope.
