@@ -42,6 +42,11 @@ function ServerRow({
   const [enabled, setEnabled] = useState(server.enabled)
   const [command, setCommand] = useState(server.configuredCommand ?? '')
 
+  useEffect(() => {
+    setEnabled(server.enabled)
+    setCommand(server.configuredCommand ?? '')
+  }, [server.id, server.enabled, server.configuredCommand])
+
   return (
     <form
       className="language-server-row"
