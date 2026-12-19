@@ -285,7 +285,6 @@ export function StructurePane({
   }:${selectedNodeId ?? 'none'}:${contextSelection}:${contextRetry}`
   const contextCurrent =
     selectedNodeId !== null &&
-    overview !== null &&
     contextState !== null &&
     contextState.key === contextKey
       ? contextState
@@ -293,10 +292,7 @@ export function StructurePane({
   const context = contextCurrent?.data ?? null
   const contextError = contextCurrent?.error ?? null
   const contextLoading =
-    selectedNodeId !== null &&
-    projectRoot !== null &&
-    overview !== null &&
-    contextCurrent === null
+    selectedNodeId !== null && projectRoot !== null && contextCurrent === null
 
   useEffect(() => {
     if (!projectRoot) return
