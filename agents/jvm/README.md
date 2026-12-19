@@ -45,7 +45,7 @@ java \
 | `engine.jvm.sourceRoot` | `ENGINE_JVM_SOURCE_ROOT` | `$PWD/src/main/java` | Source root used for `code.filepath` and `engine.frames`. |
 | `engine.jvm.maxMethods` | `ENGINE_JVM_MAX_METHODS` | 500 | Maximum distinct application methods that get spans. |
 | `engine.jvm.maxDepth` | `ENGINE_JVM_MAX_DEPTH` | 16 | Maximum nested method spans per thread. |
-| `engine.jvm.maxSpans` | `ENGINE_JVM_MAX_SPANS` | 2000 | Maximum method spans per process. |
+| `engine.jvm.maxSpans` | `ENGINE_JVM_MAX_SPANS` | 50000 | Maximum method spans per process lifetime. |
 | `engine.jvm.maxFrames` | `ENGINE_JVM_MAX_FRAMES` | 16 | Maximum caller frames in `engine.frames`. |
 | `engine.jvm.enabled` | n/a | true | Temporary module enable switch. |
 

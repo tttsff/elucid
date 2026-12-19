@@ -232,7 +232,20 @@ fn is_java_node(node: &RunNode) -> bool {
     Path::new(&node.command.program)
         .file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name == "java")
+        .map(|name| name.to_ascii_lowercase())
+        .is_some_and(|name| {
+            name == "java" || name == "java.exe" || name == "javaw" || name == "javaw.exe"
+        })
+}
+
+fn safe_component(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && !value.contains("..")
+        && !value.starts_with('.')
+        && value.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
+        })
 }
 
 fn service_name(label: &str, id: &str) -> String {
@@ -384,7 +397,10 @@ impl RuntimeAdapter for JvmAdapter {
         let Some(project) = self.maven_project(context) else {
             return Vec::new();
         };
-        if project.packaging != "jar" {
+        if project.packaging != "jar"
+            || !safe_component(&project.artifact_id)
+            || !safe_component(&project.version)
+        {
             return Vec::new();
         }
         let port = project.server_port.unwrap_or(DEFAULT_PORT);
@@ -393,7 +409,7 @@ impl RuntimeAdapter for JvmAdapter {
         } else {
             "PORT"
         };
-        let readiness = if project.spring_boot {
+        let readiness = if project.spring_boot && project.actuator {
             "/actuator/health"
         } else {
             "/health"
@@ -556,6 +572,7 @@ struct MavenProject {
     version: String,
     packaging: String,
     spring_boot: bool,
+    actuator: bool,
     server_port: Option<u16>,
 }
 
@@ -613,12 +630,14 @@ fn parse_maven(text: &str, root: &Path) -> Option<MavenProject> {
     let spring_boot = artifact_ids
         .iter()
         .any(|artifact| artifact.starts_with("spring-boot"));
+    let actuator = artifact_ids.contains(&"spring-boot-starter-actuator");
     let server_port = read_server_port(root);
     Some(MavenProject {
         artifact_id,
         version,
         packaging,
         spring_boot,
+        actuator,
         server_port,
     })
 }

@@ -1735,6 +1735,13 @@ impl Engine {
     }
 
     pub async fn read_payload(&self, hash: &str) -> Result<Option<Payload>, EngineError> {
+        if hash.len() != 64
+            || !hash
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Ok(None);
+        }
         Ok(self.inner.store.load_payload(hash)?)
     }
 

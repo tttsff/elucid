@@ -74,7 +74,7 @@ public final class EngineJvmConfig {
         this.sourceRoot = root.toAbsolutePath().normalize();
         this.maxMethods = positive(read("engine.jvm.maxMethods", "ENGINE_JVM_MAX_METHODS"), 500);
         this.maxDepth = positive(read("engine.jvm.maxDepth", "ENGINE_JVM_MAX_DEPTH"), 16);
-        this.maxSpans = positive(read("engine.jvm.maxSpans", "ENGINE_JVM_MAX_SPANS"), 2000);
+        this.maxSpans = positive(read("engine.jvm.maxSpans", "ENGINE_JVM_MAX_SPANS"), 50000);
         this.maxFrames = positive(read("engine.jvm.maxFrames", "ENGINE_JVM_MAX_FRAMES"), 16);
     }
 
@@ -183,12 +183,21 @@ public final class EngineJvmConfig {
             simpleName = simpleName.substring(separator + 1);
         }
         String sourceFile = fileName;
-        if (sourceFile == null || sourceFile.isBlank()) {
+        if (sourceFile == null
+            || sourceFile.isBlank()
+            || sourceFile.contains("/")
+            || sourceFile.contains("\\")
+            || sourceFile.contains("..")
+            || Paths.get(sourceFile).isAbsolute()) {
             sourceFile = simpleName + ".java";
         }
         Path packagePath = packageName.isEmpty()
             ? Paths.get("")
             : Paths.get(packageName.replace('.', '/'));
-        return sourceRoot.resolve(packagePath).resolve(sourceFile).normalize().toString();
+        Path resolved = sourceRoot.resolve(packagePath).resolve(sourceFile).normalize();
+        if (!resolved.startsWith(sourceRoot)) {
+            return null;
+        }
+        return resolved.toString();
     }
 }

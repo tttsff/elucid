@@ -262,6 +262,37 @@ pub fn redact_step_evidence(step: &mut Step) -> RedactionState {
     if let Some(raw) = step.raw_evidence.as_mut() {
         state = state.or(redact_raw_evidence(raw));
     }
+    if let Some(service) = step.service.as_mut() {
+        let (redacted, service_state) = redact_text(service);
+        *service = redacted;
+        state = state.or(service_state);
+    }
+    for frame in &mut step.frames {
+        for field in [&mut frame.function, &mut frame.module] {
+            if let Some(value) = field.as_mut() {
+                let (redacted, field_state) = redact_text(value);
+                *value = redacted;
+                state = state.or(field_state);
+            }
+        }
+        let (redacted, file_state) = redact_text(&frame.file);
+        frame.file = redacted;
+        state = state.or(file_state);
+    }
+    if let Some(source) = step.source.as_mut()
+        && let Some(symbol) = source.symbol.as_mut()
+    {
+        let (redacted, symbol_state) = redact_text(symbol);
+        *symbol = redacted;
+        state = state.or(symbol_state);
+    }
+    if let Some(call_site) = step.call_site.as_mut()
+        && let Some(symbol) = call_site.symbol.as_mut()
+    {
+        let (redacted, symbol_state) = redact_text(symbol);
+        *symbol = redacted;
+        state = state.or(symbol_state);
+    }
     for link in &mut step.links {
         if let Some(reason) = link.reason.as_mut() {
             let (redacted, reason_state) = redact_text(reason);

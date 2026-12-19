@@ -89,19 +89,14 @@ struct SpringSource {
 fn spring_source(step: &Step, context: &MapContext<'_>) -> Option<SpringSource> {
     let namespace = attribute(step, "code.namespace")?;
     let method_name = attribute(step, "code.function")?;
-    let relative = step
+    let file = step
         .source
         .as_ref()
-        .map(|source| source.path.clone())
+        .and_then(|source| context.files.find_exact(&source.path))
         .or_else(|| {
-            attribute(step, "code.filepath").and_then(|path| {
-                let path = Path::new(path);
-                path.strip_prefix(context.root)
-                    .ok()
-                    .map(|relative| relative.to_string_lossy().into_owned())
-            })
+            attribute(step, "code.filepath").and_then(|path| context.files.match_source_path(path))
         })?;
-    let text = fs::read_to_string(context.root.join(relative)).ok()?;
+    let text = fs::read_to_string(context.root.join(&file.relative_path)).ok()?;
     let simple = namespace.rsplit('.').next().unwrap_or(namespace);
     let class_index = text.find(&format!("class {simple}"))?;
     let mut result = SpringSource::default();

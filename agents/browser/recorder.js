@@ -16,6 +16,10 @@
   ) {
     return;
   }
+  if (window.__ENGINE_RECORDER_INSTALLED__) {
+    return;
+  }
+  window.__ENGINE_RECORDER_INSTALLED__ = true;
 
   const IDLE_MS = 700;
   const originalFetch = window.fetch.bind(window);
@@ -161,12 +165,13 @@
   }
 
   function captureTextValue(label, mediaType, text) {
-    const size = new TextEncoder().encode(text).length;
     const truncated = text.length > MAX_VALUE_CHARS;
+    const content = truncated ? text.slice(0, MAX_VALUE_CHARS) : text;
+    const size = new TextEncoder().encode(content).length;
     return {
       label,
       mediaType,
-      content: truncated ? text.slice(0, MAX_VALUE_CHARS) : text,
+      content,
       size,
       truncated,
       binary: false,
@@ -291,9 +296,16 @@
   }
 
   void refreshValuesMode();
-  setInterval(() => {
+  const valuesPoll = setInterval(() => {
     void refreshValuesMode();
   }, 1000);
+  window.addEventListener(
+    'pagehide',
+    () => {
+      clearInterval(valuesPoll);
+    },
+    { once: true },
+  );
 
   function postEvent(event) {
     let body;
@@ -1027,6 +1039,10 @@
                     if (action) {
                       action.inFlight = Math.max(0, action.inFlight - 1);
                       action.lastActivityAt = nowMs();
+                      if (!spanId) {
+                        scheduleIdleEnd(action);
+                        return;
+                      }
                       postHttpStep(
                         action,
                         spanId,

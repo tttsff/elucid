@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.engine.jvm.StubServer.CollectedSpan;
+import dev.engine.jvm.advice.EngineJvmConfig;
+import java.nio.file.Path;
 import io.opentelemetry.proto.trace.v1.Span;
 import java.util.List;
 import java.util.Map;
@@ -122,6 +124,42 @@ final class EngineJvmAgentTest {
             assertEquals(200, app.get("/method"), app.output());
             Thread.sleep(500);
             assertTrue(stub.hellos().isEmpty(), "hello must be a no-op without Engine env");
+        }
+    }
+
+    @Test
+    void help_does_not_escape_the_configured_source_root() {
+        EngineJvmConfig config = EngineJvmConfig.get();
+        String inside = config.sourcePath("dev.engine.fixture.OrderService", "OrderService.java");
+        assertTrue(Path.of(inside).normalize().startsWith(config.sourceRoot()));
+        String escaped = config.sourcePath(
+            "dev.engine.fixture.OrderService",
+            "../../../../etc/passwd"
+        );
+        assertTrue(escaped == null || !escaped.contains(".."), String.valueOf(escaped));
+        if (escaped != null) {
+            assertTrue(Path.of(escaped).normalize().startsWith(config.sourceRoot()));
+        }
+    }
+
+    @Test
+    void non_loopback_hello_endpoint_is_skipped_without_leaking_the_token() throws Exception {
+        try (StubServer stub = new StubServer();
+            AgentApp app = AgentApp.start(
+                stub,
+                Map.of(
+                    "ENGINE_AGENT_ENDPOINT", "http://example.com/v1/agent/hello",
+                    "ENGINE_AGENT_TOKEN", "test-token"
+                ),
+                List.of()
+            )) {
+            assertEquals(200, app.get("/health"), app.output());
+            Thread.sleep(500);
+            assertTrue(stub.hellos().isEmpty());
+            assertTrue(
+                app.output().contains("agent hello skipped: endpoint is not loopback"),
+                app.output()
+            );
         }
     }
 

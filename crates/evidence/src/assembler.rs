@@ -541,10 +541,10 @@ impl ActionAssembler {
             } else {
                 value.content.unwrap_or_default()
             };
-            let original_size = value
-                .size
-                .unwrap_or_else(|| u64::try_from(content.len()).unwrap_or(u64::MAX));
-            let mut truncated = value.truncated;
+            let actual_size = u64::try_from(content.len()).unwrap_or(u64::MAX);
+            let original_size = value.size.unwrap_or(actual_size).max(actual_size);
+            let mut truncated =
+                value.truncated || value.size.is_some_and(|size| size > actual_size);
             if content.len() > VALUE_CAPTURE_MAX_BYTES {
                 let mut end = VALUE_CAPTURE_MAX_BYTES;
                 while end > 0 && !content.is_char_boundary(end) {
@@ -558,6 +558,7 @@ impl ActionAssembler {
             } else {
                 redact_content(&content)
             };
+            let label = value.label.map(|label| redact_text(&label).0);
             let bytes = stored.into_bytes();
             let hash = if binary {
                 String::new()
@@ -579,7 +580,7 @@ impl ActionAssembler {
                 size: original_size,
                 truncated,
                 redaction,
-                label: value.label,
+                label,
                 binary,
             });
         }

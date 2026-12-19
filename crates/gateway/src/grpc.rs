@@ -148,11 +148,6 @@ fn request_allowed(
     allowed_hosts: &[String],
     allowed_origins: &[String],
 ) -> bool {
-    eprintln!(
-        "GPPOLICY uri={:?} headers={:?}",
-        request.uri(),
-        request.headers()
-    );
     let authority = request
         .uri()
         .authority()

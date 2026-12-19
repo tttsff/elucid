@@ -3,13 +3,16 @@
  * application behavior. Loaded after the generic recorder. */
 (function installEngineReactAdapter() {
   try {
-    const adapters = (window.__ENGINE_RECORDER_ADAPTERS__ =
-      window.__ENGINE_RECORDER_ADAPTERS__ || []);
     const config = window.__ENGINE_RECORDER__ || {};
     if (
       Array.isArray(config.adapters) &&
       !config.adapters.some((adapter) => adapter.id === 'react')
     ) {
+      return;
+    }
+    const adapters = (window.__ENGINE_RECORDER_ADAPTERS__ =
+      window.__ENGINE_RECORDER_ADAPTERS__ || []);
+    if (adapters.some((adapter) => adapter.id === 'react')) {
       return;
     }
 
@@ -59,7 +62,7 @@
               if (handler) break;
             }
           }
-          for (let current = fiber; current && !handler; current = current.return) {
+          for (let current = fiber, depth = 0; current && !handler && depth < 40; current = current.return, depth++) {
             const memoized = current.memoizedProps;
             if (!memoized) continue;
             for (const event of ['onClick', 'onSubmit', 'onChange', 'onInput', 'onKeyDown']) {

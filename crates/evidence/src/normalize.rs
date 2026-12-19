@@ -254,12 +254,16 @@ fn resource_metadata(resource: Option<&ResourceJson>) -> ResourceMetadata {
         .and_then(|resource| resource.attributes.as_deref())
         .map(|attributes| attribute_map(Some(attributes)))
         .unwrap_or_else(|| Value::Object(Map::new()));
+    let redact = |value: String| redact_text(&value).0;
     ResourceMetadata {
         service: attributes
             .get("service.name")
             .and_then(Value::as_str)
-            .map(str::to_owned),
-        process_id: attributes.get("process.pid").and_then(value_as_string),
+            .map(|value| redact(value.to_owned())),
+        process_id: attributes
+            .get("process.pid")
+            .and_then(value_as_string)
+            .map(redact),
         language: attributes
             .get("telemetry.sdk.language")
             .and_then(Value::as_str)
@@ -268,7 +272,7 @@ fn resource_metadata(resource: Option<&ResourceJson>) -> ResourceMetadata {
                     .get("process.runtime.name")
                     .and_then(Value::as_str)
             })
-            .map(str::to_owned),
+            .map(|value| redact(value.to_owned())),
         adapter: adapter_provenance(&attributes),
     }
 }
@@ -323,7 +327,7 @@ fn classify_span(kind_value: i64, attributes: &Value) -> (StepKind, Stage) {
         };
         return (kind, Stage::External);
     }
-    if has_cloud_attributes(attributes) {
+    if kind_value != 2 && has_cloud_attributes(attributes) {
         return (StepKind::CloudCall, Stage::Cloud);
     }
     match kind_value {
@@ -359,7 +363,18 @@ fn http_client_stage(attributes: &Value) -> Stage {
 }
 
 fn is_loopback_host(host: &str) -> bool {
-    matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]")
+    let normalized = host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    if normalized == "localhost" {
+        return true;
+    }
+    normalized
+        .parse::<std::net::IpAddr>()
+        .map(|address| address.is_loopback())
+        .unwrap_or(false)
 }
 
 fn adapter_provenance(attributes: &Value) -> Option<AdapterProvenance> {

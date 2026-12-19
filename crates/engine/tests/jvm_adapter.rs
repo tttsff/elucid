@@ -52,6 +52,13 @@ async fn jvm_plain_adapter_end_to_end_records_methods_source_error_and_handshake
     let paths = JvmAgentPaths::from_environment(&root);
     let missing = paths.missing();
     if !missing.is_empty() || !command_available(&paths.maven) {
+        if std::env::var("ENGINE_REQUIRE_ADAPTER_TESTS").as_deref() == Ok("1") {
+            panic!(
+                "JVM adapter e2e prerequisites missing: {} or Maven ({})",
+                missing.join(", "),
+                paths.maven.display()
+            );
+        }
         eprintln!(
             "skipping JVM adapter e2e: missing {} or Maven ({})",
             missing.join(", "),

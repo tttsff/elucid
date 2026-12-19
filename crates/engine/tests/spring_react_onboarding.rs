@@ -67,6 +67,12 @@ async fn spring_react_onboarding_shows_the_observed_flow_with_react_and_spring_m
         || !node_available()
         || !playwright.is_file()
     {
+        if std::env::var("ENGINE_REQUIRE_ADAPTER_TESTS").as_deref() == Ok("1") {
+            panic!(
+                "Spring/React onboarding e2e prerequisites missing: {} or Maven/Node/Playwright",
+                missing.join(", ")
+            );
+        }
         eprintln!(
             "skipping Spring/React onboarding e2e: missing {} or Maven/Node/Playwright",
             missing.join(", ")
@@ -292,6 +298,12 @@ async fn jvm_only_path_still_records_generic_evidence_and_keeps_search_and_read(
         || !node_available()
         || !playwright.is_file()
     {
+        if std::env::var("ENGINE_REQUIRE_ADAPTER_TESTS").as_deref() == Ok("1") {
+            panic!(
+                "JVM-only removal e2e prerequisites missing: {} or Maven/Node/Playwright",
+                missing.join(", ")
+            );
+        }
         eprintln!(
             "skipping JVM-only removal e2e: missing {} or Maven/Node/Playwright",
             missing.join(", ")

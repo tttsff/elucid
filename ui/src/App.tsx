@@ -567,7 +567,8 @@ export default function App() {
   }
 
   async function handleToggleValues(enabled: boolean) {
-    if (!session || busy !== null) return
+    if (!session || busy !== null || operationRef.current) return
+    operationRef.current = true
     setBusy('values')
     setCommandError(null)
     try {
@@ -576,6 +577,7 @@ export default function App() {
     } catch (error) {
       setCommandError(errorMessage(error))
     } finally {
+      operationRef.current = false
       setBusy(null)
     }
   }

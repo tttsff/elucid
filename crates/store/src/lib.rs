@@ -600,7 +600,8 @@ impl Store {
         let conn = self.lock()?;
         let changed = conn.execute(
             "UPDATE actions SET
-                kind = ?1, label = ?2, trigger_text = ?3, started_at_ms = ?4,
+                kind = ?1, label = ?2, trigger_text = ?3,
+                started_at_ms = MIN(started_at_ms, ?4),
                 ended_at_ms = NULL, duration_ms = NULL, status = ?5, source_refs = ?6,
                 root_provenance = ?7
              WHERE id = ?8",

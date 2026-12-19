@@ -10,20 +10,25 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** Bounded application-method span creation. Every failure is swallowed. */
 public final class EngineMethodInstrumentation {
     private static final EngineJvmConfig CONFIG = EngineJvmConfig.get();
-    private static final Tracer TRACER = GlobalOpenTelemetry.getTracer(
-        EngineJvmConfig.AGENT_ID,
-        EngineJvmConfig.AGENT_VERSION
-    );
     private static final Set<String> METHODS = ConcurrentHashMap.newKeySet();
+    private static final AtomicInteger METHOD_COUNT = new AtomicInteger();
     private static final AtomicLong SPANS = new AtomicLong();
     private static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
 
     private EngineMethodInstrumentation() {}
+
+    private static Tracer tracer() {
+        return GlobalOpenTelemetry.getTracer(
+            EngineJvmConfig.AGENT_ID,
+            EngineJvmConfig.AGENT_VERSION
+        );
+    }
 
     public static EngineMethodState enter(Class<?> type, Method method) {
         try {
@@ -35,17 +40,19 @@ public final class EngineMethodInstrumentation {
                 return null;
             }
             String key = type.getName() + "#" + method.getName();
-            if (!METHODS.contains(key)) {
-                if (METHODS.size() >= CONFIG.maxMethods()) {
+            if (METHODS.add(key)) {
+                if (METHOD_COUNT.incrementAndGet() > CONFIG.maxMethods()) {
+                    METHODS.remove(key);
+                    METHOD_COUNT.decrementAndGet();
                     return null;
                 }
-                METHODS.add(key);
             }
             long spans = SPANS.incrementAndGet();
             if (spans > CONFIG.maxSpans()) {
+                SPANS.decrementAndGet();
                 return null;
             }
-            Span span = TRACER.spanBuilder(spanName(type, method)).startSpan();
+            Span span = tracer().spanBuilder(spanName(type, method)).startSpan();
             StackTraceElement[] stack = new Throwable().getStackTrace();
             int methodFrame = findMethodFrame(stack, type.getName(), method.getName());
             applyAttributes(span, type, method, stack, methodFrame);
@@ -75,14 +82,14 @@ public final class EngineMethodInstrumentation {
             // Span completion must not affect application behavior.
         } finally {
             try {
-                state.span().end();
-            } catch (Throwable ignored) {
-                // Ignore end failures.
-            }
-            try {
                 state.scope().close();
             } catch (Throwable ignored) {
                 // Ignore scope failures.
+            }
+            try {
+                state.span().end();
+            } catch (Throwable ignored) {
+                // Ignore end failures.
             }
             try {
                 int depth = Math.max(0, DEPTH.get() - 1);

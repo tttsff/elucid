@@ -147,30 +147,37 @@ impl RawEvidence {
     /// The payload is kept intact when it fits; otherwise a bounded textual
     /// preview is stored and the truncation is marked explicitly.
     pub fn bounded(source: impl Into<String>, received_at_ms: i64, payload: Value) -> Self {
-        let serialized = serde_json::to_vec(&payload).unwrap_or_default();
-        if serialized.len() <= RAW_EVIDENCE_MAX_BYTES {
-            return Self {
-                source: source.into(),
-                received_at_ms,
-                payload,
-                truncated: false,
-            };
+        let source = source.into();
+        let mut candidate = Self {
+            source,
+            received_at_ms,
+            payload,
+            truncated: false,
+        };
+        if candidate.serialized_len() <= RAW_EVIDENCE_MAX_BYTES {
+            return candidate;
         }
-        let mut preview = serde_json::to_string(&payload).unwrap_or_default();
-        let limit = RAW_EVIDENCE_MAX_BYTES / 2;
-        if preview.len() > limit {
-            let mut end = limit;
+        let preview = serde_json::to_string(&candidate.payload).unwrap_or_default();
+        let mut budget = RAW_EVIDENCE_MAX_BYTES / 2;
+        loop {
+            let mut end = budget.min(preview.len());
             while end > 0 && !preview.is_char_boundary(end) {
                 end -= 1;
             }
-            preview.truncate(end);
-            preview.push_str("\n…[truncated]");
-        }
-        Self {
-            source: source.into(),
-            received_at_ms,
-            payload: Value::String(preview),
-            truncated: true,
+            let mut truncated = preview[..end].to_owned();
+            truncated.push_str("\n…[truncated]");
+            candidate.payload = Value::String(truncated);
+            candidate.truncated = true;
+            if candidate.serialized_len() <= RAW_EVIDENCE_MAX_BYTES {
+                return candidate;
+            }
+            if budget == 0 {
+                // Even the wrapper can exceed the bound with an enormous source;
+                // drop the payload rather than emit an unbounded record.
+                candidate.payload = Value::String("\n…[truncated]".to_owned());
+                return candidate;
+            }
+            budget /= 2;
         }
     }
 

@@ -126,7 +126,11 @@ jobs:
       - name: Test JVM and Spring/React adapters
         env:
           ENGINE_JVM_MAVEN: mvn
+          ENGINE_REQUIRE_ADAPTER_TESTS: "1"
         run: |
           export ENGINE_JVM_JAVA="$JAVA_HOME/bin/java"
+          test -f agents/jvm/target/engine-jvm-agent.jar
+          test -f agents/jvm/target/otel/opentelemetry-javaagent.jar
+          test -f fixtures/web-spring/web/node_modules/playwright/package.json
           cargo test -p engine --test jvm_adapter
           cargo test -p engine --test spring_react_onboarding
