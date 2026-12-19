@@ -95,6 +95,7 @@ export function CommandPalette({
                     id={`palette-${command.id}`}
                     role="option"
                     aria-selected={index === active}
+                    tabIndex={-1}
                     className={`palette-row${index === active ? ' is-active' : ''}`}
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => run(command)}

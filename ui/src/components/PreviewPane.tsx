@@ -18,11 +18,16 @@ export type PreviewPaneProps = {
 }
 
 function previewFrameUrl(session: SessionInfo): string {
-  if (!session.previewPath || session.previewPath === '/') {
+  const path = session.previewPath
+  if (!path || path === '/') {
+    return session.previewUrl
+  }
+  // Keep the iframe on the loopback preview origin: only a single-slash path is allowed.
+  if (!path.startsWith('/') || path.startsWith('//')) {
     return session.previewUrl
   }
   try {
-    return `${new URL(session.previewUrl).origin}${session.previewPath}`
+    return `${new URL(session.previewUrl).origin}${path}`
   } catch {
     return session.previewUrl
   }
