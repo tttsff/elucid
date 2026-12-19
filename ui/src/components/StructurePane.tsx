@@ -246,6 +246,13 @@ export function StructurePane({
   const [contextSelection, setContextSelection] = useState(0)
   const lastRootRef = useRef<string | null>(projectRoot)
   const selectedFileRef = useRef<string | null>(focusNode?.file ?? null)
+
+  useEffect(() => {
+    if (!focusNode) return
+    setSelectedFile(focusNode.file)
+    setSelectedNodeId(focusNode.nodeId)
+    selectedFileRef.current = focusNode.file
+  }, [focusNode?.nodeId, focusNode?.file])
   const focusContextAfterLoadRef = useRef(false)
   const contextHeadingRef = useRef<HTMLHeadingElement | null>(null)
 
