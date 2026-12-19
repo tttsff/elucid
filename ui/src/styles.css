@@ -933,7 +933,7 @@
 
 .section-title {
   margin: 0;
-  color: #f1f5fa;
+  color: var(--foreground);
   font-size: 1rem;
   font-weight: 600;
   letter-spacing: -0.025em;
@@ -953,7 +953,7 @@
 .form-label {
   display: block;
   margin: 0 0 6px;
-  color: #77869b;
+  color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: 0.58rem;
   letter-spacing: 0.1em;
@@ -965,8 +965,8 @@
   padding: 0 11px;
   border: 1px solid var(--input);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.025);
-  color: #edf2f8;
+  background: var(--panel);
+  color: var(--foreground);
   font-family: var(--font-mono);
   font-size: 0.73rem;
 }
@@ -1026,11 +1026,11 @@
 
 .session-heading .form-label {
   margin: 0;
-  color: #c0cad9;
+  color: var(--muted-foreground);
 }
 
 .form-note {
-  color: #5f6d81;
+  color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: 0.57rem;
 }
@@ -2433,7 +2433,7 @@
   height: 40px;
   padding: 0 18px;
   border-bottom: 1px solid var(--hairline);
-  background: #090d13;
+  background: var(--panel);
 }
 
 .code-tab {
@@ -2445,7 +2445,7 @@
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: #7b889b;
+  color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   letter-spacing: 0.07em;
@@ -2456,12 +2456,12 @@
 }
 
 .code-tab:hover {
-  color: #dce5f0;
+  color: var(--foreground);
 }
 
 .code-tab.is-active {
   border-bottom-color: var(--signal);
-  color: #e9f8ce;
+  color: var(--signal);
 }
 
 .code-tab:focus-visible {
@@ -4202,7 +4202,7 @@
   border-bottom: 0;
   border-radius: 8px 8px 0 0;
   background: transparent;
-  color: #7e8ba0;
+  color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   cursor: pointer;
@@ -4211,7 +4211,7 @@
 .app-pane-tabs button[aria-selected='true'] {
   border-color: var(--hairline);
   background: var(--panel);
-  color: #dfe7f1;
+  color: var(--foreground);
 }
 
 .preview-section .section-head,
@@ -4415,7 +4415,7 @@
 .ai-primary-button {
   border-color: rgba(199, 245, 107, 0.4);
   background: rgba(199, 245, 107, 0.12);
-  color: #e6ffb5;
+  color: var(--foreground);
 }
 
 .ai-primary-button:hover {
@@ -5510,4 +5510,43 @@
 :root[data-theme="light"] .design-code-sample {
   background: #f4f7fb;
   color: #243043;
+}
+
+/* Light theme: remaining hardcoded light-on-dark topbar and empty-state text */
+:root[data-theme="light"] .brand-name,
+:root[data-theme="light"] .empty-state h3,
+:root[data-theme="light"] .empty-state h4,
+:root[data-theme="light"] .section-title,
+:root[data-theme="light"] .topbar-project-path,
+:root[data-theme="light"] .search-trigger,
+:root[data-theme="light"] .session-pill,
+:root[data-theme="light"] .capability-badge,
+:root[data-theme="light"] .capability-badge summary,
+:root[data-theme="light"] .capability-badge summary span,
+:root[data-theme="light"] .index-trigger {
+  color: #121822;
+}
+
+:root[data-theme="light"] .topbar-project-label,
+:root[data-theme="light"] .statusbar-hint kbd,
+:root[data-theme="light"] .session-pill .session-dot {
+  color: #5a6678;
+}
+
+:root[data-theme="light"] .search-trigger kbd,
+:root[data-theme="light"] .statusbar-hint kbd {
+  border-color: rgba(18, 24, 34, 0.16);
+  background: rgba(18, 24, 34, 0.04);
+}
+
+:root[data-theme="light"] .status-mode {
+  border-color: rgba(79, 125, 0, 0.4);
+  background: rgba(79, 125, 0, 0.08);
+  color: #2f5800;
+}
+
+:root[data-theme="light"] .status-mode.is-insert {
+  border-color: rgba(0, 92, 148, 0.4);
+  background: rgba(0, 92, 148, 0.08);
+  color: #005c94;
 }
