@@ -15,8 +15,8 @@ pub use embedder::{
 #[cfg(feature = "embeddinggemma")]
 pub use gemma::{
     EmbeddingGemma, MODEL_BASE_REPOSITORY, MODEL_BASE_REVISION, MODEL_FILES, MODEL_REPOSITORY,
-    MODEL_REVISION, MODEL_VERSION, ModelConfig, ModelFile, format_document, format_query,
-    verify_model_directory,
+    MODEL_REVISION, MODEL_VERSION, ModelAssetState, ModelAssetStatus, ModelConfig, ModelFile,
+    ModelFiles, embedding_model_info, format_document, format_query, verify_model_directory,
 };
 pub use retrieval::{
     ExactVectorIndex, LexicalCandidate, PassThroughReranker, Reranker, SemanticCandidate,

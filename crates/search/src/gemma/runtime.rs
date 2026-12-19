@@ -34,6 +34,20 @@ impl Default for ModelConfig {
     }
 }
 
+pub fn embedding_model_info() -> EmbeddingModelInfo {
+    EmbeddingModelInfo {
+        id: MODEL_BASE_REPOSITORY.into(),
+        version: MODEL_VERSION.into(),
+        dimension: EMBEDDING_DIMENSION,
+        prompt_version: PROMPT_VERSION.into(),
+        max_tokens: MODEL_MAX_TOKENS,
+        source: format!(
+            "{MODEL_REPOSITORY} Apache-2.0 conversion of {MODEL_BASE_REPOSITORY}@{MODEL_BASE_REVISION}"
+        ),
+        license: "Apache-2.0".into(),
+    }
+}
+
 pub fn format_query(query: &str) -> String {
     format!("{QUERY_PREFIX}{query}")
 }
@@ -90,22 +104,11 @@ impl EmbeddingGemma {
             ))
         })?;
         drop(environment);
-        let info = EmbeddingModelInfo {
-            id: MODEL_BASE_REPOSITORY.into(),
-            version: MODEL_VERSION.into(),
-            dimension: EMBEDDING_DIMENSION,
-            prompt_version: PROMPT_VERSION.into(),
-            max_tokens: MODEL_MAX_TOKENS,
-            source: format!(
-                "{MODEL_REPOSITORY} Apache-2.0 conversion of {MODEL_BASE_REPOSITORY}@{MODEL_BASE_REVISION}"
-            ),
-            license: "Apache-2.0".into(),
-        };
         Ok(Self {
             tokenizer,
             session,
             config,
-            info,
+            info: embedding_model_info(),
         })
     }
 

@@ -44,56 +44,64 @@ pub const MODEL_FILES: &[ModelFile] = &[
 ];
 
 /// Verify every required manifest file, by byte length and SHA-256, before any
-/// ONNX/tokenizer code is allowed to load it. A missing or partial directory is
-/// an explicit error, never a silent fallback to another model.
+/// ONNX/tokenizer code is allowed to load it. Missing or partial directories
+/// are explicit errors, never a silent fallback to another model.
 pub fn verify_model_directory(dir: &Path) -> Result<(), SearchError> {
-    for file in MODEL_FILES {
-        let path = dir.join(file.path);
-        let metadata = fs::metadata(&path).map_err(|error| {
-            SearchError::Embedding(format!(
-                "model file {} is missing or unreadable: {error}",
-                file.path
-            ))
+    verify_model_files(dir, MODEL_FILES)
+}
+
+pub(crate) fn verify_model_files(dir: &Path, files: &[ModelFile]) -> Result<(), SearchError> {
+    for file in files {
+        verify_model_file(&dir.join(file.path), file)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn verify_model_file(path: &Path, file: &ModelFile) -> Result<(), SearchError> {
+    let metadata = fs::metadata(path).map_err(|error| {
+        SearchError::Embedding(format!(
+            "model file {} is missing or unreadable: {error}",
+            file.path
+        ))
+    })?;
+    if !metadata.is_file() {
+        return Err(SearchError::Embedding(format!(
+            "model path {} is not a regular file",
+            file.path
+        )));
+    }
+    if metadata.len() != file.bytes {
+        return Err(SearchError::Embedding(format!(
+            "model file {} has the wrong size: expected {}, found {}",
+            file.path,
+            file.bytes,
+            metadata.len()
+        )));
+    }
+    let mut handle = fs::File::open(path).map_err(|error| {
+        SearchError::Embedding(format!("could not open model file {}: {error}", file.path))
+    })?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        let read = handle.read(&mut buffer).map_err(|error| {
+            SearchError::Embedding(format!("could not read model file {}: {error}", file.path))
         })?;
-        if !metadata.is_file() {
-            return Err(SearchError::Embedding(format!(
-                "model path {} is not a regular file",
-                file.path
-            )));
+        if read == 0 {
+            break;
         }
-        if metadata.len() != file.bytes {
-            return Err(SearchError::Embedding(format!(
-                "model file {} has the wrong size: expected {}, found {}",
-                file.path,
-                file.bytes,
-                metadata.len()
-            )));
-        }
-        let mut handle = fs::File::open(&path).map_err(|error| {
-            SearchError::Embedding(format!("could not open model file {}: {error}", file.path))
-        })?;
-        let mut hasher = Sha256::new();
-        let mut buffer = vec![0_u8; 64 * 1024];
-        loop {
-            let read = handle.read(&mut buffer).map_err(|error| {
-                SearchError::Embedding(format!("could not read model file {}: {error}", file.path))
-            })?;
-            if read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..read]);
-        }
-        let actual = hasher
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        if actual != file.sha256 {
-            return Err(SearchError::Embedding(format!(
-                "model file {} failed the sha256 check: expected {}, found {actual}",
-                file.path, file.sha256
-            )));
-        }
+        hasher.update(&buffer[..read]);
+    }
+    let actual = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    if actual != file.sha256 {
+        return Err(SearchError::Embedding(format!(
+            "model file {} failed the sha256 check: expected {}, found {actual}",
+            file.path, file.sha256
+        )));
     }
     Ok(())
 }
