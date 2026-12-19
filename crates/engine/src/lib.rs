@@ -38,6 +38,12 @@ mod tests {
         let project_root = dir.path().join("project");
         let data_dir = dir.path().join("data");
         write_project(&project_root);
+        fs::create_dir_all(project_root.join("node_modules/pkg")).unwrap();
+        fs::write(
+            project_root.join("node_modules/pkg/index.js"),
+            "export function ignored() {}\n",
+        )
+        .unwrap();
         let engine = Engine::new(&data_dir).unwrap();
 
         let summary = engine.open_project(&project_root).await.unwrap();
@@ -47,7 +53,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         assert_eq!(summary.root, expected_root);
-        assert_eq!(summary.files, 1);
+        assert_eq!(summary.files, 2);
         assert!(summary.ucm_nodes > 0);
         assert!(summary.ucm_edges > 0);
 

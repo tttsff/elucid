@@ -1,5 +1,6 @@
 pub mod accounting;
 pub mod inventory;
+pub mod scan;
 pub mod seed;
 
 pub use accounting::{
@@ -7,6 +8,7 @@ pub use accounting::{
     catalogued_reason, decode_text,
 };
 pub use inventory::{CodeError, ProjectFileInfo, ProjectFiles};
+pub use scan::{ScanPolicy, scan_project};
 pub use seed::load_project;
 
 #[cfg(test)]
@@ -56,24 +58,36 @@ mod tests {
         fixture_project(dir.path());
         let projects = load_project(dir.path()).unwrap();
 
-        assert_eq!(projects.files.len(), 4);
+        assert_eq!(projects.files.len(), 5);
         assert!(
             projects
                 .find_exact("node_modules/ignored/index.js")
                 .is_none()
         );
+        assert_eq!(
+            projects
+                .find_any("node_modules/ignored/index.js")
+                .unwrap()
+                .state,
+            FileState::Excluded
+        );
 
         let tsx = projects.find_exact("web/src/App.tsx").unwrap();
         assert_eq!(tsx.language.as_deref(), Some("tsx"));
-        assert!(!tsx.is_binary);
+        assert_eq!(tsx.state, FileState::Parsed);
 
         let sql = projects.find_exact("schema.sql").unwrap();
         assert_eq!(sql.language.as_deref(), Some("sql"));
-        assert!(!sql.is_binary);
+        assert_eq!(sql.state, FileState::Parsed);
 
-        let binary = projects.find_exact("assets/logo.bin").unwrap();
-        assert!(binary.is_binary);
+        let binary = projects.find_any("assets/logo.bin").unwrap();
+        assert_eq!(binary.state, FileState::Catalogued);
+        assert_eq!(
+            binary.reason.as_ref().map(|reason| reason.code),
+            Some(FileReasonCode::Unsupported)
+        );
         assert_eq!(binary.language, None);
+        assert!(projects.find_exact("assets/logo.bin").is_none());
 
         let file_nodes: Vec<_> = projects
             .ucm
@@ -96,7 +110,7 @@ mod tests {
             .find(|node| node.kind == UcmNodeKind::Function && node.name == "App")
             .unwrap();
         assert!(projects.ucm.edges.iter().any(|edge| {
-            edge.from == app_file.id && edge.to == app.id && edge.kind == UcmEdgeKind::Contains
+            edge.from == app_file.id && edge.to == app.id && edge.kind == UcmEdgeKind::Defines
         }));
         assert!(projects.ucm.nodes.iter().any(|node| {
             node.kind == UcmNodeKind::Function && node.name == "start" && node.file == "server.mjs"
@@ -235,8 +249,8 @@ mod tests {
         let first = load_project(dir.path()).unwrap();
         let info = first.find_exact("hello.txt").unwrap();
         assert_eq!(
-            info.file_hash,
-            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+            info.file_hash.as_deref(),
+            Some("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
         );
 
         let second = load_project(dir.path()).unwrap();

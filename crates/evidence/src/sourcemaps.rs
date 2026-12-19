@@ -105,7 +105,7 @@ impl SourceMapResolver {
             language: project_file.language.clone(),
             resolution: SourceResolution::Mapped,
             resolved_by: Some("sourcemap".to_owned()),
-            file_hash: Some(project_file.file_hash.clone()),
+            file_hash: project_file.file_hash.clone(),
         };
         let mapped = Frame {
             function,

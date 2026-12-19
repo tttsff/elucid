@@ -1,15 +1,27 @@
+use crate::accounting::{FileReason, FileState};
+use engine_languages::ProviderInfo;
 use engine_ucm::UcmGraph;
 use percent_encoding::percent_decode_str;
+use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectFileInfo {
     pub relative_path: String,
     pub language: Option<String>,
-    pub file_hash: String,
+    pub state: FileState,
+    pub reason: Option<FileReason>,
     pub size: u64,
-    pub is_binary: bool,
+    pub file_hash: Option<String>,
+    pub encoding: Option<String>,
+}
+
+impl ProjectFileInfo {
+    pub fn is_content(&self) -> bool {
+        matches!(self.state, FileState::Parsed | FileState::IndexedText)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,10 +29,20 @@ pub struct ProjectFiles {
     pub root: PathBuf,
     pub files: Vec<ProjectFileInfo>,
     pub ucm: UcmGraph,
+    pub providers: Vec<ProviderInfo>,
 }
 
 impl ProjectFiles {
+    /// Resolve a path only when it is an indexed content file.
     pub fn find_exact(&self, relative_path: &str) -> Option<&ProjectFileInfo> {
+        let candidate = normalize_relative_path(relative_path, false)?;
+        self.files
+            .iter()
+            .find(|file| file.relative_path == candidate && file.is_content())
+    }
+
+    /// Resolve any accounted file, including excluded or catalogued files.
+    pub fn find_any(&self, relative_path: &str) -> Option<&ProjectFileInfo> {
         let candidate = normalize_relative_path(relative_path, false)?;
         self.files
             .iter()
@@ -54,10 +76,11 @@ impl ProjectFiles {
         candidates.dedup();
 
         let mut matches = self.files.iter().filter(|file| {
-            candidates.iter().any(|candidate| {
-                file.relative_path == *candidate
-                    || file.relative_path.ends_with(&format!("/{candidate}"))
-            })
+            file.is_content()
+                && candidates.iter().any(|candidate| {
+                    file.relative_path == *candidate
+                        || file.relative_path.ends_with(&format!("/{candidate}"))
+                })
         });
         let first = matches.next()?;
         if matches.next().is_some() {

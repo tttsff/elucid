@@ -185,7 +185,12 @@ mod tests {
     fn normalize_otlp_maps_server_db_spans_and_source() {
         let (_dir, projects) =
             project(&[("server.mjs", "export function start() { return true; }\n")]);
-        let file_hash = projects.find_exact("server.mjs").unwrap().file_hash.clone();
+        let file_hash = projects
+            .find_exact("server.mjs")
+            .unwrap()
+            .file_hash
+            .clone()
+            .unwrap();
         let trace = "0123456789abcdef0123456789abcdef";
         let server_span = "1111111111111111";
         let parent_span = "2222222222222222";
@@ -289,7 +294,12 @@ mod tests {
     fn normalize_otlp_maps_an_absolute_project_source() {
         let (_dir, projects) =
             project(&[("server.mjs", "export function start() { return true; }\n")]);
-        let file_hash = projects.find_exact("server.mjs").unwrap().file_hash.clone();
+        let file_hash = projects
+            .find_exact("server.mjs")
+            .unwrap()
+            .file_hash
+            .clone()
+            .unwrap();
         let absolute = projects
             .root
             .join("server.mjs")
@@ -551,7 +561,12 @@ mod tests {
         assert_eq!(best.resolution, SourceResolution::Mapped);
         assert_eq!(best.resolved_by.as_deref(), Some("sourcemap"));
         assert_eq!(best.language.as_deref(), Some("tsx"));
-        let expected_hash = &projects.find_exact("web/src/App.tsx").unwrap().file_hash;
+        let expected_hash = projects
+            .find_exact("web/src/App.tsx")
+            .unwrap()
+            .file_hash
+            .clone()
+            .unwrap();
         assert_eq!(best.file_hash.as_deref(), Some(expected_hash.as_str()));
 
         assert!(!stack.frames[1].is_application);

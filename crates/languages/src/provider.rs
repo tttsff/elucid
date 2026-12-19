@@ -51,8 +51,9 @@ impl ProviderRegistry {
         })
     }
 
-    #[cfg(test)]
-    fn from_providers(providers: Vec<Box<dyn LanguageProvider>>) -> Self {
+    /// Build a registry from explicit providers. The built-in language pack is
+    /// exposed separately through `new`; this is the low-level extension point.
+    pub fn from_providers(providers: Vec<Box<dyn LanguageProvider>>) -> Self {
         Self { providers }
     }
 

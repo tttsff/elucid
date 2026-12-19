@@ -202,7 +202,7 @@ fn source_ref(attributes: &Value, projects: &ProjectFiles) -> Option<SourceRef> 
         language: file.language.clone(),
         resolution: SourceResolution::Direct,
         resolved_by: Some("otlp".to_owned()),
-        file_hash: Some(file.file_hash.clone()),
+        file_hash: file.file_hash.clone(),
     })
 }
 
