@@ -468,4 +468,27 @@ describe('StoryPane', () => {
     expect(within(detail).getByText('Stack: App > OrdersPanel')).toBeInTheDocument()
   })
 
+
+  it('shows the first-run welcome with a project focus action', async () => {
+    const onFocusProject = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <StoryPane
+        actions={[]}
+        selectedActionId={null}
+        story={null}
+        selectedStepId={null}
+        projectOpen={false}
+        onFocusProject={onFocusProject}
+        onSelectAction={() => undefined}
+        onSelectStep={() => undefined}
+      />,
+    )
+    expect(screen.getByText('Open a project to begin')).toBeInTheDocument()
+    expect(screen.getByText(/Choose a local project folder/)).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Choose a project folder' }),
+    )
+    expect(onFocusProject).toHaveBeenCalled()
+  })
 })

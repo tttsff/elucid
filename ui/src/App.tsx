@@ -1194,6 +1194,8 @@ export default function App() {
             setAiTarget(target)
             setAiOpen(true)
           }}
+          projectOpen={summary !== null}
+          onFocusProject={() => document.getElementById('project-path')?.focus()}
         />
 
         <CodePane

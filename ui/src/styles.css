@@ -176,6 +176,11 @@
   background: transparent;
 }
 
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 .app-shell {
   height: 100vh;
   display: flex;
@@ -5392,4 +5397,32 @@
   .data-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* First-run welcome */
+.welcome-state {
+  max-width: 64ch;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.welcome-steps {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  line-height: 1.7;
+}
+
+.welcome-hint {
+  color: #6f7d91;
+  font-size: 0.65rem;
+}
+
+.welcome-hint kbd {
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
 }

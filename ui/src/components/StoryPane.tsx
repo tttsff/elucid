@@ -1,4 +1,4 @@
-import { LoaderCircle, MousePointerClick } from 'lucide-react'
+import { FolderOpen, LoaderCircle, MousePointerClick } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { readPayload } from '../api'
 import type {
@@ -21,6 +21,8 @@ export type StoryPaneProps = {
   onSelectAction: (actionId: string) => void
   onSelectStep: (stepId: string) => void
   onExplain?: (target: AiTarget) => void
+  projectOpen?: boolean
+  onFocusProject?: () => void
 }
 
 const actionKindLabel: Record<ActionKind, string> = {
@@ -99,6 +101,8 @@ export function StoryPane({
   onSelectAction,
   onSelectStep,
   onExplain,
+  projectOpen = true,
+  onFocusProject,
 }: StoryPaneProps) {
   const selectedAction =
     actions.find((action) => action.id === selectedActionId) ?? null
@@ -177,7 +181,38 @@ export function StoryPane({
           </p>
         ) : null}
 
-        {actions.length === 0 ? (
+        {!projectOpen && actions.length === 0 ? (
+          <div className="empty-state welcome-state">
+            <span className="empty-icon" aria-hidden="true">
+              <FolderOpen size={18} />
+            </span>
+            <h3>Open a project to begin</h3>
+            <p>
+              Engine follows a real UI action through the network, backend code, data
+              and external calls — beside the source it came from. Nothing runs until
+              you confirm a plan.
+            </p>
+            <ol className="welcome-steps">
+              <li>Choose a local project folder.</li>
+              <li>Review and confirm the detected run plan, or start a command manually.</li>
+              <li>Open the preview, click a control, and inspect the observed Story.</li>
+              <li>Select a step to explain it with AI — only after you consent for remote providers.</li>
+            </ol>
+            {onFocusProject ? (
+              <button
+                type="button"
+                className="ai-primary-button"
+                onClick={onFocusProject}
+              >
+                Choose a project folder
+              </button>
+            ) : null}
+            <p className="welcome-hint">
+              Keyboard: <kbd>?</kbd> shortcuts · <kbd>Space f</kbd> or{' '}
+              <kbd>Mod+K</kbd> search · <kbd>Space a</kbd> AI
+            </p>
+          </div>
+        ) : actions.length === 0 ? (
           <div className="empty-state">
             <span className="empty-icon" aria-hidden="true">
               <MousePointerClick size={18} />
