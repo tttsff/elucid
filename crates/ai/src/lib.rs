@@ -517,7 +517,19 @@ where
     let mut raw: Vec<u8> = Vec::new();
     let mut answer = String::new();
     let mut finished = false;
-    while let Some(chunk) = stream.next().await {
+    loop {
+        let next = tokio::select! {
+            next = stream.next() => next,
+            _ = tokio::time::sleep(Duration::from_millis(200)) => {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(AiError::Cancelled);
+                }
+                continue;
+            }
+        };
+        let Some(chunk) = next else {
+            break;
+        };
         if cancel.load(Ordering::Relaxed) {
             return Err(AiError::Cancelled);
         }
