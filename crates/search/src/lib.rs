@@ -2,6 +2,8 @@
 
 mod chunk;
 mod embedder;
+#[cfg(feature = "embeddinggemma")]
+mod gemma;
 mod retrieval;
 mod tokens;
 
@@ -9,6 +11,12 @@ pub use chunk::{CHUNK_MAX_CHARS, CHUNK_OVERLAP_CHARS, SearchChunk, SearchFile, b
 pub use embedder::{
     EMBEDDING_DIMENSION, Embedder, EmbeddingInput, EmbeddingModelInfo, HashingEmbedder,
     PROMPT_VERSION, QUERY_PREFIX, VectorRecord,
+};
+#[cfg(feature = "embeddinggemma")]
+pub use gemma::{
+    EmbeddingGemma, MODEL_BASE_REPOSITORY, MODEL_BASE_REVISION, MODEL_FILES, MODEL_REPOSITORY,
+    MODEL_REVISION, MODEL_VERSION, ModelConfig, ModelFile, format_document, format_query,
+    verify_model_directory,
 };
 pub use retrieval::{
     ExactVectorIndex, LexicalCandidate, PassThroughReranker, Reranker, SemanticCandidate,
