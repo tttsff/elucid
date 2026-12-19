@@ -251,6 +251,21 @@ mod tests {
         "proxied"
     }
 
+    async fn upstream_not_modified(
+        State(state): State<Arc<UpstreamState>>,
+        headers: HeaderMap,
+    ) -> Response {
+        state.record(&headers);
+        Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+            .header("content-security-policy", "default-src 'none'")
+            .header("x-frame-options", "DENY")
+            .header("etag", "\"cached\"")
+            .body(Body::empty())
+            .unwrap()
+    }
+
     async fn start_upstream() -> (String, Arc<UpstreamState>) {
         let state = Arc::new(UpstreamState::default());
         let app = Router::new()
@@ -258,6 +273,7 @@ mod tests {
             .route("/upper", get(upstream_upper))
             .route("/nohead", get(upstream_no_head))
             .route("/asset", get(upstream_asset))
+            .route("/cached", get(upstream_not_modified))
             .fallback(upstream_fallback)
             .with_state(Arc::clone(&state));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -395,6 +411,30 @@ mod tests {
         );
         let body = response.bytes().await.unwrap();
         assert_eq!(body.as_ref(), &[0u8, 1, 2, 3, 255][..]);
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_strips_security_headers_on_a_cached_html_304() {
+        let (upstream_url, _) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&upstream_url).await;
+
+        let response = test_client()
+            .get(format!("{}cached", handle.preview_url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 304);
+        assert!(
+            response.headers().get("content-security-policy").is_none(),
+            "cached HTML revalidation reopened CSP"
+        );
+        assert!(
+            response.headers().get("x-frame-options").is_none(),
+            "cached HTML revalidation reopened X-Frame-Options"
+        );
+        assert_eq!(response.headers().get("etag").unwrap(), "\"cached\"");
+        assert!(response.bytes().await.unwrap().is_empty());
         handle.shutdown().await.unwrap();
     }
 

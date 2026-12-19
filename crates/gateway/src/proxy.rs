@@ -132,13 +132,18 @@ async fn proxy_fallback(
     };
 
     let is_html = is_html_response(&response_headers, status);
+    // A 304 for an HTML document updates the cached header set without
+    // re-fetching the body. Keep the preview-origin header sanitization on
+    // that path too, otherwise CSP/X-Frame-Options can be reintroduced and
+    // block the recorder already embedded in the cached body.
+    let strip_html_headers = is_html || status == StatusCode::NOT_MODIFIED;
     let listed = connection_header_names(&response_headers);
     let mut outgoing_headers = HeaderMap::new();
     for (name, value) in response_headers.iter() {
         if is_hop_by_hop(name) || listed.contains(name.as_str()) {
             continue;
         }
-        if is_html && REMOVED_HTML_HEADERS.contains(&name.as_str()) {
+        if strip_html_headers && REMOVED_HTML_HEADERS.contains(&name.as_str()) {
             continue;
         }
         outgoing_headers.append(name.clone(), value.clone());
