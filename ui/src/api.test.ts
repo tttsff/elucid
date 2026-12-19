@@ -2,14 +2,20 @@ import { invoke } from '@tauri-apps/api/core'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   cancelIndex,
+  confirmRunPlan,
   deleteIndex,
+  getRunPlan,
+  getSessionStatus,
   getFileOutline,
   getIndexReport,
   getIndexStatus,
   getLanguageServers,
   getSearchStatus,
   prepareSearchModel,
+  restartSessionNode,
+  saveRunPlan,
   searchProject,
+  startPlan,
   useSearchModelDirectory,
   getStructureOverview,
   getSymbolContext,
@@ -111,5 +117,39 @@ describe('search API', () => {
     await expect(useSearchModelDirectory('/tmp/bad')).rejects.toThrow(
       'invalid model directory',
     )
+  })
+})
+
+describe('run plan API', () => {
+  beforeEach(() => {
+    mockedInvoke.mockReset()
+  })
+
+  it('uses the run-plan command names and camelCase arguments', async () => {
+    const plan = {
+      schemaVersion: 1,
+      title: 'fixture',
+      source: 'generic_launcher' as const,
+      preview: null,
+      prep: [],
+      nodes: [],
+      detectedFingerprint: null,
+      confirmedFingerprint: null,
+      createdAtMs: 1,
+      updatedAtMs: 2,
+    }
+    await getRunPlan()
+    await saveRunPlan(plan)
+    await confirmRunPlan()
+    await startPlan()
+    await getSessionStatus()
+    await restartSessionNode('api')
+
+    expect(mockedInvoke).toHaveBeenCalledWith('get_run_plan')
+    expect(mockedInvoke).toHaveBeenCalledWith('save_run_plan', { plan })
+    expect(mockedInvoke).toHaveBeenCalledWith('confirm_run_plan')
+    expect(mockedInvoke).toHaveBeenCalledWith('start_plan')
+    expect(mockedInvoke).toHaveBeenCalledWith('session_status')
+    expect(mockedInvoke).toHaveBeenCalledWith('restart_node', { nodeId: 'api' })
   })
 })

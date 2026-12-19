@@ -19,6 +19,7 @@ use thiserror::Error;
 
 mod run;
 mod search;
+pub use run::RunSessionRecord;
 pub use search::{LexicalHit, SearchCoverage};
 
 const ACTION_COLUMNS: &str = "id, session_id, kind, label, trigger_text, root_trace_ids, started_at_ms, ended_at_ms, duration_ms, status, source_refs";
@@ -30,6 +31,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (4, include_str!("migrations/0004_language_servers.sql")),
     (5, include_str!("migrations/0005_search.sql")),
     (6, include_str!("migrations/0006_run_plans.sql")),
+    (7, include_str!("migrations/0007_run_sessions.sql")),
 ];
 
 #[derive(Debug, Error)]
@@ -1375,7 +1377,8 @@ mod tests {
                  DROP TABLE project_index_meta;
                  DROP TABLE language_servers;
                  DROP TABLE IF EXISTS run_plans;
-                 DELETE FROM schema_migrations WHERE version IN (3, 4, 5, 6);",
+                 DROP TABLE IF EXISTS run_sessions;
+                 DELETE FROM schema_migrations WHERE version IN (3, 4, 5, 6, 7);",
             )
             .unwrap();
         }
@@ -1431,7 +1434,8 @@ mod tests {
                  DROP TABLE project_index_meta;
                  DROP TABLE language_servers;
                  DROP TABLE IF EXISTS run_plans;
-                 DELETE FROM schema_migrations WHERE version IN (3, 4, 5, 6);",
+                 DROP TABLE IF EXISTS run_sessions;
+                 DELETE FROM schema_migrations WHERE version IN (3, 4, 5, 6, 7);",
             )
             .unwrap();
         }
@@ -1446,7 +1450,7 @@ mod tests {
             .filter(|path| {
                 path.file_name().is_some_and(|name| {
                     name.to_string_lossy()
-                        .starts_with("engine.db.pre-migration-v2-to-v6-")
+                        .starts_with("engine.db.pre-migration-v2-to-v7-")
                 })
             })
             .collect();

@@ -7,6 +7,8 @@ import type {
   LanguageServerUpdate,
   ManualStart,
   ProjectSummary,
+  RunPlan,
+  RunPlanView,
   SearchRequest,
   SearchResponse,
   SearchStatus,
@@ -24,6 +26,30 @@ export function openProject(path: string): Promise<ProjectSummary> {
 
 export function startManual(request: ManualStart): Promise<SessionInfo> {
   return invoke<SessionInfo>('start_manual', { request })
+}
+
+export function getRunPlan(): Promise<RunPlanView> {
+  return invoke<RunPlanView>('get_run_plan')
+}
+
+export function saveRunPlan(plan: RunPlan): Promise<RunPlanView> {
+  return invoke<RunPlanView>('save_run_plan', { plan })
+}
+
+export function confirmRunPlan(): Promise<RunPlanView> {
+  return invoke<RunPlanView>('confirm_run_plan')
+}
+
+export function startPlan(): Promise<SessionInfo> {
+  return invoke<SessionInfo>('start_plan')
+}
+
+export function getSessionStatus(): Promise<SessionInfo | null> {
+  return invoke<SessionInfo | null>('session_status')
+}
+
+export function restartSessionNode(nodeId: string): Promise<void> {
+  return invoke<void>('restart_node', { nodeId })
 }
 
 export function stopSession(): Promise<void> {

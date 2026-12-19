@@ -1,7 +1,7 @@
 use engine::{
     Engine, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, ManualStart,
-    ProjectSummary, SearchRequest, SearchResponse, SearchStatus, SessionInfo, SourceContent,
-    StructureOverview, SymbolContext, UcmNode,
+    ProjectSummary, RunPlan, RunPlanView, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
+    SourceContent, StructureOverview, SymbolContext, UcmNode,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -55,6 +55,39 @@ pub async fn start_manual(
 #[tauri::command]
 pub async fn stop_session(engine: State<'_, Engine>) -> Result<(), String> {
     stop_session_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn get_run_plan(engine: State<'_, Engine>) -> Result<RunPlanView, String> {
+    get_run_plan_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn save_run_plan(
+    engine: State<'_, Engine>,
+    plan: RunPlan,
+) -> Result<RunPlanView, String> {
+    save_run_plan_core(engine.inner(), plan).await
+}
+
+#[tauri::command]
+pub async fn confirm_run_plan(engine: State<'_, Engine>) -> Result<RunPlanView, String> {
+    confirm_run_plan_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn start_plan(engine: State<'_, Engine>) -> Result<SessionInfo, String> {
+    start_plan_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn session_status(engine: State<'_, Engine>) -> Result<Option<SessionInfo>, String> {
+    session_status_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn restart_node(engine: State<'_, Engine>, node_id: String) -> Result<(), String> {
+    restart_node_core(engine.inner(), node_id).await
 }
 
 #[tauri::command]
@@ -182,6 +215,45 @@ async fn open_project_core(engine: &Engine, path: String) -> Result<ProjectSumma
 async fn start_manual_core(engine: &Engine, request: ManualStart) -> Result<SessionInfo, String> {
     engine
         .start_manual(request)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn get_run_plan_core(engine: &Engine) -> Result<RunPlanView, String> {
+    engine
+        .run_plan_view()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn save_run_plan_core(engine: &Engine, plan: RunPlan) -> Result<RunPlanView, String> {
+    engine
+        .save_run_plan(plan)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn confirm_run_plan_core(engine: &Engine) -> Result<RunPlanView, String> {
+    engine
+        .confirm_run_plan()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn start_plan_core(engine: &Engine) -> Result<SessionInfo, String> {
+    engine.start_plan().await.map_err(|error| error.to_string())
+}
+
+async fn session_status_core(engine: &Engine) -> Result<Option<SessionInfo>, String> {
+    engine
+        .session_status()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn restart_node_core(engine: &Engine, node_id: String) -> Result<(), String> {
+    engine
+        .restart_node(&node_id)
         .await
         .map_err(|error| error.to_string())
 }
@@ -750,5 +822,75 @@ mod tests {
         .await
         .unwrap_err();
         assert!(empty.contains("search query is empty"), "{empty}");
+    }
+    #[tokio::test]
+    async fn tauri_run_plan_commands_require_project_and_round_trip_camel_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("README.md"), "Demo\n").unwrap();
+        fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+
+        let missing = get_run_plan_core(&engine).await.unwrap_err();
+        assert!(missing.contains("no project is open"), "{missing}");
+        assert!(session_status_core(&engine).await.unwrap().is_none());
+
+        open_project_core(&engine, root.to_string_lossy().into_owned())
+            .await
+            .unwrap();
+        assert_eq!(wait_for_index(&engine).await.state, IndexRunState::Ready);
+
+        let plan: RunPlan = serde_json::from_value(serde_json::json!({
+            "schemaVersion": 1,
+            "title": "command plan",
+            "source": "generic_launcher",
+            "preview": null,
+            "prep": [],
+            "nodes": [{
+                "id": "app",
+                "label": "app",
+                "kind": "app",
+                "command": { "program": "sleep", "args": ["30"] },
+                "cwd": ".",
+                "env": {},
+                "ports": [],
+                "readiness": [{ "kind": "process", "timeoutMs": 5000 }],
+                "dependsOn": [],
+                "ownership": "engine_owned",
+                "evidence": []
+            }],
+            "detectedFingerprint": null,
+            "confirmedFingerprint": null,
+            "createdAtMs": 1,
+            "updatedAtMs": 2
+        }))
+        .unwrap();
+        let view = save_run_plan_core(&engine, plan).await.unwrap();
+        let value = serde_json::to_value(&view).unwrap();
+        assert_eq!(value["confirmationRequired"], serde_json::json!(true));
+        assert!(value.get("saved").is_some());
+        assert!(value.get("detected").is_some());
+        assert!(
+            start_plan_core(&engine)
+                .await
+                .unwrap_err()
+                .contains("not been confirmed")
+        );
+        let confirmed = confirm_run_plan_core(&engine).await.unwrap();
+        assert!(!confirmed.confirmation_required);
+        let session = start_plan_core(&engine).await.unwrap();
+        assert_eq!(session.nodes.len(), 1);
+        let session_value = serde_json::to_value(&session).unwrap();
+        assert!(session_value.get("sessionId").is_some());
+        assert!(session_value.get("planFingerprint").is_some());
+        assert!(session_value.get("nodes").is_some());
+        assert!(session_value.get("capabilities").is_some());
+        assert!(session_value["nodes"][0].get("ports").is_some());
+        assert!(session_value["nodes"][0].get("readiness").is_some());
+        let status = session_status_core(&engine).await.unwrap().unwrap();
+        assert_eq!(status.session_id, session.session_id);
+        restart_node_core(&engine, "app".into()).await.unwrap();
+        stop_session_core(&engine).await.unwrap();
     }
 }

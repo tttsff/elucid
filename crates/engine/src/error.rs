@@ -12,6 +12,16 @@ pub enum EngineError {
     ProjectNotOpen,
     #[error("a session is already active")]
     SessionActive,
+    #[error("no session is active")]
+    SessionNotActive,
+    #[error("another Engine instance is already using this data directory")]
+    AlreadyRunning,
+    #[error("no run plan has been saved for this project")]
+    RunPlanMissing,
+    #[error("run plan is invalid: {0}")]
+    RunPlanInvalid(String),
+    #[error("the run plan has not been confirmed; review and confirm it before starting")]
+    RunPlanUnconfirmed,
     #[error("port must be greater than zero")]
     InvalidPort,
     #[error("source path must be relative and stay inside the project: {0}")]

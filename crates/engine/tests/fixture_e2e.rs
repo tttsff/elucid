@@ -532,10 +532,22 @@ async fn fixture_click_produces_complete_story() {
         );
     }
 
-    let record = data_dir
-        .join("sessions")
-        .join(format!("{}.json", info.session_id));
-    assert!(record.is_file(), "session record should exist while active");
+    let prefix = format!("{}-", info.session_id);
+    let session_records_dir = data_dir.join("sessions");
+    let has_active_record = fs::read_dir(&session_records_dir)
+        .map(|entries| {
+            entries.filter_map(Result::ok).any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(prefix.as_str())
+            })
+        })
+        .unwrap_or(false);
+    assert!(
+        has_active_record,
+        "a per-node session record should exist while active"
+    );
     engine.stop_session().await.expect("session should stop");
     let sessions_dir = data_dir.join("sessions");
     let mut records = Vec::new();

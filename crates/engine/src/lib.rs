@@ -2,6 +2,7 @@ mod engine;
 mod error;
 mod index;
 mod pipeline;
+mod run;
 mod search;
 mod structure;
 
@@ -11,12 +12,14 @@ pub use engine::{
     Engine, LanguageServerUpdate, ManualStart, ProjectSummary, SessionInfo, SourceContent,
 };
 pub use engine_languages::lsp::{LanguageServerState, LanguageServerStatus};
+pub use engine_launch::{DetectionOutcome, RunPlan};
 pub use engine_search::{
     EmbeddingModelInfo, ModelAssetStatus, SearchMode, SearchRequest, SearchResponse, SearchResult,
 };
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use error::EngineError;
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
+pub use run::{Capabilities, Capability, RunPlanView, RunSessionState, SessionNodeInfo};
 pub use search::{EmbeddingJobStatus, SearchStatus};
 pub use structure::{StructureFile, StructureOverview};
 
@@ -1158,8 +1161,10 @@ mod tests {
 
         let record = data_dir
             .join("sessions")
-            .join(format!("{}.json", info.session_id));
+            .join(format!("{}-app.json", info.session_id));
         assert!(record.exists());
+        assert!(info.nodes.iter().any(|node| node.id == "app"));
+        assert_eq!(info.state, RunSessionState::Running);
         engine.stop_session().await.unwrap();
         assert!(!record.exists());
         engine.stop_session().await.unwrap();

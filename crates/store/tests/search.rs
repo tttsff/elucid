@@ -396,7 +396,8 @@ fn migration_five_backs_up_v4_and_enables_fts5() {
              DROP TABLE IF EXISTS search_vectors;
              DROP TABLE IF EXISTS search_settings;
              DROP TABLE IF EXISTS run_plans;
-             DELETE FROM schema_migrations WHERE version IN (5, 6);",
+             DROP TABLE IF EXISTS run_sessions;
+             DELETE FROM schema_migrations WHERE version IN (5, 6, 7);",
         )
         .unwrap();
     }
@@ -413,7 +414,7 @@ fn migration_five_backs_up_v4_and_enables_fts5() {
             entry
                 .file_name()
                 .to_string_lossy()
-                .starts_with("engine.db.pre-migration-v4-to-v6-")
+                .starts_with("engine.db.pre-migration-v4-to-v7-")
         })
         .count();
     assert_eq!(backups, 1);

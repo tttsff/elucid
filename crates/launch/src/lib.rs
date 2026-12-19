@@ -307,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_record_cleanup_skips_pid_mismatch() {
+    fn stale_record_cleanup_skips_session_identity_mismatch() {
         let dir = tempdir().unwrap();
         let sid = SessionId::generate();
         let mut running =
@@ -316,11 +316,12 @@ mod tests {
         let path = record_path(dir.path(), &sid);
 
         let mut record: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        record["program"] = json!("not-the-sleep-program");
+        let other = SessionId::generate();
+        record["sessionId"] = json!(other.to_string());
         fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
 
         let report = cleanup_stale_sessions(dir.path());
-        assert!(report.skipped.contains(&sid), "{report:?}");
+        assert!(report.skipped.contains(&other), "{report:?}");
         assert!(!report.removed.contains(&sid));
         assert!(!path.exists());
         assert!(running.is_running().unwrap());

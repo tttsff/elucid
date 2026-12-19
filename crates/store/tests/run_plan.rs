@@ -23,7 +23,7 @@ fn migration_six_backs_up_v5_and_round_trips_run_plans() {
     {
         let conn = Connection::open(data.join("engine.db")).unwrap();
         conn.execute_batch(
-            "DROP TABLE IF EXISTS run_plans; DELETE FROM schema_migrations WHERE version = 6;",
+            "DROP TABLE IF EXISTS run_plans; DROP TABLE IF EXISTS run_sessions; DELETE FROM schema_migrations WHERE version IN (6, 7);",
         )
         .unwrap();
     }
@@ -50,7 +50,7 @@ fn migration_six_backs_up_v5_and_round_trips_run_plans() {
             entry
                 .file_name()
                 .to_string_lossy()
-                .starts_with("engine.db.pre-migration-v5-to-v6-")
+                .starts_with("engine.db.pre-migration-v5-to-v7-")
         })
         .count();
     assert_eq!(backups, 1);

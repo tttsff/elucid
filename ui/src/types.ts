@@ -96,10 +96,128 @@ export type ManualStart = {
   port: number
 }
 
+export type RunCommand = {
+  program: string
+  args: string[]
+}
+
+export type PlanSource = 'manual' | 'generic_launcher' | 'compose'
+
+export type NodeKind = 'app' | 'service' | 'database' | 'compose' | 'other'
+
+export type Ownership = 'engine_owned' | 'pre_existing'
+
+export type PortSpec = {
+  name: string
+  preferred: number
+  env: string
+}
+
+export type ReadinessCheck =
+  | { kind: 'tcp'; port: string; timeoutMs: number }
+  | { kind: 'http'; port: string; path: string; wantStatus: number | null; timeoutMs: number }
+  | { kind: 'log'; pattern: string; timeoutMs: number }
+  | { kind: 'process'; timeoutMs: number }
+
+export type PlanEvidence = {
+  path: string
+  line: number | null
+  summary: string
+}
+
+export type PrepStep = {
+  label: string
+  command: RunCommand
+  cwd: string
+  env: Record<string, string>
+}
+
+export type PreviewSpec = {
+  nodeId: string
+  port: string
+  path: string
+}
+
+export type RunNode = {
+  id: string
+  label: string
+  kind: NodeKind
+  command: RunCommand
+  cwd: string
+  env: Record<string, string>
+  ports: PortSpec[]
+  readiness: ReadinessCheck[]
+  dependsOn: string[]
+  ownership: Ownership
+  evidence: PlanEvidence[]
+}
+
+export type RunPlan = {
+  schemaVersion: number
+  title: string
+  source: PlanSource
+  preview: PreviewSpec | null
+  prep: PrepStep[]
+  nodes: RunNode[]
+  detectedFingerprint: string | null
+  confirmedFingerprint: string | null
+  createdAtMs: number
+  updatedAtMs: number
+}
+
+export type DetectionOutcome = {
+  fingerprint: string
+  candidates: RunPlan[]
+  warnings: string[]
+}
+
+export type RunPlanView = {
+  saved: RunPlan | null
+  detected: DetectionOutcome | null
+  changed: boolean
+  confirmationRequired: boolean
+}
+
+export type NodeState = 'pending' | 'starting' | 'ready' | 'failed' | 'crashed' | 'stopped'
+
+export type SessionNodeInfo = {
+  id: string
+  label: string
+  kind: NodeKind
+  state: NodeState
+  ports: Record<string, number>
+  readiness: ReadinessCheck[]
+  pid: number | null
+  error: string | null
+  exitCode: number | null
+  restartable: boolean
+}
+
+export type Capability = {
+  state: string
+  reason: string | null
+}
+
+export type Capabilities = {
+  launch: Capability
+  preview: Capability
+  recorder: Capability
+  otlp: Capability
+  runtimeAdapters: Capability[]
+  correlation: Capability
+  ai: Capability
+}
+
+export type RunSessionState = 'running' | 'stopped' | 'failed' | 'interrupted'
+
 export type SessionInfo = {
   sessionId: string
   previewUrl: string
   ingestUrl: string
+  state: RunSessionState
+  planFingerprint: string
+  nodes: SessionNodeInfo[]
+  capabilities: Capabilities
 }
 
 export type ProjectSummary = {

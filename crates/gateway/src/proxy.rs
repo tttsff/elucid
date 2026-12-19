@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, he
 use axum::response::Response;
 use axum::routing::{get, post};
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use tokio::sync::mpsc;
 
 const HOP_BY_HOP_HEADERS: &[&str] = &[
@@ -32,7 +32,7 @@ const REMOVED_HTML_HEADERS: &[&str] = &[
 #[derive(Clone)]
 pub(crate) struct PreviewState {
     pub(crate) client: reqwest::Client,
-    pub(crate) target_origin: Arc<str>,
+    pub(crate) target_origin: Arc<RwLock<String>>,
     pub(crate) recorder_token: Arc<str>,
     pub(crate) tx: mpsc::Sender<GatewayMessage>,
 }
@@ -111,7 +111,12 @@ async fn proxy_fallback(
         .path_and_query()
         .map(|path_and_query| path_and_query.as_str())
         .unwrap_or("/");
-    let upstream_url = format!("{}{}", state.target_origin, path_and_query);
+    let target = state
+        .target_origin
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let upstream_url = format!("{target}{path_and_query}");
     let upstream_headers = request_headers(&headers);
 
     let upstream = match state

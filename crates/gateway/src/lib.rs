@@ -29,11 +29,24 @@ pub struct GatewayConfig {
 pub struct GatewayHandle {
     pub ingest_url: String,
     pub preview_url: String,
+    preview_target: Arc<std::sync::RwLock<String>>,
     shutdown: watch::Sender<bool>,
     tasks: Vec<JoinHandle<()>>,
 }
 
 impl GatewayHandle {
+    /// Update the loopback preview target after process supervision has
+    /// resolved the preferred/ephemeral port. The preview origin and session
+    /// tokens stay stable.
+    pub fn set_preview_target(&self, raw: &str) -> Result<(), GatewayError> {
+        let target = validate_preview_target(raw)?;
+        *self
+            .preview_target
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = target;
+        Ok(())
+    }
+
     pub async fn shutdown(mut self) -> Result<(), GatewayError> {
         let _ = self.shutdown.send(true);
         for mut task in self.tasks.drain(..) {
@@ -89,9 +102,10 @@ pub async fn start_gateway(
         token: Arc::from(config.ingest_token),
         tx: tx.clone(),
     };
+    let preview_target = Arc::new(std::sync::RwLock::new(target_origin));
     let preview_state = proxy::PreviewState {
         client,
-        target_origin: Arc::from(target_origin),
+        target_origin: Arc::clone(&preview_target),
         recorder_token: Arc::from(config.recorder_token),
         tx,
     };
@@ -105,6 +119,7 @@ pub async fn start_gateway(
     Ok(GatewayHandle {
         ingest_url: format!("http://{ingest_address}"),
         preview_url: format!("http://{preview_address}/"),
+        preview_target,
         shutdown: shutdown_tx,
         tasks: vec![ingest_task, preview_task],
     })

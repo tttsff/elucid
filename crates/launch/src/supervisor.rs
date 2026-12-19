@@ -320,10 +320,18 @@ pub fn cleanup_stale_sessions(data_dir: &Path) -> CleanupReport {
         let group_exists = process_group_exists(record.pgid);
         match identity {
             Some(identity) if record_matches(&record, &identity) => {
-                if terminate_stale_group(Some(record.pid), record.pgid) {
-                    let _ = fs::remove_file(&path);
-                    report.removed.push(record.session_id);
+                // argv[0] is unreliable after a shell legitimately execs its
+                // last command. The inherited session environment is stable
+                // across exec and proves which Engine session owns the group.
+                if group_has_session_marker(&mut system, &record) {
+                    if terminate_stale_group(Some(record.pid), record.pgid) {
+                        let _ = fs::remove_file(&path);
+                        report.removed.push(record.session_id);
+                    } else {
+                        report.skipped.push(record.session_id);
+                    }
                 } else {
+                    let _ = fs::remove_file(&path);
                     report.skipped.push(record.session_id);
                 }
             }
@@ -356,8 +364,6 @@ pub fn cleanup_stale_sessions(data_dir: &Path) -> CleanupReport {
 #[derive(Debug, Clone)]
 struct ProcessIdentity {
     start_time: u64,
-    name: String,
-    cmd: Vec<String>,
     cwd: Option<PathBuf>,
 }
 
@@ -367,31 +373,6 @@ fn record_matches(record: &SessionRecord, identity: &ProcessIdentity) -> bool {
         && record.pid > 1
         && record.process_start_time == identity.start_time
         && identity.cwd.as_deref() == Some(Path::new(&record.cwd))
-        && program_matches(&record.program, identity)
-}
-
-fn program_matches(recorded_program: &str, identity: &ProcessIdentity) -> bool {
-    let recorded_path = Path::new(recorded_program);
-    let recorded_file = recorded_path.file_name().and_then(|name| name.to_str());
-    if identity.name == recorded_program {
-        return true;
-    }
-    if let Some(file) = recorded_file
-        && identity.name == file
-    {
-        return true;
-    }
-    if let Some(arg0) = identity.cmd.first() {
-        if arg0 == recorded_program {
-            return true;
-        }
-        if let Some(file) = recorded_file
-            && Path::new(arg0).file_name().and_then(|name| name.to_str()) == Some(file)
-        {
-            return true;
-        }
-    }
-    false
 }
 
 fn process_group_exists(pgid: u32) -> bool {
@@ -522,12 +503,6 @@ fn inspect_process(system: &mut System, pid: u32) -> Option<ProcessIdentity> {
     let process = system.process(sys_pid)?;
     Some(ProcessIdentity {
         start_time: process.start_time(),
-        name: process.name().to_string_lossy().into_owned(),
-        cmd: process
-            .cmd()
-            .iter()
-            .map(|argument| argument.to_string_lossy().into_owned())
-            .collect(),
         cwd: process.cwd().map(Path::to_path_buf),
     })
 }

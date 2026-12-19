@@ -14,6 +14,7 @@ engine-search = { path = "../search", default-features = false, features = ["emb
 engine-store = { path = "../store" }
 engine-ucm = { path = "../ucm" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 url = "2"
@@ -21,7 +22,6 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 reqwest = { version = "0.13", default-features = false }
-serde_json = "1"
 tempfile = "3"
 
 [lints]

@@ -4,6 +4,10 @@ use crate::index::{
     build_index_report,
 };
 use crate::pipeline::run_pipeline;
+use crate::run::{
+    Capabilities, RUN_SESSION_FAILED, RUN_SESSION_RUNNING, RUN_SESSION_STOPPED, RunPlanView,
+    RunSessionState, SessionNodeInfo, detect_project, manual_plan, plan_is_confirmed,
+};
 use crate::search::{EmbeddingJobStatus, SearchRuntime, SearchStatus};
 use crate::structure::{
     StructureOverview, build_file_outline, build_structure_overview, build_symbol_context,
@@ -21,14 +25,17 @@ use engine_gateway::{GatewayConfig, GatewayHandle, start_gateway};
 use engine_languages::lsp::{
     LanguageServerStatus, LspLimits, LspManager, LspServerSetting, LspTimeouts, descriptor,
 };
-use engine_launch::{ProcessSpec, RunningProcess, cleanup_stale_sessions, start_process};
+use engine_launch::{
+    RUN_PLAN_SCHEMA_VERSION, RunPlan, SupervisedSession, cleanup_stale_sessions, plan_fingerprint,
+    validate_plan,
+};
 use engine_search::{
     DEFAULT_SEARCH_LIMIT, Embedder, EmbeddingInput, ExactVectorIndex, LexicalCandidate,
     MAX_SEARCH_LIMIT, ModelAssetState, ModelFiles, SearchChunk, SearchError, SearchFile,
     SearchMode, SearchRequest, SearchResponse, SemanticCandidate, VectorIndex, build_chunks,
     exact_results, fts_query, fuse_hybrid, resolve_mode,
 };
-use engine_store::{SearchCoverage, Store, StoreError};
+use engine_store::{RunSessionRecord, SearchCoverage, Store, StoreError};
 use engine_ucm::{SymbolContext, UcmNode};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -65,6 +72,10 @@ pub struct SessionInfo {
     pub session_id: SessionId,
     pub preview_url: String,
     pub ingest_url: String,
+    pub state: RunSessionState,
+    pub plan_fingerprint: String,
+    pub nodes: Vec<SessionNodeInfo>,
+    pub capabilities: Capabilities,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +108,7 @@ pub struct Engine {
 }
 
 struct EngineInner {
+    _instance_lock: std::fs::File,
     store: Arc<Store>,
     data_dir: PathBuf,
     state: Mutex<EngineState>,
@@ -182,9 +194,13 @@ impl Drop for EngineInner {
 
 struct ActiveSession {
     session_id: SessionId,
-    process: RunningProcess,
+    plan_fingerprint: String,
+    supervisor: SupervisedSession,
     gateway: GatewayHandle,
     pipeline: JoinHandle<()>,
+    preview_url: String,
+    ingest_url: String,
+    capabilities: Capabilities,
     #[cfg(test)]
     ingest_token: String,
     #[cfg(test)]
@@ -194,6 +210,7 @@ struct ActiveSession {
 impl Engine {
     pub fn new(data_dir: &Path) -> Result<Self, EngineError> {
         std::fs::create_dir_all(data_dir)?;
+        let instance_lock = acquire_instance_lock(data_dir)?;
         let store = Arc::new(Store::open(data_dir)?);
         let files = Arc::new(ModelFiles::new(
             data_dir.join("models").join("embeddinggemma-2"),
@@ -205,7 +222,7 @@ impl Engine {
         }
         files.adopt_cache();
         let search = Arc::new(SearchRuntime::new_gemma(files));
-        Self::from_store(data_dir, store, search)
+        Self::from_store(data_dir, store, search, instance_lock)
     }
 
     pub fn new_with_embedder(
@@ -213,16 +230,18 @@ impl Engine {
         embedder: Arc<dyn Embedder>,
     ) -> Result<Self, EngineError> {
         std::fs::create_dir_all(data_dir)?;
+        let instance_lock = acquire_instance_lock(data_dir)?;
         let store = Arc::new(Store::open(data_dir)?);
         let info = embedder.info();
         let search = Arc::new(SearchRuntime::new_injected(embedder, info));
-        Self::from_store(data_dir, store, search)
+        Self::from_store(data_dir, store, search, instance_lock)
     }
 
     fn from_store(
         data_dir: &Path,
         store: Arc<Store>,
         search: Arc<SearchRuntime>,
+        instance_lock: std::fs::File,
     ) -> Result<Self, EngineError> {
         let report = cleanup_stale_sessions(data_dir);
         if !report.removed.is_empty() || !report.skipped.is_empty() {
@@ -232,8 +251,14 @@ impl Engine {
                 report.skipped.len()
             );
         }
+        if let Err(error) = store
+            .interrupt_running_sessions(now_ms(), "Engine stopped before the run session finished")
+        {
+            eprintln!("engine: could not mark interrupted run sessions: {error}");
+        }
         Ok(Self {
             inner: Arc::new(EngineInner {
+                _instance_lock: instance_lock,
                 store,
                 data_dir: data_dir.to_path_buf(),
                 state: Mutex::new(EngineState {
@@ -674,37 +699,141 @@ impl Engine {
         }
     }
 
+    async fn run_plan_context(&self) -> Result<(PathBuf, Arc<ProjectFiles>), EngineError> {
+        let state = self.inner.state.lock().await;
+        let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        Ok((active.files.root.clone(), Arc::clone(&active.files)))
+    }
+
+    fn load_saved_plan(&self, root: &Path) -> Result<Option<RunPlan>, EngineError> {
+        let Some(json) = self.inner.store.load_run_plan(root)? else {
+            return Ok(None);
+        };
+        serde_json::from_str(&json)
+            .map(Some)
+            .map_err(|error| EngineError::RunPlanInvalid(error.to_string()))
+    }
+
+    pub async fn run_plan_view(&self) -> Result<RunPlanView, EngineError> {
+        let (root, files) = self.run_plan_context().await?;
+        let saved = self.load_saved_plan(&root)?;
+        let detection = detect_project(&files, &root);
+        let changed = saved.as_ref().is_some_and(|plan| {
+            plan.detected_fingerprint
+                .as_deref()
+                .is_some_and(|fingerprint| fingerprint != detection.fingerprint)
+        });
+        let confirmation_required = saved.as_ref().is_none_or(|plan| !plan_is_confirmed(plan));
+        Ok(RunPlanView {
+            saved,
+            detected: Some(detection),
+            changed,
+            confirmation_required,
+        })
+    }
+
+    pub async fn save_run_plan(&self, mut plan: RunPlan) -> Result<RunPlanView, EngineError> {
+        let (root, _) = self.run_plan_context().await?;
+        validate_plan(&plan).map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
+        let previous = self.load_saved_plan(&root)?;
+        let previous_fingerprint = previous.as_ref().map(plan_fingerprint);
+        let new_fingerprint = plan_fingerprint(&plan);
+        plan.schema_version = RUN_PLAN_SCHEMA_VERSION;
+        plan.confirmed_fingerprint = previous
+            .as_ref()
+            .filter(|old| {
+                plan_is_confirmed(old)
+                    && previous_fingerprint.as_deref() == Some(new_fingerprint.as_str())
+            })
+            .map(|_| new_fingerprint);
+        plan.updated_at_ms = now_ms();
+        if plan.created_at_ms <= 0 {
+            plan.created_at_ms = plan.updated_at_ms;
+        }
+        let json = serde_json::to_string(&plan)
+            .map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
+        self.inner.store.save_run_plan(&root, &json)?;
+        self.run_plan_view().await
+    }
+
+    pub async fn confirm_run_plan(&self) -> Result<RunPlanView, EngineError> {
+        let (root, _) = self.run_plan_context().await?;
+        let mut plan = self
+            .load_saved_plan(&root)?
+            .ok_or(EngineError::RunPlanMissing)?;
+        validate_plan(&plan).map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
+        plan.confirmed_fingerprint = Some(plan_fingerprint(&plan));
+        plan.updated_at_ms = now_ms();
+        let json = serde_json::to_string(&plan)
+            .map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
+        self.inner.store.save_run_plan(&root, &json)?;
+        self.run_plan_view().await
+    }
+
+    pub async fn start_plan(&self) -> Result<SessionInfo, EngineError> {
+        let mut state = self.inner.state.lock().await;
+        if state.session.is_some() {
+            return Err(EngineError::SessionActive);
+        }
+        let (project_root, snapshot) = state
+            .project
+            .as_ref()
+            .map(|active| (active.files.root.clone(), active.snapshot.clone()))
+            .ok_or(EngineError::ProjectNotOpen)?;
+        let plan = self
+            .load_saved_plan(&project_root)?
+            .ok_or(EngineError::RunPlanMissing)?;
+        if !plan_is_confirmed(&plan) {
+            return Err(EngineError::RunPlanUnconfirmed);
+        }
+        validate_plan(&plan).map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
+        self.start_session(&mut state, plan, project_root, snapshot)
+            .await
+    }
+
     pub async fn start_manual(&self, request: ManualStart) -> Result<SessionInfo, EngineError> {
         let mut state = self.inner.state.lock().await;
         if state.session.is_some() {
             return Err(EngineError::SessionActive);
         }
-        let (project, snapshot) = state
+        let (project_root, snapshot) = state
             .project
             .as_ref()
-            .map(|active| (Arc::clone(&active.files), active.snapshot.clone()))
+            .map(|active| (active.files.root.clone(), active.snapshot.clone()))
             .ok_or(EngineError::ProjectNotOpen)?;
         if request.port == 0 {
             return Err(EngineError::InvalidPort);
         }
+        let plan = manual_plan(request.program, request.args, request.port, now_ms());
+        let json = serde_json::to_string(&plan)
+            .map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
+        self.inner.store.save_run_plan(&project_root, &json)?;
+        self.start_session(&mut state, plan, project_root, snapshot)
+            .await
+    }
 
+    async fn start_session(
+        &self,
+        state: &mut EngineState,
+        plan: RunPlan,
+        project_root: PathBuf,
+        snapshot: ProjectFilesHandle,
+    ) -> Result<SessionInfo, EngineError> {
         let session_id = SessionId::generate();
         let ingest_token = Uuid::new_v4().simple().to_string();
         let recorder_token = Uuid::new_v4().simple().to_string();
         let fetcher = ReqwestFetcher::new()?;
-
         let (tx, rx) = mpsc::channel(CHANNEL_CAPACITY);
         let gateway = start_gateway(
             GatewayConfig {
                 ingest_token: ingest_token.clone(),
                 recorder_token: recorder_token.clone(),
-                preview_target: format!("http://127.0.0.1:{}", request.port),
+                preview_target: "http://127.0.0.1:1".to_owned(),
             },
             tx.clone(),
         )
         .await?;
         drop(tx);
-
         let preview_origin = match Url::parse(&gateway.preview_url) {
             Ok(url) => url,
             Err(error) => {
@@ -723,53 +852,178 @@ impl Engine {
         let assembler = ActionAssembler::new(Arc::clone(&self.inner.store), session_id.clone());
         let pipeline = tokio::spawn(run_pipeline(rx, snapshot, resolver, assembler));
 
-        let mut env = BTreeMap::new();
-        env.insert("PORT".to_owned(), request.port.to_string());
-        env.insert("ENGINE_SESSION_ID".to_owned(), session_id.to_string());
-        env.insert(
-            "ENGINE_OTLP_ENDPOINT".to_owned(),
-            format!("{ingest_url}/v1/traces"),
-        );
-        env.insert("ENGINE_OTLP_TOKEN".to_owned(), ingest_token.clone());
-        let spec = ProcessSpec {
-            program: request.program,
-            args: request.args,
-            cwd: project.root.clone(),
-            env,
-        };
-
-        let process = match start_process(&spec, &session_id, &self.inner.data_dir) {
-            Ok(process) => process,
-            Err(error) => {
+        let extra_env = BTreeMap::from([
+            ("ENGINE_SESSION_ID".to_owned(), session_id.to_string()),
+            (
+                "ENGINE_OTLP_ENDPOINT".to_owned(),
+                format!("{ingest_url}/v1/traces"),
+            ),
+            ("ENGINE_OTLP_TOKEN".to_owned(), ingest_token.clone()),
+        ]);
+        let plan_for_start = plan.clone();
+        let root_for_start = project_root.clone();
+        let data_dir = self.inner.data_dir.clone();
+        let session_for_start = session_id.clone();
+        let started = tokio::task::spawn_blocking(move || {
+            SupervisedSession::start(
+                &plan_for_start,
+                &root_for_start,
+                &session_for_start,
+                &data_dir,
+                extra_env,
+            )
+        })
+        .await;
+        let mut supervisor = match started {
+            Ok(Ok(supervisor)) => supervisor,
+            Ok(Err(error)) => {
                 if let Err(shutdown_error) = gateway.shutdown().await {
                     eprintln!(
-                        "engine: gateway shutdown after failed process start failed: {shutdown_error}"
+                        "engine: gateway shutdown after failed plan start failed: {shutdown_error}"
                     );
                 }
                 if let Err(pipeline_error) = finish_pipeline(pipeline).await {
                     eprintln!(
-                        "engine: pipeline shutdown after failed process start failed: {pipeline_error}"
+                        "engine: pipeline shutdown after failed plan start failed: {pipeline_error}"
                     );
                 }
-                return Err(EngineError::from(error));
+                return Err(EngineError::Launch(error));
+            }
+            Err(error) => {
+                if let Err(shutdown_error) = gateway.shutdown().await {
+                    eprintln!(
+                        "engine: gateway shutdown after failed plan task failed: {shutdown_error}"
+                    );
+                }
+                if let Err(pipeline_error) = finish_pipeline(pipeline).await {
+                    eprintln!(
+                        "engine: pipeline shutdown after failed plan task failed: {pipeline_error}"
+                    );
+                }
+                return Err(EngineError::Task(error));
             }
         };
 
-        state.session = Some(ActiveSession {
+        if let Some((port, _path)) = supervisor.preview_target()
+            && let Err(error) = gateway.set_preview_target(&format!("http://127.0.0.1:{port}"))
+        {
+            let _ = tokio::task::spawn_blocking(move || supervisor.stop(PROCESS_STOP_GRACE)).await;
+            if let Err(shutdown_error) = gateway.shutdown().await {
+                eprintln!(
+                    "engine: gateway shutdown after preview target failure failed: {shutdown_error}"
+                );
+            }
+            if let Err(pipeline_error) = finish_pipeline(pipeline).await {
+                eprintln!(
+                    "engine: pipeline shutdown after preview target failure failed: {pipeline_error}"
+                );
+            }
+            return Err(EngineError::Gateway(error));
+        }
+
+        let fingerprint = plan_fingerprint(&plan);
+        let nodes = supervisor
+            .snapshots()
+            .into_iter()
+            .map(SessionNodeInfo::from)
+            .collect::<Vec<_>>();
+        let capabilities = Capabilities::session(supervisor.preview_target().is_some());
+        let started_at_ms = now_ms();
+        let session_text = session_id.to_string();
+        let plan_json = serde_json::to_string(&plan)
+            .map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
+        let record = RunSessionRecord {
+            session_id: session_text.clone(),
+            project_root: project_root.to_string_lossy().into_owned(),
+            plan_json,
+            state: RUN_SESSION_RUNNING.to_owned(),
+            started_at_ms,
+            finished_at_ms: None,
+            error: None,
+        };
+        if let Err(error) = self.inner.store.save_run_session(&record) {
+            let _ = tokio::task::spawn_blocking(move || supervisor.stop(PROCESS_STOP_GRACE)).await;
+            if let Err(shutdown_error) = gateway.shutdown().await {
+                eprintln!(
+                    "engine: gateway shutdown after session history failure failed: {shutdown_error}"
+                );
+            }
+            if let Err(pipeline_error) = finish_pipeline(pipeline).await {
+                eprintln!(
+                    "engine: pipeline shutdown after session history failure failed: {pipeline_error}"
+                );
+            }
+            return Err(EngineError::Store(error));
+        }
+
+        let info = SessionInfo {
             session_id: session_id.clone(),
-            process,
+            preview_url: preview_url.clone(),
+            ingest_url: ingest_url.clone(),
+            state: RunSessionState::Running,
+            plan_fingerprint: fingerprint.clone(),
+            nodes,
+            capabilities: capabilities.clone(),
+        };
+        state.session = Some(ActiveSession {
+            session_id,
+            plan_fingerprint: fingerprint,
+            supervisor,
             gateway,
             pipeline,
+            preview_url,
+            ingest_url,
+            capabilities,
             #[cfg(test)]
             ingest_token,
             #[cfg(test)]
             recorder_token,
         });
-        Ok(SessionInfo {
-            session_id,
-            preview_url,
-            ingest_url,
-        })
+        Ok(info)
+    }
+
+    fn active_session_info(session: &ActiveSession, nodes: Vec<SessionNodeInfo>) -> SessionInfo {
+        SessionInfo {
+            session_id: session.session_id.clone(),
+            preview_url: session.preview_url.clone(),
+            ingest_url: session.ingest_url.clone(),
+            state: RunSessionState::Running,
+            plan_fingerprint: session.plan_fingerprint.clone(),
+            nodes,
+            capabilities: session.capabilities.clone(),
+        }
+    }
+
+    pub async fn session_status(&self) -> Result<Option<SessionInfo>, EngineError> {
+        let mut state = self.inner.state.lock().await;
+        let Some(session) = state.session.as_mut() else {
+            return Ok(None);
+        };
+        let nodes = session
+            .supervisor
+            .refresh()
+            .into_iter()
+            .map(SessionNodeInfo::from)
+            .collect();
+        Ok(Some(Self::active_session_info(session, nodes)))
+    }
+
+    pub async fn capabilities(&self) -> Capabilities {
+        let state = self.inner.state.lock().await;
+        match state.session.as_ref() {
+            Some(session) => session.capabilities.clone(),
+            None => Capabilities::session(false),
+        }
+    }
+
+    pub async fn restart_node(&self, node_id: &str) -> Result<(), EngineError> {
+        let mut state = self.inner.state.lock().await;
+        let session = state
+            .session
+            .as_mut()
+            .ok_or(EngineError::SessionNotActive)?;
+        session.supervisor.restart_node(node_id)?;
+        Ok(())
     }
 
     pub async fn stop_session(&self) -> Result<(), EngineError> {
@@ -779,21 +1033,21 @@ impl Engine {
         };
         let ActiveSession {
             session_id,
-            mut process,
+            mut supervisor,
             gateway,
             pipeline,
             ..
         } = session;
         let mut first_error = None;
 
-        match tokio::task::spawn_blocking(move || process.stop(PROCESS_STOP_GRACE)).await {
+        match tokio::task::spawn_blocking(move || supervisor.stop(PROCESS_STOP_GRACE)).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
-                eprintln!("engine: session {session_id} process stop failed: {error}");
-                first_error = Some(EngineError::from(error));
+                eprintln!("engine: session {session_id} supervisor stop failed: {error}");
+                first_error = Some(EngineError::Launch(error));
             }
             Err(error) => {
-                eprintln!("engine: session {session_id} process stop task failed: {error}");
+                eprintln!("engine: session {session_id} supervisor stop task failed: {error}");
                 first_error = Some(EngineError::Task(error));
             }
         }
@@ -810,6 +1064,21 @@ impl Engine {
             if first_error.is_none() {
                 first_error = Some(error);
             }
+        }
+
+        let history_state = if first_error.is_some() {
+            RUN_SESSION_FAILED
+        } else {
+            RUN_SESSION_STOPPED
+        };
+        let history_error = first_error.as_ref().map(ToString::to_string);
+        if let Err(error) = self.inner.store.finish_run_session(
+            &session_id.to_string(),
+            history_state,
+            now_ms(),
+            history_error.as_deref(),
+        ) {
+            eprintln!("engine: session {session_id} history update failed: {error}");
         }
 
         match first_error {
@@ -1250,6 +1519,22 @@ fn empty_project(root: &Path) -> ProjectFiles {
         ucm: Default::default(),
         providers: Vec::new(),
         errors: Vec::new(),
+    }
+}
+
+fn acquire_instance_lock(data_dir: &Path) -> Result<std::fs::File, EngineError> {
+    use std::fs::OpenOptions;
+    let path = data_dir.join("engine.lock");
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(EngineError::AlreadyRunning),
+        Err(std::fs::TryLockError::Error(error)) => Err(EngineError::Io(error)),
     }
 }
 

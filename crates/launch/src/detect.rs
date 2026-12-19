@@ -2,7 +2,7 @@ use crate::plan::{
     NodeKind, Ownership, PlanEvidence, PlanSource, PortSpec, PrepStep, PreviewSpec,
     RUN_PLAN_SCHEMA_VERSION, ReadinessCheck, RunCommand, RunNode, RunPlan, validate_plan,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
@@ -16,7 +16,8 @@ pub struct DetectionInput {
     pub docker_available: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DetectionOutcome {
     pub fingerprint: String,
     pub candidates: Vec<RunPlan>,
