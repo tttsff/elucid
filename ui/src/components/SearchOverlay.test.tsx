@@ -1,0 +1,360 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  getSearchStatus,
+  prepareSearchModel,
+  searchProject,
+  useSearchModelDirectory,
+} from '../api'
+import type {
+  ModelAssetStatus,
+  SearchResponse,
+  SearchResult,
+  SearchStatus,
+} from '../types'
+import { SearchOverlay } from './SearchOverlay'
+
+vi.mock('../api', () => ({
+  getSearchStatus: vi.fn(),
+  prepareSearchModel: vi.fn(),
+  searchProject: vi.fn(),
+  useSearchModelDirectory: vi.fn(),
+}))
+
+const mockGetSearchStatus = vi.mocked(getSearchStatus)
+const mockPrepareSearchModel = vi.mocked(prepareSearchModel)
+const mockSearchProject = vi.mocked(searchProject)
+const mockUseSearchModelDirectory = vi.mocked(useSearchModelDirectory)
+
+const model: ModelAssetStatus = {
+  state: 'ready',
+  bytesDownloaded: 346_390_603,
+  totalBytes: 346_390_603,
+  error: null,
+  directory: '/models/embeddinggemma-2',
+  model: {
+    id: 'google/embeddinggemma-2',
+    version:
+      'onnx-community/embeddinggemma-2-ONNX@daa72c51243991dfcaf9f9137d2c573d8f7790c0/model_quantized.onnx',
+    dimension: 256,
+    promptVersion: 'embeddinggemma-code-retrieval-v1',
+    maxTokens: 8192,
+    source:
+      'onnx-community/embeddinggemma-2-ONNX Apache-2.0 conversion of google/embeddinggemma-2@f9972ac22e696a105c482202646979e33e4b5a1e',
+    license: 'Apache-2.0',
+  },
+}
+
+function makeStatus(overrides: Partial<SearchStatus> = {}): SearchStatus {
+  return {
+    projectRoot: '/repo',
+    indexed: true,
+    indexing: false,
+    revision: 100,
+    chunks: 12,
+    embeddedChunks: 12,
+    model,
+    modelLoaded: true,
+    embedding: {
+      running: false,
+      pending: false,
+      error: null,
+      embedded: 12,
+      total: 12,
+    },
+    message: 'search model loaded',
+    ...overrides,
+  }
+}
+
+const result: SearchResult = {
+  chunkId: 'chunk-cart',
+  path: 'web/src/cart.ts',
+  language: 'typescript',
+  kind: 'function',
+  symbol: 'checkoutCart',
+  qualifiedName: 'checkoutCart',
+  origin: 'grammar',
+  confidence: 'syntactic',
+  startLine: 7,
+  endLine: 9,
+  title: 'web/src/cart.ts · checkoutCart',
+  snippet: 'export function checkoutCart() { return sendOrder(getCart()); }',
+  score: 0.7,
+  matchedBy: ['lexical', 'semantic'],
+  lexicalScore: 2.1,
+  semanticScore: 0.8,
+  exact: false,
+}
+
+const response: SearchResponse = {
+  query: 'checkoutCart',
+  requestedMode: 'hybrid',
+  effectiveMode: 'hybrid',
+  results: [result],
+  total: 1,
+  tookMs: 4,
+  semanticUsed: true,
+  warnings: [],
+}
+
+const missingStatus = makeStatus({
+  model: { ...model, state: 'missing', bytesDownloaded: 0, directory: null },
+  modelLoaded: false,
+  embeddedChunks: 0,
+  chunks: 12,
+  embedding: {
+    running: false,
+    pending: false,
+    error: null,
+    embedded: 0,
+    total: 12,
+  },
+})
+
+const downloadingStatus = makeStatus({
+  model: {
+    ...model,
+    state: 'downloading',
+    bytesDownloaded: 1024,
+    totalBytes: 346_390_603,
+    directory: null,
+  },
+  modelLoaded: false,
+  message: 'the search model is being prepared',
+})
+
+const failedStatus = makeStatus({
+  model: {
+    ...model,
+    state: 'failed',
+    error: 'download failed',
+    directory: null,
+  },
+  modelLoaded: false,
+  message: 'download failed',
+})
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+function renderOverlay(props: Partial<{
+  projectOpen: boolean
+  indexRevision: number | null
+  open: boolean
+}> = {}) {
+  const onOpenChange = vi.fn()
+  const onOpenSource = vi.fn()
+  const view = render(
+    <SearchOverlay
+      open={props.open ?? true}
+      onOpenChange={onOpenChange}
+      projectOpen={props.projectOpen ?? true}
+      indexRevision={props.indexRevision ?? 100}
+      onOpenSource={onOpenSource}
+    />,
+  )
+  return { ...view, onOpenChange, onOpenSource }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mockGetSearchStatus.mockResolvedValue(makeStatus())
+  mockSearchProject.mockResolvedValue(response)
+  mockPrepareSearchModel.mockResolvedValue(makeStatus())
+  mockUseSearchModelDirectory.mockResolvedValue(makeStatus())
+})
+
+describe('SearchOverlay', () => {
+  it('autofocuses, switches mode and submits the selected mode on Enter', async () => {
+    const user = userEvent.setup()
+    renderOverlay()
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    const input = within(dialog).getByRole('searchbox', { name: 'Search query' })
+    await waitFor(() => expect(input).toHaveFocus())
+
+    const literal = within(dialog).getByRole('button', { name: 'Literal' })
+    await user.click(literal)
+    expect(literal).toHaveAttribute('aria-pressed', 'true')
+
+    await user.type(input, 'checkoutCart{Enter}')
+    await waitFor(() => {
+      expect(mockSearchProject).toHaveBeenCalledWith({
+        query: 'checkoutCart',
+        mode: 'literal',
+      })
+    })
+    const option = await within(dialog).findByRole('option', {
+      name: /web\/src\/cart\.ts:7/,
+    })
+    expect(option).toHaveTextContent('checkoutCart')
+    expect(option).toHaveTextContent('typescript')
+    expect(option).toHaveTextContent('grammar')
+    expect(option).toHaveTextContent('syntactic')
+    expect(option).toHaveTextContent('lexical')
+    expect(option).toHaveTextContent('semantic')
+  })
+
+  it('opens results by click and by keyboard and closes the overlay', async () => {
+    const user = userEvent.setup()
+    const first = renderOverlay()
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    const input = within(dialog).getByRole('searchbox', { name: 'Search query' })
+    await user.type(input, 'checkoutCart{Enter}')
+    const option = await within(dialog).findByRole('option', {
+      name: /web\/src\/cart\.ts:7/,
+    })
+    await user.click(option)
+    expect(first.onOpenSource).toHaveBeenCalledWith('web/src/cart.ts', 7)
+    expect(first.onOpenChange).toHaveBeenCalledWith(false)
+    first.unmount()
+
+    const second = renderOverlay()
+    const nextDialog = await screen.findByRole('dialog', { name: 'Search project' })
+    const nextInput = within(nextDialog).getByRole('searchbox', {
+      name: 'Search query',
+    })
+    await user.type(nextInput, 'checkoutCart{Enter}')
+    await within(nextDialog).findByRole('option', {
+      name: /web\/src\/cart\.ts:7/,
+    })
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(second.onOpenSource).toHaveBeenCalledWith('web/src/cart.ts', 7)
+    expect(second.onOpenChange).toHaveBeenCalledWith(false)
+    second.unmount()
+  })
+
+  it('shows empty, loading, zero and error states', async () => {
+    const user = userEvent.setup()
+    renderOverlay()
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    expect(within(dialog).getByText('Search the project')).toBeInTheDocument()
+    const input = within(dialog).getByRole('searchbox', { name: 'Search query' })
+
+    const pending = deferred<SearchResponse>()
+    mockSearchProject.mockReturnValueOnce(pending.promise)
+    await user.type(input, 'cart{Enter}')
+    expect(
+      within(dialog).getByText('Searching the committed index…'),
+    ).toBeInTheDocument()
+    await act(async () => {
+      pending.resolve({ ...response, query: 'cart', results: [], total: 0 })
+    })
+    expect(await within(dialog).findByText(/No code matched/)).toBeInTheDocument()
+
+    mockSearchProject.mockRejectedValueOnce(new Error('search failed'))
+    await user.clear(input)
+    await user.type(input, 'broken{Enter}')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'search failed',
+    )
+  })
+
+  it('handles model missing, failed, ready and local directory actions without losing errors', async () => {
+    const user = userEvent.setup()
+    mockGetSearchStatus.mockReset()
+    mockGetSearchStatus
+      .mockResolvedValueOnce(missingStatus)
+      .mockResolvedValue(failedStatus)
+    mockPrepareSearchModel.mockRejectedValueOnce(new Error('download failed'))
+    renderOverlay()
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    expect(await within(dialog).findByText('Not downloaded')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Download model' }))
+    expect(mockPrepareSearchModel).toHaveBeenCalled()
+    await waitFor(() => {
+      expect(mockGetSearchStatus.mock.calls.length).toBeGreaterThanOrEqual(2)
+    })
+    expect(
+      within(dialog)
+        .getAllByRole('alert')
+        .some((alert) => alert.textContent?.includes('download failed')),
+    ).toBe(true)
+    expect(within(dialog).getByText('Failed')).toBeInTheDocument()
+
+    mockGetSearchStatus.mockResolvedValue(makeStatus())
+    mockPrepareSearchModel.mockResolvedValue(makeStatus())
+    await user.click(within(dialog).getByRole('button', { name: 'Retry download' }))
+    expect(await within(dialog).findByText('Ready')).toBeInTheDocument()
+    expect(within(dialog).getByText(/Apache-2\.0 ·/)).toBeInTheDocument()
+
+    const directory = within(dialog).getByLabelText('Model directory')
+    await user.type(directory, '/opt/embeddinggemma-2')
+    await user.click(within(dialog).getByRole('button', { name: 'Use directory' }))
+    expect(mockUseSearchModelDirectory).toHaveBeenCalledWith(
+      '/opt/embeddinggemma-2',
+    )
+  })
+
+  it('shows download progress, polls while busy and stops polling on unmount', async () => {
+    mockGetSearchStatus.mockResolvedValue(downloadingStatus)
+    const view = renderOverlay()
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    expect(await within(dialog).findByText('Downloading')).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('progressbar', { name: 'Model download progress' }),
+    ).toHaveAttribute('aria-valuenow', '1024')
+    await waitFor(
+      () => {
+        expect(mockGetSearchStatus.mock.calls.length).toBeGreaterThanOrEqual(2)
+      },
+      { timeout: 2000 },
+    )
+    const calls = mockGetSearchStatus.mock.calls.length
+    view.unmount()
+    await new Promise((resolve) => setTimeout(resolve, 650))
+    expect(mockGetSearchStatus.mock.calls.length).toBe(calls)
+  })
+
+  it('suppresses an older search response when a newer search completes first', async () => {
+    const user = userEvent.setup()
+    const oldSearch = deferred<SearchResponse>()
+    const newSearch = deferred<SearchResponse>()
+    mockSearchProject
+      .mockReturnValueOnce(oldSearch.promise)
+      .mockReturnValueOnce(newSearch.promise)
+    renderOverlay()
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    const input = within(dialog).getByRole('searchbox', { name: 'Search query' })
+    await user.type(input, 'old{Enter}')
+    await user.clear(input)
+    await user.type(input, 'new{Enter}')
+    const oldResult = { ...result, chunkId: 'old', path: 'web/src/old.ts' }
+    const newResult = { ...result, chunkId: 'new', path: 'web/src/new.ts' }
+    await act(async () => {
+      newSearch.resolve({ ...response, query: 'new', results: [newResult], total: 1 })
+    })
+    expect(
+      await within(dialog).findByRole('option', { name: /web\/src\/new\.ts/ }),
+    ).toBeInTheDocument()
+    await act(async () => {
+      oldSearch.resolve({ ...response, query: 'old', results: [oldResult], total: 1 })
+    })
+    expect(within(dialog).queryByRole('option', { name: /web\/src\/old\.ts/ })).toBeNull()
+  })
+
+  it('disables search without a project and closes through Escape', async () => {
+    const user = userEvent.setup()
+    const first = renderOverlay({ projectOpen: false })
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    expect(within(dialog).getByRole('searchbox', { name: 'Search query' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Search' })).toBeDisabled()
+    expect(within(dialog).getByText('Open a project before searching.')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(first.onOpenChange).toHaveBeenCalledWith(false)
+    first.unmount()
+
+    const second = renderOverlay()
+    await screen.findByRole('dialog', { name: 'Search project' })
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(second.onOpenChange).toHaveBeenCalledWith(false)
+  })
+})

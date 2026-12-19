@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Waypoints } from 'lucide-react'
+import { Search as SearchIcon, Waypoints } from 'lucide-react'
 import { CodePane, type CodeTab } from './components/CodePane'
 import { IndexDialog } from './components/IndexDialog'
 import { PreviewPane } from './components/PreviewPane'
+import { SearchOverlay } from './components/SearchOverlay'
 import { StartForm } from './components/StartForm'
 import { StoryPane } from './components/StoryPane'
 import { StructurePane } from './components/StructurePane'
@@ -50,6 +51,7 @@ export default function App() {
   const [port, setPort] = useState('8787')
   const [summary, setSummary] = useState<ProjectSummary | null>(null)
   const [session, setSession] = useState<SessionInfo | null>(null)
+  const [searchOpen, setSearchOpen] = useState(false)
 
   const [actions, setActions] = useState<Action[]>([])
   const [selectedActionId, setSelectedActionId] = useState<string | null>(null)
@@ -200,6 +202,36 @@ export default function App() {
       if (timer !== undefined) window.clearTimeout(timer)
     }
   }, [projectRoot])
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setSearchOpen(true)
+        return
+      }
+      if (
+        event.key === '/' &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        const target = event.target
+        const editing =
+          target instanceof HTMLElement &&
+          (target.isContentEditable ||
+            target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT')
+        if (!editing) {
+          event.preventDefault()
+          setSearchOpen(true)
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const currentStory =
     selectedActionId !== null && story?.action.id === selectedActionId
@@ -409,6 +441,20 @@ export default function App() {
             <span className="session-dot" aria-hidden="true" />
             {session ? 'Session live' : 'No session'}
           </span>
+          <button
+            type="button"
+            className="search-trigger"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Search project"
+            aria-keyshortcuts="Control+K Meta+K"
+            title="Search project"
+          >
+            <SearchIcon size={14} aria-hidden="true" />
+            <span>Search project</span>
+            <kbd aria-hidden="true">
+              {/Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
+            </kbd>
+          </button>
           <IndexDialog
             key={summary?.root ?? 'no-project'}
             status={indexStatus}
@@ -475,6 +521,14 @@ export default function App() {
           }
         />
       </main>
+      <SearchOverlay
+        key={summary?.root ?? 'no-project'}
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        projectOpen={summary !== null}
+        indexRevision={indexStatus?.indexedAtMs ?? null}
+        onOpenSource={handleOpenStructureSource}
+      />
     </div>
   )
 }

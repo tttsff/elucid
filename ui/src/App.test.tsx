@@ -6,19 +6,25 @@ import {
   getFileOutline,
   getIndexReport,
   getIndexStatus,
+  getSearchStatus,
   getStory,
   getStructureOverview,
   getSymbolContext,
   listActions,
   openExternal,
   openProject,
+  prepareSearchModel,
   readSource,
+  searchProject,
   startManual,
   stopSession,
+  useSearchModelDirectory,
 } from './api'
 import type {
   Action,
   IndexStatus,
+  SearchResponse,
+  SearchStatus,
   SourceRef,
   Step,
   Story,
@@ -33,7 +39,11 @@ vi.mock('./api', () => ({
   getIndexReport: vi.fn(),
   getIndexStatus: vi.fn(),
   getLanguageServers: vi.fn(),
+  getSearchStatus: vi.fn(),
   getStory: vi.fn(),
+  prepareSearchModel: vi.fn(),
+  searchProject: vi.fn(),
+  useSearchModelDirectory: vi.fn(),
   getStructureOverview: vi.fn(),
   getSymbolContext: vi.fn(),
   listActions: vi.fn(),
@@ -50,6 +60,10 @@ vi.mock('./api', () => ({
 const mockOpenProject = vi.mocked(openProject)
 const mockGetIndexStatus = vi.mocked(getIndexStatus)
 const mockGetIndexReport = vi.mocked(getIndexReport)
+const mockGetSearchStatus = vi.mocked(getSearchStatus)
+const mockPrepareSearchModel = vi.mocked(prepareSearchModel)
+const mockSearchProject = vi.mocked(searchProject)
+const mockUseSearchModelDirectory = vi.mocked(useSearchModelDirectory)
 const mockGetStructureOverview = vi.mocked(getStructureOverview)
 const mockGetFileOutline = vi.mocked(getFileOutline)
 const mockGetSymbolContext = vi.mocked(getSymbolContext)
@@ -77,6 +91,73 @@ const status: IndexStatus = {
   includeExcluded: false,
 }
 
+const searchStatus: SearchStatus = {
+  projectRoot: '/repo',
+  indexed: true,
+  indexing: false,
+  revision: 1_700_000_000_000,
+  chunks: 12,
+  embeddedChunks: 12,
+  model: {
+    state: 'ready',
+    bytesDownloaded: 346_390_603,
+    totalBytes: 346_390_603,
+    error: null,
+    directory: '/models/embeddinggemma-2',
+    model: {
+      id: 'google/embeddinggemma-2',
+      version:
+        'onnx-community/embeddinggemma-2-ONNX@daa72c51243991dfcaf9f9137d2c573d8f7790c0/model_quantized.onnx',
+      dimension: 256,
+      promptVersion: 'embeddinggemma-code-retrieval-v1',
+      maxTokens: 8192,
+      source:
+        'onnx-community/embeddinggemma-2-ONNX Apache-2.0 conversion of google/embeddinggemma-2@f9972ac22e696a105c482202646979e33e4b5a1e',
+      license: 'Apache-2.0',
+    },
+  },
+  modelLoaded: true,
+  embedding: {
+    running: false,
+    pending: false,
+    error: null,
+    embedded: 12,
+    total: 12,
+  },
+  message: 'search model loaded',
+}
+
+const searchResponse: SearchResponse = {
+  query: 'checkout',
+  requestedMode: 'hybrid',
+  effectiveMode: 'hybrid',
+  results: [
+    {
+      chunkId: 'checkout-chunk',
+      path: 'web/src/checkout.tsx',
+      language: 'tsx',
+      kind: 'function',
+      symbol: 'checkout',
+      qualifiedName: 'checkout',
+      origin: 'grammar',
+      confidence: 'syntactic',
+      startLine: 12,
+      endLine: 18,
+      title: 'web/src/checkout.tsx · checkout',
+      snippet: 'const checkout = true',
+      score: 0.9,
+      matchedBy: ['lexical', 'semantic'],
+      lexicalScore: 2,
+      semanticScore: 0.8,
+      exact: false,
+    },
+  ],
+  total: 1,
+  tookMs: 3,
+  semanticUsed: true,
+  warnings: [],
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   mockOpenProject.mockResolvedValue({
@@ -86,6 +167,10 @@ beforeEach(() => {
     ucmEdges: 0,
   })
   mockGetIndexStatus.mockResolvedValue(status)
+  mockGetSearchStatus.mockResolvedValue(searchStatus)
+  mockSearchProject.mockResolvedValue(searchResponse)
+  mockPrepareSearchModel.mockResolvedValue(searchStatus)
+  mockUseSearchModelDirectory.mockResolvedValue(searchStatus)
   mockGetStructureOverview.mockResolvedValue({
     root: '/repo',
     architecture: [],
@@ -390,6 +475,82 @@ describe('App index integration', () => {
     expect(screen.queryByText('2 files')).toBeNull()
     expect(
       await screen.findByRole('button', { name: 'Index ready' }),
+    ).toBeInTheDocument()
+  })
+
+
+  it('opens the search overlay from the top bar and opens a result in Code', async () => {
+    mockGetStructureOverview.mockResolvedValue({
+      root: '/repo',
+      totalSymbols: 0,
+      architecture: [],
+      files: [],
+    })
+    mockReadSource.mockImplementation(async (path) => ({
+      path,
+      content:
+        path === 'web/src/checkout.tsx'
+          ? 'const checkout = true'
+          : 'export function App() {}',
+    }))
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await screen.findByRole('button', { name: 'Index ready' })
+    await user.click(screen.getByRole('button', { name: 'Search project' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    const input = within(dialog).getByRole('searchbox', { name: 'Search query' })
+    await waitFor(() => expect(input).toHaveFocus())
+    await user.type(input, 'checkout{Enter}')
+    const option = await within(dialog).findByRole('option', {
+      name: /web\/src\/checkout\.tsx:12/,
+    })
+    expect(mockSearchProject).toHaveBeenCalledWith({
+      query: 'checkout',
+      mode: 'hybrid',
+    })
+    await user.click(option)
+
+    expect(
+      screen.queryByRole('dialog', { name: 'Search project' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Code' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await waitFor(() => {
+      expect(mockReadSource).toHaveBeenCalledWith('web/src/checkout.tsx')
+    })
+    expect(await screen.findByText('const checkout = true')).toBeInTheDocument()
+  })
+
+  it('opens search with Ctrl/Cmd+K and slash when focus is not in an editor', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.keyboard('{Control>}k{/Control}')
+    expect(
+      await screen.findByRole('dialog', { name: 'Search project' }),
+    ).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: 'Search project' }),
+      ).not.toBeInTheDocument()
+    })
+
+    const pathInput = screen.getByLabelText('Project path')
+    await user.click(pathInput)
+    await user.type(pathInput, '/')
+    expect(
+      screen.queryByRole('dialog', { name: 'Search project' }),
+    ).not.toBeInTheDocument()
+    await user.clear(pathInput)
+    await user.click(document.body)
+    await user.keyboard('/')
+    expect(
+      await screen.findByRole('dialog', { name: 'Search project' }),
     ).toBeInTheDocument()
   })
 
