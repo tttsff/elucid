@@ -344,7 +344,6 @@ export default function App() {
 
   const recorderInjection = session?.recorderInjection ?? null
   useEffect(() => {
-    if (!projectRoot) return
     let mounted = true
     void getCapabilities()
       .then((next) => {
