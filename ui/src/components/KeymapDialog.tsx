@@ -33,6 +33,10 @@ const order = [
   'project.focus',
   'index.open',
   'data.open',
+  'view.code',
+  'view.structure',
+  'view.preview',
+  'view.terminal',
 ]
 
 export function KeymapDialog({

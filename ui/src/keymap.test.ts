@@ -37,9 +37,11 @@ describe('keymap', () => {
   it('matches the leader and standard bindings and can be remapped', () => {
     const map = { ...STANDARD_KEYMAP }
     expect(bindingMatches(map['search.open'], 'Mod+K')).toBe(true)
-    expect(bindingMatches(map['search.open'], 'f')).toBe(true)
-    expect(findCommandForKey(map, 'f')).toBe('search.open')
-    expect(bindingMatches(map['ai.open'], 'a')).toBe(true)
+    expect(bindingMatches(map['search.open'], 'f')).toBe(false)
+    expect(findCommandForKey(map, 'f')).toBeNull()
+    expect(findCommandForKey(map, 'Space F')).toBe('search.open')
+    expect(bindingMatches(map['ai.open'], 'Space A')).toBe(true)
+    expect(bindingMatches(map['ai.open'], 'a')).toBe(false)
     const next = assignBinding(map, 'search.open', 'Mod+Shift+F')
     expect(next['search.open']).toBe('Mod+Shift+F')
     expect(findCommandForKey(next, 'Mod+Shift+F')).toBe('search.open')

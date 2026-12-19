@@ -563,7 +563,11 @@ impl Engine {
             .validate()
             .map_err(|error| EngineError::Ai(error.to_string()))?;
         let existing = runtime.records()?;
-        let is_default = existing.is_empty() || input.is_default;
+        let was_default = existing
+            .iter()
+            .find(|record| record.id == id)
+            .is_some_and(|record| record.is_default);
+        let is_default = existing.is_empty() || input.is_default || was_default;
         let record = AiProviderRecord {
             id,
             name: profile.name.clone(),
@@ -824,7 +828,7 @@ impl Engine {
                         Some(result.end_line),
                         None,
                         None,
-                        Some(result.snippet.clone()),
+                        Some(redact_text(&result.snippet).0),
                     );
                     body.push_str(&format!(
                         "[{id}] search result {} {} (matched by {})\n{}\n\n",
@@ -875,11 +879,17 @@ impl Engine {
                 kept.push_str(line);
                 kept.push('\n');
             }
-            kept.push_str("\\n…[context truncated to the configured model budget]");
+            kept.push_str("\n…[context truncated to the configured model budget]");
             body = kept;
         }
+        built.target_label = redact_text(&built.target_label).0;
+        for source in &mut built.sources {
+            source.label = redact_text(&source.label).0;
+            source.detail = source.detail.as_ref().map(|detail| redact_text(detail).0);
+            source.path = source.path.as_ref().map(|path| redact_text(path).0);
+        }
         built.context = format!(
-            "Target: {}\\n\\nObserved steps, code, UCM and values (when enabled):\\n{}",
+            "Target: {}\n\nObserved steps, code, UCM and values (when enabled):\n{}",
             built.target_label, body
         );
         built.context = redact_text(&built.context).0;

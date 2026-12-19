@@ -1243,9 +1243,9 @@ pub fn prune_evidence(engine: State<'_, Engine>) -> Result<engine::PruneReport, 
 }
 
 #[tauri::command]
-pub fn delete_all_evidence(engine: State<'_, Engine>) -> Result<(), String> {
+pub fn delete_all_evidence(engine: State<'_, Engine>, include_pinned: bool) -> Result<(), String> {
     engine
-        .delete_all_evidence()
+        .delete_all_evidence(include_pinned)
         .map_err(|error| error.to_string())
 }
 

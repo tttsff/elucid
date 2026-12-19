@@ -17,6 +17,10 @@ export const STANDARD_KEYMAP: Keymap = {
   'project.focus': 'Space p',
   'index.open': 'Space i',
   'data.open': 'Space d',
+  'view.code': 'Space c',
+  'view.structure': 'Space u',
+  'view.preview': 'Space w',
+  'view.terminal': 'Space m',
 }
 
 export const COMMAND_LABELS: Record<string, string> = {
@@ -35,6 +39,10 @@ export const COMMAND_LABELS: Record<string, string> = {
   'project.focus': 'Focus the project path',
   'index.open': 'Open the index report',
   'data.open': 'Open data and diagnostics',
+  'view.code': 'Show the Code tab',
+  'view.structure': 'Show the Structure tab',
+  'view.preview': 'Show the Preview tab',
+  'view.terminal': 'Show the Terminal tab',
 }
 
 export function isMacPlatform(): boolean {
@@ -54,6 +62,9 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
 }
 
+// Chords are normalized to the produced character. Shift is kept for letters
+// (Mod+Shift+P) but symbol chords are the character itself, so Shift+/ and ?
+// are the same binding. Leader chords are stored as "Space <chord>".
 export function normalizeKeyEvent(event: KeyboardEvent, mac: boolean): string {
   const parts = []
   const modifier = mac ? event.metaKey : event.ctrlKey
@@ -75,10 +86,7 @@ export function bindingMatches(binding: string, pressed: string): boolean {
   return binding
     .split(',')
     .map((item) => item.trim().toLowerCase())
-    .some(
-      (item) =>
-        item === wanted || item === `${LEADER.toLowerCase()} ${wanted}`,
-    )
+    .some((item) => item === wanted)
 }
 
 export function bindingUsesLeader(binding: string): boolean {
@@ -96,7 +104,7 @@ export function loadKeymap(): Keymap {
     const stored = JSON.parse(raw) as unknown
     if (!stored || typeof stored !== 'object') return standard
     for (const [id, binding] of Object.entries(stored as Record<string, unknown>)) {
-      if (typeof binding === 'string' && id in COMMAND_LABELS) {
+      if (typeof binding === 'string' && Object.hasOwn(COMMAND_LABELS, id)) {
         standard[id] = binding
       }
     }

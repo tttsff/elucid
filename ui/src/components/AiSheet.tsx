@@ -227,7 +227,10 @@ export function AiSheet({
       selectedProviderId,
     )
       .then((next) => {
-        if (!cancelled) setPreview(next)
+        if (!cancelled) {
+          setPreview(next)
+          setPreviewError(null)
+        }
       })
       .catch((error) => {
         if (!cancelled) setPreviewError(errorText(error))

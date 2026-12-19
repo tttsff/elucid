@@ -40,7 +40,7 @@ async fn retention_defaults_validate_and_diagnostics_exclude_credentials() {
     assert_eq!(diagnostics["retention"]["days"], 7);
     assert!(!diagnostics.to_string().contains("sk-"));
     assert_eq!(diagnostics["providers"].as_array().unwrap().len(), 0);
-    engine.delete_all_evidence().unwrap();
+    engine.delete_all_evidence(true).unwrap();
     assert_eq!(
         engine.evidence_usage().unwrap().evidence_bytes,
         0,

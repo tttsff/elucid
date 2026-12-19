@@ -180,10 +180,37 @@ fn key_error(status: reqwest::StatusCode) -> Option<AiError> {
     }
 }
 
+fn redact_error_text(text: &str) -> String {
+    let mut result = text.to_owned();
+    for name in ["api_key=", "access_token=", "key=", "token="] {
+        let mut search_from = 0;
+        while let Some(relative) = result[search_from..].find(name) {
+            let start = search_from + relative;
+            let value_start = start + name.len();
+            let end = result[value_start..]
+                .find(|character: char| {
+                    character == '&'
+                        || character.is_whitespace()
+                        || matches!(character, '"' | '\'' | ')' | ',' | ';')
+                })
+                .map(|offset| value_start + offset)
+                .unwrap_or(result.len());
+            if end > value_start {
+                result.replace_range(value_start..end, "<redacted>");
+                search_from = value_start + "<redacted>".len();
+            } else {
+                break;
+            }
+        }
+    }
+    result
+}
+
 fn classify_status(status: reqwest::StatusCode, body: &str) -> AiError {
     if let Some(error) = key_error(status) {
         return error;
     }
+    let body = redact_error_text(body);
     let lower = body.to_ascii_lowercase();
     match status.as_u16() {
         404 => AiError::UnknownModel,
@@ -200,7 +227,7 @@ fn classify_status(status: reqwest::StatusCode, body: &str) -> AiError {
 }
 
 fn transport_error(error: reqwest::Error) -> AiError {
-    let text = error.to_string();
+    let text = redact_error_text(&error.to_string());
     let lower = text.to_ascii_lowercase();
     if error.is_timeout() {
         AiError::Timeout
@@ -226,9 +253,8 @@ fn openai_request(
     request: &ChatRequest,
     api_key: Option<&str>,
     stream: bool,
-) -> reqwest::RequestBuilder {
-    let mut builder = client(profile)
-        .expect("validated provider")
+) -> Result<reqwest::RequestBuilder, AiError> {
+    let mut builder = client(profile)?
         .post(join_url(&profile.base_url, "chat/completions"))
         .json(&serde_json::json!({
             "model": profile.model,
@@ -246,7 +272,7 @@ fn openai_request(
     if let Some(key) = api_key.filter(|key| !key.is_empty()) {
         builder = builder.bearer_auth(key);
     }
-    builder
+    Ok(builder)
 }
 
 fn anthropic_request(
@@ -434,7 +460,7 @@ where
         return Err(AiError::Malformed("no messages".to_owned()));
     }
     let response = match profile.kind {
-        ProviderKind::OpenAiCompatible => openai_request(profile, request, api_key, true)
+        ProviderKind::OpenAiCompatible => openai_request(profile, request, api_key, true)?
             .send()
             .await
             .map_err(transport_error)?,
@@ -470,7 +496,7 @@ where
         return Ok(ChatAnswer { text });
     }
     let mut stream = response.bytes_stream();
-    let mut buffer = String::new();
+    let mut raw: Vec<u8> = Vec::new();
     let mut answer = String::new();
     let mut finished = false;
     while let Some(chunk) = stream.next().await {
@@ -478,10 +504,12 @@ where
             return Err(AiError::Cancelled);
         }
         let bytes = chunk.map_err(transport_error)?;
-        buffer.push_str(&String::from_utf8_lossy(&bytes));
-        while let Some(index) = buffer.find('\n') {
-            let line = buffer[..index].trim_end_matches('\r').to_owned();
-            buffer.drain(..=index);
+        raw.extend_from_slice(&bytes);
+        while let Some(index) = raw.iter().position(|byte| *byte == b'\n') {
+            let line_bytes: Vec<u8> = raw.drain(..=index).collect();
+            let line = String::from_utf8_lossy(&line_bytes)
+                .trim_end_matches(['\r', '\n'])
+                .to_owned();
             let Some(data) = line.strip_prefix("data:") else {
                 continue;
             };
@@ -513,7 +541,8 @@ where
     }
     if answer.is_empty() {
         // Some compatible servers close without [DONE]; try any buffered JSON.
-        if let Some(data) = buffer.strip_prefix("data:")
+        let remainder = String::from_utf8_lossy(&raw);
+        if let Some(data) = remainder.strip_prefix("data:")
             && let Some(delta) = parse_sse_chunk(profile.kind, data.trim())
         {
             answer.push_str(&delta);
@@ -533,45 +562,33 @@ pub async fn list_models(
     api_key: Option<&str>,
 ) -> Result<Vec<String>, AiError> {
     profile.validate()?;
-    let (url, builder) = match profile.kind {
+    let builder = match profile.kind {
         ProviderKind::OpenAiCompatible => {
             let mut builder = client(profile)?.get(join_url(&profile.base_url, "models"));
             if let Some(key) = api_key.filter(|key| !key.is_empty()) {
                 builder = builder.bearer_auth(key);
             }
-            (String::new(), builder)
+            builder
         }
         ProviderKind::Anthropic => {
             let key = api_key
                 .filter(|key| !key.is_empty())
                 .ok_or(AiError::NoKey)?;
-            let builder = client(profile)?
+            client(profile)?
                 .get(join_url(&profile.base_url, "v1/models"))
                 .header("x-api-key", key)
-                .header("anthropic-version", "2023-06-01");
-            (String::new(), builder)
+                .header("anthropic-version", "2023-06-01")
         }
         ProviderKind::Gemini => {
             let key = api_key
                 .filter(|key| !key.is_empty())
                 .ok_or(AiError::NoKey)?;
-            let url = format!(
-                "{}?key={}",
-                join_url(&profile.base_url, "v1beta/models"),
-                key
-            );
-            (url, client(profile)?.get(""))
+            client(profile)?
+                .get(join_url(&profile.base_url, "v1beta/models"))
+                .header("x-goog-api-key", key)
         }
     };
-    let response = if profile.kind == ProviderKind::Gemini {
-        client(profile)?
-            .get(url)
-            .send()
-            .await
-            .map_err(transport_error)?
-    } else {
-        builder.send().await.map_err(transport_error)?
-    };
+    let response = builder.send().await.map_err(transport_error)?;
     if !response.status().is_success() {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
@@ -916,5 +933,19 @@ mod tests {
             .is_local()
         );
         assert!(AiError::NotConfigured.code() == "not_configured");
+    }
+    #[test]
+    fn key_material_in_error_bodies_is_redacted() {
+        let redacted =
+            redact_error_text("request failed: https://host/v1?key=super-secret&alt=sse");
+        assert!(!redacted.contains("super-secret"));
+        assert!(redacted.contains("key=<redacted>"));
+        let note = classify_status(
+            reqwest::StatusCode::BAD_REQUEST,
+            "bad request with api_key=leak-me and key=also-leak",
+        );
+        let text = note.to_string();
+        assert!(!text.contains("leak-me"));
+        assert!(!text.contains("also-leak"));
     }
 }

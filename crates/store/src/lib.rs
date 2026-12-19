@@ -286,6 +286,8 @@ impl Store {
         let conn = self.lock()?;
         let tx = conn.unchecked_transaction()?;
         let before = evidence_usage(&tx)?;
+        let sessions_before: i64 =
+            tx.query_row("SELECT COUNT(*) FROM run_sessions", [], |row| row.get(0))?;
         tx.execute(
             "DELETE FROM actions WHERE pinned = 0 AND started_at_ms < ?1",
             params![cutoff_ms],
@@ -302,8 +304,6 @@ impl Store {
             "DELETE FROM run_sessions WHERE pinned = 0 AND started_at_ms < ?1",
             params![cutoff_ms],
         )?;
-        let sessions_before: i64 =
-            tx.query_row("SELECT COUNT(*) FROM run_sessions", [], |row| row.get(0))?;
         loop {
             let current = evidence_usage(&tx)?;
             if current.evidence_bytes <= max_bytes {
@@ -359,14 +359,45 @@ impl Store {
         })
     }
 
-    pub fn delete_evidence(&self) -> Result<(), StoreError> {
+    pub fn delete_evidence(&self, include_pinned: bool) -> Result<(), StoreError> {
         let conn = self.lock()?;
         let tx = conn.unchecked_transaction()?;
-        tx.execute("DELETE FROM actions", [])?;
-        tx.execute("DELETE FROM steps WHERE action_id IS NULL", [])?;
-        tx.execute("DELETE FROM payloads", [])?;
+        if include_pinned {
+            tx.execute("DELETE FROM actions", [])?;
+            tx.execute("DELETE FROM steps WHERE action_id IS NULL", [])?;
+            tx.execute("DELETE FROM payloads", [])?;
+            tx.execute("DELETE FROM run_sessions", [])?;
+        } else {
+            tx.execute("DELETE FROM actions WHERE pinned = 0", [])?;
+            tx.execute("DELETE FROM steps WHERE action_id IS NULL", [])?;
+            tx.execute("DELETE FROM run_sessions WHERE pinned = 0", [])?;
+            let mut referenced = std::collections::BTreeSet::new();
+            {
+                let mut statement = tx.prepare("SELECT value_refs FROM steps")?;
+                let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+                for row in rows {
+                    if let Ok(values) = serde_json::from_str::<Vec<ValueRef>>(&row?) {
+                        for value in values {
+                            referenced.insert(value.hash);
+                        }
+                    }
+                }
+            }
+            let mut payloads = Vec::new();
+            {
+                let mut statement = tx.prepare("SELECT hash FROM payloads")?;
+                let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+                for row in rows {
+                    payloads.push(row?);
+                }
+            }
+            for hash in payloads {
+                if !referenced.contains(&hash) {
+                    tx.execute("DELETE FROM payloads WHERE hash = ?1", params![&hash])?;
+                }
+            }
+        }
         tx.execute("DELETE FROM ai_answers", [])?;
-        tx.execute("DELETE FROM run_sessions", [])?;
         tx.commit()?;
         Ok(())
     }
@@ -2801,7 +2832,11 @@ mod tests {
         let report = store.prune_evidence(0, 1).unwrap();
         assert!(report.actions >= 1);
         assert!(store.get_action(&pinned_id).unwrap().is_some());
-        store.delete_evidence().unwrap();
+        // Explicit deletion keeps pinned actions unless include_pinned is set.
+        store.delete_evidence(false).unwrap();
+        assert!(store.get_action(&pinned_id).unwrap().is_some());
+        assert_eq!(store.evidence_usage().unwrap().actions, 1);
+        store.delete_evidence(true).unwrap();
         let usage = store.evidence_usage().unwrap();
         assert_eq!(
             (usage.actions, usage.steps, usage.payloads, usage.answers),

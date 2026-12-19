@@ -856,6 +856,32 @@ export default function App() {
       shortcut: keymap['data.open'] ?? '',
       run: () => setDataOpen(true),
     },
+    {
+      id: 'view.code',
+      label: 'Show the Code tab',
+      shortcut: keymap['view.code'] ?? '',
+      run: () => setCodeTab('code'),
+    },
+    {
+      id: 'view.structure',
+      label: 'Show the Structure tab',
+      shortcut: keymap['view.structure'] ?? '',
+      run: () => setCodeTab('structure'),
+    },
+    {
+      id: 'view.preview',
+      label: 'Show the Preview tab',
+      shortcut: keymap['view.preview'] ?? '',
+      run: () => setPaneTab('preview'),
+      disabled: session === null,
+    },
+    {
+      id: 'view.terminal',
+      label: 'Show the Terminal tab',
+      shortcut: keymap['view.terminal'] ?? '',
+      run: () => setPaneTab('terminal'),
+      disabled: session === null,
+    },
   ]
 
   useEffect(() => {
@@ -899,7 +925,7 @@ export default function App() {
       }
       const modified = event.metaKey || event.ctrlKey || event.altKey
       if (isEditableTarget(event.target) && !modified) return
-      if (paletteOpen || keymapOpen || aiOpen || searchOpen) return
+      if (paletteOpen || keymapOpen || aiOpen || searchOpen || dataOpen) return
       if (leader.current.pending) {
         const pressed = normalizeKeyEvent(event, mac)
         clearLeader()
@@ -907,7 +933,7 @@ export default function App() {
           event.preventDefault()
           return
         }
-        const id = findCommandForKey(keymap, pressed)
+        const id = findCommandForKey(keymap, `Space ${pressed}`)
         const command = commandsRef.current.find(
           (item) => item.id === id && !item.disabled,
         )
@@ -940,7 +966,7 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown)
       clearLeader()
     }
-  }, [aiOpen, capturingCommand, keymap, keymapOpen, paletteOpen, searchOpen])
+  }, [aiOpen, capturingCommand, dataOpen, keymap, keymapOpen, paletteOpen, searchOpen])
 
   useEffect(() => {
     commandsRef.current = commands

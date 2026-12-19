@@ -259,8 +259,8 @@ export function pruneEvidence(): Promise<PruneReport> {
   return invoke<PruneReport>('prune_evidence')
 }
 
-export function deleteAllEvidence(): Promise<void> {
-  return invoke<void>('delete_all_evidence')
+export function deleteAllEvidence(includePinned: boolean): Promise<void> {
+  return invoke<void>('delete_all_evidence', { includePinned })
 }
 
 export function getDiagnostics(): Promise<Diagnostics> {

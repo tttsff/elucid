@@ -57,11 +57,8 @@ impl Engine {
             .and_then(|value| value.parse::<u64>().ok())
             .unwrap_or(DEFAULT_MAX_BYTES);
         let policy = RetentionPolicy { days, max_bytes };
-        Ok(if policy.validate().is_ok() {
-            policy
-        } else {
-            RetentionPolicy::default()
-        })
+        policy.validate()?;
+        Ok(policy)
     }
 
     pub fn set_retention_policy(
@@ -87,8 +84,8 @@ impl Engine {
             .prune_evidence(cutoff, policy.max_bytes)?)
     }
 
-    pub fn delete_all_evidence(&self) -> Result<(), EngineError> {
-        Ok(self.retention_store().delete_evidence()?)
+    pub fn delete_all_evidence(&self, include_pinned: bool) -> Result<(), EngineError> {
+        Ok(self.retention_store().delete_evidence(include_pinned)?)
     }
 
     pub fn pin_action(&self, action_id: &ActionId, pinned: bool) -> Result<bool, EngineError> {

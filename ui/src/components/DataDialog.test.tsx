@@ -89,7 +89,7 @@ describe('DataDialog', () => {
     await user.click(screen.getByRole('button', { name: /Delete all evidence/ }))
     expect(mockDelete).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Confirm delete evidence' }))
-    await waitFor(() => expect(mockDelete).toHaveBeenCalled())
+    await waitFor(() => expect(mockDelete).toHaveBeenCalledWith(true))
   })
 
   it('shows diagnostics without keys or values', async () => {

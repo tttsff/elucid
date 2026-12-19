@@ -135,7 +135,7 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
     setBusy(true)
     setError(null)
     try {
-      await deleteAllEvidence()
+      await deleteAllEvidence(true)
       setConfirmDelete(false)
       setReport(null)
       await reload()
@@ -155,8 +155,13 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
     const anchor = document.createElement('a')
     anchor.href = url
     anchor.download = 'engine-diagnostics.json'
+    anchor.style.display = 'none'
+    document.body.appendChild(anchor)
     anchor.click()
-    URL.revokeObjectURL(url)
+    window.setTimeout(() => {
+      anchor.remove()
+      URL.revokeObjectURL(url)
+    }, 0)
   }
 
   return (

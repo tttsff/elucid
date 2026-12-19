@@ -159,6 +159,11 @@ async fn ai_preview_is_redacted_and_explain_requires_no_startup_call() {
         .await
         .unwrap();
     assert!(!preview.remote);
+    assert!(
+        preview
+            .context
+            .starts_with("Target: File: src/lib.rs\n\nObserved steps")
+    );
     assert!(!preview.context.contains("super-secret-token"));
     assert!(preview.context.contains("src/lib.rs"));
     assert!(!preview.sources.is_empty());
