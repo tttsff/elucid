@@ -3,7 +3,7 @@ use engine_domain::SessionId;
 use nix::errno::Errno;
 use nix::sys::signal::{Signal, kill as nix_kill, killpg};
 use nix::sys::wait::{WaitPidFlag, WaitStatus, waitpid};
-use nix::unistd::Pid;
+use nix::unistd::{Pid, getpgid};
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
@@ -22,6 +22,7 @@ const STOP_POLL_INTERVAL: Duration = Duration::from_millis(10);
 const READER_JOIN_TIMEOUT: Duration = Duration::from_millis(250);
 const CLEANUP_GRACE: Duration = Duration::from_secs(5);
 const CLEANUP_KILL_GRACE: Duration = Duration::from_secs(1);
+const STOP_KILL_GRACE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Error)]
 pub enum LaunchError {
@@ -57,6 +58,7 @@ pub struct RunningProcess {
     readers: Vec<JoinHandle<()>>,
     record_path: PathBuf,
     stopped: bool,
+    leader_reaped: bool,
 }
 
 impl RunningProcess {
@@ -75,7 +77,11 @@ impl RunningProcess {
         if self.stopped {
             return Ok(false);
         }
-        Ok(self.child.try_wait()?.is_none())
+        self.reap_leader()?;
+        if !self.leader_reaped {
+            return Ok(true);
+        }
+        Ok(process_group_exists(self.pgid))
     }
 
     pub fn stop(&mut self, grace: Duration) -> Result<(), LaunchError> {
@@ -83,26 +89,53 @@ impl RunningProcess {
             return Ok(());
         }
 
-        if self.child.try_wait()?.is_none() {
+        if process_group_exists(self.pgid) {
             signal_group(self.pgid, Signal::SIGTERM)?;
-            let deadline = Instant::now() + grace;
-            let mut exited = false;
+        }
+
+        let deadline = Instant::now() + grace;
+        loop {
+            self.reap_leader()?;
+            if self.leader_reaped && !process_group_exists(self.pgid) {
+                break;
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            thread::sleep(STOP_POLL_INTERVAL);
+        }
+
+        if !self.leader_reaped || process_group_exists(self.pgid) {
+            if process_group_exists(self.pgid) {
+                let _ = signal_group(self.pgid, Signal::SIGKILL);
+            }
+            if !self.leader_reaped {
+                let _ = self.child.kill();
+            }
+            let kill_deadline = Instant::now() + STOP_KILL_GRACE;
             loop {
-                if self.child.try_wait()?.is_some() {
-                    exited = true;
+                self.reap_leader()?;
+                if self.leader_reaped && !process_group_exists(self.pgid) {
                     break;
                 }
-                if Instant::now() >= deadline {
+                if Instant::now() >= kill_deadline {
                     break;
                 }
                 thread::sleep(STOP_POLL_INTERVAL);
             }
+        }
 
-            if !exited {
-                let _ = signal_group(self.pgid, Signal::SIGKILL);
-                let _ = self.child.kill();
-                let _ = self.child.wait()?;
-            }
+        if !self.leader_reaped {
+            return Err(LaunchError::Signal(format!(
+                "process {} did not exit",
+                self.pid
+            )));
+        }
+        if process_group_exists(self.pgid) {
+            return Err(LaunchError::Signal(format!(
+                "process group {} still has running processes",
+                self.pgid
+            )));
         }
 
         self.join_readers();
@@ -112,6 +145,13 @@ impl RunningProcess {
             Err(error) => return Err(LaunchError::Io(error)),
         }
         self.stopped = true;
+        Ok(())
+    }
+
+    fn reap_leader(&mut self) -> Result<(), LaunchError> {
+        if !self.leader_reaped && self.child.try_wait()?.is_some() {
+            self.leader_reaped = true;
+        }
         Ok(())
     }
 
@@ -142,7 +182,8 @@ pub fn start_process(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .process_group(0);
+        .process_group(0)
+        .env("ENGINE_SESSION_ID", session_id.to_string());
     let mut child = command.spawn()?;
     let pid = child.id();
     let pgid = pid;
@@ -194,6 +235,7 @@ pub fn start_process(
         readers,
         record_path: record_file,
         stopped: false,
+        leader_reaped: false,
     })
 }
 
@@ -229,9 +271,10 @@ pub fn cleanup_stale_sessions(data_dir: &Path) -> CleanupReport {
         };
 
         let identity = inspect_process(&mut system, record.pid);
+        let group_exists = process_group_exists(record.pgid);
         match identity {
             Some(identity) if record_matches(&record, &identity) => {
-                if terminate_stale_process(record.pid, record.pgid) {
+                if terminate_stale_group(Some(record.pid), record.pgid) {
                     let _ = fs::remove_file(&path);
                     report.removed.push(record.session_id);
                 } else {
@@ -242,9 +285,21 @@ pub fn cleanup_stale_sessions(data_dir: &Path) -> CleanupReport {
                 let _ = fs::remove_file(&path);
                 report.skipped.push(record.session_id);
             }
+            None if group_exists && group_has_session_marker(&mut system, &record) => {
+                if terminate_stale_group(None, record.pgid) {
+                    let _ = fs::remove_file(&path);
+                    report.removed.push(record.session_id);
+                } else {
+                    report.skipped.push(record.session_id);
+                }
+            }
             None => {
                 let _ = fs::remove_file(&path);
-                report.removed.push(record.session_id);
+                if group_exists {
+                    report.skipped.push(record.session_id);
+                } else {
+                    report.removed.push(record.session_id);
+                }
             }
         }
     }
@@ -293,29 +348,50 @@ fn program_matches(recorded_program: &str, identity: &ProcessIdentity) -> bool {
     false
 }
 
-fn terminate_stale_process(pid: u32, pgid: u32) -> bool {
-    let Ok(pid_raw) = i32::try_from(pid) else {
-        return false;
-    };
+fn process_group_exists(pgid: u32) -> bool {
     let Ok(pgid_raw) = i32::try_from(pgid) else {
         return false;
     };
     if pgid_raw <= 1 {
         return false;
     }
-
-    let _ = killpg(Pid::from_raw(pgid_raw), Signal::SIGTERM);
-    if wait_for_exit(pid_raw, CLEANUP_GRACE) {
-        return true;
+    match killpg(Pid::from_raw(pgid_raw), None::<Signal>) {
+        Ok(()) => true,
+        Err(Errno::ESRCH) => false,
+        Err(_) => true,
     }
-    let _ = killpg(Pid::from_raw(pgid_raw), Signal::SIGKILL);
-    wait_for_exit(pid_raw, CLEANUP_KILL_GRACE)
 }
 
-fn wait_for_exit(pid_raw: i32, timeout: Duration) -> bool {
+fn terminate_stale_group(leader_pid: Option<u32>, pgid: u32) -> bool {
+    let group_live = process_group_exists(pgid);
+    let leader_live = leader_pid.is_some_and(|pid| {
+        i32::try_from(pid)
+            .ok()
+            .is_some_and(|pid_raw| !reap_or_gone(pid_raw))
+    });
+    if !group_live && !leader_live {
+        return true;
+    }
+
+    if group_live {
+        let _ = signal_group(pgid, Signal::SIGTERM);
+    }
+    if wait_for_group_cleanup(leader_pid, pgid, CLEANUP_GRACE) {
+        return true;
+    }
+    if process_group_exists(pgid) {
+        let _ = signal_group(pgid, Signal::SIGKILL);
+    }
+    wait_for_group_cleanup(leader_pid, pgid, CLEANUP_KILL_GRACE)
+}
+
+fn wait_for_group_cleanup(leader_pid: Option<u32>, pgid: u32, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
     loop {
-        if reap_or_gone(pid_raw) {
+        let group_gone = !process_group_exists(pgid);
+        let leader_gone =
+            leader_pid.is_none_or(|pid| i32::try_from(pid).ok().is_none_or(reap_or_gone));
+        if group_gone && leader_gone {
             return true;
         }
         if Instant::now() >= deadline {
@@ -323,6 +399,34 @@ fn wait_for_exit(pid_raw: i32, timeout: Duration) -> bool {
         }
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+fn group_has_session_marker(system: &mut System, record: &SessionRecord) -> bool {
+    let Ok(pgid_raw) = i32::try_from(record.pgid) else {
+        return false;
+    };
+    if pgid_raw <= 1 {
+        return false;
+    }
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_environ(UpdateKind::OnlyIfNotSet),
+    );
+    let expected = format!("ENGINE_SESSION_ID={}", record.session_id);
+    system.processes().iter().any(|(pid, process)| {
+        let Ok(pid_raw) = i32::try_from(pid.as_u32()) else {
+            return false;
+        };
+        let Ok(group) = getpgid(Some(Pid::from_raw(pid_raw))) else {
+            return false;
+        };
+        group.as_raw() == pgid_raw
+            && process
+                .environ()
+                .iter()
+                .any(|value| value.to_str() == Some(expected.as_str()))
+    })
 }
 
 fn reap_or_gone(pid_raw: i32) -> bool {

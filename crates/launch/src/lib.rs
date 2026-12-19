@@ -12,7 +12,8 @@ pub use supervisor::{
 mod tests {
     use super::*;
     use engine_domain::SessionId;
-    use nix::sys::signal::{Signal, kill as nix_kill};
+    use nix::sys::signal::{Signal, kill as nix_kill, killpg};
+    use nix::sys::wait::{WaitPidFlag, WaitStatus, waitpid};
     use nix::unistd::Pid;
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
@@ -40,6 +41,56 @@ mod tests {
             return false;
         };
         nix_kill(Pid::from_raw(raw), None::<Signal>).is_ok()
+    }
+
+    fn group_exists(pgid: u32) -> bool {
+        let Ok(raw) = i32::try_from(pgid) else {
+            return false;
+        };
+        raw > 1 && killpg(Pid::from_raw(raw), None::<Signal>).is_ok()
+    }
+
+    struct GroupGuard(u32);
+
+    impl Drop for GroupGuard {
+        fn drop(&mut self) {
+            if let Ok(raw) = i32::try_from(self.0)
+                && raw > 1
+            {
+                let _ = killpg(Pid::from_raw(raw), Signal::SIGKILL);
+            }
+        }
+    }
+
+    fn wait_for_logged_child(running: &mut RunningProcess) -> u32 {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            for line in running.logs() {
+                if let Ok(pid) = line.trim().parse::<u32>() {
+                    return pid;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "background child PID was not written to the process logs"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn reap_process(pid: u32) {
+        let raw = i32::try_from(pid).expect("test PID fits pid_t");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            match waitpid(Pid::from_raw(raw), Some(WaitPidFlag::WNOHANG)) {
+                Ok(WaitStatus::StillAlive) => {
+                    assert!(Instant::now() < deadline, "leader {pid} did not exit");
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Ok(_) | Err(nix::errno::Errno::ECHILD) => return,
+                Err(error) => panic!("waitpid failed: {error}"),
+            }
+        }
     }
 
     #[test]
@@ -117,6 +168,114 @@ mod tests {
             "stop took {:?}",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn stop_cleans_descendants_after_the_group_leader_exits() {
+        let dir = tempdir().unwrap();
+        let sid = SessionId::generate();
+        let mut running = start_process(
+            &spec("sh", &["-c", "sleep 60 & echo $!; wait"], dir.path()),
+            &sid,
+            dir.path(),
+        )
+        .unwrap();
+        let pgid = running.pid();
+        let _guard = GroupGuard(pgid);
+        wait_for_logged_child(&mut running);
+        nix_kill(Pid::from_raw(pgid as i32), Signal::SIGKILL).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        assert!(
+            group_exists(pgid),
+            "expected the background child to remain"
+        );
+
+        running.stop(Duration::from_millis(200)).unwrap();
+        assert!(!group_exists(pgid), "background child survived stop");
+        assert!(!record_path(dir.path(), &sid).exists());
+    }
+
+    #[test]
+    fn stop_escalates_to_sigkill_for_a_descendant_that_ignores_sigterm() {
+        let dir = tempdir().unwrap();
+        let sid = SessionId::generate();
+        let mut running = start_process(
+            &spec(
+                "sh",
+                &["-c", "trap '' TERM; sleep 60 & echo $!; wait"],
+                dir.path(),
+            ),
+            &sid,
+            dir.path(),
+        )
+        .unwrap();
+        let pgid = running.pid();
+        let _guard = GroupGuard(pgid);
+        wait_for_logged_child(&mut running);
+        nix_kill(Pid::from_raw(pgid as i32), Signal::SIGKILL).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        assert!(group_exists(pgid), "expected the child to remain");
+
+        running.stop(Duration::from_millis(200)).unwrap();
+        assert!(!group_exists(pgid), "TERM-ignoring child survived stop");
+    }
+
+    #[test]
+    fn stale_cleanup_cleans_a_group_after_its_leader_exits() {
+        let dir = tempdir().unwrap();
+        let sid = SessionId::generate();
+        let mut running = start_process(
+            &spec("sh", &["-c", "sleep 60 & echo $!; wait"], dir.path()),
+            &sid,
+            dir.path(),
+        )
+        .unwrap();
+        let pgid = running.pid();
+        let _guard = GroupGuard(pgid);
+        wait_for_logged_child(&mut running);
+        nix_kill(Pid::from_raw(pgid as i32), Signal::SIGKILL).unwrap();
+        reap_process(pgid);
+        assert!(
+            group_exists(pgid),
+            "expected the background child to remain"
+        );
+        drop(running);
+
+        let report = cleanup_stale_sessions(dir.path());
+        assert!(report.removed.contains(&sid), "{report:?}");
+        assert!(!report.skipped.contains(&sid));
+        assert!(
+            !group_exists(pgid),
+            "background child survived stale cleanup"
+        );
+        assert!(!record_path(dir.path(), &sid).exists());
+    }
+
+    #[test]
+    fn stale_cleanup_skips_a_group_it_cannot_verify() {
+        let dir = tempdir().unwrap();
+        let sid = SessionId::generate();
+        let mut running = start_process(
+            &spec(
+                "sh",
+                &["-c", "env -u ENGINE_SESSION_ID sleep 60 & echo $!; wait"],
+                dir.path(),
+            ),
+            &sid,
+            dir.path(),
+        )
+        .unwrap();
+        let pgid = running.pid();
+        let _guard = GroupGuard(pgid);
+        wait_for_logged_child(&mut running);
+        nix_kill(Pid::from_raw(pgid as i32), Signal::SIGKILL).unwrap();
+        reap_process(pgid);
+        drop(running);
+
+        let report = cleanup_stale_sessions(dir.path());
+        assert!(group_exists(pgid), "unverified group was killed");
+        assert!(report.skipped.contains(&sid), "{report:?}");
+        assert!(!record_path(dir.path(), &sid).exists());
     }
 
     #[test]
