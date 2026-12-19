@@ -2,6 +2,7 @@ pub mod accounting;
 pub mod inventory;
 pub mod scan;
 pub mod seed;
+pub mod watch;
 
 pub use accounting::{
     DEFAULT_MAX_TEXT_BYTES, DecodedText, FileReason, FileReasonCode, FileState, binary_reason,
@@ -13,6 +14,7 @@ pub use scan::{
     scan_project_cached, scan_project_with_observer,
 };
 pub use seed::load_project;
+pub use watch::{ProjectWatcher, WatchError};
 
 #[cfg(test)]
 mod tests {

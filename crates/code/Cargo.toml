@@ -9,6 +9,7 @@ encoding_rs = "0.8"
 engine-languages = { path = "../languages" }
 engine-ucm = { path = "../ucm" }
 ignore = "0.4"
+notify = "9"
 percent-encoding = "2"
 rustix = { version = "1", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }

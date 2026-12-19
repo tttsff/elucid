@@ -5,7 +5,8 @@ use crate::index::{
 };
 use crate::pipeline::run_pipeline;
 use engine_code::{
-    CodeError, DEFAULT_MAX_TEXT_BYTES, ProjectFiles, ScanCache, ScanPolicy, scan_project_cached,
+    CodeError, DEFAULT_MAX_TEXT_BYTES, ProjectFiles, ProjectWatcher, ScanCache, ScanPolicy,
+    scan_project_cached,
 };
 use engine_domain::{Action, ActionId, SessionId, Story};
 use engine_evidence::{
@@ -30,6 +31,7 @@ use uuid::Uuid;
 const CHANNEL_CAPACITY: usize = 256;
 const PROCESS_STOP_GRACE: Duration = Duration::from_secs(5);
 const PIPELINE_STOP_TIMEOUT: Duration = Duration::from_secs(5);
+const WATCHER_DEBOUNCE: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -194,9 +196,11 @@ impl Engine {
         if state.session.is_some() {
             return Err(EngineError::SessionActive);
         }
-        let job = {
+        let (job, cache) = {
             let mut runtime = lock_index(&self.inner.index);
             let job = runtime.begin(true);
+            let cache = new_scan_cache();
+            runtime.cache = Some(Arc::clone(&cache));
             runtime.status = running_index_status(
                 &root,
                 &active.files,
@@ -205,11 +209,12 @@ impl Engine {
                 now,
                 None,
             );
-            job
+            (job, cache)
         };
         state.project = Some(active);
         drop(state);
-        spawn_index_worker(Arc::clone(&self.inner), job, root, policy);
+        self.ensure_watcher().await;
+        spawn_index_worker(Arc::clone(&self.inner), job, root, policy, cache);
         Ok(summary)
     }
 
@@ -219,10 +224,12 @@ impl Engine {
         let root = active.files.root.clone();
         let policy = active.scan_policy(&policy_data_dir(&self.inner));
         let now = now_ms();
-        let job = {
+        let (job, cache) = {
             let mut runtime = lock_index(&self.inner.index);
             let watcher_error = runtime.status.watcher_error.clone();
             let job = runtime.begin(false);
+            let cache = new_scan_cache();
+            runtime.cache = Some(Arc::clone(&cache));
             runtime.status = running_index_status(
                 &root,
                 &active.files,
@@ -231,10 +238,11 @@ impl Engine {
                 now,
                 watcher_error,
             );
-            job
+            (job, cache)
         };
         drop(state);
-        spawn_index_worker(Arc::clone(&self.inner), job, root, policy);
+        self.ensure_watcher().await;
+        spawn_index_worker(Arc::clone(&self.inner), job, root, policy, cache);
         Ok(())
     }
 
@@ -257,10 +265,12 @@ impl Engine {
         active.include_excluded = include_excluded;
         let policy = active.scan_policy(&policy_data_dir(&self.inner));
         let now = now_ms();
-        let job = {
+        let (job, cache) = {
             let mut runtime = lock_index(&self.inner.index);
             let watcher_error = runtime.status.watcher_error.clone();
             let job = runtime.begin(false);
+            let cache = new_scan_cache();
+            runtime.cache = Some(Arc::clone(&cache));
             runtime.status = running_index_status(
                 &root,
                 &active.files,
@@ -269,10 +279,11 @@ impl Engine {
                 now,
                 watcher_error,
             );
-            job
+            (job, cache)
         };
         drop(state);
-        spawn_index_worker(Arc::clone(&self.inner), job, root, policy);
+        self.ensure_watcher().await;
+        spawn_index_worker(Arc::clone(&self.inner), job, root, policy, cache);
         Ok(())
     }
 
@@ -286,12 +297,18 @@ impl Engine {
             .files
             .root
             .clone();
-        {
+        let previous_watcher = {
             let mut runtime = lock_index(&self.inner.index);
             if let Some(job) = runtime.running.take() {
                 job.cancel.store(true, Ordering::SeqCst);
             }
-        }
+            runtime.pending_watch = false;
+            runtime.epoch = runtime.epoch.wrapping_add(1);
+            runtime.cache = None;
+            runtime.status.watcher_error = None;
+            runtime.watcher.take()
+        };
+        drop(previous_watcher);
         let store = Arc::clone(&self.inner.store);
         let delete_root = root.clone();
         let deleted =
@@ -345,6 +362,49 @@ impl Engine {
         }
         drop(state);
         Ok(())
+    }
+
+    async fn ensure_watcher(&self) {
+        let (root, epoch) = {
+            let state = self.inner.state.lock().await;
+            let Some(active) = state.project.as_ref() else {
+                return;
+            };
+            let runtime = lock_index(&self.inner.index);
+            if runtime.watcher.is_some() {
+                return;
+            }
+            (active.files.root.clone(), runtime.epoch)
+        };
+        let data_dir = policy_data_dir(&self.inner);
+        let weak = Arc::downgrade(&self.inner);
+        let handle = tokio::runtime::Handle::current();
+        let callback = move || {
+            let Some(inner) = weak.upgrade() else {
+                return;
+            };
+            handle.spawn(async move {
+                schedule_watch(inner, epoch).await;
+            });
+        };
+        let watcher = ProjectWatcher::new(&root, &[data_dir], WATCHER_DEBOUNCE, callback);
+        let mut runtime = lock_index(&self.inner.index);
+        if runtime.epoch != epoch {
+            return;
+        }
+        match watcher {
+            Ok(watcher) => {
+                if runtime.watcher.is_none() {
+                    runtime.watcher = Some(watcher);
+                    runtime.status.watcher_error = None;
+                }
+            }
+            Err(error) => {
+                if runtime.watcher.is_none() {
+                    runtime.status.watcher_error = Some(error.to_string());
+                }
+            }
+        }
     }
 
     pub async fn start_manual(&self, request: ManualStart) -> Result<SessionInfo, EngineError> {
@@ -505,6 +565,7 @@ impl Engine {
             return Ok(());
         };
         job.cancel.store(true, Ordering::SeqCst);
+        runtime.pending_watch = false;
         runtime.status.state = IndexRunState::Cancelled;
         runtime.status.stage = None;
         runtime.status.finished_at_ms = Some(now_ms());
@@ -594,6 +655,10 @@ fn running_index_status(
     }
 }
 
+fn new_scan_cache() -> Arc<StdMutex<ScanCache>> {
+    Arc::new(StdMutex::new(ScanCache::default()))
+}
+
 fn project_name(root: &Path) -> String {
     root.file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -629,6 +694,7 @@ fn fail_index_job(inner: &EngineInner, job: &RunningJob, message: String) {
         return;
     }
     runtime.running = None;
+    runtime.pending_watch = false;
     runtime.status.state = IndexRunState::Error;
     runtime.status.stage = None;
     runtime.status.finished_at_ms = Some(now_ms());
@@ -641,14 +707,63 @@ fn settle_cancelled_if_current(inner: &EngineInner, job: &RunningJob) {
         return;
     }
     runtime.running = None;
+    runtime.pending_watch = false;
     runtime.status.state = IndexRunState::Cancelled;
     runtime.status.stage = None;
     runtime.status.finished_at_ms = Some(now_ms());
     runtime.status.error = None;
 }
 
-fn spawn_index_worker(inner: Arc<EngineInner>, job: RunningJob, root: PathBuf, policy: ScanPolicy) {
-    tokio::spawn(run_index_job(inner, job, root, policy));
+async fn schedule_watch(inner: Arc<EngineInner>, epoch: u64) {
+    let state = inner.state.lock().await;
+    let Some(active) = state.project.as_ref() else {
+        return;
+    };
+    let root = active.files.root.clone();
+    let policy = active.scan_policy(&policy_data_dir(&inner));
+    let now = now_ms();
+    let (job, cache) = {
+        let mut runtime = lock_index(&inner.index);
+        if runtime.epoch != epoch || runtime.watcher.is_none() {
+            return;
+        }
+        if runtime.running.is_some() {
+            runtime.pending_watch = true;
+            return;
+        }
+        let watcher_error = runtime.status.watcher_error.clone();
+        let cache = match runtime.cache.clone() {
+            Some(cache) => cache,
+            None => {
+                let cache = new_scan_cache();
+                runtime.cache = Some(Arc::clone(&cache));
+                cache
+            }
+        };
+        let job = runtime.begin(false);
+        runtime.pending_watch = false;
+        runtime.status = running_index_status(
+            &root,
+            &active.files,
+            active.include_excluded,
+            active.indexed_at_ms,
+            now,
+            watcher_error,
+        );
+        (job, cache)
+    };
+    drop(state);
+    spawn_index_worker(inner, job, root, policy, cache);
+}
+
+fn spawn_index_worker(
+    inner: Arc<EngineInner>,
+    job: RunningJob,
+    root: PathBuf,
+    policy: ScanPolicy,
+    cache: Arc<StdMutex<ScanCache>>,
+) {
+    tokio::spawn(run_index_job(inner, job, root, policy, cache));
 }
 
 async fn run_index_job(
@@ -656,12 +771,17 @@ async fn run_index_job(
     job: RunningJob,
     root: PathBuf,
     policy: ScanPolicy,
+    cache: Arc<StdMutex<ScanCache>>,
 ) {
     let observer = JobObserver::new(Arc::clone(&inner.index), job.clone());
     let scan_root = root.clone();
+    let scan_policy = policy.clone();
+    let scan_cache = Arc::clone(&cache);
     let scan = tokio::task::spawn_blocking(move || {
-        let mut cache = ScanCache::default();
-        scan_project_cached(&scan_root, &policy, &observer, &mut cache)
+        let mut cache = scan_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        scan_project_cached(&scan_root, &scan_policy, &observer, &mut cache)
     })
     .await;
     let project = match scan {
@@ -722,6 +842,7 @@ async fn run_index_job(
     }
     let Some(active) = state.project.as_mut() else {
         runtime.running = None;
+        runtime.pending_watch = false;
         runtime.status.state = IndexRunState::Error;
         runtime.status.stage = None;
         runtime.status.finished_at_ms = Some(now_ms());
@@ -730,6 +851,7 @@ async fn run_index_job(
     };
     if active.files.root != project.root {
         runtime.running = None;
+        runtime.pending_watch = false;
         runtime.status.state = IndexRunState::Error;
         runtime.status.stage = None;
         runtime.status.finished_at_ms = Some(now_ms());
@@ -752,9 +874,30 @@ async fn run_index_job(
     runtime.status.error = None;
     runtime.status.root = Some(project.root.to_string_lossy().into_owned());
     runtime.status.include_excluded = active.include_excluded;
+    let next = if runtime.pending_watch {
+        runtime.pending_watch = false;
+        let watcher_error = runtime.status.watcher_error.clone();
+        let next_job = runtime.begin(false);
+        let next_policy = active.scan_policy(&policy_data_dir(&inner));
+        runtime.cache = Some(Arc::clone(&cache));
+        runtime.status = running_index_status(
+            &root,
+            &active.files,
+            active.include_excluded,
+            active.indexed_at_ms,
+            now_ms(),
+            watcher_error,
+        );
+        Some((next_job, next_policy))
+    } else {
+        None
+    };
     drop(runtime);
     drop(state);
     drop(commit_guard);
+    if let Some((next_job, next_policy)) = next {
+        spawn_index_worker(Arc::clone(&inner), next_job, root, next_policy, cache);
+    }
 }
 
 async fn finish_pipeline(mut pipeline: JoinHandle<()>) -> Result<(), EngineError> {

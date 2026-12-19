@@ -30,6 +30,20 @@ mod tests {
         .unwrap();
     }
 
+    async fn wait_for_refresh(engine: &Engine, previous: Option<i64>) -> IndexStatus {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let status = engine.index_status();
+            if status.state != IndexRunState::Running && status.indexed_at_ms != previous {
+                return status;
+            }
+            if Instant::now() >= deadline {
+                panic!("watcher did not produce a new index before the deadline: {status:?}");
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     async fn wait_for_index(engine: &Engine) -> IndexStatus {
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
@@ -577,6 +591,140 @@ mod tests {
         assert_eq!(status.files, 1);
         assert_eq!(engine.index_report().await.unwrap().files.len(), 1);
         fs::set_permissions(&project_root, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[tokio::test]
+    async fn watcher_refreshes_when_a_project_file_changes() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&project_root).await.unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        let previous = status.indexed_at_ms;
+
+        fs::write(
+            project_root.join("web/src/New.tsx"),
+            "export function New() { return <main />; }\n",
+        )
+        .unwrap();
+        let status = wait_for_refresh(&engine, previous).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 2);
+        let report = engine.index_report().await.unwrap();
+        assert!(
+            report
+                .files
+                .iter()
+                .any(|file| file.relative_path == "web/src/New.tsx")
+        );
+    }
+
+    #[tokio::test]
+    async fn engine_data_directory_does_not_trigger_watcher_loops() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        write_project(&project_root);
+        let data_dir = project_root.join(".engine-data");
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&project_root).await.unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 1);
+        let indexed_at = status.indexed_at_ms;
+
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let status = engine.index_status();
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.indexed_at_ms, indexed_at);
+        let report = engine.index_report().await.unwrap();
+        assert_eq!(report.files.len(), 1);
+        assert!(
+            report
+                .files
+                .iter()
+                .all(|file| !file.relative_path.starts_with(".engine-data/"))
+        );
+    }
+
+    #[tokio::test]
+    async fn delete_stops_automatic_refresh_until_rebuild_restarts_it() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&project_root).await.unwrap();
+        wait_for_index(&engine).await;
+        engine.delete_index().await.unwrap();
+        assert_eq!(engine.index_status().state, IndexRunState::Idle);
+
+        fs::write(
+            project_root.join("web/src/AfterDelete.tsx"),
+            "export function AfterDelete() { return <main />; }\n",
+        )
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        assert_eq!(engine.index_status().state, IndexRunState::Idle);
+        assert!(engine.index_report().await.unwrap().files.is_empty());
+
+        engine.rebuild_index().await.unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 2);
+        let previous = status.indexed_at_ms;
+        fs::write(
+            project_root.join("web/src/Second.tsx"),
+            "export function Second() { return <main />; }\n",
+        )
+        .unwrap();
+        let status = wait_for_refresh(&engine, previous).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 3);
+        let report = engine.index_report().await.unwrap();
+        assert!(
+            report
+                .files
+                .iter()
+                .any(|file| file.relative_path == "web/src/Second.tsx")
+        );
+    }
+
+    #[tokio::test]
+    async fn switching_projects_ignores_events_from_the_old_watcher() {
+        let dir = tempdir().unwrap();
+        let first_root = dir.path().join("first");
+        let second_root = dir.path().join("second");
+        let data_dir = dir.path().join("data");
+        write_project(&first_root);
+        write_project(&second_root);
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&first_root).await.unwrap();
+        wait_for_index(&engine).await;
+        engine.open_project(&second_root).await.unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        let indexed_at = status.indexed_at_ms;
+        let expected_root = second_root
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+
+        fs::write(
+            first_root.join("web/src/OldWatcher.tsx"),
+            "export function OldWatcher() { return <main />; }\n",
+        )
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let status = engine.index_status();
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.indexed_at_ms, indexed_at);
+        let report = engine.index_report().await.unwrap();
+        assert_eq!(report.root, expected_root);
+        assert_eq!(report.files.len(), 1);
     }
 
     #[test]

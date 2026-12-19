@@ -1,7 +1,8 @@
 //! Index job state, progress snapshots and report construction for one active project.
 
 use engine_code::{
-    ProjectFileInfo, ProjectFiles, ScanError, ScanObserver, ScanProgress, ScanStage,
+    ProjectFileInfo, ProjectFiles, ProjectWatcher, ScanCache, ScanError, ScanObserver,
+    ScanProgress, ScanStage,
 };
 use engine_languages::ProviderCapabilities;
 use engine_ucm::UcmOrigin;
@@ -86,6 +87,9 @@ pub(crate) struct IndexRuntime {
     pub(crate) next_token: u64,
     pub(crate) running: Option<RunningJob>,
     pub(crate) status: IndexStatus,
+    pub(crate) cache: Option<Arc<Mutex<ScanCache>>>,
+    pub(crate) watcher: Option<ProjectWatcher>,
+    pub(crate) pending_watch: bool,
 }
 
 impl IndexRuntime {
@@ -95,6 +99,9 @@ impl IndexRuntime {
             next_token: 0,
             running: None,
             status: IndexStatus::default(),
+            cache: None,
+            watcher: None,
+            pending_watch: false,
         }
     }
 
@@ -104,7 +111,10 @@ impl IndexRuntime {
         }
         if new_project {
             self.epoch = self.epoch.wrapping_add(1);
+            self.watcher = None;
+            self.cache = None;
         }
+        self.pending_watch = false;
         self.next_token = self.next_token.wrapping_add(1);
         let cancel = Arc::new(AtomicBool::new(false));
         let job = RunningJob {
