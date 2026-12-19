@@ -277,7 +277,11 @@ pub(crate) fn scan_project_with_registry(
         let language = detected.map(str::to_owned);
         let provider_language = detected.unwrap_or("text");
         let grammar_supported = provider_infos.iter().any(|info| {
-            info.origin == UcmOrigin::Grammar && info.languages.contains(&provider_language)
+            info.origin == UcmOrigin::Grammar
+                && info
+                    .languages
+                    .iter()
+                    .any(|language| language == provider_language)
         });
 
         let source = SourceFile {
@@ -714,7 +718,7 @@ fn resolve_references(ucm: &mut UcmGraph, pending: &mut [PendingReference]) {
             .then_with(|| left.reference.kind.cmp(&right.reference.kind))
             .then_with(|| left.reference.name.cmp(&right.reference.name))
             .then_with(|| left.reference.from.cmp(&right.reference.from))
-            .then_with(|| left.provider.id.cmp(right.provider.id))
+            .then_with(|| left.provider.id.cmp(&right.provider.id))
     });
 
     let definitions = build_definitions(ucm);
@@ -1156,7 +1160,11 @@ mod tests {
         assert!(files.find_exact("large.txt").is_none());
         assert!(files.match_source_path("ignored.txt").is_none());
 
-        let provider_ids: Vec<_> = files.providers.iter().map(|info| info.id).collect();
+        let provider_ids: Vec<_> = files
+            .providers
+            .iter()
+            .map(|info| info.id.as_str())
+            .collect();
         assert!(provider_ids.contains(&"text"));
         assert!(provider_ids.contains(&"tree-sitter"));
         assert!(files.ucm.nodes.iter().any(|node| {
@@ -1507,10 +1515,10 @@ mod tests {
     impl LanguageProvider for FailingGrammar {
         fn info(&self) -> ProviderInfo {
             ProviderInfo {
-                id: "failing",
-                version: "test",
+                id: "failing".into(),
+                version: "test".into(),
                 origin: UcmOrigin::Grammar,
-                languages: vec!["rust"],
+                languages: vec!["rust".into()],
                 capabilities: ProviderCapabilities::default(),
             }
         }

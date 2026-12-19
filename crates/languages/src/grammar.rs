@@ -45,10 +45,13 @@ impl GrammarProvider {
 impl LanguageProvider for GrammarProvider {
     fn info(&self) -> ProviderInfo {
         ProviderInfo {
-            id: "tree-sitter",
-            version: env!("CARGO_PKG_VERSION"),
+            id: "tree-sitter".to_owned(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
             origin: UcmOrigin::Grammar,
-            languages: LANGUAGES.to_vec(),
+            languages: LANGUAGES
+                .iter()
+                .map(|language| (*language).to_owned())
+                .collect(),
             capabilities: ProviderCapabilities {
                 structure: true,
                 symbols: true,
@@ -2595,7 +2598,10 @@ Use it.
         for language in [
             "yaml", "hcl", "json", "toml", "markdown", "bash", "sql", "html", "css", "rust", "go",
         ] {
-            assert!(info.languages.contains(&language), "{language}");
+            assert!(
+                info.languages.iter().any(|candidate| candidate == language),
+                "{language}"
+            );
         }
     }
 }

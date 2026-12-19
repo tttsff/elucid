@@ -152,7 +152,10 @@ class Store {
         assert_eq!(info.id, "tree-sitter");
         assert_eq!(info.origin, UcmOrigin::Grammar);
         for language in ["typescript", "tsx", "javascript", "python", "java"] {
-            assert!(info.languages.contains(&language), "{language}");
+            assert!(
+                info.languages.iter().any(|candidate| candidate == language),
+                "{language}"
+            );
         }
         assert!(info.capabilities.structure);
         assert!(info.capabilities.symbols);

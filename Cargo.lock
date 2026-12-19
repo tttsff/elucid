@@ -927,6 +927,7 @@ name = "engine-languages"
 version = "0.1.0"
 dependencies = [
  "engine-ucm",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tree-sitter",
@@ -964,7 +965,10 @@ dependencies = [
 name = "engine-store"
 version = "0.1.0"
 dependencies = [
+ "engine-code",
  "engine-domain",
+ "engine-languages",
+ "engine-ucm",
  "rusqlite",
  "serde",
  "serde_json",

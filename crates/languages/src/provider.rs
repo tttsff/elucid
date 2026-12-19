@@ -2,9 +2,11 @@ use crate::grammar::GrammarProvider;
 use crate::text::TextProvider;
 use crate::{ProviderError, ProviderOutput, SourceFile};
 use engine_ucm::UcmOrigin;
+use serde::{Deserialize, Serialize};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProviderCapabilities {
     pub structure: bool,
     pub symbols: bool,
@@ -14,12 +16,13 @@ pub struct ProviderCapabilities {
     pub docs: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProviderInfo {
-    pub id: &'static str,
-    pub version: &'static str,
+    pub id: String,
+    pub version: String,
     pub origin: UcmOrigin,
-    pub languages: Vec<&'static str>,
+    pub languages: Vec<String>,
     pub capabilities: ProviderCapabilities,
 }
 
@@ -122,10 +125,10 @@ mod tests {
     impl LanguageProvider for WorkingProvider {
         fn info(&self) -> ProviderInfo {
             ProviderInfo {
-                id: "working",
-                version: "1",
+                id: "working".into(),
+                version: "1".into(),
                 origin: UcmOrigin::Text,
-                languages: vec!["fake"],
+                languages: vec!["fake".into()],
                 capabilities: ProviderCapabilities::default(),
             }
         }
@@ -144,10 +147,10 @@ mod tests {
     impl LanguageProvider for FailingProvider {
         fn info(&self) -> ProviderInfo {
             ProviderInfo {
-                id: "failing",
-                version: "1",
+                id: "failing".into(),
+                version: "1".into(),
                 origin: UcmOrigin::Text,
-                languages: vec!["fake"],
+                languages: vec!["fake".into()],
                 capabilities: ProviderCapabilities::default(),
             }
         }
@@ -166,10 +169,10 @@ mod tests {
     impl LanguageProvider for PanickingProvider {
         fn info(&self) -> ProviderInfo {
             ProviderInfo {
-                id: "panicking",
-                version: "1",
+                id: "panicking".into(),
+                version: "1".into(),
                 origin: UcmOrigin::Text,
-                languages: vec!["panic"],
+                languages: vec!["panic".into()],
                 capabilities: ProviderCapabilities::default(),
             }
         }
@@ -203,7 +206,7 @@ mod tests {
             .find(|provider| provider.id == "text")
             .expect("text provider");
         assert_eq!(text.origin, UcmOrigin::Text);
-        assert_eq!(text.languages, vec!["*"]);
+        assert_eq!(text.languages, vec!["*".to_owned()]);
         assert!(!text.version.is_empty());
 
         let grammar = providers
@@ -211,7 +214,12 @@ mod tests {
             .find(|provider| provider.id == "tree-sitter")
             .expect("grammar provider");
         assert_eq!(grammar.origin, UcmOrigin::Grammar);
-        assert!(grammar.languages.contains(&"typescript"));
+        assert!(
+            grammar
+                .languages
+                .iter()
+                .any(|language| language == "typescript")
+        );
         assert!(grammar.capabilities.symbols);
         assert!(grammar.capabilities.calls);
     }
@@ -229,6 +237,29 @@ mod tests {
         assert_eq!(run.failures.len(), 1);
         assert_eq!(run.failures[0].provider_id, "failing");
         assert!(run.failures[0].error.contains("boom"), "{:?}", run.failures);
+    }
+
+    #[test]
+    fn provider_metadata_serializes_and_round_trips() {
+        let info = ProviderInfo {
+            id: "custom".into(),
+            version: "2".into(),
+            origin: UcmOrigin::Grammar,
+            languages: vec!["typescript".into()],
+            capabilities: ProviderCapabilities {
+                structure: true,
+                symbols: true,
+                references: false,
+                calls: false,
+                types: false,
+                docs: false,
+            },
+        };
+        let encoded = serde_json::to_value(&info).unwrap();
+        assert_eq!(encoded["id"], "custom");
+        assert_eq!(encoded["languages"][0], "typescript");
+        let decoded: ProviderInfo = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, info);
     }
 
     #[test]

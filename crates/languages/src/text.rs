@@ -8,10 +8,10 @@ pub struct TextProvider;
 impl LanguageProvider for TextProvider {
     fn info(&self) -> ProviderInfo {
         ProviderInfo {
-            id: "text",
-            version: env!("CARGO_PKG_VERSION"),
+            id: "text".to_owned(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
             origin: UcmOrigin::Text,
-            languages: vec!["*"],
+            languages: vec!["*".to_owned()],
             capabilities: ProviderCapabilities::default(),
         }
     }
@@ -95,7 +95,7 @@ mod tests {
         let info = TextProvider.info();
         assert_eq!(info.id, "text");
         assert_eq!(info.origin, UcmOrigin::Text);
-        assert_eq!(info.languages, vec!["*"]);
+        assert_eq!(info.languages, vec!["*".to_owned()]);
         assert_eq!(info.capabilities, ProviderCapabilities::default());
     }
 }
