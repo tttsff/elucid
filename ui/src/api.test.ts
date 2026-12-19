@@ -7,6 +7,10 @@ import {
   getIndexReport,
   getIndexStatus,
   getLanguageServers,
+  getSearchStatus,
+  prepareSearchModel,
+  searchProject,
+  useSearchModelDirectory,
   getStructureOverview,
   getSymbolContext,
   rebuildIndex,
@@ -71,5 +75,41 @@ describe('index and structure API', () => {
     expect(mockedInvoke).toHaveBeenCalledWith('symbol_context', {
       nodeId: 'grammar:web/src/App.tsx:function:App:1',
     })
+  })
+})
+
+describe('search API', () => {
+  beforeEach(() => {
+    mockedInvoke.mockReset()
+  })
+
+  it('uses the search command names and request/path argument keys', async () => {
+    const request = {
+      query: 'checkoutCart',
+      mode: 'literal' as const,
+      limit: 5,
+    }
+    await searchProject(request)
+    await getSearchStatus()
+    await prepareSearchModel()
+    await useSearchModelDirectory('/tmp/embeddinggemma-2')
+
+    expect(mockedInvoke).toHaveBeenCalledWith('search', { request })
+    expect(mockedInvoke).toHaveBeenCalledWith('search_status')
+    expect(mockedInvoke).toHaveBeenCalledWith('prepare_search_model')
+    expect(mockedInvoke).toHaveBeenCalledWith('use_search_model_directory', {
+      path: '/tmp/embeddinggemma-2',
+    })
+  })
+
+  it('preserves explicit invoke errors such as a missing project', async () => {
+    mockedInvoke.mockRejectedValueOnce(new Error('no project is open'))
+    await expect(searchProject({ query: 'cart' })).rejects.toThrow(
+      'no project is open',
+    )
+    mockedInvoke.mockRejectedValueOnce(new Error('invalid model directory'))
+    await expect(useSearchModelDirectory('/tmp/bad')).rejects.toThrow(
+      'invalid model directory',
+    )
   })
 })

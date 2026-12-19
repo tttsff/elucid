@@ -7,6 +7,9 @@ import type {
   LanguageServerUpdate,
   ManualStart,
   ProjectSummary,
+  SearchRequest,
+  SearchResponse,
+  SearchStatus,
   SessionInfo,
   SourceContent,
   Story,
@@ -87,4 +90,20 @@ export function getFileOutline(path: string): Promise<UcmNode[]> {
 
 export function getSymbolContext(nodeId: string): Promise<SymbolContext> {
   return invoke<SymbolContext>('symbol_context', { nodeId })
+}
+
+export function searchProject(request: SearchRequest): Promise<SearchResponse> {
+  return invoke<SearchResponse>('search', { request })
+}
+
+export function getSearchStatus(): Promise<SearchStatus> {
+  return invoke<SearchStatus>('search_status')
+}
+
+export function prepareSearchModel(): Promise<SearchStatus> {
+  return invoke<SearchStatus>('prepare_search_model')
+}
+
+export function useSearchModelDirectory(path: string): Promise<SearchStatus> {
+  return invoke<SearchStatus>('use_search_model_directory', { path })
 }

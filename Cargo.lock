@@ -1128,7 +1128,9 @@ version = "0.1.0"
 dependencies = [
  "engine",
  "engine-domain",
+ "engine-search",
  "open",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tempfile",

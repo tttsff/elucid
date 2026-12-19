@@ -11,6 +11,9 @@ pub use engine::{
     Engine, LanguageServerUpdate, ManualStart, ProjectSummary, SessionInfo, SourceContent,
 };
 pub use engine_languages::lsp::{LanguageServerState, LanguageServerStatus};
+pub use engine_search::{
+    EmbeddingModelInfo, ModelAssetStatus, SearchMode, SearchRequest, SearchResponse, SearchResult,
+};
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use error::EngineError;
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};

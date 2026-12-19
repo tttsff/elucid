@@ -328,3 +328,89 @@ export type SymbolContext = {
   dependents: RelatedNode[]
   impact: UcmNode[]
 }
+
+export type SearchMode = 'hybrid' | 'literal' | 'regex'
+
+export type SearchRequest = {
+  query: string
+  mode?: SearchMode
+  limit?: number
+}
+
+export type SearchResult = {
+  chunkId: string
+  path: string
+  language: string | null
+  kind: string
+  symbol: string | null
+  qualifiedName: string | null
+  origin: string | null
+  confidence: string | null
+  startLine: number
+  endLine: number
+  title: string
+  snippet: string
+  score: number
+  matchedBy: string[]
+  lexicalScore: number | null
+  semanticScore: number | null
+  exact: boolean
+}
+
+export type SearchResponse = {
+  query: string
+  requestedMode: SearchMode
+  effectiveMode: SearchMode
+  results: SearchResult[]
+  total: number
+  tookMs: number
+  semanticUsed: boolean
+  warnings: string[]
+}
+
+export type ModelAssetState =
+  | 'missing'
+  | 'downloading'
+  | 'verifying'
+  | 'ready'
+  | 'failed'
+
+export type EmbeddingModelInfo = {
+  id: string
+  version: string
+  dimension: number
+  promptVersion: string
+  maxTokens: number
+  source: string
+  license: string
+}
+
+export type ModelAssetStatus = {
+  state: ModelAssetState
+  bytesDownloaded: number
+  totalBytes: number
+  error: string | null
+  directory: string | null
+  model: EmbeddingModelInfo
+}
+
+export type EmbeddingJobStatus = {
+  running: boolean
+  pending: boolean
+  error: string | null
+  embedded: number
+  total: number
+}
+
+export type SearchStatus = {
+  projectRoot: string | null
+  indexed: boolean
+  indexing: boolean
+  revision: number | null
+  chunks: number
+  embeddedChunks: number
+  model: ModelAssetStatus
+  modelLoaded: boolean
+  embedding: EmbeddingJobStatus
+  message: string | null
+}

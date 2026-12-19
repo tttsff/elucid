@@ -1,6 +1,7 @@
 use engine::{
     Engine, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, ManualStart,
-    ProjectSummary, SessionInfo, SourceContent, StructureOverview, SymbolContext, UcmNode,
+    ProjectSummary, SearchRequest, SearchResponse, SearchStatus, SessionInfo, SourceContent,
+    StructureOverview, SymbolContext, UcmNode,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -77,6 +78,32 @@ pub async fn read_source(engine: State<'_, Engine>, path: String) -> Result<Sour
 #[tauri::command]
 pub fn index_status(engine: State<'_, Engine>) -> IndexStatus {
     index_status_core(engine.inner())
+}
+
+#[tauri::command]
+pub async fn search(
+    engine: State<'_, Engine>,
+    request: SearchRequest,
+) -> Result<SearchResponse, String> {
+    search_core(engine.inner(), request).await
+}
+
+#[tauri::command]
+pub async fn search_status(engine: State<'_, Engine>) -> Result<SearchStatus, String> {
+    search_status_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn prepare_search_model(engine: State<'_, Engine>) -> Result<SearchStatus, String> {
+    prepare_search_model_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn use_search_model_directory(
+    engine: State<'_, Engine>,
+    path: String,
+) -> Result<SearchStatus, String> {
+    use_search_model_directory_core(engine.inner(), path).await
 }
 
 #[tauri::command]
@@ -186,6 +213,37 @@ fn index_status_core(engine: &Engine) -> IndexStatus {
     engine.index_status()
 }
 
+async fn search_core(engine: &Engine, request: SearchRequest) -> Result<SearchResponse, String> {
+    engine
+        .search(request)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn search_status_core(engine: &Engine) -> Result<SearchStatus, String> {
+    engine
+        .search_status()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn prepare_search_model_core(engine: &Engine) -> Result<SearchStatus, String> {
+    engine
+        .prepare_search_model()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn use_search_model_directory_core(
+    engine: &Engine,
+    path: String,
+) -> Result<SearchStatus, String> {
+    engine
+        .use_search_model_directory(Path::new(&path))
+        .await
+        .map_err(|error| error.to_string())
+}
+
 async fn index_report_core(engine: &Engine) -> Result<IndexReport, String> {
     engine
         .index_report()
@@ -262,9 +320,11 @@ async fn symbol_context_core(engine: &Engine, node_id: String) -> Result<SymbolC
 #[cfg(test)]
 mod tests {
     use super::*;
-    use engine::{IndexRunState, IndexStatus};
+    use engine::{IndexRunState, IndexStatus, SearchMode, SearchRequest};
+    use engine_search::{HashingEmbedder, ModelAssetState};
     use std::cell::{Cell, RefCell};
     use std::fs;
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     async fn wait_for_index(engine: &Engine) -> IndexStatus {
@@ -572,5 +632,123 @@ mod tests {
                 .iter()
                 .all(|provider| provider.id != "lsp:typescript")
         );
+    }
+
+    #[tokio::test]
+    async fn search_command_cores_round_trip_and_serialize_camel_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        fs::create_dir_all(root.join("web/src")).unwrap();
+        fs::write(
+            root.join("web/src/cart.ts"),
+            "export function getCart() { return loadCart(); }\nexport function checkoutCart() { return sendOrder(getCart()); }\n",
+        )
+        .unwrap();
+        let engine =
+            Engine::new_with_embedder(&dir.path().join("data"), Arc::new(HashingEmbedder::new()))
+                .unwrap();
+
+        let request = SearchRequest {
+            query: "checkoutCart".into(),
+            mode: SearchMode::Literal,
+            limit: Some(5),
+        };
+        let error = search_core(&engine, request).await.unwrap_err();
+        assert_eq!(error, "no project is open");
+        let status = search_status_core(&engine).await.unwrap();
+        assert!(status.project_root.is_none());
+        assert_eq!(status.model.state, ModelAssetState::Ready);
+        assert_eq!(status.model.model.id, "hash-test");
+        assert!(status.model_loaded);
+
+        open_project_core(&engine, root.to_string_lossy().into_owned())
+            .await
+            .unwrap();
+        assert_eq!(wait_for_index(&engine).await.state, IndexRunState::Ready);
+        let status = prepare_search_model_core(&engine).await.unwrap();
+        assert!(status.model_loaded);
+        assert!(status.chunks > 0);
+        assert_eq!(status.embedded_chunks, status.chunks);
+        assert_eq!(status.model.state, ModelAssetState::Ready);
+
+        let response = search_core(
+            &engine,
+            SearchRequest {
+                query: "checkoutCart".into(),
+                mode: SearchMode::Hybrid,
+                limit: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(response.semantic_used);
+        assert!(!response.results.is_empty());
+        let encoded = serde_json::to_value(&response).unwrap();
+        for key in [
+            "query",
+            "requestedMode",
+            "effectiveMode",
+            "results",
+            "total",
+            "tookMs",
+            "semanticUsed",
+            "warnings",
+        ] {
+            assert!(encoded.get(key).is_some(), "missing {key} in {encoded}");
+        }
+        assert!(encoded["results"][0].get("chunkId").is_some());
+        assert!(encoded["results"][0].get("matchedBy").is_some());
+
+        let encoded_status = serde_json::to_value(&status).unwrap();
+        for key in [
+            "projectRoot",
+            "indexed",
+            "indexing",
+            "revision",
+            "chunks",
+            "embeddedChunks",
+            "model",
+            "modelLoaded",
+            "embedding",
+            "message",
+        ] {
+            assert!(
+                encoded_status.get(key).is_some(),
+                "missing {key} in {encoded_status}"
+            );
+        }
+        for key in [
+            "bytesDownloaded",
+            "totalBytes",
+            "error",
+            "directory",
+            "model",
+        ] {
+            assert!(
+                encoded_status["model"].get(key).is_some(),
+                "missing model.{key} in {encoded_status}"
+            );
+        }
+        assert!(encoded_status["embedding"].get("embedded").is_some());
+        assert!(encoded_status["embedding"].get("total").is_some());
+
+        let invalid_directory = use_search_model_directory_core(&engine, "/tmp/not-a-model".into())
+            .await
+            .unwrap_err();
+        assert!(
+            invalid_directory.contains("injected embedder"),
+            "unexpected error: {invalid_directory}"
+        );
+        let empty = search_core(
+            &engine,
+            SearchRequest {
+                query: "   ".into(),
+                mode: SearchMode::Literal,
+                limit: None,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(empty.contains("search query is empty"), "{empty}");
     }
 }
