@@ -147,12 +147,22 @@ impl RawEvidence {
     /// The payload is kept intact when it fits; otherwise a bounded textual
     /// preview is stored and the truncation is marked explicitly.
     pub fn bounded(source: impl Into<String>, received_at_ms: i64, payload: Value) -> Self {
-        let source = source.into();
+        let mut source = source.into();
+        let mut source_truncated = false;
+        if source.len() > 64 {
+            let mut end = 64;
+            while end > 0 && !source.is_char_boundary(end) {
+                end -= 1;
+            }
+            source.truncate(end);
+            source.push('…');
+            source_truncated = true;
+        }
         let mut candidate = Self {
             source,
             received_at_ms,
             payload,
-            truncated: false,
+            truncated: source_truncated,
         };
         if candidate.serialized_len() <= RAW_EVIDENCE_MAX_BYTES {
             return candidate;
@@ -480,6 +490,14 @@ mod tests {
                 .as_str()
                 .is_some_and(|text| text.contains("truncated"))
         );
+
+        let huge_source = RawEvidence::bounded(
+            "s".repeat(RAW_EVIDENCE_MAX_BYTES * 2),
+            10,
+            json!({"span": "small"}),
+        );
+        assert!(huge_source.truncated);
+        assert!(huge_source.serialized_len() <= RAW_EVIDENCE_MAX_BYTES);
     }
 
     #[test]
