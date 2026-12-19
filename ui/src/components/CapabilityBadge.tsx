@@ -89,6 +89,17 @@ export function CapabilityBadge({ capabilities, error }: CapabilityBadgeProps) {
                 .join(', ')}
         </p>
         <p>
+          <strong>Agents</strong>{' '}
+          {capabilities.agents.length === 0
+            ? 'none attached'
+            : capabilities.agents
+                .map(
+                  (agent) =>
+                    `${agent.agentId} ${agent.agentVersion} (protocol ${agent.protocolVersion}${agent.pid !== null ? `, pid ${agent.pid}` : ''})`,
+                )
+                .join(', ')}
+        </p>
+        <p>
           <strong>Correlation</strong> {stateLabel(capabilities.correlation.state)}
           {capabilities.correlation.reason ? ` — ${capabilities.correlation.reason}` : ''}
         </p>

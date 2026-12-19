@@ -236,6 +236,7 @@ fn registry_preserves_registration_order_and_zero_registry_has_no_capabilities()
     let capabilities = registry.runtime_capabilities(&CapabilityContext {
         root: Some(dir.path()),
         files: Some(&files),
+        active_agents: &[],
     });
     assert_eq!(
         capabilities

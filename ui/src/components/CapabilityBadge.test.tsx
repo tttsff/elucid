@@ -27,6 +27,20 @@ describe('CapabilityBadge', () => {
     expect(screen.getByText('Capabilities unavailable')).toBeInTheDocument()
   })
 
+  it('shows attached agent identity, version and pid', () => {
+    const capabilities = capabilitiesFixture()
+    render(
+      <CapabilityBadge
+        capabilities={{
+          ...capabilities,
+          agents: [{ agentId: 'engine-jvm', agentVersion: '0.1.0', protocolVersion: 1, pid: 42 }],
+        }}
+        error={null}
+      />,
+    )
+    expect(document.body.textContent).toContain('engine-jvm 0.1.0 (protocol 1, pid 42)')
+  })
+
   it('shows registered adapter identity and version', () => {
     const capabilities = capabilitiesFixture()
     render(

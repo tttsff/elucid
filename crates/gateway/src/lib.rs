@@ -1,9 +1,11 @@
+mod grpc;
 mod ingest;
 mod proxy;
 
 use axum::Router;
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
@@ -14,6 +16,8 @@ use url::Url;
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 pub(crate) const RECORDER_JS: &str = include_str!("../../../agents/browser/recorder.js");
+/// Protocol version spoken between Engine runtime agents and the agent intake.
+pub const AGENT_PROTOCOL_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -28,6 +32,20 @@ pub enum RecorderInjection {
 pub enum GatewayMessage {
     OtlpJson(serde_json::Value),
     BrowserEvent(serde_json::Value),
+    AgentHello(AgentHello),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentHello {
+    pub agent_id: String,
+    pub agent_version: String,
+    #[serde(default)]
+    pub protocol_version: u32,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    #[serde(default)]
+    pub attributes: Value,
 }
 
 #[derive(Debug, Clone)]
@@ -39,6 +57,7 @@ pub struct GatewayConfig {
 
 pub struct GatewayHandle {
     pub ingest_url: String,
+    pub otlp_grpc_url: String,
     pub preview_url: String,
     preview_target: Arc<std::sync::RwLock<String>>,
     recorder_injection: Arc<std::sync::Mutex<Option<RecorderInjection>>>,
@@ -114,8 +133,10 @@ pub async fn start_gateway(
         .map_err(|error| GatewayError::InvalidConfig(error.to_string()))?;
 
     let ingest_listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let grpc_listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let preview_listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let ingest_address = ingest_listener.local_addr()?;
+    let grpc_address = grpc_listener.local_addr()?;
     let preview_address = preview_listener.local_addr()?;
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -132,7 +153,7 @@ pub async fn start_gateway(
         format!("localhost:{}", ingest_address.port()),
     ]);
     let ingest_state = ingest::IngestState {
-        token: Arc::from(config.ingest_token),
+        token: Arc::from(config.ingest_token.clone()),
         tx: tx.clone(),
         allowed_hosts: Arc::clone(&ingest_hosts),
         allowed_origins: Arc::clone(&preview_origins),
@@ -143,25 +164,39 @@ pub async fn start_gateway(
         client,
         target_origin: Arc::clone(&preview_target),
         recorder_token: Arc::from(config.recorder_token),
-        tx,
+        tx: tx.clone(),
         allowed_hosts: preview_hosts,
-        allowed_origins: preview_origins,
+        allowed_origins: Arc::clone(&preview_origins),
         recorder_injection: Arc::clone(&recorder_injection),
     };
     let ingest_task = spawn_server(
         ingest_listener,
-        ingest::router(ingest_state),
+        ingest::router(ingest_state.clone()),
+        shutdown_rx.clone(),
+    );
+    let grpc_task = grpc::spawn(
+        grpc_listener,
+        grpc::GrpcState {
+            token: Arc::from(config.ingest_token.as_str()),
+            tx,
+            allowed_hosts: Arc::new(vec![
+                grpc_address.to_string(),
+                format!("localhost:{}", grpc_address.port()),
+            ]),
+            allowed_origins: Arc::clone(&preview_origins),
+        },
         shutdown_rx.clone(),
     );
     let preview_task = spawn_server(preview_listener, proxy::router(preview_state), shutdown_rx);
 
     Ok(GatewayHandle {
         ingest_url: format!("http://{ingest_address}"),
+        otlp_grpc_url: format!("http://{grpc_address}"),
         preview_url: format!("http://{preview_address}/"),
         preview_target,
         recorder_injection,
         shutdown: shutdown_tx,
-        tasks: vec![ingest_task, preview_task],
+        tasks: vec![ingest_task, grpc_task, preview_task],
     })
 }
 
@@ -248,6 +283,11 @@ mod tests {
     use axum::response::Response;
     use axum::routing::get;
     use futures_util::{SinkExt, StreamExt};
+    use opentelemetry_proto::tonic::collector::trace::v1::{
+        ExportTraceServiceRequest, ExportTraceServiceResponse,
+        trace_service_client::TraceServiceClient,
+    };
+    use prost::Message;
     use serde_json::{Value, json};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
@@ -1071,5 +1111,204 @@ mod tests {
                 Err(error) => panic!("target {target} failed unexpectedly: {error}"),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn otlp_accepts_protobuf_and_rejects_malformed_protobuf_or_media_type() {
+        let (handle, mut rx) = start_test_gateway(UNUSED_TARGET).await;
+        let client = test_client();
+        let url = format!("{}/v1/traces", handle.ingest_url);
+        let request = ExportTraceServiceRequest::default();
+        let body = request.encode_to_vec();
+
+        let accepted = client
+            .post(&url)
+            .bearer_auth(INGEST_TOKEN)
+            .header(header::CONTENT_TYPE, "application/x-protobuf")
+            .body(body.clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(accepted.status().as_u16(), 200);
+        assert_eq!(
+            accepted.headers().get(header::CONTENT_TYPE).unwrap(),
+            "application/x-protobuf"
+        );
+        let response =
+            ExportTraceServiceResponse::decode(accepted.bytes().await.unwrap().as_ref()).unwrap();
+        assert_eq!(response, ExportTraceServiceResponse::default());
+        let message = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        match message {
+            GatewayMessage::OtlpJson(value) => {
+                assert_eq!(value, json!({"resourceSpans": []}));
+            }
+            other => panic!("unexpected gateway message: {other:?}"),
+        }
+
+        let malformed = client
+            .post(&url)
+            .bearer_auth(INGEST_TOKEN)
+            .header(header::CONTENT_TYPE, "application/x-protobuf")
+            .body(vec![0xff_u8])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(malformed.status().as_u16(), 400);
+        let unsupported = client
+            .post(&url)
+            .bearer_auth(INGEST_TOKEN)
+            .header(header::CONTENT_TYPE, "text/plain")
+            .body("{}")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unsupported.status().as_u16(), 415);
+        let oversized = client
+            .post(&url)
+            .bearer_auth(INGEST_TOKEN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(vec![b' '; 8 * 1024 * 1024 + 1])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(oversized.status().as_u16(), 413);
+        assert!(rx.try_recv().is_err());
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn agent_hello_requires_auth_and_validates_the_handshake() {
+        let (handle, mut rx) = start_test_gateway(UNUSED_TARGET).await;
+        let client = test_client();
+        let url = format!("{}/v1/agent/hello", handle.ingest_url);
+        let hello = json!({
+            "agentId": "engine-jvm",
+            "agentVersion": "0.1.0",
+            "protocolVersion": 1,
+            "pid": 42,
+            "attributes": {"vendor": "engine"}
+        });
+        assert_eq!(
+            client
+                .post(&url)
+                .json(&hello)
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16(),
+            401
+        );
+        assert_eq!(
+            client
+                .post(&url)
+                .bearer_auth(INGEST_TOKEN)
+                .body("{")
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16(),
+            400
+        );
+        let unsupported = json!({
+            "agentId": "engine-jvm",
+            "agentVersion": "0.1.0",
+            "protocolVersion": 2
+        });
+        assert_eq!(
+            client
+                .post(&url)
+                .bearer_auth(INGEST_TOKEN)
+                .json(&unsupported)
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16(),
+            400
+        );
+        let accepted = client
+            .post(&url)
+            .bearer_auth(INGEST_TOKEN)
+            .json(&hello)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(accepted.status().as_u16(), 200);
+        let message = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        match message {
+            GatewayMessage::AgentHello(hello) => {
+                assert_eq!(hello.agent_id, "engine-jvm");
+                assert_eq!(hello.agent_version, "0.1.0");
+                assert_eq!(hello.protocol_version, AGENT_PROTOCOL_VERSION);
+                assert_eq!(hello.pid, Some(42));
+            }
+            other => panic!("unexpected gateway message: {other:?}"),
+        }
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn otlp_grpc_requires_token_and_enforces_loopback_authority() {
+        let (handle, mut rx) = start_test_gateway(UNUSED_TARGET).await;
+        let mut client = TraceServiceClient::connect(handle.otlp_grpc_url.clone())
+            .await
+            .unwrap();
+        let mut request = tonic::Request::new(ExportTraceServiceRequest::default());
+        request.metadata_mut().insert(
+            "authorization",
+            format!("Bearer {INGEST_TOKEN}").parse().unwrap(),
+        );
+        let response = client.export(request).await.unwrap();
+        assert_eq!(response.into_inner(), ExportTraceServiceResponse::default());
+        let message = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        match message {
+            GatewayMessage::OtlpJson(value) => assert_eq!(value, json!({"resourceSpans": []})),
+            other => panic!("unexpected gateway message: {other:?}"),
+        }
+
+        let missing = client
+            .export(ExportTraceServiceRequest::default())
+            .await
+            .unwrap_err();
+        assert_eq!(missing.code(), tonic::Code::Unauthenticated);
+        let wrong = client
+            .export({
+                let mut request = tonic::Request::new(ExportTraceServiceRequest::default());
+                request
+                    .metadata_mut()
+                    .insert("authorization", "Bearer wrong".parse().unwrap());
+                request
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(wrong.code(), tonic::Code::Unauthenticated);
+
+        let channel = tonic::transport::Channel::from_shared(handle.otlp_grpc_url.clone())
+            .unwrap()
+            .connect()
+            .await
+            .unwrap();
+        let mut mixed = TraceServiceClient::new(channel);
+        let mut request = tonic::Request::new(ExportTraceServiceRequest::default());
+        request.metadata_mut().insert(
+            "authorization",
+            format!("Bearer {INGEST_TOKEN}").parse().unwrap(),
+        );
+        request
+            .metadata_mut()
+            .insert("origin", "http://evil.example".parse().unwrap());
+        assert!(mixed.export(request).await.is_err());
+        handle.shutdown().await.unwrap();
     }
 }

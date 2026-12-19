@@ -28,10 +28,11 @@ export function capabilitiesFixture(): Capabilities {
     preview: { state: 'available', reason: 'loopback preview proxy' },
     recorder: { state: 'pending', reason: 'waiting for the preview page' },
     externalFallback: true,
-    otlp: { state: 'available', reason: 'loopback OTLP JSON endpoint' },
+    otlp: { state: 'available', reason: 'loopback OTLP JSON/protobuf and gRPC endpoints' },
     runtimeAdapters: [
       { adapterId: 'none', version: null, state: 'unavailable', reason: 'no runtime adapter is registered' },
     ],
+    agents: [],
     correlation: { state: 'available', reason: 'OTLP/HTTP and browser evidence' },
     ai: { state: 'not_configured', reason: 'AI provider is not configured in M2' },
   }

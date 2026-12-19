@@ -97,6 +97,13 @@ export type ActionProvenance = {
   adapter: AdapterProvenance | null
 }
 
+export type AgentSummary = {
+  agentId: string
+  agentVersion: string
+  protocolVersion: number
+  pid: number | null
+}
+
 export type Action = {
   id: string
   sessionId: string
@@ -306,6 +313,7 @@ export type Capabilities = {
   externalFallback: boolean
   otlp: Capability
   runtimeAdapters: RuntimeCapability[]
+  agents: AgentSummary[]
   correlation: Capability
   ai: Capability
 }

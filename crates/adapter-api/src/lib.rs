@@ -29,6 +29,7 @@ pub struct PlanContext<'a> {
 pub struct CapabilityContext<'a> {
     pub root: Option<&'a Path>,
     pub files: Option<&'a ProjectFiles>,
+    pub active_agents: &'a [AgentSummary],
 }
 
 #[derive(Debug, Clone)]
@@ -108,6 +109,15 @@ pub struct InstrumentReport {
 pub struct MapOutcome {
     pub changed: bool,
     pub inferred: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSummary {
+    pub agent_id: String,
+    pub agent_version: String,
+    pub protocol_version: u32,
+    pub pid: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,8 +1,10 @@
+use engine_adapter_api::AgentSummary;
 use engine_evidence::{
     ActionAssembler, ProjectFilesHandle, SourceMapResolver, normalize_otlp_trace,
     parse_browser_event, resolve_browser_event,
 };
 use engine_gateway::GatewayMessage;
+use std::sync::{Arc, Mutex as StdMutex};
 use tokio::sync::mpsc;
 
 pub(crate) async fn run_pipeline(
@@ -10,6 +12,7 @@ pub(crate) async fn run_pipeline(
     project: ProjectFilesHandle,
     resolver: SourceMapResolver,
     assembler: ActionAssembler,
+    agents: Arc<StdMutex<Vec<AgentSummary>>>,
 ) {
     while let Some(message) = rx.recv().await {
         match message {
@@ -26,6 +29,20 @@ pub(crate) async fn run_pipeline(
                     }
                     Err(error) => eprintln!("engine: ignored malformed OTLP trace: {error}"),
                 }
+            }
+            GatewayMessage::AgentHello(hello) => {
+                let summary = AgentSummary {
+                    agent_id: hello.agent_id,
+                    agent_version: hello.agent_version,
+                    protocol_version: hello.protocol_version,
+                    pid: hello.pid,
+                };
+                let mut agents = agents
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                agents.retain(|agent| agent.agent_id != summary.agent_id);
+                agents.push(summary);
+                agents.sort_by(|left, right| left.agent_id.cmp(&right.agent_id));
             }
             GatewayMessage::BrowserEvent(value) => {
                 let event = match parse_browser_event(&value) {

@@ -14,7 +14,9 @@ use crate::search::{EmbeddingJobStatus, SearchRuntime, SearchStatus};
 use crate::structure::{
     StructureOverview, build_file_outline, build_structure_overview, build_symbol_context,
 };
-use engine_adapter_api::{AdapterRegistry, CapabilityContext, DetectionContext, RuntimeCapability};
+use engine_adapter_api::{
+    AdapterRegistry, AgentSummary, CapabilityContext, DetectionContext, RuntimeCapability,
+};
 use engine_code::{
     CodeError, DEFAULT_MAX_TEXT_BYTES, ProjectFiles, ProjectWatcher, ScanCache, ScanError,
     ScanPolicy, read_indexed_sources_detailed, scan_project_cached_with_lsp,
@@ -157,6 +159,7 @@ struct SessionCapabilityData {
     has_preview: bool,
     recorder: Option<RecorderInjection>,
     has_session: bool,
+    agents: Vec<AgentSummary>,
 }
 
 fn recorder_capability(
@@ -259,6 +262,7 @@ impl Drop for EngineInner {
 
 struct ActiveSession {
     session_id: SessionId,
+    agents: Arc<StdMutex<Vec<AgentSummary>>>,
     plan_fingerprint: String,
     supervisor: SupervisedSession,
     gateway: GatewayHandle,
@@ -1007,7 +1011,14 @@ impl Engine {
         let fetcher: Arc<dyn ScriptFetcher> = Arc::new(fetcher);
         let resolver = SourceMapResolver::with_handle(preview_origin, snapshot.clone(), fetcher);
         let assembler = ActionAssembler::new(Arc::clone(&self.inner.store), session_id.clone());
-        let pipeline = tokio::spawn(run_pipeline(rx, snapshot, resolver, assembler));
+        let agents = Arc::new(StdMutex::new(Vec::new()));
+        let pipeline = tokio::spawn(run_pipeline(
+            rx,
+            snapshot,
+            resolver,
+            assembler,
+            Arc::clone(&agents),
+        ));
 
         let extra_env = BTreeMap::from([
             ("ENGINE_SESSION_ID".to_owned(), session_id.to_string()),
@@ -1016,6 +1027,15 @@ impl Engine {
                 format!("{ingest_url}/v1/traces"),
             ),
             ("ENGINE_OTLP_TOKEN".to_owned(), ingest_token.clone()),
+            (
+                "ENGINE_OTLP_GRPC_ENDPOINT".to_owned(),
+                gateway.otlp_grpc_url.clone(),
+            ),
+            (
+                "ENGINE_AGENT_ENDPOINT".to_owned(),
+                format!("{ingest_url}/v1/agent/hello"),
+            ),
+            ("ENGINE_AGENT_TOKEN".to_owned(), ingest_token.clone()),
         ]);
         let session_extra_env = extra_env.clone();
         let plan_for_start = plan.clone();
@@ -1112,6 +1132,7 @@ impl Engine {
 
         state.session = Some(ActiveSession {
             session_id,
+            agents,
             plan_fingerprint: fingerprint,
             supervisor,
             gateway,
@@ -1182,10 +1203,18 @@ impl Engine {
                 .as_ref()
                 .map(|active| active.lsp.statuses())
                 .unwrap_or_default();
-            let session_data = state.session.as_ref().map(|session| SessionCapabilityData {
-                has_preview: session.preview_path.is_some(),
-                recorder: session.gateway.recorder_injection(),
-                has_session: true,
+            let session_data = state.session.as_ref().map(|session| {
+                let agents = session
+                    .agents
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone();
+                SessionCapabilityData {
+                    has_preview: session.preview_path.is_some(),
+                    recorder: session.gateway.recorder_injection(),
+                    has_session: true,
+                    agents,
+                }
             });
             (
                 project_open,
@@ -1195,12 +1224,17 @@ impl Engine {
                 session_data,
             )
         };
+        let active_agents = session_data
+            .as_ref()
+            .map(|data| data.agents.clone())
+            .unwrap_or_default();
         let mut runtime_adapters = self
             .inner
             .adapters
             .runtime_capabilities(&CapabilityContext {
                 root: project_root.as_deref(),
                 files: project_files.as_deref(),
+                active_agents: &active_agents,
             });
         if runtime_adapters.is_empty() {
             runtime_adapters.push(RuntimeCapability::unavailable(
@@ -1397,7 +1431,7 @@ impl Engine {
         };
         let recorder = recorder_capability(has_session, has_preview, recorder_injection);
         let otlp = if has_session {
-            Capability::available("loopback OTLP JSON endpoint")
+            Capability::available("loopback OTLP JSON/protobuf and gRPC endpoints")
         } else {
             Capability::unavailable("no active session")
         };
@@ -1417,6 +1451,7 @@ impl Engine {
             external_fallback: has_session,
             otlp,
             runtime_adapters,
+            agents: active_agents,
             correlation,
             ai: Capability::state(
                 "not_configured",
