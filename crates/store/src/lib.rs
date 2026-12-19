@@ -321,28 +321,37 @@ impl Store {
             }
         }
         let mut referenced = std::collections::BTreeSet::new();
+        let mut references_complete = true;
         {
             let mut statement = tx.prepare("SELECT value_refs FROM steps")?;
             let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
             for row in rows {
-                if let Ok(values) = serde_json::from_str::<Vec<ValueRef>>(&row?) {
-                    for value in values {
-                        referenced.insert(value.hash);
+                match serde_json::from_str::<Vec<ValueRef>>(&row?) {
+                    Ok(values) => {
+                        for value in values {
+                            referenced.insert(value.hash);
+                        }
+                    }
+                    Err(_) => {
+                        // An unreadable reference list must never make a payload look orphaned.
+                        references_complete = false;
                     }
                 }
             }
         }
-        let mut payloads = Vec::new();
-        {
-            let mut statement = tx.prepare("SELECT hash FROM payloads")?;
-            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
-            for row in rows {
-                payloads.push(row?);
+        if references_complete {
+            let mut payloads = Vec::new();
+            {
+                let mut statement = tx.prepare("SELECT hash FROM payloads")?;
+                let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+                for row in rows {
+                    payloads.push(row?);
+                }
             }
-        }
-        for hash in payloads {
-            if !referenced.contains(&hash) {
-                tx.execute("DELETE FROM payloads WHERE hash = ?1", params![&hash])?;
+            for hash in payloads {
+                if !referenced.contains(&hash) {
+                    tx.execute("DELETE FROM payloads WHERE hash = ?1", params![&hash])?;
+                }
             }
         }
         let after = evidence_usage(&tx)?;
