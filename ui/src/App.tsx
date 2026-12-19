@@ -313,7 +313,12 @@ export default function App() {
       try {
         const next = await getSessionStatus()
         if (!mounted) return
-        if (next && next.sessionId === activeSessionId) setSession(next)
+        if (next && next.sessionId === activeSessionId) {
+          setSession(next)
+        } else if (next === null) {
+          // The backend reports no active session: clear the stale preview/status.
+          setSession(null)
+        }
       } catch {
         // A transient status failure must not tear down the active preview.
       }

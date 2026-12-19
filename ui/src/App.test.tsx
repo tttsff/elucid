@@ -829,6 +829,7 @@ describe('startup, run plan and terminal integration', () => {
     mockSaveRunPlan.mockResolvedValue(unconfirmed)
     mockConfirmRunPlan.mockResolvedValue(confirmed)
     mockStartPlan.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
     render(<App />)
 
     await user.type(screen.getByLabelText('Project path'), '/repo')
@@ -856,6 +857,7 @@ describe('startup, run plan and terminal integration', () => {
       resolve: null as ((value: TerminalResult) => void) | null,
     }
     mockStartManual.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
     mockRunTerminalCommand.mockImplementation(
       () =>
         new Promise<TerminalResult>((resolve) => {
@@ -892,6 +894,7 @@ describe('startup, run plan and terminal integration', () => {
   it('runs a CLI command from the terminal tab with a structured request', async () => {
     const user = userEvent.setup()
     mockStartManual.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
     mockRunTerminalCommand.mockResolvedValue({
       actionId: 'action-terminal',
       exitCode: 0,
