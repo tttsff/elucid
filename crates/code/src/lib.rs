@@ -9,7 +9,8 @@ pub use accounting::{
 };
 pub use inventory::{CodeError, ProjectFileInfo, ProjectFiles, ScanError};
 pub use scan::{
-    ScanObserver, ScanPolicy, ScanProgress, ScanStage, scan_project, scan_project_with_observer,
+    ScanCache, ScanObserver, ScanPolicy, ScanProgress, ScanStage, scan_project,
+    scan_project_cached, scan_project_with_observer,
 };
 pub use seed::load_project;
 

@@ -105,6 +105,20 @@ impl ScanObserver for NoopObserver {
     fn progress(&self, _progress: ScanProgress) {}
 }
 
+/// In-memory cache of raw provider extractions for one project's repeated scans.
+#[derive(Default)]
+pub struct ScanCache {
+    entries: BTreeMap<String, CachedExtraction>,
+}
+
+struct CachedExtraction {
+    file_hash: String,
+    provider_language: String,
+    registry_key: String,
+    outputs: Vec<(ProviderInfo, engine_languages::ProviderOutput)>,
+    failures: Vec<ProviderFailure>,
+}
+
 /// Scan `root` under `policy`, returning the full file accounting and normalized UCM.
 pub fn scan_project(root: &Path, policy: &ScanPolicy) -> Result<ProjectFiles, CodeError> {
     let registry = ProviderRegistry::new()?;
@@ -118,7 +132,19 @@ pub fn scan_project_with_observer(
     observer: &dyn ScanObserver,
 ) -> Result<ProjectFiles, CodeError> {
     let registry = ProviderRegistry::new()?;
-    scan_project_with_registry_and_observer(root, policy, &registry, observer)
+    let mut cache = ScanCache::default();
+    scan_project_with_registry_cached(root, policy, &registry, observer, &mut cache)
+}
+
+/// Scan `root` while reusing unchanged provider extractions from `cache`.
+pub fn scan_project_cached(
+    root: &Path,
+    policy: &ScanPolicy,
+    observer: &dyn ScanObserver,
+    cache: &mut ScanCache,
+) -> Result<ProjectFiles, CodeError> {
+    let registry = ProviderRegistry::new()?;
+    scan_project_with_registry_cached(root, policy, &registry, observer, cache)
 }
 
 pub(crate) fn scan_project_with_registry(
@@ -126,14 +152,16 @@ pub(crate) fn scan_project_with_registry(
     policy: &ScanPolicy,
     registry: &ProviderRegistry,
 ) -> Result<ProjectFiles, CodeError> {
-    scan_project_with_registry_and_observer(root, policy, registry, &NoopObserver)
+    let mut cache = ScanCache::default();
+    scan_project_with_registry_cached(root, policy, registry, &NoopObserver, &mut cache)
 }
 
-fn scan_project_with_registry_and_observer(
+fn scan_project_with_registry_cached(
     root: &Path,
     policy: &ScanPolicy,
     registry: &ProviderRegistry,
     observer: &dyn ScanObserver,
+    cache: &mut ScanCache,
 ) -> Result<ProjectFiles, CodeError> {
     let root = root.canonicalize()?;
     if !root.is_dir() {
@@ -142,6 +170,8 @@ fn scan_project_with_registry_and_observer(
     let excluded_roots = canonical_excluded_roots(&root, policy);
     let secure_root = SecureRoot::open(&root)?;
     let provider_infos = registry.providers();
+    let registry_key = provider_registry_key(&provider_infos);
+    let mut cached_paths = BTreeSet::new();
     observer.progress(ScanProgress {
         stage: ScanStage::Discovering,
         completed: 0,
@@ -353,13 +383,39 @@ fn scan_project_with_registry_and_observer(
                     .any(|language| language == provider_language)
         });
 
-        let source = SourceFile {
-            relative_path: &relative_path,
-            language: provider_language,
-            text: &decoded.text,
-            file_hash: &file_hash,
+        let cached_run = cache.entries.get(&relative_path).and_then(|cached| {
+            (cached.file_hash == file_hash
+                && cached.provider_language.as_str() == provider_language
+                && cached.registry_key == registry_key)
+                .then(|| ProviderRun {
+                    outputs: cached.outputs.clone(),
+                    failures: cached.failures.clone(),
+                })
+        });
+        let ProviderRun { outputs, failures } = match cached_run {
+            Some(run) => run,
+            None => {
+                let source = SourceFile {
+                    relative_path: &relative_path,
+                    language: provider_language,
+                    text: &decoded.text,
+                    file_hash: &file_hash,
+                };
+                let run = registry.extract_all(&source);
+                cache.entries.insert(
+                    relative_path.clone(),
+                    CachedExtraction {
+                        file_hash: file_hash.clone(),
+                        provider_language: provider_language.to_owned(),
+                        registry_key: registry_key.clone(),
+                        outputs: run.outputs.clone(),
+                        failures: run.failures.clone(),
+                    },
+                );
+                run
+            }
         };
-        let ProviderRun { outputs, failures } = registry.extract_all(&source);
+        cached_paths.insert(relative_path.clone());
         let failure_detail = provider_failure_detail(&failures);
         let mut grammar_output = false;
         let mut text_output = false;
@@ -431,6 +487,7 @@ fn scan_project_with_registry_and_observer(
         });
     }
 
+    cache.entries.retain(|path, _| cached_paths.contains(path));
     if observer.cancelled() {
         return Err(CodeError::Cancelled);
     }
@@ -754,6 +811,14 @@ fn has_vendor_directory(relative_path: &str) -> bool {
     segments
         .iter()
         .any(|segment| VENDOR_DIRECTORIES.contains(segment))
+}
+
+fn provider_registry_key(providers: &[ProviderInfo]) -> String {
+    providers
+        .iter()
+        .map(|provider| format!("{}@{}", provider.id, provider.version))
+        .collect::<Vec<_>>()
+        .join("|")
 }
 
 fn provider_failure_detail(failures: &[ProviderFailure]) -> String {
@@ -1138,6 +1203,8 @@ mod tests {
     use serde_json::Value;
     use std::fs;
     use std::path::Path;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tempfile::tempdir;
 
     fn write(root: &Path, relative: &str, bytes: &[u8]) {
@@ -1190,6 +1257,200 @@ mod tests {
         fn cancelled(&self) -> bool {
             self.cancelled.load(std::sync::atomic::Ordering::SeqCst)
         }
+    }
+
+    #[derive(Clone)]
+    struct CountingProvider {
+        version: &'static str,
+        counter: Arc<AtomicUsize>,
+    }
+
+    impl LanguageProvider for CountingProvider {
+        fn info(&self) -> ProviderInfo {
+            ProviderInfo {
+                id: "counting".into(),
+                version: self.version.into(),
+                origin: UcmOrigin::Grammar,
+                languages: vec!["text".into()],
+                capabilities: ProviderCapabilities::default(),
+            }
+        }
+
+        fn supports(&self, file: &SourceFile<'_>) -> bool {
+            file.language == "text"
+        }
+
+        fn extract(&self, _file: &SourceFile<'_>) -> Result<ProviderOutput, ProviderError> {
+            self.counter.fetch_add(1, Ordering::SeqCst);
+            Ok(ProviderOutput::default())
+        }
+    }
+
+    #[test]
+    fn unchanged_files_reuse_provider_extractions_from_the_cache() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "a.txt", b"first\n");
+        write(dir.path(), "b.txt", b"second\n");
+        let counter = Arc::new(AtomicUsize::new(0));
+        let provider = CountingProvider {
+            version: "1",
+            counter: Arc::clone(&counter),
+        };
+        let registry = ProviderRegistry::from_providers(vec![
+            Box::new(provider.clone()),
+            Box::new(TextProvider),
+        ]);
+        let mut cache = ScanCache::default();
+
+        let first = scan_project_with_registry_cached(
+            dir.path(),
+            &ScanPolicy::default(),
+            &registry,
+            &NoopObserver,
+            &mut cache,
+        )
+        .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 2);
+        let second = scan_project_with_registry_cached(
+            dir.path(),
+            &ScanPolicy::default(),
+            &registry,
+            &NoopObserver,
+            &mut cache,
+        )
+        .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 2);
+        assert_eq!(first, second);
+
+        write(dir.path(), "a.txt", b"changed\n");
+        let third = scan_project_with_registry_cached(
+            dir.path(),
+            &ScanPolicy::default(),
+            &registry,
+            &NoopObserver,
+            &mut cache,
+        )
+        .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 3);
+        assert_ne!(second.files, third.files);
+
+        fs::remove_file(dir.path().join("b.txt")).unwrap();
+        let fourth = scan_project_with_registry_cached(
+            dir.path(),
+            &ScanPolicy::default(),
+            &registry,
+            &NoopObserver,
+            &mut cache,
+        )
+        .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 3);
+        assert!(
+            fourth
+                .files
+                .iter()
+                .all(|file| file.relative_path != "b.txt")
+        );
+    }
+
+    #[test]
+    fn cached_and_uncached_scans_produce_identical_facts() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "a.ts", b"export function A() {}\n");
+        write(dir.path(), "b.py", b"def b():\n    pass\n");
+        write(dir.path(), "c.txt", b"plain text\n");
+        let plain = scan_project(dir.path(), &ScanPolicy::default()).unwrap();
+        let mut cache = ScanCache::default();
+        let first = scan_project_cached(
+            dir.path(),
+            &ScanPolicy::default(),
+            &NoopObserver,
+            &mut cache,
+        )
+        .unwrap();
+        let second = scan_project_cached(
+            dir.path(),
+            &ScanPolicy::default(),
+            &NoopObserver,
+            &mut cache,
+        )
+        .unwrap();
+        assert_eq!(plain, first);
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn cached_scans_preserve_progress_and_cancellation() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "a.txt", b"first\n");
+        write(dir.path(), "b.txt", b"second\n");
+        let mut cache = ScanCache::default();
+        let warm_observer = RecordingObserver::new(None);
+        let warm = scan_project_cached(
+            dir.path(),
+            &ScanPolicy::default(),
+            &warm_observer,
+            &mut cache,
+        )
+        .unwrap();
+        let warm_events = warm_observer.events();
+
+        let repeated_observer = RecordingObserver::new(None);
+        let repeated = scan_project_cached(
+            dir.path(),
+            &ScanPolicy::default(),
+            &repeated_observer,
+            &mut cache,
+        )
+        .unwrap();
+        assert_eq!(warm, repeated);
+        assert_eq!(warm_events, repeated_observer.events());
+
+        let cancelling = RecordingObserver::new(Some(0));
+        let result =
+            scan_project_cached(dir.path(), &ScanPolicy::default(), &cancelling, &mut cache);
+        assert!(matches!(
+            result,
+            Err(crate::inventory::CodeError::Cancelled)
+        ));
+    }
+
+    #[test]
+    fn provider_version_changes_invalidate_cached_extractions() {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "a.txt", b"first\n");
+        let counter = Arc::new(AtomicUsize::new(0));
+        let provider_v1 = CountingProvider {
+            version: "1",
+            counter: Arc::clone(&counter),
+        };
+        let registry_v1 =
+            ProviderRegistry::from_providers(vec![Box::new(provider_v1), Box::new(TextProvider)]);
+        let mut cache = ScanCache::default();
+        scan_project_with_registry_cached(
+            dir.path(),
+            &ScanPolicy::default(),
+            &registry_v1,
+            &NoopObserver,
+            &mut cache,
+        )
+        .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 1);
+
+        let provider_v2 = CountingProvider {
+            version: "2",
+            counter: Arc::clone(&counter),
+        };
+        let registry_v2 =
+            ProviderRegistry::from_providers(vec![Box::new(provider_v2), Box::new(TextProvider)]);
+        scan_project_with_registry_cached(
+            dir.path(),
+            &ScanPolicy::default(),
+            &registry_v2,
+            &NoopObserver,
+            &mut cache,
+        )
+        .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 2);
     }
 
     #[test]
