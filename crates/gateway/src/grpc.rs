@@ -135,9 +135,12 @@ where
     fn call(&mut self, request: Request<tonic::body::Body>) -> Self::Future {
         if !request_allowed(&request, &self.allowed_hosts, &self.allowed_origins) {
             return Box::pin(async {
-                let mut response = Response::new(tonic::body::Body::empty());
-                *response.status_mut() = StatusCode::FORBIDDEN;
-                Ok(response)
+                Ok(
+                    tonic::Status::permission_denied(
+                        "forbidden by the loopback host/origin policy",
+                    )
+                    .into_http(),
+                )
             });
         }
         let future = self.inner.call(request);
