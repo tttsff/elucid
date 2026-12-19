@@ -5,7 +5,18 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use tree_sitter::{Language, Node, Parser};
 
-const LANGUAGES: &[&str] = &["typescript", "tsx", "javascript", "python", "java"];
+const LANGUAGES: &[&str] = &[
+    "typescript",
+    "tsx",
+    "javascript",
+    "python",
+    "java",
+    "yaml",
+    "hcl",
+    "json",
+    "toml",
+    "markdown",
+];
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct GrammarProvider;
@@ -59,7 +70,14 @@ impl LanguageProvider for GrammarProvider {
             .ok_or_else(|| ProviderError::ParseFailed(file.relative_path.to_owned()))?;
 
         let mut extraction = Extraction::new(file);
-        extraction.visit(tree.root_node(), None, false, None);
+        match file.language {
+            "yaml" => extraction.visit_yaml(tree.root_node(), None, ""),
+            "json" => extraction.visit_json(tree.root_node(), None, ""),
+            "toml" => extraction.visit_toml_document(tree.root_node()),
+            "hcl" => extraction.visit_hcl(tree.root_node(), None),
+            "markdown" => extraction.visit_markdown_document(tree.root_node()),
+            _ => extraction.visit(tree.root_node(), None, false, None),
+        }
         Ok(ProviderOutput {
             nodes: extraction.nodes,
             edges: extraction.edges,
@@ -75,6 +93,11 @@ fn language_for(language_id: &str) -> Option<Language> {
         "javascript" => Some(tree_sitter_javascript::LANGUAGE.into()),
         "python" => Some(tree_sitter_python::LANGUAGE.into()),
         "java" => Some(tree_sitter_java::LANGUAGE.into()),
+        "yaml" => Some(tree_sitter_yaml::LANGUAGE.into()),
+        "hcl" => Some(tree_sitter_hcl::LANGUAGE.into()),
+        "json" => Some(tree_sitter_json::LANGUAGE.into()),
+        "toml" => Some(tree_sitter_toml_ng::LANGUAGE.into()),
+        "markdown" => Some(tree_sitter_md::LANGUAGE.into()),
         _ => None,
     }
 }
@@ -535,6 +558,546 @@ impl<'a> Extraction<'a> {
         let text = self.node_text(node)?;
         Some(unquote(&text))
     }
+
+    fn add_entity(
+        &mut self,
+        node: Node<'_>,
+        kind: UcmNodeKind,
+        name: String,
+        qualified_name: String,
+        parent: Option<&SymbolFrame>,
+    ) -> SymbolFrame {
+        let start = node.start_position();
+        let end = node.end_position();
+        let line = to_u32(start.row + 1);
+        let id = UcmNodeId(format!(
+            "grammar:{}:{}:{}:{}",
+            self.file.relative_path,
+            node_kind_key(kind),
+            qualified_name,
+            line
+        ));
+        self.nodes.push(UcmNode {
+            id: id.clone(),
+            kind,
+            name,
+            qualified_name: Some(qualified_name.clone()),
+            file: self.file.relative_path.to_owned(),
+            start_line: to_u32(start.row + 1),
+            start_column: to_u32(start.column + 1),
+            end_line: to_u32(end.row + 1),
+            end_column: to_u32(end.column + 1),
+            language: self.file.language.to_owned(),
+            origin: UcmOrigin::Grammar,
+            confidence: UcmConfidence::Syntactic,
+            attributes: BTreeMap::new(),
+        });
+        let (from, edge_kind) = match parent {
+            Some(parent) => (parent.id.clone(), UcmEdgeKind::Contains),
+            None => (self.file_id.clone(), UcmEdgeKind::Defines),
+        };
+        self.edges.push(UcmEdge {
+            from,
+            to: id.clone(),
+            kind: edge_kind,
+            origin: UcmOrigin::Grammar,
+            confidence: UcmConfidence::Syntactic,
+            attributes: BTreeMap::new(),
+        });
+        SymbolFrame {
+            id,
+            kind,
+            qualified_name,
+        }
+    }
+
+    fn add_config_key(
+        &mut self,
+        node: Node<'_>,
+        key: &str,
+        prefix: &str,
+        parent: Option<&SymbolFrame>,
+    ) -> SymbolFrame {
+        let qualified = if prefix.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{prefix}.{key}")
+        };
+        self.add_entity(
+            node,
+            UcmNodeKind::ConfigEntity,
+            key.to_owned(),
+            qualified,
+            parent,
+        )
+    }
+
+    fn add_provider_reference(
+        &mut self,
+        from: UcmNodeId,
+        node: Node<'_>,
+        name: String,
+        kind: UcmEdgeKind,
+    ) {
+        let position = node.start_position();
+        self.references.push(ProviderReference {
+            from,
+            name,
+            kind,
+            file: self.file.relative_path.to_owned(),
+            line: to_u32(position.row + 1),
+            column: to_u32(position.column + 1),
+        });
+    }
+
+    fn visit_yaml(&mut self, node: Node<'_>, parent: Option<&SymbolFrame>, prefix: &str) {
+        match node.kind() {
+            "block_mapping_pair" | "flow_pair" => {
+                let Some(key_node) = node.child_by_field_name("key") else {
+                    return;
+                };
+                let Some(raw) = self.node_text(key_node) else {
+                    return;
+                };
+                let key = unquote(&raw);
+                let key = key.trim();
+                if key.is_empty() {
+                    return;
+                }
+                let frame = self.add_config_key(node, key, prefix, parent);
+                if let Some(value) = node.child_by_field_name("value") {
+                    self.visit_yaml(value, Some(&frame), &frame.qualified_name);
+                }
+            }
+            "block_sequence" => {
+                let mut index = 0;
+                for child in named_children(node) {
+                    if child.kind() != "block_sequence_item" {
+                        continue;
+                    }
+                    let next = indexed_prefix(prefix, index);
+                    self.visit_yaml(child, parent, &next);
+                    index += 1;
+                }
+            }
+            "flow_sequence" => {
+                let mut index = 0;
+                for child in named_children(node) {
+                    if child.kind() == "comment" {
+                        continue;
+                    }
+                    let next = indexed_prefix(prefix, index);
+                    self.visit_yaml(child, parent, &next);
+                    index += 1;
+                }
+            }
+            "block_sequence_item" => {
+                for child in named_children(node) {
+                    self.visit_yaml(child, parent, prefix);
+                }
+            }
+            "stream" | "document" | "block_node" | "flow_node" | "block_mapping"
+            | "flow_mapping" => {
+                for child in named_children(node) {
+                    self.visit_yaml(child, parent, prefix);
+                }
+            }
+            "comment" => {}
+            _ => {
+                for child in named_children(node) {
+                    self.visit_yaml(child, parent, prefix);
+                }
+            }
+        }
+    }
+
+    fn visit_json(&mut self, node: Node<'_>, parent: Option<&SymbolFrame>, prefix: &str) {
+        match node.kind() {
+            "pair" => {
+                let Some(key_node) = node.child_by_field_name("key") else {
+                    return;
+                };
+                let Some(raw) = self.node_text(key_node) else {
+                    return;
+                };
+                let key = unquote(&raw);
+                let key = key.trim();
+                if key.is_empty() {
+                    return;
+                }
+                let frame = self.add_config_key(node, key, prefix, parent);
+                if let Some(value) = node.child_by_field_name("value") {
+                    self.visit_json(value, Some(&frame), &frame.qualified_name);
+                }
+            }
+            "array" => {
+                for (index, child) in named_children(node).into_iter().enumerate() {
+                    let next = indexed_prefix(prefix, index);
+                    self.visit_json(child, parent, &next);
+                }
+            }
+            "object" | "document" => {
+                for child in named_children(node) {
+                    self.visit_json(child, parent, prefix);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn visit_toml_document(&mut self, document: Node<'_>) {
+        let mut array_indices: BTreeMap<String, usize> = BTreeMap::new();
+        for child in named_children(document) {
+            match child.kind() {
+                "table" => {
+                    let Some(header) = direct_toml_key_node(child) else {
+                        continue;
+                    };
+                    let segments = self.toml_key_segments(header);
+                    let path = segments.join(".");
+                    if path.is_empty() {
+                        continue;
+                    }
+                    let name = segments.last().cloned().unwrap_or_else(|| path.clone());
+                    let frame =
+                        self.add_entity(child, UcmNodeKind::ConfigEntity, name, path.clone(), None);
+                    self.visit_toml_table_contents(child, &frame, &path);
+                }
+                "table_array_element" => {
+                    let Some(header) = direct_toml_key_node(child) else {
+                        continue;
+                    };
+                    let segments = self.toml_key_segments(header);
+                    let path = segments.join(".");
+                    if path.is_empty() {
+                        continue;
+                    }
+                    let count = array_indices.entry(path.clone()).or_insert(0);
+                    let index = *count;
+                    *count += 1;
+                    let qualified = format!("{path}[{index}]");
+                    let name = segments.last().cloned().unwrap_or_else(|| path.clone());
+                    let frame = self.add_entity(
+                        child,
+                        UcmNodeKind::ConfigEntity,
+                        name,
+                        qualified.clone(),
+                        None,
+                    );
+                    self.visit_toml_table_contents(child, &frame, &qualified);
+                }
+                "pair" => self.visit_toml_pair(child, None, ""),
+                _ => {}
+            }
+        }
+    }
+
+    fn visit_toml_table_contents(&mut self, table: Node<'_>, frame: &SymbolFrame, prefix: &str) {
+        for child in named_children(table) {
+            if child.kind() == "pair" {
+                self.visit_toml_pair(child, Some(frame), prefix);
+            }
+        }
+    }
+
+    fn visit_toml_pair(&mut self, pair: Node<'_>, parent: Option<&SymbolFrame>, prefix: &str) {
+        let Some(key_node) = direct_toml_key_node(pair) else {
+            return;
+        };
+        let segments = self.toml_key_segments(key_node);
+        let path = segments.join(".");
+        if path.is_empty() {
+            return;
+        }
+        let name = segments.last().cloned().unwrap_or_else(|| path.clone());
+        let qualified = if prefix.is_empty() {
+            path.clone()
+        } else {
+            format!("{prefix}.{path}")
+        };
+        let frame = self.add_entity(
+            pair,
+            UcmNodeKind::ConfigEntity,
+            name,
+            qualified.clone(),
+            parent,
+        );
+        if let Some(value) = direct_toml_value_node(pair) {
+            self.visit_toml_value(value, &frame, &qualified);
+        }
+    }
+
+    fn visit_toml_value(&mut self, node: Node<'_>, parent: &SymbolFrame, prefix: &str) {
+        match node.kind() {
+            "inline_table" => {
+                for child in named_children(node) {
+                    if child.kind() == "pair" {
+                        self.visit_toml_pair(child, Some(parent), prefix);
+                    }
+                }
+            }
+            "array" => {
+                for (index, child) in named_children(node).into_iter().enumerate() {
+                    let next = indexed_prefix(prefix, index);
+                    match child.kind() {
+                        "inline_table" => {
+                            for pair in named_children(child) {
+                                if pair.kind() == "pair" {
+                                    self.visit_toml_pair(pair, Some(parent), &next);
+                                }
+                            }
+                        }
+                        "array" => self.visit_toml_value(child, parent, &next),
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn toml_key_segments(&self, node: Node<'_>) -> Vec<String> {
+        match node.kind() {
+            "bare_key" => self
+                .node_text(node)
+                .map(|text| vec![text.trim().to_owned()])
+                .unwrap_or_default(),
+            "quoted_key" => self
+                .node_text(node)
+                .map(|text| vec![unquote(&text)])
+                .unwrap_or_default(),
+            "dotted_key" => named_children(node)
+                .into_iter()
+                .flat_map(|child| self.toml_key_segments(child))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn visit_hcl(&mut self, node: Node<'_>, current: Option<&SymbolFrame>) {
+        match node.kind() {
+            "block" => {
+                if let Some((block_type, labels)) = self.hcl_block_info(node) {
+                    let mut segments = vec![block_type.clone()];
+                    segments.extend(labels.iter().cloned());
+                    let local_path = segments.join(".");
+                    let qualified = match current {
+                        Some(parent) => format!("{}.{}", parent.qualified_name, local_path),
+                        None => local_path,
+                    };
+                    let name = labels.last().cloned().unwrap_or_else(|| block_type.clone());
+                    let frame =
+                        self.add_entity(node, UcmNodeKind::ConfigEntity, name, qualified, current);
+                    if block_type == "module"
+                        && let Some((source, source_node)) = self.hcl_module_source(node)
+                    {
+                        self.add_provider_reference(
+                            frame.id.clone(),
+                            source_node,
+                            source,
+                            UcmEdgeKind::Imports,
+                        );
+                    }
+                    for child in named_children(node) {
+                        if child.kind() == "body" {
+                            self.visit_hcl(child, Some(&frame));
+                        }
+                    }
+                } else {
+                    for child in named_children(node) {
+                        self.visit_hcl(child, current);
+                    }
+                }
+            }
+            "expression" => {
+                if let Some(name) = self.hcl_traversal_name(node) {
+                    let from = current
+                        .map(|frame| frame.id.clone())
+                        .unwrap_or_else(|| self.file_id.clone());
+                    self.add_provider_reference(from, node, name, UcmEdgeKind::ConfigReference);
+                }
+                for child in named_children(node) {
+                    self.visit_hcl(child, current);
+                }
+            }
+            _ => {
+                for child in named_children(node) {
+                    self.visit_hcl(child, current);
+                }
+            }
+        }
+    }
+
+    fn hcl_block_info(&self, node: Node<'_>) -> Option<(String, Vec<String>)> {
+        let mut block_type = None;
+        let mut labels = Vec::new();
+        for child in named_children(node) {
+            match child.kind() {
+                "identifier" if block_type.is_none() => {
+                    block_type = self.node_text(child);
+                }
+                "string_lit" => {
+                    if let Some(label) = self.node_text(child) {
+                        labels.push(unquote(&label));
+                    }
+                }
+                "body" => break,
+                _ => {}
+            }
+        }
+        let block_type = block_type?;
+        if block_type.is_empty() {
+            None
+        } else {
+            Some((block_type, labels))
+        }
+    }
+
+    fn hcl_traversal_name(&self, node: Node<'_>) -> Option<String> {
+        let children = named_children(node);
+        if children.len() < 2 || children[0].kind() != "variable_expr" {
+            return None;
+        }
+        let root = named_children(children[0])
+            .into_iter()
+            .find(|child| child.kind() == "identifier")?;
+        let root = self.node_text(root)?;
+        if !matches!(root.as_str(), "var" | "module") {
+            return None;
+        }
+        let mut parts = vec![root];
+        for child in &children[1..] {
+            if child.kind() != "get_attr" {
+                return None;
+            }
+            let attribute = named_children(*child)
+                .into_iter()
+                .find(|child| child.kind() == "identifier")?;
+            parts.push(self.node_text(attribute)?);
+        }
+        (parts.len() > 1).then(|| parts.join("."))
+    }
+
+    fn hcl_module_source<'tree>(&self, block: Node<'tree>) -> Option<(String, Node<'tree>)> {
+        let body = named_children(block)
+            .into_iter()
+            .find(|child| child.kind() == "body")?;
+        for attribute in named_children(body)
+            .into_iter()
+            .filter(|child| child.kind() == "attribute")
+        {
+            let name = named_children(attribute)
+                .into_iter()
+                .find(|child| child.kind() == "identifier")
+                .and_then(|child| self.node_text(child));
+            if name.as_deref().map(str::trim) != Some("source") {
+                continue;
+            }
+            let expression = named_children(attribute)
+                .into_iter()
+                .find(|child| child.kind() == "expression")?;
+            if let Some(found) = self.hcl_string_literal(expression) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    fn hcl_string_literal<'tree>(&self, node: Node<'tree>) -> Option<(String, Node<'tree>)> {
+        match node.kind() {
+            "string_lit" | "quoted_template" => {
+                let text = self.node_text(node)?;
+                if text.contains("${") || text.contains("%{") {
+                    return None;
+                }
+                Some((unquote(&text), node))
+            }
+            "expression" | "literal_value" | "template_expr" => {
+                for child in named_children(node) {
+                    if let Some(found) = self.hcl_string_literal(child) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    fn visit_markdown_document(&mut self, document: Node<'_>) {
+        self.visit_markdown_sections(document, None);
+    }
+
+    fn visit_markdown_sections(&mut self, container: Node<'_>, parent: Option<&SymbolFrame>) {
+        for child in named_children(container) {
+            if child.kind() != "section" {
+                continue;
+            }
+            let heading = named_children(child)
+                .into_iter()
+                .find(|child| matches!(child.kind(), "atx_heading" | "setext_heading"));
+            if let Some(heading) = heading
+                && let Some(name) = self.markdown_heading_name(heading)
+            {
+                let qualified = match parent {
+                    Some(parent) => format!("{}.{}", parent.qualified_name, name),
+                    None => name.clone(),
+                };
+                let frame =
+                    self.add_entity(child, UcmNodeKind::DocSection, name, qualified, parent);
+                self.visit_markdown_sections(child, Some(&frame));
+            } else {
+                self.visit_markdown_sections(child, parent);
+            }
+        }
+    }
+
+    fn markdown_heading_name(&self, heading: Node<'_>) -> Option<String> {
+        let content = heading.child_by_field_name("heading_content")?;
+        let name = self.node_text(content)?;
+        let name = name.trim();
+        if name.is_empty() {
+            None
+        } else {
+            Some(name.to_owned())
+        }
+    }
+}
+
+fn named_children<'tree>(node: Node<'tree>) -> Vec<Node<'tree>> {
+    let mut children = Vec::new();
+    for index in 0..node.child_count() {
+        if let Some(child) = node.child(index)
+            && child.is_named()
+        {
+            children.push(child);
+        }
+    }
+    children
+}
+
+fn indexed_prefix(prefix: &str, index: usize) -> String {
+    if prefix.is_empty() {
+        format!("[{index}]")
+    } else {
+        format!("{prefix}[{index}]")
+    }
+}
+
+fn is_toml_key_kind(kind: &str) -> bool {
+    matches!(kind, "bare_key" | "dotted_key" | "quoted_key")
+}
+
+fn direct_toml_key_node(node: Node<'_>) -> Option<Node<'_>> {
+    named_children(node)
+        .into_iter()
+        .find(|child| is_toml_key_kind(child.kind()))
+}
+
+fn direct_toml_value_node(node: Node<'_>) -> Option<Node<'_>> {
+    named_children(node)
+        .into_iter()
+        .find(|child| !is_toml_key_kind(child.kind()) && child.kind() != "comment")
 }
 
 fn unquote(text: &str) -> String {
@@ -1066,5 +1629,462 @@ public class Orders {
             reference(&output, "fetch", UcmEdgeKind::Calls).from,
             load.id
         );
+    }
+}
+
+#[cfg(test)]
+mod config_tests {
+    use super::*;
+    use crate::{ProviderOutput, ProviderReference, SourceFile};
+    use engine_ucm::{UcmEdgeKind, UcmNode, UcmNodeId, UcmNodeKind};
+
+    fn extract(path: &'static str, language: &'static str, text: &'static str) -> ProviderOutput {
+        let provider = GrammarProvider::new().unwrap();
+        provider
+            .extract(&SourceFile {
+                relative_path: path,
+                language,
+                text,
+                file_hash: "hash",
+            })
+            .unwrap()
+    }
+
+    fn entity<'a>(output: &'a ProviderOutput, qualified_name: &str) -> &'a UcmNode {
+        output
+            .nodes
+            .iter()
+            .find(|node| node.qualified_name.as_deref() == Some(qualified_name))
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing config entity {qualified_name}\n{:#?}",
+                    output.nodes
+                )
+            })
+    }
+
+    fn has_edge(output: &ProviderOutput, from: &str, to: &UcmNodeId, kind: UcmEdgeKind) -> bool {
+        output
+            .edges
+            .iter()
+            .any(|edge| edge.from.0 == from && &edge.to == to && edge.kind == kind)
+    }
+
+    fn reference<'a>(
+        output: &'a ProviderOutput,
+        name: &str,
+        kind: UcmEdgeKind,
+    ) -> &'a ProviderReference {
+        output
+            .references
+            .iter()
+            .find(|reference| reference.name == name && reference.kind == kind)
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing {kind:?} reference named {name}\n{:#?}",
+                    output.references
+                )
+            })
+    }
+
+    #[test]
+    fn yaml_nesting_includes_sequences_and_qualified_names() {
+        let output = extract(
+            "config/app.yaml",
+            "yaml",
+            r#"services:
+  api:
+    image: "app:latest"
+    ports:
+      - 8080
+    env:
+      LOG_LEVEL: debug
+instances:
+  - name: one
+  - name: two
+"#,
+        );
+
+        let services = entity(&output, "services");
+        assert_eq!(services.kind, UcmNodeKind::ConfigEntity);
+        assert_eq!(
+            services.id.0,
+            "grammar:config/app.yaml:config_entity:services:1"
+        );
+        assert_eq!(services.name, "services");
+        let image = entity(&output, "services.api.image");
+        assert_eq!(image.kind, UcmNodeKind::ConfigEntity);
+        assert_eq!(
+            image.id.0,
+            "grammar:config/app.yaml:config_entity:services.api.image:3"
+        );
+        assert_eq!(image.name, "image");
+        let log_level = entity(&output, "services.api.env.LOG_LEVEL");
+        assert_eq!(log_level.start_line, 7);
+        let instances = entity(&output, "instances");
+        let first = entity(&output, "instances[0].name");
+        let second = entity(&output, "instances[1].name");
+        assert_eq!(first.name, "name");
+        assert_eq!(second.name, "name");
+        assert_eq!(first.start_line, 9);
+        assert_eq!(second.start_line, 10);
+
+        let file = "file:config/app.yaml";
+        assert!(has_edge(&output, file, &services.id, UcmEdgeKind::Defines));
+        assert!(has_edge(
+            &output,
+            &services.id.0,
+            &entity(&output, "services.api").id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &entity(&output, "services.api").id.0,
+            &image.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &entity(&output, "services.api.env").id.0,
+            &log_level.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &instances.id.0,
+            &first.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &instances.id.0,
+            &second.id,
+            UcmEdgeKind::Contains
+        ));
+    }
+
+    #[test]
+    fn hcl_blocks_labels_and_variable_references_are_structural() {
+        let output = extract(
+            "infra/main.tf",
+            "hcl",
+            r#"variable "bucket_name" {
+  type = string
+}
+
+resource "aws_s3_bucket" "logs" {
+  bucket = var.bucket_name
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+module "vpc" {
+  source = "./modules/vpc"
+  cidr   = var.vpc_cidr
+  name   = module.network.id
+}
+"#,
+        );
+
+        let variable = entity(&output, "variable.bucket_name");
+        assert_eq!(variable.kind, UcmNodeKind::ConfigEntity);
+        assert_eq!(variable.name, "bucket_name");
+        assert_eq!(
+            variable.id.0,
+            "grammar:infra/main.tf:config_entity:variable.bucket_name:1"
+        );
+        let resource = entity(&output, "resource.aws_s3_bucket.logs");
+        assert_eq!(resource.name, "logs");
+        assert_eq!(resource.start_line, 5);
+        let lifecycle = entity(&output, "resource.aws_s3_bucket.logs.lifecycle");
+        assert_eq!(lifecycle.name, "lifecycle");
+        let module = entity(&output, "module.vpc");
+        assert_eq!(module.name, "vpc");
+
+        let file = "file:infra/main.tf";
+        assert!(has_edge(&output, file, &variable.id, UcmEdgeKind::Defines));
+        assert!(has_edge(&output, file, &resource.id, UcmEdgeKind::Defines));
+        assert!(has_edge(&output, file, &module.id, UcmEdgeKind::Defines));
+        assert!(has_edge(
+            &output,
+            &resource.id.0,
+            &lifecycle.id,
+            UcmEdgeKind::Contains
+        ));
+
+        let source = reference(&output, "./modules/vpc", UcmEdgeKind::Imports);
+        assert_eq!(source.from, module.id);
+        let bucket_ref = reference(&output, "var.bucket_name", UcmEdgeKind::ConfigReference);
+        assert_eq!(bucket_ref.from, resource.id);
+        let cidr_ref = reference(&output, "var.vpc_cidr", UcmEdgeKind::ConfigReference);
+        assert_eq!(cidr_ref.from, module.id);
+        let module_ref = reference(&output, "module.network.id", UcmEdgeKind::ConfigReference);
+        assert_eq!(module_ref.from, module.id);
+    }
+
+    #[test]
+    fn hcl_module_source_only_uses_a_literal_string_value() {
+        let output = extract(
+            "infra/modules.tf",
+            "hcl",
+            r#"module "computed" {
+  source = format("%s/modules/vpc", var.root)
+}
+
+module "literal" {
+  source = "./modules/literal"
+}
+"#,
+        );
+
+        assert!(
+            !output
+                .references
+                .iter()
+                .any(|reference| reference.kind == UcmEdgeKind::Imports
+                    && reference.name == "%s/modules/vpc"),
+            "a string inside a function call must not be treated as an import"
+        );
+        assert!(
+            output
+                .references
+                .iter()
+                .any(|reference| reference.kind == UcmEdgeKind::Imports
+                    && reference.name == "./modules/literal")
+        );
+    }
+
+    #[test]
+    fn json_objects_sequences_and_qualified_names() {
+        let output = extract(
+            "data/config.json",
+            "json",
+            r#"{
+  "services": {
+    "api": {
+      "image": "app",
+      "ports": [8080]
+    }
+  },
+  "items": [
+    {"name": "one"},
+    {"name": "two"}
+  ]
+}
+"#,
+        );
+
+        let services = entity(&output, "services");
+        assert_eq!(services.kind, UcmNodeKind::ConfigEntity);
+        assert_eq!(
+            services.id.0,
+            "grammar:data/config.json:config_entity:services:2"
+        );
+        assert_eq!(services.name, "services");
+        let image = entity(&output, "services.api.image");
+        assert_eq!(image.start_line, 4);
+        let ports = entity(&output, "services.api.ports");
+        assert_eq!(ports.start_line, 5);
+        let items = entity(&output, "items");
+        let one = entity(&output, "items[0].name");
+        let two = entity(&output, "items[1].name");
+        assert_eq!(one.start_line, 9);
+        assert_eq!(two.start_line, 10);
+
+        let file = "file:data/config.json";
+        assert!(has_edge(&output, file, &services.id, UcmEdgeKind::Defines));
+        assert!(has_edge(
+            &output,
+            &services.id.0,
+            &entity(&output, "services.api").id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &items.id.0,
+            &one.id,
+            UcmEdgeKind::Contains
+        ));
+    }
+
+    #[test]
+    fn toml_tables_dotted_keys_and_inline_tables() {
+        let output = extract(
+            "data/settings.toml",
+            "toml",
+            r#"[package]
+name = "demo"
+version.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+local = { path = "../local" }
+
+[[bin]]
+name = "engine"
+"#,
+        );
+
+        let package = entity(&output, "package");
+        assert_eq!(package.kind, UcmNodeKind::ConfigEntity);
+        assert_eq!(
+            package.id.0,
+            "grammar:data/settings.toml:config_entity:package:1"
+        );
+        assert_eq!(package.name, "package");
+        let name = entity(&output, "package.name");
+        assert_eq!(name.name, "name");
+        assert_eq!(name.start_line, 2);
+        let dotted = entity(&output, "package.version.workspace");
+        assert_eq!(dotted.name, "workspace");
+        assert_eq!(dotted.start_line, 3);
+        let dependencies = entity(&output, "dependencies");
+        let serde = entity(&output, "dependencies.serde");
+        let version = entity(&output, "dependencies.serde.version");
+        let features = entity(&output, "dependencies.serde.features");
+        let path = entity(&output, "dependencies.local.path");
+        let bin = entity(&output, "bin[0]");
+        let bin_name = entity(&output, "bin[0].name");
+        assert_eq!(bin.start_line, 9);
+        assert_eq!(bin_name.start_line, 10);
+
+        assert!(has_edge(
+            &output,
+            "file:data/settings.toml",
+            &package.id,
+            UcmEdgeKind::Defines
+        ));
+        assert!(has_edge(
+            &output,
+            &package.id.0,
+            &name.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &package.id.0,
+            &dotted.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &dependencies.id.0,
+            &serde.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &serde.id.0,
+            &version.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &serde.id.0,
+            &features.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &entity(&output, "dependencies.local").id.0,
+            &path.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            "file:data/settings.toml",
+            &bin.id,
+            UcmEdgeKind::Defines
+        ));
+        assert!(has_edge(
+            &output,
+            &bin.id.0,
+            &bin_name.id,
+            UcmEdgeKind::Contains
+        ));
+    }
+
+    #[test]
+    fn markdown_headings_form_a_section_tree() {
+        let output = extract(
+            "docs/guide.md",
+            "markdown",
+            r#"# Getting Started
+
+Intro.
+
+## Install
+
+Steps.
+
+### Verify
+
+Run it.
+
+## Usage
+
+Use it.
+
+# Reference
+"#,
+        );
+
+        let getting_started = entity(&output, "Getting Started");
+        assert_eq!(getting_started.kind, UcmNodeKind::DocSection);
+        assert_eq!(getting_started.name, "Getting Started");
+        assert_eq!(
+            getting_started.id.0,
+            "grammar:docs/guide.md:doc_section:Getting Started:1"
+        );
+        let install = entity(&output, "Getting Started.Install");
+        assert_eq!(install.kind, UcmNodeKind::DocSection);
+        assert_eq!(install.name, "Install");
+        assert_eq!(install.start_line, 5);
+        let verify = entity(&output, "Getting Started.Install.Verify");
+        assert_eq!(verify.start_line, 9);
+        let usage = entity(&output, "Getting Started.Usage");
+        assert_eq!(usage.start_line, 13);
+        let reference_section = entity(&output, "Reference");
+        assert_eq!(reference_section.start_line, 17);
+
+        assert!(has_edge(
+            &output,
+            "file:docs/guide.md",
+            &getting_started.id,
+            UcmEdgeKind::Defines
+        ));
+        assert!(has_edge(
+            &output,
+            &getting_started.id.0,
+            &install.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &install.id.0,
+            &verify.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            &getting_started.id.0,
+            &usage.id,
+            UcmEdgeKind::Contains
+        ));
+        assert!(has_edge(
+            &output,
+            "file:docs/guide.md",
+            &reference_section.id,
+            UcmEdgeKind::Defines
+        ));
+    }
+
+    #[test]
+    fn config_grammars_are_advertised() {
+        let info = GrammarProvider::new().unwrap().info();
+        for language in ["yaml", "hcl", "json", "toml", "markdown"] {
+            assert!(info.languages.contains(&language), "{language}");
+        }
     }
 }
