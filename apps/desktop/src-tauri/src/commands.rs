@@ -252,8 +252,21 @@ pub async fn symbol_context(
 }
 
 #[tauri::command]
-pub fn open_external(url: String) -> Result<(), String> {
-    open_preview_url_with(&url, |url| open::that_detached(url))
+pub async fn open_external(engine: State<'_, Engine>, url: String) -> Result<(), String> {
+    let session = engine
+        .inner()
+        .session_status()
+        .await
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "there is no active session preview to open".to_owned())?;
+    if session.preview_url != url {
+        return Err("only the current live session preview URL may be opened".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        open_preview_url_with(&url, |target| open::that_detached(target))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 async fn open_project_core(engine: &Engine, path: String) -> Result<ProjectSummary, String> {
