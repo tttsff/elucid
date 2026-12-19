@@ -2,7 +2,10 @@ use engine_domain::SessionId;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
+
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Error)]
 pub(crate) enum RecordError {
@@ -36,7 +39,11 @@ impl SessionRecord {
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or_else(|| std::io::Error::other("session record path has no file name"))?;
-        let temporary = sessions_dir.join(format!("{file_name}.tmp"));
+        let temporary = sessions_dir.join(format!(
+            "{file_name}.{}.{}.tmp",
+            std::process::id(),
+            TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
         let bytes = serde_json::to_vec_pretty(self)?;
         fs::write(&temporary, bytes)?;
         if let Err(error) = fs::rename(&temporary, &path) {

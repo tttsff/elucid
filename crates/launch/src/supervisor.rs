@@ -17,6 +17,7 @@ use sysinfo::{Pid as SysPid, ProcessRefreshKind, ProcessesToUpdate, System, Upda
 use thiserror::Error;
 
 const LOG_LINE_LIMIT: usize = 200;
+const LOG_READ_CHUNK_BYTES: usize = 64 * 1024;
 const START_OBSERVATION_TIMEOUT: Duration = Duration::from_millis(500);
 const STOP_POLL_INTERVAL: Duration = Duration::from_millis(10);
 const READER_JOIN_TIMEOUT: Duration = Duration::from_millis(250);
@@ -552,7 +553,8 @@ fn drain_reader<R: Read + Send + 'static>(reader: R, logs: Arc<Mutex<VecDeque<St
     let mut buffer = Vec::new();
     loop {
         buffer.clear();
-        match reader.read_until(b'\n', &mut buffer) {
+        let mut limited = (&mut reader).take(LOG_READ_CHUNK_BYTES as u64);
+        match limited.read_until(b'\n', &mut buffer) {
             Ok(0) => break,
             Ok(_) => {
                 let line = String::from_utf8_lossy(&buffer);
