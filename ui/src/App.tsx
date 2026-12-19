@@ -1033,8 +1033,9 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => {
+      // Keep a pending Space leader across listener re-registration; its own timer
+      // (and modal checks) manage the pending state.
       window.removeEventListener('keydown', onKeyDown)
-      clearLeader()
     }
   }, [aiOpen, capturingCommand, dataOpen, keymap, keymapOpen, paletteOpen, searchOpen])
 
