@@ -546,7 +546,13 @@ fn rewrite_location(
     let prefix = traceparent.map_or_else(String::new, |traceparent| {
         format!("{TRACE_PREFIX}{traceparent}")
     });
-    rewritten.set_path(&format!("{prefix}{}", resolved.path()));
+    let path = resolved.path();
+    let rewritten_path = if path.starts_with(TRACE_PREFIX) {
+        path.to_owned()
+    } else {
+        format!("{prefix}{path}")
+    };
+    rewritten.set_path(&rewritten_path);
     rewritten.set_query(resolved.query());
     rewritten.set_fragment(resolved.fragment());
     Some(rewritten.to_string())
