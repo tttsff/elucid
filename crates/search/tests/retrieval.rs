@@ -102,7 +102,7 @@ fn rrf_merges_ranks_groups_split_chunks_and_applies_limit() {
     assert_eq!(alpha.semantic_score, Some(0.8));
     assert!(!alpha.exact);
     assert!(alpha.snippet.contains("wanted snippet"));
-    let expected = 1.0 / 61.0 + 1.0 / 62.0;
+    let expected = 0.05 / 61.0 + 1.0 / 62.0;
     assert!((alpha.score - expected).abs() < 0.0001, "{}", alpha.score);
     assert_eq!(results[1].matched_by, vec!["semantic"]);
     assert_eq!(results[1].lexical_score, None);
@@ -207,6 +207,37 @@ fn symbol_path_signature_and_origin_boosts_reorder_near_ties() {
         10,
     );
     assert_eq!(ids(&results)[0], "resolved");
+}
+
+#[test]
+fn zero_score_lexical_candidates_do_not_earn_rrf_credit() {
+    let zero = chunk("zero", "src/zero.ts", "zero", "cart zero body");
+    let semantic_hit = chunk(
+        "semantic",
+        "src/semantic.ts",
+        "semantic",
+        "cart semantic body",
+    );
+    let results = fuse_hybrid(
+        "cart",
+        &[lexical(&zero, 0.0)],
+        &[semantic(&semantic_hit, 0.9)],
+        10,
+    );
+    assert_eq!(ids(&results), vec!["semantic"]);
+}
+
+#[test]
+fn long_query_token_overlap_does_not_override_a_strong_lexical_margin() {
+    let plain = chunk("plain", "src/a.ts", "alpha", "orders are handled here");
+    let boosted = chunk("boosted", "src/orders.ts", "orders", "orders");
+    let results = fuse_hybrid(
+        "where are the orders kept for the customer account today",
+        &[lexical(&plain, 3.0), lexical(&boosted, 2.0)],
+        &[],
+        10,
+    );
+    assert_eq!(ids(&results)[0], "plain");
 }
 
 #[test]

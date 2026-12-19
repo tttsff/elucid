@@ -1,0 +1,480 @@
+{
+  "cases": [
+    {
+      "id": "nl-sv-cart-order",
+      "kind": "natural_language",
+      "mode": "hybrid",
+      "query": "Var hämtar jag data från kundvagnen och skickar vidare till order-tjänsten?",
+      "expected": [
+        {
+          "path": "src/cart.ts",
+          "symbol": "checkoutCart",
+          "grade": 3
+        },
+        {
+          "path": "src/cart.ts",
+          "symbol": "getCart",
+          "grade": 2
+        },
+        {
+          "path": "src/orders.ts",
+          "symbol": "sendOrderToService",
+          "grade": 2
+        },
+        {
+          "path": "src/order-client.ts",
+          "symbol": "OrderClient",
+          "grade": 1
+        },
+        {
+          "path": "docs/checkout.md",
+          "symbol": null,
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "nl-en-cart-order",
+      "kind": "natural_language",
+      "mode": "hybrid",
+      "query": "Where is the cart loaded and sent to the order service?",
+      "expected": [
+        {
+          "path": "src/cart.ts",
+          "symbol": "checkoutCart",
+          "grade": 3
+        },
+        {
+          "path": "src/orders.ts",
+          "symbol": "sendOrderToService",
+          "grade": 2
+        },
+        {
+          "path": "src/cart.ts",
+          "symbol": "getCart",
+          "grade": 2
+        },
+        {
+          "path": "src/cart-store.ts",
+          "symbol": "loadCartFromStore",
+          "grade": 1
+        },
+        {
+          "path": "docs/checkout.md",
+          "symbol": null,
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "nl-sv-remove-item",
+      "kind": "natural_language",
+      "mode": "hybrid",
+      "query": "Hur tar jag bort en vara från kundvagnen?",
+      "expected": [
+        {
+          "path": "src/cart.ts",
+          "symbol": "removeCartItem",
+          "grade": 3
+        },
+        {
+          "path": "src/cart.ts",
+          "symbol": "getCart",
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "nl-en-order-total",
+      "kind": "natural_language",
+      "mode": "hybrid",
+      "query": "Which function calculates the total price of an order?",
+      "expected": [
+        {
+          "path": "src/order-totals.ts",
+          "symbol": "calculateOrderTotal",
+          "grade": 3
+        },
+        {
+          "path": "docs/checkout.md",
+          "symbol": null,
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "nl-sv-order-table",
+      "kind": "natural_language",
+      "mode": "hybrid",
+      "query": "Var sparas ordrar i databasen?",
+      "expected": [
+        {
+          "path": "db/orders.sql",
+          "symbol": null,
+          "grade": 3
+        },
+        {
+          "path": "docs/checkout.md",
+          "symbol": null,
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "nl-en-order-client",
+      "kind": "natural_language",
+      "mode": "hybrid",
+      "query": "Which client sends an order over HTTP to the API?",
+      "expected": [
+        {
+          "path": "src/order-client.ts",
+          "symbol": "OrderClient",
+          "grade": 3
+        },
+        {
+          "path": "src/orders.ts",
+          "symbol": "sendOrderToService",
+          "grade": 2
+        },
+        {
+          "path": "src/order-client.ts",
+          "symbol": "createOrder",
+          "grade": 1
+        },
+        {
+          "path": "docs/checkout.md",
+          "symbol": null,
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "nl-sv-total",
+      "kind": "natural_language",
+      "mode": "hybrid",
+      "query": "Vad räknar ut orderns totala belopp?",
+      "expected": [
+        {
+          "path": "src/order-totals.ts",
+          "symbol": "calculateOrderTotal",
+          "grade": 3
+        },
+        {
+          "path": "docs/checkout.md",
+          "symbol": null,
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "nl-en-checkout-button",
+      "kind": "natural_language",
+      "mode": "hybrid",
+      "query": "Which button starts checkout for a cart?",
+      "expected": [
+        {
+          "path": "src/checkout-page.tsx",
+          "symbol": "CheckoutButton",
+          "grade": 3
+        },
+        {
+          "path": "src/cart.ts",
+          "symbol": "checkoutCart",
+          "grade": 2
+        },
+        {
+          "path": "docs/checkout.md",
+          "symbol": null,
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "multihop-cart-client",
+      "kind": "multi_hop",
+      "mode": "hybrid",
+      "query": "Which function loads the cart first and then hands it to the order client?",
+      "expected": [
+        {
+          "path": "src/cart.ts",
+          "symbol": "checkoutCart",
+          "grade": 3
+        },
+        {
+          "path": "src/orders.ts",
+          "symbol": "sendOrderToService",
+          "grade": 2
+        },
+        {
+          "path": "src/order-client.ts",
+          "symbol": "OrderClient",
+          "grade": 1
+        },
+        {
+          "path": "docs/checkout.md",
+          "symbol": null,
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "multihop-total-sql",
+      "kind": "multi_hop",
+      "mode": "hybrid",
+      "query": "Which code computes the order total and where are orders persisted?",
+      "expected": [
+        {
+          "path": "src/order-totals.ts",
+          "symbol": "calculateOrderTotal",
+          "grade": 3
+        },
+        {
+          "path": "db/orders.sql",
+          "symbol": null,
+          "grade": 2
+        },
+        {
+          "path": "docs/checkout.md",
+          "symbol": null,
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "short-cart",
+      "kind": "short_keyword",
+      "mode": "hybrid",
+      "query": "cart",
+      "expected": [
+        {
+          "path": "src/cart.ts",
+          "symbol": "getCart",
+          "grade": 3
+        },
+        {
+          "path": "src/cart.ts",
+          "symbol": "checkoutCart",
+          "grade": 2
+        }
+      ]
+    },
+    {
+      "id": "short-checkout",
+      "kind": "short_keyword",
+      "mode": "hybrid",
+      "query": "checkout",
+      "expected": [
+        {
+          "path": "src/cart.ts",
+          "symbol": "checkoutCart",
+          "grade": 3
+        },
+        {
+          "path": "src/checkout-page.tsx",
+          "symbol": "CheckoutButton",
+          "grade": 2
+        }
+      ]
+    },
+    {
+      "id": "short-order-client",
+      "kind": "short_keyword",
+      "mode": "hybrid",
+      "query": "order client",
+      "expected": [
+        {
+          "path": "src/order-client.ts",
+          "symbol": "OrderClient",
+          "grade": 3
+        },
+        {
+          "path": "src/orders.ts",
+          "symbol": "sendOrderToService",
+          "grade": 2
+        }
+      ]
+    },
+    {
+      "id": "short-order-total",
+      "kind": "short_keyword",
+      "mode": "hybrid",
+      "query": "order total",
+      "expected": [
+        {
+          "path": "src/order-totals.ts",
+          "symbol": "calculateOrderTotal",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "exact-checkout-cart",
+      "kind": "exact_identifier",
+      "mode": "literal",
+      "query": "checkoutCart",
+      "expected": [
+        {
+          "path": "src/cart.ts",
+          "symbol": "checkoutCart",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "exact-send-order",
+      "kind": "exact_identifier",
+      "mode": "literal",
+      "query": "sendOrderToService",
+      "expected": [
+        {
+          "path": "src/orders.ts",
+          "symbol": "sendOrderToService",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "exact-load-cart",
+      "kind": "exact_identifier",
+      "mode": "literal",
+      "query": "loadCartFromStore",
+      "expected": [
+        {
+          "path": "src/cart-store.ts",
+          "symbol": "loadCartFromStore",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "exact-order-client",
+      "kind": "exact_identifier",
+      "mode": "literal",
+      "query": "OrderClient",
+      "expected": [
+        {
+          "path": "src/order-client.ts",
+          "symbol": "OrderClient",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "exact-calculate-total",
+      "kind": "exact_identifier",
+      "mode": "literal",
+      "query": "calculateOrderTotal",
+      "expected": [
+        {
+          "path": "src/order-totals.ts",
+          "symbol": "calculateOrderTotal",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "exact-remove-cart-item",
+      "kind": "exact_identifier",
+      "mode": "literal",
+      "query": "removeCartItem",
+      "expected": [
+        {
+          "path": "src/cart.ts",
+          "symbol": "removeCartItem",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "literal-endpoint",
+      "kind": "literal",
+      "mode": "literal",
+      "query": "\"ORDER_ENDPOINT = \"/api/orders\"\"",
+      "expected": [
+        {
+          "path": "src/order-client.ts",
+          "symbol": null,
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "literal-docs-checkout",
+      "kind": "literal",
+      "mode": "literal",
+      "query": "\"checkoutCart sends it to the order service\"",
+      "expected": [
+        {
+          "path": "docs/checkout.md",
+          "symbol": null,
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "literal-unknown-runbook",
+      "kind": "literal",
+      "mode": "literal",
+      "query": "\"Rotate the signing key\"",
+      "expected": [
+        {
+          "path": "notes/runbook.unknown",
+          "symbol": null,
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "regex-send-order",
+      "kind": "regex",
+      "mode": "regex",
+      "query": "sendOrder[A-Za-z]+",
+      "expected": [
+        {
+          "path": "src/orders.ts",
+          "symbol": "sendOrderToService",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "regex-order-const",
+      "kind": "regex",
+      "mode": "regex",
+      "query": "ORDER_[A-Z_]+",
+      "expected": [
+        {
+          "path": "src/order-client.ts",
+          "symbol": null,
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "regex-calculate",
+      "kind": "regex",
+      "mode": "regex",
+      "query": "calculate[A-Za-z]+",
+      "expected": [
+        {
+          "path": "src/order-totals.ts",
+          "symbol": "calculateOrderTotal",
+          "grade": 3
+        }
+      ]
+    },
+    {
+      "id": "unknown-runbook",
+      "kind": "unknown_language",
+      "mode": "literal",
+      "query": "\"signing key\"",
+      "expected": [
+        {
+          "path": "notes/runbook.unknown",
+          "symbol": null,
+          "grade": 3
+        }
+      ]
+    }
+  ]
+}

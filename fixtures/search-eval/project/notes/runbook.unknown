@@ -1,0 +1,2 @@
+Deployment runbook for the staging environment:
+Rotate the signing key before deploying a release, then check the health endpoint.

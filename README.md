@@ -2,7 +2,7 @@
 
 Engine is a local-first desktop tool for seeing what actually happens when you use a project: from a UI event through the network and backend code to data, side by side with the source. The engine core is Rust. The visible interface is a TypeScript UI inside a Tauri desktop app. The longer-term design adds framework-independent code understanding, search, runtime adapters and AI explanations.
 
-**Status: Engine 0.1 is in development. M0, M1A, M1B and M1C are implemented, reviewed and tested: the desktop app opens a project, builds and persists a background index, enriches it with optional user-installed language servers, watches for changes, exposes the Index report and Code/Structure navigation, and still proves the M0 runtime-evidence path. M1B's and M1C's final whole-branch reviews are complete with all Important findings fixed.** The M0 path proves one complete path with one manual session:
+**Status: Engine 0.1 is in development. M0, M1A, M1B, M1C and M1D are implemented and tested: the desktop app opens a project, builds and persists a background index, enriches it with optional user-installed language servers, watches for changes, exposes the Index report and Code/Structure navigation, still proves the M0 runtime-evidence path, and adds on-device code search with BM25, EmbeddingGemma 2 hybrid retrieval and literal/regex modes. M1B's and M1C's final whole-branch reviews are complete with all Important findings fixed; M1D's final whole-branch review is pending.** The M0 path proves one complete path with one manual session:
 
 - open a local project and seed a Universal Code Model (UCM)
 - run one manually configured process
@@ -12,7 +12,7 @@ Engine is a local-first desktop tool for seeing what actually happens when you u
 - show the Story and highlighted source in a minimal Tauri desktop UI
 - open the preview in the system browser and stop the session cleanly
 
-The app still has no code-search UI, AI explanations, embedded preview, tray, automatic updates, installers or final visual design. M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search and search UI) and M2-M5 remain required for 0.1. Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md), the [M1B index-lifecycle plan](docs/superpowers/plans/2026-12-19-m1b-index-lifecycle-and-structure.md), the [M1C optional-LSP plan](docs/superpowers/plans/2026-12-19-m1c-optional-lsp-provider.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs.
+The app still has no AI explanations, embedded preview, tray, automatic updates, installers or final visual design. M2-M5 remain required for 0.1. Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md), the [M1B index-lifecycle plan](docs/superpowers/plans/2026-12-19-m1b-index-lifecycle-and-structure.md), the [M1C optional-LSP plan](docs/superpowers/plans/2026-12-19-m1c-optional-lsp-provider.md), the [M1D search plan](docs/superpowers/plans/2026-12-19-m1d-search-and-embeddings.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs.
 
 ## Workspace layout
 
@@ -28,16 +28,18 @@ crates/
   languages              Provider contract, bundled grammar/text pack, optional LSP module and detection
   launch                 Process supervision and crash-safe session records
   lsp-test-server        Controlled LSP peer for tests and acceptance; never shipped
+  search                 UCM chunking, code tokenization, BM25/hybrid/literal/regex retrieval and EmbeddingGemma 2 runtime
   store                  SQLite persistence and project-index snapshots
   ucm                    Universal Code Model graph, merge rules and navigation queries
 fixtures/web-sql         Owned reference project: React UI, Node server and SQLite
 fixtures/polyglot-code   Grammar-only TS/Java/Python/YAML/HCL/Markdown acceptance project
+fixtures/search-eval     Owned cart/order retrieval-evaluation project and fixed case set
 ui                       React/TypeScript index, structure and code-navigation UI
 docs                     Design spec, plans and research
 .github/workflows        Linux/macOS CI
 ```
 
-The [UI README](ui/README.md) documents the frontend stack and commands. The [fixture README](fixtures/web-sql/README.md) documents the fixture's server, recorder checks and source-map layout. The [languages README](crates/languages/README.md) documents the bundled provider pack and the optional LSP module.
+The [UI README](ui/README.md) documents the frontend stack and commands. The [fixture README](fixtures/web-sql/README.md) documents the fixture's server, recorder checks and source-map layout. The [languages README](crates/languages/README.md) documents the bundled provider pack and the optional LSP module. The [search README](crates/search/README.md) documents chunking, retrieval, the model artifact, evaluation and boundaries; the [retrieval-evaluation README](fixtures/search-eval/README.md) documents the owned case set.
 
 ## Code understanding and indexing (M1A + M1B)
 
@@ -70,7 +72,18 @@ M1C adds an optional semantic provider on top of the grammar/text baseline. The 
 - **Surface.** The Index dialog lists every catalog entry with status, executable, effective command, reason and enable/command-override controls. The catalog is fixed in this milestone; there is no general server registry, install flow, semantic-token or diagnostic stream, editing, rename, formatting or execute-command capability.
 - **Test peer.** `crates/lsp-test-server` is a publish-false controlled peer used by language, engine and provider-contract tests. It speaks Content-Length JSON-RPC and has full, crash, hang, no-references, outside-definition and capability-isolation modes. It is not part of the app.
 
-M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search, search UI and retrieval evaluation) is still required before M1 is complete. M2-M5 remain as designed.
+### Code search and embeddings (M1D)
+
+M1D adds adapter-independent, on-device code search. The implementation is tested; its final whole-branch review is pending.
+
+- **Chunks.** Every committed project snapshot turns UCM symbols, top-level file gaps, SQL, Markdown and unknown-format text into bounded `search_chunks` (4000 characters with 400-character overlap) carrying stable structural context and the original body. BM25 and vectors persist in SQLite migration `0005`; deleting a project or replacing an index clears its rows.
+- **Retrieval.** Hybrid search fuses FTS5 BM25 and exact cosine vector candidates (weighted RRF, semantic weight 1.0, lexical weight 0.05, grouping by path/symbol). Natural-language questions work in Swedish and English; exact identifiers, quoted strings and regexes have direct top-1 paths. Exact symbol/path/signature boosts remain, while low-information long-query token overlaps are scaled down. BM25 and literal/regex search work with no model, adapter or LSP server.
+- **Model.** The selected artifact is the Apache-2.0 quantized text-only EmbeddingGemma 2 ONNX conversion from `onnx-community/embeddinggemma-2-ONNX@daa72c51243991dfcaf9f9137d2c573d8f7790c0` (base `google/embeddinggemma-2@f9972ac22e696a105c482202646979e33e4b5a1e`, which ships no ONNX). Files, byte lengths and SHA-256 hashes are pinned and verified before loading; the runtime truncates 768 to 256 dimensions and normalizes. It is lazy-loaded, uses one ONNX Environment, unloads after 300 seconds idle and runs a coalescing background embedding job. The model is downloaded only after an explicit user action into the data-directory cache, or supplied as a verified local directory; a missing, corrupt, failed or busy model degrades to BM25 with explicit status and warnings. No reranker, AI answer layer, media encoder, fp16 or automatic model update is enabled. The exact-fp32 artifact from the same conversion was evaluated: quantized NDCG@10 0.8981 vs fp32 0.8960 (within the 0.02 selection margin), so quantized remains selected despite fp32's faster warm inference and larger, slower-loading files.
+- **Surface.** `search`, `search_status`, `prepare_search_model` and `use_search_model_directory` are exposed over IPC. The keyboard-first overlay opens from the top-bar trigger, `Ctrl/Cmd+K` or `/` outside text fields; it has Hybrid/Literal/Regex modes, autofocus, arrow-key results, Enter-to-open, model setup/local-directory controls, coverage and honest fallback warnings. Results open the Code tab at the path and line.
+- **Evaluation.** The owned [search-eval fixture](fixtures/search-eval/README.md) has 27 fixed cases (natural language, multi-hop, exact identifiers, quoted literals, regexes, short keywords and an unknown-format note). Release-build numbers: hybrid NDCG@10 0.8981, BM25-only 0.5057, hybrid p95 79 ms, BM25 p95 7 ms, warm query-embedding p95 69.4 ms, cold load 966 ms. The gated test asserts every natural-language primary result in the top 3, exact/literal/regex top 1, short keywords in the top 5, unknown content searchable, hybrid NDCG@10 ≥ 0.80 with no regression against BM25, no stale project results, and warm p95 targets (BM25 ≤ 150 ms, hybrid ≤ 500 ms). The real-model gate requires a verified model directory; the model-less baseline runs in normal CI.
+- **Boundaries.** The evaluation is an owned, small synthetic fixture with a fixed case set; results should not be generalized beyond it. Real language-server compatibility is still tested only through the controlled peer. The model download path is exercised by test servers and local directories, not a live network in automated gates. Search is 0.1 text-only semantic search with exact vector scan and a fixed default embedder.
+
+M1D is complete pending its final whole-branch review. M2-M5 remain as designed.
 
 Current code-understanding and indexing boundaries are recorded so they do not become silent omissions:
 
@@ -82,7 +95,7 @@ Current code-understanding and indexing boundaries are recorded so they do not b
 - Delete clears the persisted index and stops the watcher. Automatic refresh remains stopped until an explicit rebuild or reopening the project. Watcher startup failures are reported in Index status but do not block manual rebuild.
 - M1B persists one active project snapshot at a time; there is no cross-project navigation, index history, versioning or export.
 - Evidence that arrives before the first successful index commit is not retroactively relinked; later evidence uses the latest committed snapshot. The manual walkthrough waits for Index ready before starting a session.
-- The Code view remains a read-only, line-numbered plain-text viewer with line highlighting. Syntax highlighting, an embedded preview and the M1D search overlay are not implemented. Optional LSP is implemented; chunks and embeddings are not.
+- The Code view remains a read-only, line-numbered plain-text viewer with line highlighting. Syntax highlighting and an embedded preview are not implemented. The M1D search overlay is implemented; it opens results directly in the Code tab. Optional LSP and M1D chunks/embeddings are implemented.
 
 ## Prerequisites
 
@@ -141,6 +154,13 @@ npm --prefix fixtures/web-sql run test:e2e
 
 `cargo test --workspace` includes the Rust unit tests, the desktop command tests, the grammar-only polyglot acceptance test, the M1B index lifecycle acceptance test (`crates/engine/tests/index_lifecycle.rs`) and the fixture end-to-end test that drives a real browser click through the browser recorder, preview proxy, OTLP ingest, assembler and store. The lifecycle test copies the polyglot fixture, adds malformed, catalogued and excluded files, and verifies background indexing, watched refresh, delete, rebuild and reopen persistence. The end-to-end test requires the fixture to be built and Playwright Chromium to be installed; the polyglot scan and index-lifecycle acceptance tests need neither a browser nor a running project. The separate fixture e2e command runs the fixture's standalone browser test. The M1B final review added regression tests for commit serialization, snapshot integrity and migration backups, live session snapshot resolution, watcher pending/error recovery, JSON DTO field contracts and UI focus/accessibility. The M1C suite builds the controlled peer first and adds `crates/languages/tests/provider_contract.rs` and `crates/engine/tests/lsp_lifecycle.rs`: provenance/conflict merging, read-only method checks, enable/disable/delete/rebuild, missing and crashing fallback with grammar and text navigation, settings persistence, project-switch shutdown and watcher reuse. The peer is test-only. M1C's final whole-branch review is complete and all Important findings were fixed.
 
+The M1D suite adds search tokenizer/chunk/retrieval/model/asset tests, store migration/FTS/vector tests, Engine lexical/hybrid/model-lifecycle tests, the model-less BM25 retrieval evaluation and the gated real-model quality/performance evaluation. The 27-case fixture, thresholds, model artifacts, ranking measurements and accepted limitations are documented in the [search README](crates/search/README.md). The model-less baseline always runs; the real-model gate is opt-in and requires a verified local directory:
+
+```sh
+ENGINE_EMBEDDING_MODEL_DIR=/path/to/embeddinggemma-2 \
+  cargo test --release -p engine --test search_eval --test search_eval_embedding -- --nocapture
+```
+
 Run the desktop UI with the native window:
 
 ```sh
@@ -150,16 +170,17 @@ cargo run -p engine-desktop
 
 The Tauri app stores its Engine data under the platform application data directory, for example `~/.local/share/dev.engine.desktop` on Linux or `~/Library/Application Support/dev.engine.desktop` on macOS.
 
-### Manual M0 + M1B walkthrough
+### Manual M0 + M1D walkthrough
 
 1. In the Engine window, enter the absolute path to `fixtures/web-sql` and choose **Open project**. The summary starts at zero while indexing runs in the background. Wait for the top-bar trigger to read **Index ready**, then open **Index** to inspect the file states, reasons, providers, diagnostics and every accounted file.
-2. Switch to the **Structure** tab, select a file, then a symbol, and inspect its definitions, callers, callees and impact with provider/confidence labels. Choose **Open source** to read and highlight its line in the **Code** tab.
-3. Leave the program as `node`, the arguments as `server.mjs`, and choose a free port (the default is `8787`). Choose **Start**.
-4. Choose **Open in browser** in the Preview pane and click **Load order** on the fixture page. Keep the page open for about a second so the recorder's 700 ms idle timer can close the Action.
-5. Back in Engine, the Action and its UI, network, backend and data steps should appear. Select a step to read and highlight its source in the code pane.
-6. Choose **Stop**, or close the window. Both stop the active session; crash leftovers are cleaned up on the next Engine start.
+2. Choose **Search project**, press `Ctrl/Cmd+K`, or press `/` outside a text field. Try a natural-language question in Swedish or English, an identifier in Literal mode, or a `/regex/` in Regex mode. Results open the Code tab at the matching path and line. A missing model keeps BM25/literal/regex search available and offers download, retry and a local-directory path.
+3. Switch to the **Structure** tab, select a file, then a symbol, and inspect its definitions, callers, callees and impact with provider/confidence labels. Choose **Open source** to read and highlight its line in the **Code** tab.
+4. Leave the program as `node`, the arguments as `server.mjs`, and choose a free port (the default is `8787`). Choose **Start**.
+5. Choose **Open in browser** in the Preview pane and click **Load order** on the fixture page. Keep the page open for about a second so the recorder's 700 ms idle timer can close the Action.
+6. Back in Engine, the Action and its UI, network, backend and data steps should appear. Select a step to read and highlight its source in the code pane.
+7. Choose **Stop**, or close the window. Both stop the active session; crash leftovers are cleaned up on the next Engine start.
 
-The preview is opened in the system browser in M0. There is no embedded iframe yet. The minimal dark UI frame now includes the Index dialog and a keyboard-operable Code/Structure tablist; the full keyboard keymap and final visual design belong to M5. The Code viewer is plain text with line highlighting, not syntax highlighting.
+The preview is opened in the system browser in M0. There is no embedded iframe yet. The minimal dark UI frame now includes the Index dialog, the keyboard-first search overlay and a keyboard-operable Code/Structure tablist; the full keyboard keymap and final visual design belong to M5. The Code viewer is plain text with line highlighting, not syntax highlighting.
 
 ## Known follow-ups from the M0 review
 

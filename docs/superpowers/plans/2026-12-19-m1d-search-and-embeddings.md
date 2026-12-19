@@ -313,8 +313,8 @@ The prompt contract is the model card's code-search pair: query `task: code retr
 ### Task 11: Retrieval evaluation, real-model selection, performance and documentation
 
 **Files:**
-- Create: `fixtures/search-eval/README.md`, `fixtures/search-eval/src/**`, `fixtures/search-eval/retrieval.json`, maybe `fixtures/search-eval/notes/runbook.unknown`
-- Create: `crates/engine/tests/search_eval.rs` (gated by `ENGINE_EMBEDDING_MODEL_DIR`)
+- Create: `fixtures/search-eval/README.md`, `fixtures/search-eval/retrieval.json`, `fixtures/search-eval/project/**` (owned TypeScript/TSX, SQL, Markdown, top-level code and unknown-format note); the case metadata and README stay outside the indexed project
+- Create: `crates/engine/tests/search_eval.rs` (gated by `ENGINE_EMBEDDING_MODEL_DIR`), `crates/engine/tests/search_eval_embedding.rs` (separate process for warm query-embedding measurement)
 - Modify: `crates/search/README.md` (create), root `README.md`, `ui/README.md`, `docs/superpowers/specs/2026-12-19-universal-engine-design.md`, `docs/research/2026-12-19-technology-review.md`, this plan
 - Possibly tune `CHUNK_MAX_CHARS`, ranking weights and the selected model manifest based on measured results
 
@@ -328,10 +328,21 @@ The prompt contract is the model card's code-search pair: query `task: code retr
 - Docs: describe the actual selected artifact, source/revision/checksum/license and both official/ONNX conversion; update M1D status and boundaries (no reranker enabled, no AI answers, no media encoders, fixed embedder default, exact vector search only, real language-server compatibility still untested); update UI commands; record evaluation numbers and limitations. Do not claim 0.1 complete.
 - Final gate: run workspace Rust gates, UI gates and the gated real-model eval; record results here. Leave M1D status pending review until the separate final review.
 
-- [ ] **Step 1: Create the fixture and eval set; write the failing/gated eval test and BM25 baseline test.**
-- [ ] **Step 2: Run the eval with the quantized and fp32 local models; record top-k/NDCG/latency; tune only chunking/ranking/thresholds if needed and rerun.**
-- [ ] **Step 3: Update docs/status and the model manifest decision.**
-- [ ] **Step 4: Commit** — `test: evaluate search and document M1D`.
+- [x] **Step 1: Create the fixture and eval set; write the failing/gated eval test and BM25 baseline test.**
+- [x] **Step 2: Run the eval with the quantized and fp32 local models; record top-k/NDCG/latency; tune only chunking/ranking/thresholds if needed and rerun.**
+- [x] **Step 3: Update docs/status and the model manifest decision.**
+- [x] **Step 4: Commit** — `test: evaluate search and document M1D`.
+
+**Task 11 result (2026-12-19):**
+
+- Fixture: 27 fixed cases in `fixtures/search-eval/retrieval.json` (8 natural-language, 2 multi-hop, 6 exact identifiers, 3 quoted literals, 3 regexes, 4 short keywords, 1 unknown-format note) over the owned project under `fixtures/search-eval/project`. The metadata and README sit outside the indexed project so search cannot retrieve the eval set itself. The unknown-format note is an English deployment runbook unrelated to the cart/order query so it cannot act as a semantic duplicate.
+- Ranking tuning from measured results: the Task 4 equal RRF was replaced with semantic weight 1.0 and lexical weight 0.05 at k = 60; non-positive lexical candidates are not ranked; exact symbol/path/signature equality boosts remain but token-overlap boosts are scaled by the fourth power of query-token count; the NDCG counts each path/symbol expectation once. `crates/search/tests/retrieval.rs` has regression tests for the weights, zero-score candidates, long-query boosts and exact modes.
+- Release-build evaluation, quantized selected artifact: hybrid NDCG@10 **0.8981**, BM25-only **0.5057**, hybrid warm p95 **79 ms**, BM25 p95 **7 ms**, warm query-embedding p95 **69.4 ms**, cold load **966 ms**. The separate debug run reports higher p95 and enforces no latency target; release p95 met the fixed targets.
+- fp32 comparison from the same conversion revision: hybrid NDCG@10 **0.8960**, BM25-only 0.5057, hybrid p95 **32 ms**, BM25 p95 **7 ms**, query-embedding p95 **25.9 ms**, cold load **1511 ms**. Quantized passes all thresholds and is within the 0.02 NDCG margin, so the quantized manifest remains selected. The fp32 patch was temporary and reverted.
+- The gated test checks natural-language/multi-hop primaries in the top 3, exact/literal/regex top 1, short keywords in the top 5, unknown content searchable, hybrid NDCG ≥ 0.80 and not below BM25, model-less BM25 lexical results, no stale/mixed project results after opening another project, and warm p95 targets. The gated run needs `ENGINE_EMBEDDING_MODEL_DIR`; the model-less baseline always runs.
+- Final gate: workspace Rust formatting, clippy, tests and desktop check; UI tests/lint/build; the gated quantized and fp32 runs; and the fixture browser e2e. Results are recorded below.
+- Final gate results: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (including fixture browser e2e, M1B/M1C suites, search suites, store/search and desktop commands) and `cargo check -p engine-desktop` passed. UI: 58 Vitest tests, zero lint warnings/errors and production build passed. Standalone fixture e2e: `ok`. Gated quantized evaluation passed all quality/latency assertions; the temporary fp32 manifest comparison also passed and was reverted. The model-less BM25 baseline passes in the workspace suite; the real-model tests skip cleanly without `ENGINE_EMBEDDING_MODEL_DIR`.
+- M1D remains pending the separate final whole-branch review. No M1D or 0.1 completion is claimed here.
 
 ## Final Review Gate
 

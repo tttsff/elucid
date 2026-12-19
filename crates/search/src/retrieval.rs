@@ -4,6 +4,8 @@ use regex::RegexBuilder;
 use std::collections::{HashMap, HashSet};
 
 const RRF_K: f64 = 60.0;
+const LEXICAL_RRF_WEIGHT: f64 = 0.05;
+const SEMANTIC_RRF_WEIGHT: f64 = 1.0;
 const SNIPPET_BEFORE: usize = 160;
 const SNIPPET_AFTER: usize = 280;
 
@@ -153,6 +155,9 @@ pub fn fuse_hybrid(
     let mut merged: HashMap<String, Merged> = HashMap::new();
     let mut seen = HashSet::new();
     for (index, candidate) in lexical.iter().enumerate() {
+        if candidate.score <= 0.0 {
+            continue;
+        }
         if candidate.chunk.body.trim().is_empty() || !seen.insert(candidate.chunk.id.clone()) {
             continue;
         }
@@ -165,7 +170,7 @@ pub fn fuse_hybrid(
                 semantic_score: None,
                 matched_by: Vec::new(),
             });
-        entry.rrf += 1.0 / (RRF_K + (index + 1) as f64);
+        entry.rrf += LEXICAL_RRF_WEIGHT / (RRF_K + (index + 1) as f64);
         entry.lexical_score = Some(candidate.score);
         entry.matched_by.push("lexical".into());
     }
@@ -183,7 +188,7 @@ pub fn fuse_hybrid(
                 semantic_score: None,
                 matched_by: Vec::new(),
             });
-        entry.rrf += 1.0 / (RRF_K + (index + 1) as f64);
+        entry.rrf += SEMANTIC_RRF_WEIGHT / (RRF_K + (index + 1) as f64);
         entry.semantic_score = Some(candidate.score);
         entry.matched_by.push("semantic".into());
     }
@@ -390,9 +395,13 @@ fn query_boost(query: &str, chunk: &SearchChunk) -> f32 {
         .iter()
         .filter(|token| signature_tokens.contains(*token))
         .count();
-    boost += (symbol_hits as f32 * 0.015).min(0.06);
-    boost += (path_hits as f32 * 0.01).min(0.03);
-    boost += (signature_hits as f32 * 0.005).min(0.02);
+    // A single shared token is strong evidence for a short symbol/path query,
+    // but weak evidence in a long natural-language question. Keep the exact
+    // equality boosts above while scaling token-overlap boosts steeply by query size.
+    let token_specificity = 1.0 / (query_tokens.len().max(1) as f32).powi(4);
+    boost += (symbol_hits as f32 * 0.015).min(0.06) * token_specificity;
+    boost += (path_hits as f32 * 0.01).min(0.03) * token_specificity;
+    boost += (signature_hits as f32 * 0.005).min(0.02) * token_specificity;
     if chunk.origin.as_deref() == Some("lsp") {
         boost += 0.02;
     }
