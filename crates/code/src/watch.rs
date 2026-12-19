@@ -116,9 +116,10 @@ impl Drop for ProjectWatcher {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         self.watcher.take();
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        // Do not join the watcher thread: on_change may be blocked on engine/async
+        // locks while the runtime is shutting down. The stop flag and closed event
+        // channel make the thread exit once its current callback returns.
+        drop(self.thread.take());
     }
 }
 
