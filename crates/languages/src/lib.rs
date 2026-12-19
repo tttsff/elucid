@@ -165,15 +165,15 @@ class Store {
     #[test]
     fn grammar_provider_ignores_unsupported_language() {
         let provider = GrammarProvider::new().unwrap();
-        let sql = SourceFile {
-            relative_path: "schema.sql",
-            language: "sql",
-            text: "create table orders (id integer primary key);",
-            file_hash: "sql-hash",
+        let unsupported = SourceFile {
+            relative_path: "legacy.cobol",
+            language: "cobol",
+            text: "DISPLAY 'hello'.",
+            file_hash: "unsupported-hash",
         };
-        assert!(!provider.supports(&sql));
+        assert!(!provider.supports(&unsupported));
         assert!(matches!(
-            provider.extract(&sql),
+            provider.extract(&unsupported),
             Err(ProviderError::UnsupportedLanguage(_))
         ));
     }

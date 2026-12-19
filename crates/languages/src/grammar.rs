@@ -16,6 +16,12 @@ const LANGUAGES: &[&str] = &[
     "json",
     "toml",
     "markdown",
+    "bash",
+    "rust",
+    "go",
+    "sql",
+    "html",
+    "css",
 ];
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -76,6 +82,9 @@ impl LanguageProvider for GrammarProvider {
             "toml" => extraction.visit_toml_document(tree.root_node()),
             "hcl" => extraction.visit_hcl(tree.root_node(), None),
             "markdown" => extraction.visit_markdown_document(tree.root_node()),
+            "sql" => extraction.visit_sql(tree.root_node()),
+            "css" => extraction.visit_css(tree.root_node()),
+            "html" => extraction.visit_html(tree.root_node()),
             _ => extraction.visit(tree.root_node(), None, false, None),
         }
         Ok(ProviderOutput {
@@ -98,6 +107,12 @@ fn language_for(language_id: &str) -> Option<Language> {
         "json" => Some(tree_sitter_json::LANGUAGE.into()),
         "toml" => Some(tree_sitter_toml_ng::LANGUAGE.into()),
         "markdown" => Some(tree_sitter_md::LANGUAGE.into()),
+        "bash" => Some(tree_sitter_bash::LANGUAGE.into()),
+        "rust" => Some(tree_sitter_rust::LANGUAGE.into()),
+        "go" => Some(tree_sitter_go::LANGUAGE.into()),
+        "sql" => Some(tree_sitter_sequel::LANGUAGE.into()),
+        "html" => Some(tree_sitter_html::LANGUAGE.into()),
+        "css" => Some(tree_sitter_css::LANGUAGE.into()),
         _ => None,
     }
 }
@@ -203,7 +218,10 @@ impl<'a> Extraction<'a> {
         }
         let qualified_name = match current {
             Some(parent) => format!("{}.{}", parent.qualified_name, name),
-            None => name.clone(),
+            None => match self.external_method_qualifier(node) {
+                Some(qualifier) => format!("{qualifier}.{name}"),
+                None => name.clone(),
+            },
         };
         let line = to_u32(node.start_position().row + 1);
         let mut attributes = BTreeMap::new();
@@ -300,6 +318,29 @@ impl<'a> Extraction<'a> {
                 "method_declaration" | "constructor_declaration" => Some(UcmNodeKind::Method),
                 _ => None,
             },
+            "bash" => match node.kind() {
+                "function_definition" => Some(UcmNodeKind::Function),
+                _ => None,
+            },
+            "rust" => match node.kind() {
+                "function_item" | "function_signature_item" => {
+                    if in_type || self.rust_impl_qualifier(node).is_some() {
+                        Some(UcmNodeKind::Method)
+                    } else {
+                        Some(UcmNodeKind::Function)
+                    }
+                }
+                "struct_item" | "enum_item" | "union_item" | "trait_item" | "type_item" => {
+                    Some(UcmNodeKind::Type)
+                }
+                _ => None,
+            },
+            "go" => match node.kind() {
+                "function_declaration" => Some(UcmNodeKind::Function),
+                "method_declaration" => Some(UcmNodeKind::Method),
+                "type_spec" | "type_alias" => Some(UcmNodeKind::Type),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -345,7 +386,9 @@ impl<'a> Extraction<'a> {
             if sibling.end_position().row + 1 < next_start_row {
                 break;
             }
-            if let Some(text) = self.node_text(sibling) {
+            if let Some(text) = self.node_text(sibling)
+                && !text.trim_start().starts_with("#!")
+            {
                 comments.push(text);
             }
             next_start_row = sibling.start_position().row;
@@ -417,6 +460,27 @@ impl<'a> Extraction<'a> {
                     if let Some(name) = self.java_import_name(node) {
                         self.add_import(node, name);
                     }
+                    true
+                }
+                _ => false,
+            },
+            "rust" => match node.kind() {
+                "use_declaration" => {
+                    if let Some(argument) = node.child_by_field_name("argument")
+                        && let Some(text) = self.node_text(argument)
+                    {
+                        let name = text.trim();
+                        if !name.is_empty() {
+                            self.add_import(node, name.to_owned());
+                        }
+                    }
+                    true
+                }
+                _ => false,
+            },
+            "go" => match node.kind() {
+                "import_declaration" => {
+                    self.go_import_declaration(node);
                     true
                 }
                 _ => false,
@@ -526,6 +590,39 @@ impl<'a> Extraction<'a> {
                 let name = node.child_by_field_name("name")?;
                 Some((name, self.node_text(name)?))
             }
+            "rust" => {
+                if node.kind() != "call_expression" {
+                    return None;
+                }
+                let function = node.child_by_field_name("function")?;
+                let target = match function.kind() {
+                    "identifier" => function,
+                    "scoped_identifier" => function.child_by_field_name("name")?,
+                    "field_expression" => function.child_by_field_name("field")?,
+                    "generic_function" => {
+                        let inner = function.child_by_field_name("function")?;
+                        match inner.kind() {
+                            "identifier" => inner,
+                            "scoped_identifier" => inner.child_by_field_name("name")?,
+                            _ => return None,
+                        }
+                    }
+                    _ => return None,
+                };
+                Some((target, self.node_text(target)?))
+            }
+            "go" => {
+                if node.kind() != "call_expression" {
+                    return None;
+                }
+                let function = node.child_by_field_name("function")?;
+                let target = match function.kind() {
+                    "identifier" => function,
+                    "selector_expression" => function.child_by_field_name("field")?,
+                    _ => return None,
+                };
+                Some((target, self.node_text(target)?))
+            }
             _ => None,
         }
     }
@@ -537,6 +634,7 @@ impl<'a> Extraction<'a> {
             }
             "python" => node.kind() == "identifier",
             "java" => matches!(node.kind(), "identifier" | "type_identifier"),
+            "rust" | "go" => matches!(node.kind(), "identifier" | "type_identifier"),
             _ => false,
         }
     }
@@ -1061,6 +1159,174 @@ impl<'a> Extraction<'a> {
         } else {
             Some(name.to_owned())
         }
+    }
+
+    fn external_method_qualifier(&self, node: Node<'_>) -> Option<String> {
+        match self.file.language {
+            "rust" => self.rust_impl_qualifier(node),
+            "go" if node.kind() == "method_declaration" => self.go_receiver_type(node),
+            _ => None,
+        }
+    }
+
+    fn rust_impl_qualifier(&self, node: Node<'_>) -> Option<String> {
+        if !matches!(node.kind(), "function_item" | "function_signature_item") {
+            return None;
+        }
+        let parent = node.parent()?;
+        if parent.kind() != "declaration_list" {
+            return None;
+        }
+        let impl_node = parent.parent()?;
+        if impl_node.kind() != "impl_item" {
+            return None;
+        }
+        let type_node = impl_node.child_by_field_name("type")?;
+        self.rust_type_name(type_node)
+    }
+
+    fn rust_type_name(&self, node: Node<'_>) -> Option<String> {
+        if node.kind() == "type_identifier" {
+            return self.node_text(node);
+        }
+        if node.kind() == "scoped_type_identifier"
+            && let Some(name) = node.child_by_field_name("name")
+            && let Some(text) = self.node_text(name)
+        {
+            return Some(text);
+        }
+        for child in named_children(node) {
+            if let Some(name) = self.rust_type_name(child) {
+                return Some(name);
+            }
+        }
+        None
+    }
+
+    fn go_receiver_type(&self, node: Node<'_>) -> Option<String> {
+        let receiver = node.child_by_field_name("receiver")?;
+        self.first_type_identifier(receiver)
+    }
+
+    fn first_type_identifier(&self, node: Node<'_>) -> Option<String> {
+        if node.kind() == "type_identifier" {
+            return self.node_text(node);
+        }
+        for child in named_children(node) {
+            if let Some(name) = self.first_type_identifier(child) {
+                return Some(name);
+            }
+        }
+        None
+    }
+
+    fn go_import_declaration(&mut self, node: Node<'_>) {
+        if node.kind() == "import_spec" {
+            if let Some(path) = node.child_by_field_name("path")
+                && let Some(text) = self.node_text(path)
+            {
+                let name = unquote(&text);
+                if !name.is_empty() {
+                    self.add_import(node, name);
+                }
+            }
+            return;
+        }
+        for child in named_children(node) {
+            self.go_import_declaration(child);
+        }
+    }
+
+    fn visit_sql(&mut self, node: Node<'_>) {
+        if matches!(node.kind(), "create_table" | "create_view")
+            && let Some(name) = self.sql_object_name(node)
+        {
+            self.add_entity(node, UcmNodeKind::ConfigEntity, name.clone(), name, None);
+        }
+        for child in named_children(node) {
+            self.visit_sql(child);
+        }
+    }
+
+    fn sql_object_name(&self, node: Node<'_>) -> Option<String> {
+        let objects = named_children(node);
+        let object = objects
+            .iter()
+            .find(|child| child.kind() == "object_reference")
+            .or_else(|| objects.iter().find(|child| child.kind() == "identifier"))?;
+        let text = self.node_text(*object)?;
+        let name = unquote(&text);
+        let name = name.trim();
+        if name.is_empty() {
+            None
+        } else {
+            Some(name.to_owned())
+        }
+    }
+
+    fn visit_css(&mut self, node: Node<'_>) {
+        if node.kind() == "rule_set" {
+            let selectors = named_children(node)
+                .into_iter()
+                .find(|child| child.kind() == "selectors");
+            if let Some(selectors) = selectors
+                && let Some(text) = self.node_text(selectors)
+            {
+                let name = text.trim();
+                if !name.is_empty() {
+                    self.add_entity(
+                        node,
+                        UcmNodeKind::ConfigEntity,
+                        name.to_owned(),
+                        name.to_owned(),
+                        None,
+                    );
+                }
+            }
+        }
+        for child in named_children(node) {
+            self.visit_css(child);
+        }
+    }
+
+    fn visit_html(&mut self, node: Node<'_>) {
+        if node.kind() == "element"
+            && let Some(id) = self.html_element_id(node)
+        {
+            self.add_entity(node, UcmNodeKind::ConfigEntity, id.clone(), id, None);
+        }
+        for child in named_children(node) {
+            self.visit_html(child);
+        }
+    }
+
+    fn html_element_id(&self, element: Node<'_>) -> Option<String> {
+        let tag = named_children(element)
+            .into_iter()
+            .find(|child| matches!(child.kind(), "start_tag" | "self_closing_tag"))?;
+        for attribute in named_children(tag)
+            .into_iter()
+            .filter(|child| child.kind() == "attribute")
+        {
+            let is_id = named_children(attribute)
+                .into_iter()
+                .find(|child| child.kind() == "attribute_name")
+                .and_then(|child| self.node_text(child))
+                .is_some_and(|name| name.trim().eq_ignore_ascii_case("id"));
+            if !is_id {
+                continue;
+            }
+            let value_node = named_children(attribute).into_iter().find(|child| {
+                matches!(child.kind(), "attribute_value" | "quoted_attribute_value")
+            })?;
+            let text = self.node_text(value_node)?;
+            let value = unquote(&text);
+            let value = value.trim();
+            if !value.is_empty() {
+                return Some(value.to_owned());
+            }
+        }
+        None
     }
 }
 
@@ -2083,8 +2349,361 @@ Use it.
     #[test]
     fn config_grammars_are_advertised() {
         let info = GrammarProvider::new().unwrap().info();
-        for language in ["yaml", "hcl", "json", "toml", "markdown"] {
+        for language in [
+            "yaml", "hcl", "json", "toml", "markdown", "bash", "sql", "html", "css", "rust", "go",
+        ] {
             assert!(info.languages.contains(&language), "{language}");
         }
+    }
+}
+
+#[cfg(test)]
+mod systems_tests {
+    use super::*;
+    use crate::{ProviderOutput, ProviderReference, ProviderRegistry, SourceFile};
+    use engine_ucm::{UcmEdgeKind, UcmNode, UcmNodeId, UcmNodeKind};
+
+    fn extract(path: &'static str, language: &'static str, text: &'static str) -> ProviderOutput {
+        let provider = GrammarProvider::new().unwrap();
+        provider
+            .extract(&SourceFile {
+                relative_path: path,
+                language,
+                text,
+                file_hash: "hash",
+            })
+            .unwrap()
+    }
+
+    fn entity<'a>(output: &'a ProviderOutput, qualified_name: &str) -> &'a UcmNode {
+        output
+            .nodes
+            .iter()
+            .find(|node| node.qualified_name.as_deref() == Some(qualified_name))
+            .unwrap_or_else(|| panic!("missing entity {qualified_name}\n{:#?}", output.nodes))
+    }
+
+    fn has_edge(output: &ProviderOutput, from: &str, to: &UcmNodeId, kind: UcmEdgeKind) -> bool {
+        output
+            .edges
+            .iter()
+            .any(|edge| edge.from.0 == from && &edge.to == to && edge.kind == kind)
+    }
+
+    fn reference<'a>(
+        output: &'a ProviderOutput,
+        name: &str,
+        kind: UcmEdgeKind,
+    ) -> &'a ProviderReference {
+        output
+            .references
+            .iter()
+            .find(|reference| reference.name == name && reference.kind == kind)
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing {kind:?} reference named {name}\n{:#?}",
+                    output.references
+                )
+            })
+    }
+
+    #[test]
+    fn registry_keeps_a_text_file_fact_for_each_new_grammar() {
+        let registry = ProviderRegistry::new().unwrap();
+        for (language, path, text) in [
+            ("bash", "scripts/run.sh", "greet() { echo hi; }\n"),
+            ("rust", "src/main.rs", "fn main() {}\n"),
+            ("go", "cmd/main.go", "package main\n"),
+            ("sql", "db/schema.sql", "CREATE TABLE t (id INT);\n"),
+            ("html", "web/index.html", "<html><body></body></html>\n"),
+            ("css", "web/app.css", "a { color: red; }\n"),
+        ] {
+            let file = SourceFile {
+                relative_path: path,
+                language,
+                text,
+                file_hash: "hash",
+            };
+            let run = registry.extract_all(&file);
+            assert!(run.failures.is_empty(), "{language}: {:?}", run.failures);
+            assert!(
+                run.outputs.iter().any(|(info, output)| {
+                    info.id == "text"
+                        && output
+                            .nodes
+                            .iter()
+                            .any(|node| node.id.0 == format!("file:{path}"))
+                }),
+                "{language} lost its text file fact"
+            );
+            assert!(
+                run.outputs.iter().any(|(info, _)| info.id == "tree-sitter"),
+                "{language} did not run the grammar provider"
+            );
+        }
+    }
+
+    #[test]
+    fn bash_function_definitions_are_functions() {
+        let output = extract(
+            "scripts/run.sh",
+            "bash",
+            r#"#!/usr/bin/env bash
+greet() {
+  echo "hello"
+}
+greet "world"
+"#,
+        );
+
+        let greet = entity(&output, "greet");
+        assert_eq!(greet.kind, UcmNodeKind::Function);
+        assert_eq!(greet.name, "greet");
+        assert_eq!(greet.id.0, "grammar:scripts/run.sh:function:greet:2");
+        assert_eq!(greet.start_line, 2);
+        assert!(has_edge(
+            &output,
+            "file:scripts/run.sh",
+            &greet.id,
+            UcmEdgeKind::Defines
+        ));
+        assert!(!greet.attributes.contains_key("doc"));
+    }
+
+    #[test]
+    fn rust_defines_types_functions_imports_and_calls() {
+        let output = extract(
+            "src/service.rs",
+            "rust",
+            r#"use std::fs::File;
+
+struct Service {
+    name: String,
+}
+
+impl Service {
+    fn new(name: String) -> Self {
+        Self { name }
+    }
+
+    fn run(&self) {
+        File::open("x");
+        helper();
+    }
+}
+
+fn helper() {}
+"#,
+        );
+
+        let service = entity(&output, "Service");
+        assert_eq!(service.kind, UcmNodeKind::Type);
+        assert_eq!(service.id.0, "grammar:src/service.rs:type:Service:3");
+        let new = entity(&output, "Service.new");
+        assert_eq!(new.kind, UcmNodeKind::Method);
+        assert_eq!(new.id.0, "grammar:src/service.rs:method:Service.new:8");
+        let run = entity(&output, "Service.run");
+        assert_eq!(run.kind, UcmNodeKind::Method);
+        assert_eq!(run.id.0, "grammar:src/service.rs:method:Service.run:12");
+        let helper = entity(&output, "helper");
+        assert_eq!(helper.kind, UcmNodeKind::Function);
+        assert_eq!(helper.id.0, "grammar:src/service.rs:function:helper:18");
+
+        let file = "file:src/service.rs";
+        assert!(has_edge(&output, file, &service.id, UcmEdgeKind::Defines));
+        assert!(has_edge(&output, file, &new.id, UcmEdgeKind::Defines));
+        assert!(has_edge(&output, file, &run.id, UcmEdgeKind::Defines));
+        assert!(has_edge(&output, file, &helper.id, UcmEdgeKind::Defines));
+
+        assert_eq!(
+            reference(&output, "std::fs::File", UcmEdgeKind::Imports)
+                .from
+                .0,
+            file
+        );
+        assert_eq!(reference(&output, "open", UcmEdgeKind::Calls).from, run.id);
+        assert_eq!(
+            reference(&output, "helper", UcmEdgeKind::Calls).from,
+            run.id
+        );
+    }
+
+    #[test]
+    fn go_defines_types_functions_imports_and_calls() {
+        let output = extract(
+            "cmd/service.go",
+            "go",
+            r#"package main
+
+import (
+    "fmt"
+    m "example.com/mod"
+)
+
+type Service struct {
+    name string
+}
+
+func NewService(name string) *Service {
+    return &Service{name: name}
+}
+
+func (s *Service) Run() {
+    fmt.Println(s.name)
+    helper()
+}
+
+func helper() {}
+"#,
+        );
+
+        let service = entity(&output, "Service");
+        assert_eq!(service.kind, UcmNodeKind::Type);
+        assert_eq!(service.id.0, "grammar:cmd/service.go:type:Service:8");
+        let new_service = entity(&output, "NewService");
+        assert_eq!(new_service.kind, UcmNodeKind::Function);
+        assert_eq!(
+            new_service.id.0,
+            "grammar:cmd/service.go:function:NewService:12"
+        );
+        let run = entity(&output, "Service.Run");
+        assert_eq!(run.kind, UcmNodeKind::Method);
+        assert_eq!(run.id.0, "grammar:cmd/service.go:method:Service.Run:16");
+        let helper = entity(&output, "helper");
+        assert_eq!(helper.id.0, "grammar:cmd/service.go:function:helper:21");
+
+        let file = "file:cmd/service.go";
+        assert!(has_edge(&output, file, &service.id, UcmEdgeKind::Defines));
+        assert!(has_edge(
+            &output,
+            file,
+            &new_service.id,
+            UcmEdgeKind::Defines
+        ));
+        assert!(has_edge(&output, file, &run.id, UcmEdgeKind::Defines));
+        assert!(has_edge(&output, file, &helper.id, UcmEdgeKind::Defines));
+
+        assert_eq!(reference(&output, "fmt", UcmEdgeKind::Imports).from.0, file);
+        assert_eq!(
+            reference(&output, "example.com/mod", UcmEdgeKind::Imports)
+                .from
+                .0,
+            file
+        );
+        assert_eq!(
+            reference(&output, "Println", UcmEdgeKind::Calls).from,
+            run.id
+        );
+        assert_eq!(
+            reference(&output, "helper", UcmEdgeKind::Calls).from,
+            run.id
+        );
+    }
+
+    #[test]
+    fn sql_defines_tables_and_views() {
+        let output = extract(
+            "db/schema.sql",
+            "sql",
+            r#"CREATE TABLE orders (
+  id INTEGER PRIMARY KEY,
+  total NUMERIC
+);
+CREATE VIEW order_totals AS
+SELECT customer_id, SUM(total) FROM orders GROUP BY customer_id;
+"#,
+        );
+
+        let orders = entity(&output, "orders");
+        assert_eq!(orders.kind, UcmNodeKind::ConfigEntity);
+        assert_eq!(orders.id.0, "grammar:db/schema.sql:config_entity:orders:1");
+        let totals = entity(&output, "order_totals");
+        assert_eq!(totals.kind, UcmNodeKind::ConfigEntity);
+        assert_eq!(
+            totals.id.0,
+            "grammar:db/schema.sql:config_entity:order_totals:5"
+        );
+        assert!(has_edge(
+            &output,
+            "file:db/schema.sql",
+            &orders.id,
+            UcmEdgeKind::Defines
+        ));
+        assert!(has_edge(
+            &output,
+            "file:db/schema.sql",
+            &totals.id,
+            UcmEdgeKind::Defines
+        ));
+    }
+
+    #[test]
+    fn css_rules_become_config_entities() {
+        let output = extract(
+            "web/app.css",
+            "css",
+            r#".shell {
+  color: red;
+}
+
+#app > main:hover {
+  padding: 4px;
+}
+"#,
+        );
+
+        let shell = entity(&output, ".shell");
+        assert_eq!(shell.kind, UcmNodeKind::ConfigEntity);
+        assert_eq!(shell.id.0, "grammar:web/app.css:config_entity:.shell:1");
+        let hover = entity(&output, "#app > main:hover");
+        assert_eq!(hover.kind, UcmNodeKind::ConfigEntity);
+        assert_eq!(hover.start_line, 5);
+        assert!(has_edge(
+            &output,
+            "file:web/app.css",
+            &shell.id,
+            UcmEdgeKind::Defines
+        ));
+        assert!(has_edge(
+            &output,
+            "file:web/app.css",
+            &hover.id,
+            UcmEdgeKind::Defines
+        ));
+    }
+
+    #[test]
+    fn html_ids_become_config_entities() {
+        let output = extract(
+            "web/index.html",
+            "html",
+            r#"<!doctype html>
+<html>
+  <body>
+    <main id="app">
+      <button id="load-order">Load</button>
+    </main>
+  </body>
+</html>
+"#,
+        );
+
+        let app = entity(&output, "app");
+        assert_eq!(app.kind, UcmNodeKind::ConfigEntity);
+        assert_eq!(app.id.0, "grammar:web/index.html:config_entity:app:4");
+        let load = entity(&output, "load-order");
+        assert_eq!(load.start_line, 5);
+        assert!(has_edge(
+            &output,
+            "file:web/index.html",
+            &app.id,
+            UcmEdgeKind::Defines
+        ));
+        assert!(has_edge(
+            &output,
+            "file:web/index.html",
+            &load.id,
+            UcmEdgeKind::Defines
+        ));
     }
 }
