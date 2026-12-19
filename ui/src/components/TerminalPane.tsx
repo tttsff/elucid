@@ -76,7 +76,7 @@ export function TerminalPane({
           {busy ? 'Running…' : 'Run command'}
         </Button>
       </form>
-      {busy && onStop ? (
+      {session && onStop ? (
         <Button
           type="button"
           variant="outline"
