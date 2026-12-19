@@ -244,7 +244,17 @@ export function AiSheet({
     return () => {
       cancelled = true
     }
-  }, [open, target, selectedProviderId, includeValues, valuesMode, showSettings])
+  }, [
+    open,
+    target,
+    selectedProviderId,
+    selectedProvider?.model,
+    selectedProvider?.baseUrl,
+    selectedProvider?.contextTokens,
+    includeValues,
+    valuesMode,
+    showSettings,
+  ])
 
   async function reloadProviders(preferred?: string) {
     try {
