@@ -37,6 +37,7 @@ export type SearchOverlayProps = {
   projectOpen: boolean
   indexRevision: number | null
   onOpenSource: (path: string, line: number) => void
+  onExplainSearch?: (query: string) => void
 }
 
 const POLL_MS = 500
@@ -91,6 +92,7 @@ export function SearchOverlay({
   projectOpen,
   indexRevision,
   onOpenSource,
+  onExplainSearch,
 }: SearchOverlayProps) {
   const baseId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -425,16 +427,28 @@ export function SearchOverlay({
 
               {!searching && response && results.length > 0 ? (
                 <div className="search-results-region">
-                  <p className="search-count" role="status">
-                    {results.length} {results.length === 1 ? 'result' : 'results'} ·{' '}
-                    {response.effectiveMode === 'literal'
-                      ? 'literal search'
-                      : response.effectiveMode === 'regex'
-                        ? 'regex search'
-                        : response.semanticUsed
-                          ? 'hybrid ranking'
-                          : 'lexical ranking'}
-                  </p>
+                  <div className="search-count-row">
+                    <p className="search-count" role="status">
+                      {results.length} {results.length === 1 ? 'result' : 'results'} ·{' '}
+                      {response.effectiveMode === 'literal'
+                        ? 'literal search'
+                        : response.effectiveMode === 'regex'
+                          ? 'regex search'
+                          : response.semanticUsed
+                            ? 'hybrid ranking'
+                            : 'lexical ranking'}
+                    </p>
+                    {onExplainSearch ? (
+                      <button
+                        type="button"
+                        className="ai-inline-button"
+                        onClick={() => onExplainSearch(response.query)}
+                        title="Explain the top results with AI over the same query"
+                      >
+                        Explain results
+                      </button>
+                    ) : null}
+                  </div>
                   <ul
                     id={listboxId}
                     className="search-results"

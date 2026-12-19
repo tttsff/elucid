@@ -1,4 +1,5 @@
 use engine::{
+    AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
     Capabilities, Engine, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
     ManualStart, Payload, ProjectSummary, RunPlan, RunPlanView, SearchRequest, SearchResponse,
     SearchStatus, SessionInfo, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
@@ -8,6 +9,7 @@ use engine_domain::{Action, ActionId, Story};
 use std::io;
 use std::path::Path;
 use tauri::State;
+use tauri::ipc::Channel;
 use url::Url;
 
 fn validate_preview_url(raw: &str) -> Result<Url, String> {
@@ -1096,4 +1098,121 @@ mod tests {
         assert!(security.get("dangerousRemoteDomainIpcAccess").is_none());
         assert!(security.get("dangerousUseHttpScheme").is_none());
     }
+}
+
+#[tauri::command]
+pub fn ai_providers(engine: State<'_, Engine>) -> Result<Vec<AiProviderView>, String> {
+    engine.ai_providers().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn ai_save_provider(
+    engine: State<'_, Engine>,
+    input: AiProviderInput,
+) -> Result<AiProviderView, String> {
+    engine
+        .ai_save_provider(input)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn ai_delete_provider(engine: State<'_, Engine>, id: String) -> Result<bool, String> {
+    engine
+        .ai_delete_provider(&id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn ai_set_default_provider(engine: State<'_, Engine>, id: String) -> Result<(), String> {
+    engine
+        .ai_set_default_provider(&id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn ai_set_key(
+    engine: State<'_, Engine>,
+    id: String,
+    key: String,
+) -> Result<engine::AiKeyStatus, String> {
+    engine
+        .ai_set_key(&id, &key)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn ai_clear_key(engine: State<'_, Engine>, id: String) -> Result<engine::AiKeyStatus, String> {
+    engine.ai_clear_key(&id).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn ai_test_provider(engine: State<'_, Engine>, id: String) -> Result<String, String> {
+    engine
+        .ai_test_provider(&id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn ai_list_models(engine: State<'_, Engine>, id: String) -> Result<Vec<String>, String> {
+    engine
+        .ai_list_models(&id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn ai_preview(
+    engine: State<'_, Engine>,
+    request: AiPreviewRequest,
+    profile_id: Option<String>,
+) -> Result<AiPreview, String> {
+    engine
+        .ai_preview_for_provider(request, profile_id.as_deref())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn ai_explain(
+    engine: State<'_, Engine>,
+    request: AiExplainRequest,
+    channel: Channel<AiStreamEvent>,
+) -> Result<(), String> {
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let forward = tauri::async_runtime::spawn(async move {
+        while let Some(event) = receiver.recv().await {
+            if channel.send(event).is_err() {
+                break;
+            }
+        }
+    });
+    let result = engine
+        .ai_explain(request, sender)
+        .await
+        .map_err(|error| error.to_string());
+    let _ = forward.await;
+    result
+}
+
+#[tauri::command]
+pub fn ai_cancel(engine: State<'_, Engine>) {
+    engine.ai_cancel();
+}
+
+#[tauri::command]
+pub fn ai_history(engine: State<'_, Engine>) -> Result<Vec<engine::AiAnswerView>, String> {
+    engine.ai_history().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn ai_delete_answer(engine: State<'_, Engine>, id: String) -> Result<bool, String> {
+    engine
+        .ai_delete_answer(&id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn ai_clear_history(engine: State<'_, Engine>) -> Result<usize, String> {
+    engine.ai_clear_history().map_err(|error| error.to_string())
 }

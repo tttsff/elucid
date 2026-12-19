@@ -1,7 +1,16 @@
 import { LoaderCircle, MousePointerClick } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { readPayload } from '../api'
-import type { Action, ActionKind, ActionStatus, Payload, Stage, StepKind, Story } from '../types'
+import type {
+  Action,
+  ActionKind,
+  ActionStatus,
+  AiTarget,
+  Payload,
+  Stage,
+  StepKind,
+  Story,
+} from '../types'
 
 export type StoryPaneProps = {
   actions: Action[]
@@ -11,6 +20,7 @@ export type StoryPaneProps = {
   error?: string | null
   onSelectAction: (actionId: string) => void
   onSelectStep: (stepId: string) => void
+  onExplain?: (target: AiTarget) => void
 }
 
 const actionKindLabel: Record<ActionKind, string> = {
@@ -88,6 +98,7 @@ export function StoryPane({
   error,
   onSelectAction,
   onSelectStep,
+  onExplain,
 }: StoryPaneProps) {
   const selectedAction =
     actions.find((action) => action.id === selectedActionId) ?? null
@@ -215,10 +226,24 @@ export function StoryPane({
             </div>
 
             <div className="story-section steps-section">
-              <div className="story-section-label">
-                {selectedAction
-                  ? `Steps · ${selectedAction.label}`
-                  : 'Steps'}
+              <div className="story-section-label story-section-label-row">
+                <span>
+                  {selectedAction
+                    ? `Steps · ${selectedAction.label}`
+                    : 'Steps'}
+                </span>
+                {selectedAction && onExplain ? (
+                  <button
+                    type="button"
+                    className="ai-inline-button"
+                    onClick={() =>
+                      onExplain({ kind: 'action', actionId: selectedAction.id })
+                    }
+                    title="Explain this action with AI"
+                  >
+                    Explain action
+                  </button>
+                ) : null}
               </div>
 
               {!selectedAction ? (
@@ -304,6 +329,22 @@ export function StoryPane({
                     </span>
                     {selectedStep.source?.ucmNodeId ? (
                       <span className="step-detail-ucm">UCM linked</span>
+                    ) : null}
+                    {selectedActionId && onExplain ? (
+                      <button
+                        type="button"
+                        className="ai-inline-button"
+                        onClick={() =>
+                          onExplain({
+                            kind: 'step',
+                            actionId: selectedActionId,
+                            stepId: selectedStep.id,
+                          })
+                        }
+                        title="Explain this step with AI"
+                      >
+                        Explain step
+                      </button>
                     ) : null}
                   </div>
                   <h3 className="step-detail-title">

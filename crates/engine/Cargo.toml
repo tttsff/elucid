@@ -8,6 +8,7 @@ engine-adapter-api = { path = "../adapter-api" }
 engine-code = { path = "../code" }
 engine-domain = { path = "../domain" }
 engine-evidence = { path = "../evidence" }
+engine-ai = { path = "../ai" }
 engine-gateway = { path = "../gateway" }
 engine-languages = { path = "../languages" }
 engine-launch = { path = "../launch" }
@@ -21,6 +22,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
+keyring = "3"
 
 [dev-dependencies]
 engine-adapters = { path = "../adapters" }

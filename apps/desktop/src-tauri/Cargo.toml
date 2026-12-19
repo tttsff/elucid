@@ -15,6 +15,7 @@ engine-domain = { path = "../../../crates/domain" }
 open = "5"
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2.13", features = [] }
+tokio = { version = "1", features = ["sync"] }
 url = "2"
 
 [features]

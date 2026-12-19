@@ -58,6 +58,20 @@ pub fn run() -> tauri::Result<()> {
             commands::file_outline,
             commands::symbol_context,
             commands::open_external,
+            commands::ai_providers,
+            commands::ai_save_provider,
+            commands::ai_delete_provider,
+            commands::ai_set_default_provider,
+            commands::ai_set_key,
+            commands::ai_clear_key,
+            commands::ai_test_provider,
+            commands::ai_list_models,
+            commands::ai_preview,
+            commands::ai_explain,
+            commands::ai_cancel,
+            commands::ai_history,
+            commands::ai_delete_answer,
+            commands::ai_clear_history,
         ])
         .on_window_event(handle_window_event)
         .build(tauri::generate_context!())?;

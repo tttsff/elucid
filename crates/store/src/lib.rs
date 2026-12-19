@@ -35,6 +35,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (6, include_str!("migrations/0006_run_plans.sql")),
     (7, include_str!("migrations/0007_run_sessions.sql")),
     (8, include_str!("migrations/0008_evidence.sql")),
+    (9, include_str!("migrations/0009_ai.sql")),
 ];
 
 #[derive(Debug, Error)]
@@ -59,6 +60,8 @@ pub enum StoreError {
     ProjectNotFound(String),
     #[error("stored project index failed integrity validation: {0}")]
     CorruptIndex(String),
+    #[error("AI provider not found: {0}")]
+    AiProviderNotFound(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +71,33 @@ pub struct ProjectRecord {
     pub include_excluded: bool,
     pub user_excluded: Vec<String>,
     pub indexed_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiProviderRecord {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub base_url: String,
+    pub model: String,
+    pub timeout_ms: u64,
+    pub context_tokens: u32,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiAnswerRecord {
+    pub id: String,
+    pub target_kind: String,
+    pub target_id: Option<String>,
+    pub question: String,
+    pub answer: String,
+    pub provider_id: String,
+    pub provider_name: String,
+    pub model: String,
+    pub citations: Vec<String>,
+    pub sources: Value,
+    pub created_at_ms: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -185,6 +215,181 @@ impl Store {
             return Err(StoreError::ProjectNotFound(root_text));
         }
         Ok(())
+    }
+
+    pub fn ai_providers(&self) -> Result<Vec<AiProviderRecord>, StoreError> {
+        let conn = self.lock()?;
+        let mut statement = conn.prepare(
+            "SELECT id, name, kind, base_url, model, timeout_ms, context_tokens, is_default
+             FROM ai_providers ORDER BY is_default DESC, name COLLATE NOCASE, id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(AiProviderRecord {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                kind: row.get(2)?,
+                base_url: row.get(3)?,
+                model: row.get(4)?,
+                timeout_ms: row.get::<_, i64>(5)?.max(0) as u64,
+                context_tokens: row.get::<_, i64>(6)?.max(0) as u32,
+                is_default: row.get::<_, i64>(7)? != 0,
+            })
+        })?;
+        let mut providers = Vec::new();
+        for row in rows {
+            providers.push(row?);
+        }
+        Ok(providers)
+    }
+
+    pub fn upsert_ai_provider(&self, provider: &AiProviderRecord) -> Result<(), StoreError> {
+        let now = now_ms();
+        let conn = self.lock()?;
+        let tx = conn.unchecked_transaction()?;
+        if provider.is_default {
+            tx.execute("UPDATE ai_providers SET is_default = 0", [])?;
+        }
+        tx.execute(
+            "INSERT INTO ai_providers
+                (id, name, kind, base_url, model, timeout_ms, context_tokens, is_default,
+                 created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
+             ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name, kind = excluded.kind, base_url = excluded.base_url,
+                model = excluded.model, timeout_ms = excluded.timeout_ms,
+                context_tokens = excluded.context_tokens, is_default = excluded.is_default,
+                updated_at_ms = excluded.updated_at_ms",
+            params![
+                &provider.id,
+                &provider.name,
+                &provider.kind,
+                &provider.base_url,
+                &provider.model,
+                i64::try_from(provider.timeout_ms).unwrap_or(i64::MAX),
+                i64::from(provider.context_tokens),
+                i64::from(provider.is_default),
+                now,
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn set_default_ai_provider(&self, id: &str) -> Result<(), StoreError> {
+        let now = now_ms();
+        let conn = self.lock()?;
+        let tx = conn.unchecked_transaction()?;
+        let exists: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM ai_providers WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )?;
+        if exists == 0 {
+            return Err(StoreError::AiProviderNotFound(id.to_owned()));
+        }
+        tx.execute("UPDATE ai_providers SET is_default = 0", [])?;
+        tx.execute(
+            "UPDATE ai_providers SET is_default = 1, updated_at_ms = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete_ai_provider(&self, id: &str) -> Result<bool, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn.execute("DELETE FROM ai_providers WHERE id = ?1", params![id])? > 0)
+    }
+
+    pub fn insert_ai_answer(&self, answer: &AiAnswerRecord) -> Result<(), StoreError> {
+        let citations = serde_json::to_string(&answer.citations)?;
+        let sources = serde_json::to_string(&answer.sources)?;
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO ai_answers
+                (id, target_kind, target_id, question, answer, provider_id, provider_name,
+                 model, citations, sources, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                &answer.id,
+                &answer.target_kind,
+                &answer.target_id,
+                &answer.question,
+                &answer.answer,
+                &answer.provider_id,
+                &answer.provider_name,
+                &answer.model,
+                &citations,
+                &sources,
+                answer.created_at_ms,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn ai_answers(&self, limit: usize) -> Result<Vec<AiAnswerRecord>, StoreError> {
+        let conn = self.lock()?;
+        let mut statement = conn.prepare(
+            "SELECT id, target_kind, target_id, question, answer, provider_id, provider_name,
+                    model, citations, sources, created_at_ms
+             FROM ai_answers ORDER BY created_at_ms DESC, id DESC LIMIT ?1",
+        )?;
+        let rows =
+            statement.query_map(params![i64::try_from(limit).unwrap_or(i64::MAX)], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, String>(7)?,
+                    row.get::<_, String>(8)?,
+                    row.get::<_, String>(9)?,
+                    row.get::<_, i64>(10)?,
+                ))
+            })?;
+        let mut answers = Vec::new();
+        for row in rows {
+            let (
+                id,
+                target_kind,
+                target_id,
+                question,
+                answer,
+                provider_id,
+                provider_name,
+                model,
+                citations,
+                sources,
+                created_at_ms,
+            ) = row?;
+            answers.push(AiAnswerRecord {
+                id,
+                target_kind,
+                target_id,
+                question,
+                answer,
+                provider_id,
+                provider_name,
+                model,
+                citations: serde_json::from_str(&citations).unwrap_or_default(),
+                sources: serde_json::from_str(&sources).unwrap_or(Value::Null),
+                created_at_ms,
+            });
+        }
+        Ok(answers)
+    }
+
+    pub fn delete_ai_answer(&self, id: &str) -> Result<bool, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn.execute("DELETE FROM ai_answers WHERE id = ?1", params![id])? > 0)
+    }
+
+    pub fn clear_ai_history(&self) -> Result<usize, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn.execute("DELETE FROM ai_answers", params![])?)
     }
 
     pub fn lsp_server_settings(&self) -> Result<Vec<LspServerSetting>, StoreError> {
@@ -1170,7 +1375,7 @@ fn query_project(conn: &Connection, root: &str) -> Result<Option<ProjectRecord>,
 
 #[cfg(test)]
 mod tests {
-    use super::{MIGRATIONS, Store, StoreError, sha256_hex};
+    use super::{AiAnswerRecord, AiProviderRecord, MIGRATIONS, Store, StoreError, sha256_hex};
     use engine_code::{ScanError, ScanPolicy, scan_project};
     use engine_domain::{
         Action, ActionId, ActionKind, ActionProvenance, ActionSource, ActionStatus,
@@ -1976,7 +2181,7 @@ mod tests {
                 entry
                     .file_name()
                     .to_string_lossy()
-                    .starts_with("engine.db.pre-migration-v7-to-v8-")
+                    .starts_with("engine.db.pre-migration-v7-to-v9-")
             })
             .count();
         assert_eq!(
@@ -2233,5 +2438,80 @@ mod tests {
                 .unwrap(),
             vec![step]
         );
+    }
+    #[test]
+    fn ai_providers_and_answers_round_trip_without_keys() {
+        let dir = tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let first = AiProviderRecord {
+            id: "local".to_owned(),
+            name: "Local model".to_owned(),
+            kind: "open_ai_compatible".to_owned(),
+            base_url: "http://127.0.0.1:11434/v1".to_owned(),
+            model: "qwen".to_owned(),
+            timeout_ms: 30_000,
+            context_tokens: 32_000,
+            is_default: true,
+        };
+        let second = AiProviderRecord {
+            id: "remote".to_owned(),
+            name: "Remote".to_owned(),
+            kind: "anthropic".to_owned(),
+            base_url: "https://api.anthropic.com".to_owned(),
+            model: "claude".to_owned(),
+            timeout_ms: 60_000,
+            context_tokens: 32_000,
+            is_default: false,
+        };
+        store.upsert_ai_provider(&first).unwrap();
+        store.upsert_ai_provider(&second).unwrap();
+        assert_eq!(
+            store.ai_providers().unwrap(),
+            vec![first.clone(), second.clone()]
+        );
+        store.set_default_ai_provider("remote").unwrap();
+        let providers = store.ai_providers().unwrap();
+        assert!(
+            providers
+                .iter()
+                .find(|provider| provider.id == "local")
+                .is_some_and(|provider| !provider.is_default)
+        );
+        assert!(
+            providers
+                .iter()
+                .find(|provider| provider.id == "remote")
+                .is_some_and(|provider| provider.is_default)
+        );
+        let answer = AiAnswerRecord {
+            id: "answer-1".to_owned(),
+            target_kind: "action".to_owned(),
+            target_id: Some("action-1".to_owned()),
+            question: "Why?".to_owned(),
+            answer: "Because [S1].".to_owned(),
+            provider_id: "remote".to_owned(),
+            provider_name: "Remote".to_owned(),
+            model: "claude".to_owned(),
+            citations: vec!["S1".to_owned()],
+            sources: serde_json::json!([{"id": "S1", "path": "src/lib.rs"}]),
+            created_at_ms: 5,
+        };
+        store.insert_ai_answer(&answer).unwrap();
+        assert_eq!(store.ai_answers(10).unwrap(), vec![answer.clone()]);
+        assert!(store.delete_ai_answer("answer-1").unwrap());
+        assert!(store.ai_answers(10).unwrap().is_empty());
+        store.insert_ai_answer(&answer).unwrap();
+        assert_eq!(store.clear_ai_history().unwrap(), 1);
+        assert!(store.delete_ai_provider("local").unwrap());
+        assert!(!store.delete_ai_provider("missing").unwrap());
+        let conn = Connection::open(dir.path().join("engine.db")).unwrap();
+        let key_columns: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('ai_providers') WHERE name IN ('api_key', 'key', 'token', 'auth_token', 'secret')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(key_columns, 0);
     }
 }

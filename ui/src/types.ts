@@ -683,3 +683,112 @@ export type SearchStatus = {
   embedding: EmbeddingJobStatus
   message: string | null
 }
+
+export type AiProviderKind = 'open_ai_compatible' | 'anthropic' | 'gemini'
+
+export type AiProvider = {
+  id: string
+  name: string
+  kind: AiProviderKind
+  baseUrl: string
+  model: string
+  timeoutMs: number
+  contextTokens: number
+  isDefault: boolean
+  local: boolean
+  hasKey: boolean
+  keyPersisted: boolean
+}
+
+export type AiProviderInput = {
+  id?: string | null
+  name: string
+  kind: AiProviderKind
+  baseUrl: string
+  model: string
+  timeoutMs: number
+  contextTokens: number
+  isDefault: boolean
+}
+
+export type AiKeyStatus = {
+  present: boolean
+  persisted: boolean
+}
+
+export type AiTarget =
+  | { kind: 'action'; actionId: string }
+  | { kind: 'step'; actionId: string; stepId: string }
+  | {
+      kind: 'file'
+      path: string
+      startLine?: number | null
+      endLine?: number | null
+    }
+  | { kind: 'search'; query: string }
+  | { kind: 'selection'; path: string; startLine: number; endLine: number }
+
+export type AiSource = {
+  id: string
+  kind: string
+  label: string
+  path: string | null
+  startLine: number | null
+  endLine: number | null
+  actionId: string | null
+  stepId: string | null
+  detail: string | null
+}
+
+export type AiPreviewRequest = {
+  target: AiTarget
+  includeValues: boolean
+}
+
+export type AiPreview = {
+  provider: AiProvider
+  targetLabel: string
+  context: string
+  sources: AiSource[]
+  estimatedTokens: number
+  budgetTokens: number
+  valuesIncluded: boolean
+  remote: boolean
+  hasKey: boolean
+}
+
+export type AiStreamEvent =
+  | { type: 'delta'; text: string }
+  | {
+      type: 'done'
+      answerId: string
+      answer: string
+      citations: string[]
+      unmatched: string[]
+      provider: string
+      model: string
+    }
+  | { type: 'error'; message: string; code: string }
+
+export type AiAnswer = {
+  id: string
+  targetKind: string
+  targetId: string | null
+  question: string
+  answer: string
+  providerId: string
+  providerName: string
+  model: string
+  citations: string[]
+  sources: AiSource[]
+  createdAtMs: number
+}
+
+export type AiExplainRequest = {
+  target: AiTarget
+  question: string
+  profileId: string | null
+  includeValues: boolean
+  consentRemote: boolean
+  history: Array<{ role: 'user' | 'assistant'; content: string }>
+}

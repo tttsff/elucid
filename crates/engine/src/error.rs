@@ -62,4 +62,12 @@ pub enum EngineError {
     LanguageServer(String),
     #[error("search failed: {0}")]
     Search(String),
+    #[error("AI: {0}")]
+    Ai(String),
+    #[error("no AI provider is configured")]
+    AiNotConfigured,
+    #[error("remote AI use requires explicit consent")]
+    AiConsentRequired,
+    #[error("AI provider has no API key")]
+    AiNoKey,
 }

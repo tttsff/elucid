@@ -26,6 +26,12 @@ pub struct ProviderProfile {
     pub base_url: String,
     pub model: String,
     pub timeout_ms: u64,
+    #[serde(default = "default_context_tokens")]
+    pub context_tokens: u32,
+}
+
+fn default_context_tokens() -> u32 {
+    32_000
 }
 
 impl ProviderProfile {
@@ -52,6 +58,11 @@ impl ProviderProfile {
         if self.timeout_ms == 0 || self.timeout_ms > 600_000 {
             return Err(AiError::InvalidProfile(
                 "timeout must be between 1 and 600000 ms".to_owned(),
+            ));
+        }
+        if !(512..=2_000_000).contains(&self.context_tokens) {
+            return Err(AiError::InvalidProfile(
+                "context tokens must be between 512 and 2000000".to_owned(),
             ));
         }
         Ok(())
@@ -707,6 +718,7 @@ mod tests {
             base_url,
             model: "model".to_owned(),
             timeout_ms: 5000,
+            context_tokens: 32_000,
         }
     }
 

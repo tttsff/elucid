@@ -1,6 +1,14 @@
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import type {
   Action,
+  AiAnswer,
+  AiExplainRequest,
+  AiKeyStatus,
+  AiPreview,
+  AiPreviewRequest,
+  AiProvider,
+  AiProviderInput,
+  AiStreamEvent,
   IndexReport,
   IndexStatus,
   LanguageServerStatus,
@@ -163,4 +171,68 @@ export function prepareSearchModel(): Promise<SearchStatus> {
 
 export function useSearchModelDirectory(path: string): Promise<SearchStatus> {
   return invoke<SearchStatus>('use_search_model_directory', { path })
+}
+
+export function getAiProviders(): Promise<AiProvider[]> {
+  return invoke<AiProvider[]>('ai_providers')
+}
+
+export function saveAiProvider(input: AiProviderInput): Promise<AiProvider> {
+  return invoke<AiProvider>('ai_save_provider', { input })
+}
+
+export function deleteAiProvider(id: string): Promise<boolean> {
+  return invoke<boolean>('ai_delete_provider', { id })
+}
+
+export function setDefaultAiProvider(id: string): Promise<void> {
+  return invoke<void>('ai_set_default_provider', { id })
+}
+
+export function setAiKey(id: string, key: string): Promise<AiKeyStatus> {
+  return invoke<AiKeyStatus>('ai_set_key', { id, key })
+}
+
+export function clearAiKey(id: string): Promise<AiKeyStatus> {
+  return invoke<AiKeyStatus>('ai_clear_key', { id })
+}
+
+export function testAiProvider(id: string): Promise<string> {
+  return invoke<string>('ai_test_provider', { id })
+}
+
+export function listAiModels(id: string): Promise<string[]> {
+  return invoke<string[]>('ai_list_models', { id })
+}
+
+export function aiPreview(
+  request: AiPreviewRequest,
+  profileId: string | null,
+): Promise<AiPreview> {
+  return invoke<AiPreview>('ai_preview', { request, profileId })
+}
+
+export function getAiHistory(): Promise<AiAnswer[]> {
+  return invoke<AiAnswer[]>('ai_history')
+}
+
+export function deleteAiAnswer(id: string): Promise<boolean> {
+  return invoke<boolean>('ai_delete_answer', { id })
+}
+
+export function clearAiHistory(): Promise<number> {
+  return invoke<number>('ai_clear_history')
+}
+
+export function cancelAi(): Promise<void> {
+  return invoke<void>('ai_cancel')
+}
+
+export async function explainWithAi(
+  request: AiExplainRequest,
+  onEvent: (event: AiStreamEvent) => void,
+): Promise<void> {
+  const channel = new Channel<AiStreamEvent>()
+  channel.onmessage = onEvent
+  await invoke<void>('ai_explain', { request, channel })
 }

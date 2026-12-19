@@ -1,3 +1,4 @@
+use crate::ai::AiRuntime;
 use crate::error::EngineError;
 use crate::index::{
     IndexReport, IndexRunState, IndexRuntime, IndexStage, IndexStatus, JobObserver, RunningJob,
@@ -136,6 +137,7 @@ struct EngineInner {
     state: Mutex<EngineState>,
     index: Arc<StdMutex<IndexRuntime>>,
     search: Arc<SearchRuntime>,
+    ai: Arc<AiRuntime>,
     commit_lock: tokio::sync::Mutex<()>,
     adapters: Arc<AdapterRegistry>,
     #[cfg(test)]
@@ -366,6 +368,7 @@ impl Engine {
         {
             eprintln!("engine: could not mark interrupted run sessions: {error}");
         }
+        let ai = Arc::new(AiRuntime::new(Arc::clone(&store)));
         Ok(Self {
             inner: Arc::new(EngineInner {
                 _instance_lock: instance_lock,
@@ -377,6 +380,7 @@ impl Engine {
                 }),
                 index: Arc::new(StdMutex::new(IndexRuntime::new())),
                 search,
+                ai,
                 commit_lock: tokio::sync::Mutex::new(()),
                 adapters,
                 #[cfg(test)]
@@ -385,6 +389,30 @@ impl Engine {
                 scan_gate: StdMutex::new(None),
             }),
         })
+    }
+
+    pub(crate) fn ai_runtime(&self) -> Arc<AiRuntime> {
+        Arc::clone(&self.inner.ai)
+    }
+
+    pub(crate) async fn ai_project_files(&self) -> Option<Arc<ProjectFiles>> {
+        self.inner
+            .state
+            .lock()
+            .await
+            .project
+            .as_ref()
+            .map(|project| Arc::clone(&project.files))
+    }
+
+    pub(crate) async fn ai_values_mode(&self) -> bool {
+        self.inner
+            .state
+            .lock()
+            .await
+            .session
+            .as_ref()
+            .is_some_and(|session| session.values_mode.load(Ordering::SeqCst))
     }
 
     #[cfg(test)]
@@ -1524,10 +1552,20 @@ impl Engine {
             browser_adapters,
             agents: active_agents,
             correlation,
-            ai: Capability::state(
-                "not_configured",
-                Some("AI provider is not configured in M2".to_owned()),
-            ),
+            ai: {
+                let providers = self.inner.ai.provider_count();
+                if providers == 0 {
+                    Capability::state(
+                        "not_configured",
+                        Some("no AI provider is configured; add one in AI settings".to_owned()),
+                    )
+                } else {
+                    Capability::available(format!(
+                        "{providers} AI provider{} configured",
+                        if providers == 1 { "" } else { "s" }
+                    ))
+                }
+            },
         }
     }
 

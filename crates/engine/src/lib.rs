@@ -1,3 +1,4 @@
+mod ai;
 mod engine;
 mod error;
 mod index;
@@ -6,6 +7,10 @@ mod run;
 mod search;
 mod structure;
 
+pub use ai::{
+    AiAnswerView, AiExplainRequest, AiKeyStatus, AiPreview, AiPreviewRequest, AiProviderInput,
+    AiProviderView, AiSource, AiStreamEvent, AiTarget, AiTurn,
+};
 #[cfg(test)]
 pub(crate) use engine::CommitGate;
 pub use engine::{

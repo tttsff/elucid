@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Search as SearchIcon, Waypoints } from 'lucide-react'
+import { Search as SearchIcon, Sparkles, Waypoints } from 'lucide-react'
+import { AiSheet } from './components/AiSheet'
 import { CapabilityBadge } from './components/CapabilityBadge'
 import { CodePane, type CodeTab } from './components/CodePane'
 import { IndexDialog } from './components/IndexDialog'
@@ -34,6 +35,7 @@ import {
 } from './api'
 import type {
   Action,
+  AiTarget,
   Capabilities,
   IndexStatus,
   ProjectSummary,
@@ -82,6 +84,8 @@ export default function App() {
   const [summary, setSummary] = useState<ProjectSummary | null>(null)
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [aiOpen, setAiOpen] = useState(false)
+  const [aiTarget, setAiTarget] = useState<AiTarget | null>(null)
   const [startupError, setStartupError] = useState<string | null>(null)
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null)
   const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null)
@@ -790,6 +794,19 @@ export default function App() {
               {/Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
             </kbd>
           </button>
+          <button
+            type="button"
+            className="search-trigger"
+            onClick={() => {
+              setAiTarget(null)
+              setAiOpen(true)
+            }}
+            aria-label="AI explanations and settings"
+            title="AI explanations and settings"
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            <span>AI</span>
+          </button>
           <CapabilityBadge capabilities={capabilities} error={capabilitiesError} />
           <IndexDialog
             key={summary?.root ?? 'no-project'}
@@ -895,6 +912,10 @@ export default function App() {
           error={pollError}
           onSelectAction={handleSelectAction}
           onSelectStep={handleSelectStep}
+          onExplain={(target) => {
+            setAiTarget(target)
+            setAiOpen(true)
+          }}
         />
 
         <CodePane
@@ -924,6 +945,27 @@ export default function App() {
         projectOpen={summary !== null}
         indexRevision={indexStatus?.indexedAtMs ?? null}
         onOpenSource={handleOpenStructureSource}
+        onExplainSearch={(query) => {
+          setSearchOpen(false)
+          setAiTarget({ kind: 'search', query })
+          setAiOpen(true)
+        }}
+      />
+      <AiSheet
+        key={aiTarget ? JSON.stringify(aiTarget) : 'no-ai-target'}
+        open={aiOpen}
+        onOpenChange={setAiOpen}
+        target={aiTarget}
+        valuesMode={session?.valuesMode ?? false}
+        onOpenSource={handleOpenStructureSource}
+        onProvidersChanged={() => {
+          void getCapabilities()
+            .then((next) => {
+              setCapabilities(next)
+              setCapabilitiesError(null)
+            })
+            .catch((error) => setCapabilitiesError(errorMessage(error)))
+        }}
       />
     </div>
   )
