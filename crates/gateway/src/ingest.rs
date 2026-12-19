@@ -12,6 +12,8 @@ use tokio::sync::mpsc;
 pub(crate) struct IngestState {
     pub(crate) token: Arc<str>,
     pub(crate) tx: mpsc::Sender<GatewayMessage>,
+    pub(crate) allowed_hosts: Arc<Vec<String>>,
+    pub(crate) allowed_origins: Arc<Vec<String>>,
 }
 
 pub(crate) fn router(state: IngestState) -> Router {
@@ -25,6 +27,9 @@ async fn receive_traces(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    if !crate::request_origin_allowed(&headers, &state.allowed_hosts, &state.allowed_origins) {
+        return text(StatusCode::FORBIDDEN, "forbidden");
+    }
     if !authorized_bearer(&headers, state.token.as_ref()) {
         return Response::builder()
             .status(StatusCode::UNAUTHORIZED)

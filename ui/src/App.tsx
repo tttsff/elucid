@@ -9,6 +9,7 @@ import { StoryPane } from './components/StoryPane'
 import { StructurePane } from './components/StructurePane'
 import {
   getIndexStatus,
+  getSessionStatus,
   getStory,
   listActions,
   openExternal,
@@ -202,6 +203,31 @@ export default function App() {
       if (timer !== undefined) window.clearTimeout(timer)
     }
   }, [projectRoot])
+
+  const activeSessionId = session?.sessionId ?? null
+  useEffect(() => {
+    if (!activeSessionId) return
+
+    let mounted = true
+    let timer: number | undefined
+
+    async function poll() {
+      try {
+        const next = await getSessionStatus()
+        if (!mounted) return
+        if (next && next.sessionId === activeSessionId) setSession(next)
+      } catch {
+        // A transient status failure must not tear down the active preview.
+      }
+      if (mounted) timer = window.setTimeout(poll, POLL_MS)
+    }
+
+    void poll()
+    return () => {
+      mounted = false
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [activeSessionId])
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {

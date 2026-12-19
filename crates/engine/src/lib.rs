@@ -11,6 +11,7 @@ pub(crate) use engine::CommitGate;
 pub use engine::{
     Engine, LanguageServerUpdate, ManualStart, ProjectSummary, SessionInfo, SourceContent,
 };
+pub use engine_gateway::RecorderInjection;
 pub use engine_languages::lsp::{LanguageServerState, LanguageServerStatus};
 pub use engine_launch::{DetectionOutcome, RunPlan};
 pub use engine_search::{

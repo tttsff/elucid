@@ -210,14 +210,22 @@ export type Capabilities = {
 
 export type RunSessionState = 'running' | 'stopped' | 'failed' | 'interrupted'
 
+export type RecorderInjection =
+  | 'injected'
+  | 'missing_head'
+  | 'non_html'
+  | 'failed'
+
 export type SessionInfo = {
   sessionId: string
   previewUrl: string
+  previewPath: string | null
   ingestUrl: string
   state: RunSessionState
   planFingerprint: string
   nodes: SessionNodeInfo[]
   capabilities: Capabilities
+  recorderInjection: RecorderInjection | null
 }
 
 export type ProjectSummary = {

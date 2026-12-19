@@ -886,11 +886,26 @@ mod tests {
         assert!(session_value.get("planFingerprint").is_some());
         assert!(session_value.get("nodes").is_some());
         assert!(session_value.get("capabilities").is_some());
+        assert!(session_value.get("recorderInjection").is_some());
         assert!(session_value["nodes"][0].get("ports").is_some());
         assert!(session_value["nodes"][0].get("readiness").is_some());
         let status = session_status_core(&engine).await.unwrap().unwrap();
         assert_eq!(status.session_id, session.session_id);
         restart_node_core(&engine, "app".into()).await.unwrap();
         stop_session_core(&engine).await.unwrap();
+    }
+    #[test]
+    fn tauri_csp_allows_only_the_loopback_preview_surface() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let security = &config["app"]["security"];
+        let csp = security["csp"].as_str().expect("a CSP is configured");
+        assert!(csp.contains("frame-src http://127.0.0.1:*"));
+        assert!(csp.contains("connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*"));
+        assert!(csp.contains("script-src 'self'"));
+        assert!(!csp.contains("frame-src *"));
+        assert!(!csp.contains("script-src 'unsafe-inline'"));
+        assert!(security.get("dangerousRemoteDomainIpcAccess").is_none());
+        assert!(security.get("dangerousUseHttpScheme").is_none());
     }
 }

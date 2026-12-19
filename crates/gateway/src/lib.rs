@@ -2,6 +2,8 @@ mod ingest;
 mod proxy;
 
 use axum::Router;
+use axum::http::HeaderMap;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
@@ -12,6 +14,15 @@ use url::Url;
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 pub(crate) const RECORDER_JS: &str = include_str!("../../../agents/browser/recorder.js");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecorderInjection {
+    Injected,
+    MissingHead,
+    NonHtml,
+    Failed,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum GatewayMessage {
@@ -30,11 +41,21 @@ pub struct GatewayHandle {
     pub ingest_url: String,
     pub preview_url: String,
     preview_target: Arc<std::sync::RwLock<String>>,
+    recorder_injection: Arc<std::sync::Mutex<Option<RecorderInjection>>>,
     shutdown: watch::Sender<bool>,
     tasks: Vec<JoinHandle<()>>,
 }
 
 impl GatewayHandle {
+    /// Last recorder-injection outcome observed by the preview proxy. `None`
+    /// means no page response has been classified yet.
+    pub fn recorder_injection(&self) -> Option<RecorderInjection> {
+        *self
+            .recorder_injection
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// Update the loopback preview target after process supervision has
     /// resolved the preferred/ephemeral port. The preview origin and session
     /// tokens stay stable.
@@ -98,16 +119,34 @@ pub async fn start_gateway(
     let preview_address = preview_listener.local_addr()?;
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let preview_hosts = Arc::new(vec![
+        preview_address.to_string(),
+        format!("localhost:{}", preview_address.port()),
+    ]);
+    let preview_origins = Arc::new(vec![
+        format!("http://{preview_address}"),
+        format!("http://localhost:{}", preview_address.port()),
+    ]);
+    let ingest_hosts = Arc::new(vec![
+        ingest_address.to_string(),
+        format!("localhost:{}", ingest_address.port()),
+    ]);
     let ingest_state = ingest::IngestState {
         token: Arc::from(config.ingest_token),
         tx: tx.clone(),
+        allowed_hosts: Arc::clone(&ingest_hosts),
+        allowed_origins: Arc::clone(&preview_origins),
     };
     let preview_target = Arc::new(std::sync::RwLock::new(target_origin));
+    let recorder_injection = Arc::new(std::sync::Mutex::new(None));
     let preview_state = proxy::PreviewState {
         client,
         target_origin: Arc::clone(&preview_target),
         recorder_token: Arc::from(config.recorder_token),
         tx,
+        allowed_hosts: preview_hosts,
+        allowed_origins: preview_origins,
+        recorder_injection: Arc::clone(&recorder_injection),
     };
     let ingest_task = spawn_server(
         ingest_listener,
@@ -120,9 +159,37 @@ pub async fn start_gateway(
         ingest_url: format!("http://{ingest_address}"),
         preview_url: format!("http://{preview_address}/"),
         preview_target,
+        recorder_injection,
         shutdown: shutdown_tx,
         tasks: vec![ingest_task, preview_task],
     })
+}
+
+/// Loopback-only request policy shared by preview and ingest. DNS-rebinding
+/// defenses require the Host to be one of our listeners, never an arbitrary
+/// hostname that merely resolves to 127.0.0.1. An Origin header, when present,
+/// must be the exact preview origin; cross-site browser requests are rejected
+/// before they reach the application. No CORS response headers are ever added.
+pub(crate) fn request_origin_allowed(
+    headers: &HeaderMap,
+    allowed_hosts: &[String],
+    allowed_origins: &[String],
+) -> bool {
+    let Some(host) = headers.get("host").and_then(|value| value.to_str().ok()) else {
+        return false;
+    };
+    if !allowed_hosts
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(host.trim()))
+    {
+        return false;
+    }
+    match headers.get("origin").and_then(|value| value.to_str().ok()) {
+        Some(origin) => allowed_origins
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(origin.trim())),
+        None => true,
+    }
 }
 
 fn spawn_server(
@@ -175,17 +242,19 @@ fn has_explicit_port(raw: &str) -> bool {
 mod tests {
     use super::*;
     use axum::Router;
-    use axum::body::Body;
+    use axum::body::{Body, Bytes};
     use axum::extract::State;
-    use axum::http::{HeaderMap, StatusCode, header};
+    use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
     use axum::response::Response;
     use axum::routing::get;
+    use futures_util::{SinkExt, StreamExt};
     use serde_json::{Value, json};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
     use tokio::net::TcpListener;
     use tokio::sync::mpsc;
+    use tokio::time::timeout;
 
     const INGEST_TOKEN: &str = "ingest-token-test";
     const RECORDER_TOKEN: &str = "recorder-token-test";
@@ -281,6 +350,57 @@ mod tests {
             .unwrap()
     }
 
+    async fn upstream_echo(method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+        let value = json!({
+            "method": method.as_str(),
+            "path": uri.path(),
+            "query": uri.query().unwrap_or_default(),
+            "body": String::from_utf8_lossy(&body),
+            "xCustom": header_string(&headers, "x-custom"),
+            "cookie": header_string(&headers, "cookie"),
+            "origin": header_string(&headers, "origin"),
+            "host": header_string(&headers, "host"),
+            "acceptEncoding": header_string(&headers, "accept-encoding"),
+            "engineToken": header_string(&headers, "x-engine-token"),
+        });
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-upstream", "preserved")
+            .header("set-cookie", "upstream=1; Path=/; HttpOnly")
+            .header("access-control-allow-origin", "*")
+            .body(Body::from(value.to_string()))
+            .unwrap()
+    }
+
+    fn header_string(headers: &HeaderMap, name: &str) -> String {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    async fn upstream_cors() -> Response {
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("access-control-allow-origin", "*")
+            .header("access-control-allow-credentials", "true")
+            .body(Body::from("{}"))
+            .unwrap()
+    }
+
+    async fn upstream_socket(ws: axum::extract::ws::WebSocketUpgrade) -> Response {
+        ws.on_upgrade(|mut socket| async move {
+            while let Some(Ok(message)) = socket.recv().await {
+                if socket.send(message).await.is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
     async fn start_upstream() -> (String, Arc<UpstreamState>) {
         let state = Arc::new(UpstreamState::default());
         let app = Router::new()
@@ -289,6 +409,9 @@ mod tests {
             .route("/nohead", get(upstream_no_head))
             .route("/asset", get(upstream_asset))
             .route("/cached", get(upstream_not_modified))
+            .route("/echo", axum::routing::any(upstream_echo))
+            .route("/cors", get(upstream_cors))
+            .route("/socket", get(upstream_socket))
             .fallback(upstream_fallback)
             .with_state(Arc::clone(&state));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -610,6 +733,203 @@ mod tests {
             other => panic!("unexpected gateway message: {other:?}"),
         }
         handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_forwards_post_bodies_and_all_methods_and_preserves_headers() {
+        let (target, _) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&target).await;
+        let client = test_client();
+        let preview_origin = handle.preview_url.trim_end_matches('/').to_owned();
+
+        for method in [
+            Method::GET,
+            Method::HEAD,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ] {
+            let url = format!("{}echo?q=1", handle.preview_url);
+            let mut request = client
+                .request(method.clone(), url)
+                .header("x-custom", "kept")
+                .header("cookie", "session=abc")
+                .header("x-engine-token", "must-not-leak")
+                .header("origin", &preview_origin)
+                .header("content-type", "text/plain");
+            if method != Method::HEAD {
+                request = request.body("payload-body");
+            }
+            let response = request.send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{method}");
+            assert_eq!(response.headers().get("x-upstream").unwrap(), "preserved");
+            assert!(
+                response
+                    .headers()
+                    .get("access-control-allow-origin")
+                    .is_none()
+            );
+            if method != Method::HEAD {
+                let value: Value = response.json().await.unwrap();
+                assert_eq!(value["method"], method.as_str());
+                assert_eq!(value["path"], "/echo");
+                assert_eq!(value["query"], "q=1");
+                assert_eq!(value["body"], "payload-body");
+                assert_eq!(value["xCustom"], "kept");
+                assert_eq!(value["cookie"], "session=abc");
+                assert_eq!(
+                    value["origin"], target,
+                    "same-origin app sees its own origin"
+                );
+                assert_eq!(
+                    value["engineToken"], "",
+                    "engine token must never reach the app"
+                );
+                assert_eq!(value["acceptEncoding"], "identity");
+                assert_ne!(value["host"], preview_origin);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn preview_forwards_websocket_frames_bidirectionally() {
+        let (target, _) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&target).await;
+        let ws_url = format!(
+            "{}socket",
+            handle.preview_url.replacen("http://", "ws://", 1)
+        );
+        let (mut socket, _) = tokio_tungstenite::connect_async(ws_url).await.unwrap();
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                "hello hmr".into(),
+            ))
+            .await
+            .unwrap();
+        let reply = timeout(Duration::from_secs(5), socket.next())
+            .await
+            .expect("websocket reply timed out")
+            .expect("websocket stream ended")
+            .expect("websocket error");
+        assert_eq!(
+            reply,
+            tokio_tungstenite::tungstenite::Message::Text("hello hmr".into())
+        );
+        socket.close(None).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_rejects_non_loopback_host_and_cross_site_origin_and_denies_cors() {
+        let (target, _) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&target).await;
+        let client = test_client();
+
+        let host_attack = client
+            .get(&handle.preview_url)
+            .header("host", "rebind.example")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(host_attack.status(), StatusCode::FORBIDDEN);
+        assert!(
+            host_attack
+                .headers()
+                .get("access-control-allow-origin")
+                .is_none()
+        );
+
+        let origin_attack = client
+            .post(format!("{}echo", handle.preview_url))
+            .header("origin", "http://evil.example")
+            .body("cross-site")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(origin_attack.status(), StatusCode::FORBIDDEN);
+        assert!(
+            origin_attack
+                .headers()
+                .get("access-control-allow-origin")
+                .is_none()
+        );
+
+        let cors = client
+            .get(format!("{}cors", handle.preview_url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cors.status(), StatusCode::OK);
+        assert!(cors.headers().get("access-control-allow-origin").is_none());
+        assert!(
+            cors.headers()
+                .get("access-control-allow-credentials")
+                .is_none()
+        );
+
+        let ingest_host = client
+            .post(format!("{}/v1/traces", handle.ingest_url))
+            .header("authorization", format!("Bearer {INGEST_TOKEN}"))
+            .header("host", "rebind.example")
+            .body("{}")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ingest_host.status(), StatusCode::FORBIDDEN);
+
+        let ingest_origin = client
+            .post(format!("{}/v1/traces", handle.ingest_url))
+            .header("authorization", format!("Bearer {INGEST_TOKEN}"))
+            .header("origin", "http://evil.example")
+            .body("{}")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ingest_origin.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn preview_reports_recorder_injection_status_for_head_missing_head_and_non_html() {
+        let (target, _) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&target).await;
+        let client = test_client();
+        assert_eq!(handle.recorder_injection(), None);
+
+        client.get(&handle.preview_url).send().await.unwrap();
+        assert_eq!(
+            handle.recorder_injection(),
+            Some(RecorderInjection::Injected)
+        );
+
+        client
+            .get(format!("{}nohead", handle.preview_url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            handle.recorder_injection(),
+            Some(RecorderInjection::MissingHead)
+        );
+
+        client
+            .get(format!("{}asset", handle.preview_url))
+            .header("accept", "text/html")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            handle.recorder_injection(),
+            Some(RecorderInjection::NonHtml)
+        );
+    }
+
+    #[tokio::test]
+    async fn preview_reports_failed_injection_when_upstream_is_unreachable() {
+        let (handle, _rx) = start_test_gateway(UNUSED_TARGET).await;
+        let response = test_client().get(&handle.preview_url).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(handle.recorder_injection(), Some(RecorderInjection::Failed));
     }
 
     #[tokio::test]

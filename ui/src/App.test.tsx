@@ -7,6 +7,7 @@ import {
   getIndexReport,
   getIndexStatus,
   getSearchStatus,
+  getSessionStatus,
   getStory,
   getStructureOverview,
   getSymbolContext,
@@ -23,6 +24,7 @@ import {
 import type {
   Action,
   IndexStatus,
+  SessionInfo,
   SearchResponse,
   SearchStatus,
   SourceRef,
@@ -40,6 +42,7 @@ vi.mock('./api', () => ({
   getIndexStatus: vi.fn(),
   getLanguageServers: vi.fn(),
   getSearchStatus: vi.fn(),
+  getSessionStatus: vi.fn(),
   getStory: vi.fn(),
   prepareSearchModel: vi.fn(),
   searchProject: vi.fn(),
@@ -61,6 +64,7 @@ const mockOpenProject = vi.mocked(openProject)
 const mockGetIndexStatus = vi.mocked(getIndexStatus)
 const mockGetIndexReport = vi.mocked(getIndexReport)
 const mockGetSearchStatus = vi.mocked(getSearchStatus)
+const mockGetSessionStatus = vi.mocked(getSessionStatus)
 const mockPrepareSearchModel = vi.mocked(prepareSearchModel)
 const mockSearchProject = vi.mocked(searchProject)
 const mockUseSearchModelDirectory = vi.mocked(useSearchModelDirectory)
@@ -158,6 +162,26 @@ const searchResponse: SearchResponse = {
   warnings: [],
 }
 
+const previewSession: SessionInfo = {
+  sessionId: 'session-preview',
+  previewUrl: 'http://127.0.0.1:43123/',
+  previewPath: '/',
+  ingestUrl: 'http://127.0.0.1:43124',
+  state: 'running',
+  planFingerprint: 'fingerprint',
+  nodes: [],
+  capabilities: {
+    launch: { state: 'available', reason: 'manual plan' },
+    preview: { state: 'available', reason: 'loopback preview proxy' },
+    recorder: { state: 'available', reason: 'injected' },
+    otlp: { state: 'available', reason: 'loopback OTLP JSON endpoint' },
+    runtimeAdapters: [],
+    correlation: { state: 'available', reason: 'otlp and browser evidence' },
+    ai: { state: 'unavailable', reason: 'not configured' },
+  },
+  recorderInjection: 'injected',
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   mockOpenProject.mockResolvedValue({
@@ -168,6 +192,7 @@ beforeEach(() => {
   })
   mockGetIndexStatus.mockResolvedValue(status)
   mockGetSearchStatus.mockResolvedValue(searchStatus)
+  mockGetSessionStatus.mockResolvedValue(null)
   mockSearchProject.mockResolvedValue(searchResponse)
   mockPrepareSearchModel.mockResolvedValue(searchStatus)
   mockUseSearchModelDirectory.mockResolvedValue(searchStatus)
@@ -554,4 +579,28 @@ describe('App index integration', () => {
     ).toBeInTheDocument()
   })
 
+})
+
+describe('embedded preview', () => {
+  it('opens the preview iframe after a manual session starts', async () => {
+    const user = userEvent.setup()
+    mockStartManual.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+
+    await waitFor(() => expect(mockStartManual).toHaveBeenCalledTimes(1))
+    expect(
+      await screen.findByTitle('Application preview'),
+    ).toHaveAttribute('src', 'http://127.0.0.1:43123/')
+    expect(screen.getByText('Recorder injected')).toBeInTheDocument()
+    expect(mockOpenExternal).not.toHaveBeenCalled()
+  })
 })

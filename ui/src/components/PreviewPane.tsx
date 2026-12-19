@@ -1,5 +1,12 @@
-import { ExternalLink, Globe, LoaderCircle } from 'lucide-react'
-import type { SessionInfo } from '../types'
+import { useState } from 'react'
+import {
+  ExternalLink,
+  Globe,
+  LoaderCircle,
+  RotateCw,
+  TriangleAlert,
+} from 'lucide-react'
+import type { RecorderInjection, SessionInfo } from '../types'
 import { Button } from '@/components/ui/button'
 
 export type PreviewPaneProps = {
@@ -10,6 +17,35 @@ export type PreviewPaneProps = {
   onOpen: (url: string) => void
 }
 
+function previewFrameUrl(session: SessionInfo): string {
+  if (!session.previewPath || session.previewPath === '/') {
+    return session.previewUrl
+  }
+  try {
+    return `${new URL(session.previewUrl).origin}${session.previewPath}`
+  } catch {
+    return session.previewUrl
+  }
+}
+
+function injectionLabel(injection: RecorderInjection | null): {
+  label: string
+  tone: string
+} {
+  switch (injection) {
+    case 'injected':
+      return { label: 'Recorder injected', tone: 'ready' }
+    case 'missing_head':
+      return { label: 'Injected without a head element', tone: 'warn' }
+    case 'non_html':
+      return { label: 'Page is not HTML', tone: 'muted' }
+    case 'failed':
+      return { label: 'Recorder injection failed', tone: 'error' }
+    case null:
+      return { label: 'Waiting for the first page', tone: 'muted' }
+  }
+}
+
 export function PreviewPane({
   session,
   opening,
@@ -17,6 +53,12 @@ export function PreviewPane({
   error,
   onOpen,
 }: PreviewPaneProps) {
+  const [reloadKey, setReloadKey] = useState(0)
+  const previewAvailable =
+    session?.capabilities.preview.state === 'available' && !!session.previewUrl
+  const frameUrl = session ? previewFrameUrl(session) : ''
+  const injection = injectionLabel(session?.recorderInjection ?? null)
+
   return (
     <section className="preview-section" aria-label="Preview">
       <header className="section-head">
@@ -32,36 +74,95 @@ export function PreviewPane({
           <p>
             <strong>No session running</strong>
           </p>
-          <p>
-            Start a manual session to open the preview in your browser. M0 uses
-            the system browser, not an embedded frame.
-          </p>
+          <p>Start a session to embed its local preview and record evidence.</p>
         </div>
       ) : (
         <>
           <div className="preview-url-box">
             <span className="preview-url-label">Live URL</span>
-            <code className="preview-url">{session.previewUrl}</code>
+            <code className="preview-url">{frameUrl}</code>
           </div>
           <div className="preview-meta">
             <span>Session</span>
             <code title={session.sessionId}>{session.sessionId}</code>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            className="preview-button"
-            disabled={opening || disabled}
-            aria-busy={opening}
-            onClick={() => onOpen(session.previewUrl)}
-          >
-            {opening ? (
-              <LoaderCircle className="spin" aria-hidden="true" />
-            ) : (
-              <ExternalLink aria-hidden="true" />
-            )}
-            {opening ? 'Opening…' : 'Open in browser'}
-          </Button>
+          <div className="preview-status" data-status={session.recorderInjection ?? 'pending'}>
+            <span
+              className={`preview-status-dot preview-status-${injection.tone}`}
+              aria-hidden="true"
+            />
+            <span>{injection.label}</span>
+          </div>
+
+          {previewAvailable ? (
+            <>
+              <div className="preview-toolbar" role="toolbar" aria-label="Preview toolbar">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="preview-tool"
+                  disabled={disabled}
+                  onClick={() => setReloadKey((key) => key + 1)}
+                >
+                  <RotateCw aria-hidden="true" />
+                  Reload
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="preview-tool"
+                  disabled={opening || disabled}
+                  aria-busy={opening}
+                  onClick={() => onOpen(session.previewUrl)}
+                >
+                  {opening ? (
+                    <LoaderCircle className="spin" aria-hidden="true" />
+                  ) : (
+                    <ExternalLink aria-hidden="true" />
+                  )}
+                  {opening ? 'Opening…' : 'Open externally'}
+                </Button>
+              </div>
+              <iframe
+                key={`${session.sessionId}:${reloadKey}`}
+                className="preview-frame"
+                title="Application preview"
+                src={frameUrl}
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+              />
+            </>
+          ) : (
+            <div className="preview-fallback" role="status">
+              <span className="preview-fallback-icon" aria-hidden="true">
+                <TriangleAlert size={17} />
+              </span>
+              <p>
+                <strong>No embeddable web preview</strong>
+              </p>
+              <p>
+                This session has no preview target. Open the loopback URL or use
+                the terminal view.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="preview-tool"
+                disabled={opening || disabled}
+                aria-busy={opening}
+                onClick={() => onOpen(session.previewUrl)}
+              >
+                {opening ? (
+                  <LoaderCircle className="spin" aria-hidden="true" />
+                ) : (
+                  <ExternalLink aria-hidden="true" />
+                )}
+                {opening ? 'Opening…' : 'Open externally'}
+              </Button>
+            </div>
+          )}
         </>
       )}
 

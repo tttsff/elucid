@@ -147,6 +147,10 @@ pub enum PlanError {
     UnknownPreviewNode(String),
     #[error("preview node {0} has no port named {1}")]
     UnknownPreviewPort(String, String),
+    #[error(
+        "preview path must be an absolute path without a query, fragment or control characters: {0}"
+    )]
+    InvalidPreviewPath(String),
     #[error("node {0} readiness references unknown port {1}")]
     UnknownReadinessPort(String, String),
     #[error("node {0} has an empty working directory")]
@@ -215,6 +219,17 @@ pub fn validate_plan(plan: &RunPlan) -> Result<(), PlanError> {
                 preview.node_id.clone(),
                 preview.port.clone(),
             ));
+        }
+        if !preview.path.starts_with('/')
+            || preview.path.starts_with("//")
+            || preview.path.contains('?')
+            || preview.path.contains('#')
+            || preview
+                .path
+                .chars()
+                .any(|character| character.is_control() || character.is_whitespace())
+        {
+            return Err(PlanError::InvalidPreviewPath(preview.path.clone()));
         }
     }
     let mut visiting = HashSet::new();

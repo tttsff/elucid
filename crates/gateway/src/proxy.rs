@@ -1,13 +1,17 @@
-use crate::{GatewayMessage, RECORDER_JS};
+use crate::{GatewayMessage, RECORDER_JS, RecorderInjection};
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::State;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
-use axum::response::Response;
+use axum::extract::ws::{Message as AxumMessage, WebSocket, WebSocketUpgrade};
+use axum::extract::{FromRequestParts, Request, State};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use futures_util::{SinkExt, StreamExt};
 use std::collections::HashSet;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::Message as WsMessage;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 const HOP_BY_HOP_HEADERS: &[&str] = &[
     "connection",
@@ -29,12 +33,19 @@ const REMOVED_HTML_HEADERS: &[&str] = &[
     "x-frame-options",
 ];
 
+const MAX_REQUEST_BODY: usize = 64 * 1024 * 1024;
+type UpstreamSocket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
 #[derive(Clone)]
 pub(crate) struct PreviewState {
     pub(crate) client: reqwest::Client,
     pub(crate) target_origin: Arc<RwLock<String>>,
     pub(crate) recorder_token: Arc<str>,
     pub(crate) tx: mpsc::Sender<GatewayMessage>,
+    pub(crate) allowed_hosts: Arc<Vec<String>>,
+    pub(crate) allowed_origins: Arc<Vec<String>>,
+    pub(crate) recorder_injection: Arc<Mutex<Option<RecorderInjection>>>,
 }
 
 pub(crate) fn router(state: PreviewState) -> Router {
@@ -45,7 +56,10 @@ pub(crate) fn router(state: PreviewState) -> Router {
         .with_state(state)
 }
 
-async fn recorder_js() -> Response {
+async fn recorder_js(State(state): State<PreviewState>, headers: HeaderMap) -> Response {
+    if !crate::request_origin_allowed(&headers, &state.allowed_hosts, &state.allowed_origins) {
+        return denied();
+    }
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "text/javascript; charset=utf-8")
@@ -59,6 +73,9 @@ async fn receive_event(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    if !crate::request_origin_allowed(&headers, &state.allowed_hosts, &state.allowed_origins) {
+        return denied();
+    }
     let authorized = headers
         .get("x-engine-token")
         .and_then(|value| value.to_str().ok())
@@ -89,54 +106,91 @@ async fn receive_event(
         .expect("empty 204 response is valid")
 }
 
-async fn proxy_fallback(
-    State(state): State<PreviewState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-) -> Response {
-    let path = uri.path();
+async fn proxy_fallback(State(state): State<PreviewState>, request: Request) -> Response {
+    if !crate::request_origin_allowed(
+        request.headers(),
+        &state.allowed_hosts,
+        &state.allowed_origins,
+    ) {
+        return denied();
+    }
+    let path = request.uri().path();
     if path == "/_engine" || path.starts_with("/_engine/") {
         return text(StatusCode::NOT_FOUND, "not found", None);
     }
-    if method != Method::GET {
-        return text(
-            StatusCode::METHOD_NOT_ALLOWED,
-            "method not allowed",
-            Some("GET"),
-        );
+    if is_websocket_upgrade(request.headers()) {
+        return proxy_websocket(state, request).await;
     }
 
+    let (parts, body) = request.into_parts();
+    let method = parts.method;
+    let uri = parts.uri;
+    let headers = parts.headers;
+    let body = match axum::body::to_bytes(body, MAX_REQUEST_BODY).await {
+        Ok(body) => body,
+        Err(_) => {
+            return text(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "request body too large",
+                None,
+            );
+        }
+    };
     let path_and_query = uri
         .path_and_query()
         .map(|path_and_query| path_and_query.as_str())
         .unwrap_or("/");
-    let target = state
-        .target_origin
-        .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
+    let target = current_target(&state);
     let upstream_url = format!("{target}{path_and_query}");
-    let upstream_headers = request_headers(&headers);
+    let upstream_headers = request_headers(&headers, &target, &state.allowed_origins);
 
-    let upstream = match state
+    let mut request = state
         .client
-        .get(upstream_url)
-        .headers(upstream_headers)
-        .send()
-        .await
-    {
+        .request(method.clone(), upstream_url)
+        .headers(upstream_headers);
+    if !body.is_empty() {
+        request = request.body(body);
+    }
+    let upstream = match request.send().await {
         Ok(response) => response,
-        Err(_) => return bad_gateway(),
+        Err(_) => {
+            set_injection(&state, RecorderInjection::Failed);
+            return bad_gateway();
+        }
     };
     let status = upstream.status();
     let response_headers = upstream.headers().clone();
-    let body = match upstream.bytes().await {
-        Ok(body) => body,
-        Err(_) => return bad_gateway(),
+    let is_html = is_html_response(&response_headers, status);
+    let document_request = is_document_request(&method, &headers);
+    let injectable = is_html && method != Method::HEAD;
+
+    let outgoing_body = if injectable {
+        let body = match upstream.bytes().await {
+            Ok(body) => body,
+            Err(_) => {
+                set_injection(&state, RecorderInjection::Failed);
+                return bad_gateway();
+            }
+        };
+        let (injected, outcome) = inject_recorder(&body, &state.recorder_token);
+        set_injection(&state, outcome);
+        injected
+    } else {
+        let body = match upstream.bytes().await {
+            Ok(body) => body,
+            Err(_) => {
+                if document_request {
+                    set_injection(&state, RecorderInjection::Failed);
+                }
+                return bad_gateway();
+            }
+        };
+        if !is_html && document_request {
+            set_injection(&state, RecorderInjection::NonHtml);
+        }
+        body.to_vec()
     };
 
-    let is_html = is_html_response(&response_headers, status);
     // A 304 for an HTML document updates the cached header set without
     // re-fetching the body. Keep the preview-origin header sanitization on
     // that path too, otherwise CSP/X-Frame-Options can be reintroduced and
@@ -151,18 +205,24 @@ async fn proxy_fallback(
         if strip_html_headers && REMOVED_HTML_HEADERS.contains(&name.as_str()) {
             continue;
         }
+        if name.as_str().starts_with("access-control-") {
+            continue;
+        }
         outgoing_headers.append(name.clone(), value.clone());
     }
-
-    let outgoing_body = if is_html {
-        let injected = inject_recorder(&body, &state.recorder_token);
-        let content_length = HeaderValue::from_str(&injected.len().to_string())
+    if let Some(preview_origin) = state.allowed_origins.first()
+        && let Some(location) = outgoing_headers.get(header::LOCATION).cloned()
+        && let Ok(location) = location.to_str()
+        && let Some(rewritten) = rewrite_location(location, &target, preview_origin)
+        && let Ok(value) = HeaderValue::from_str(&rewritten)
+    {
+        outgoing_headers.insert(header::LOCATION, value);
+    }
+    if injectable {
+        let content_length = HeaderValue::from_str(&outgoing_body.len().to_string())
             .expect("content length is a valid header value");
         outgoing_headers.insert(header::CONTENT_LENGTH, content_length);
-        injected
-    } else {
-        body.to_vec()
-    };
+    }
 
     let mut outgoing = Response::new(Body::from(outgoing_body));
     *outgoing.status_mut() = status;
@@ -170,7 +230,155 @@ async fn proxy_fallback(
     outgoing
 }
 
-fn request_headers(headers: &HeaderMap) -> HeaderMap {
+async fn proxy_websocket(state: PreviewState, request: Request) -> Response {
+    let (mut parts, _body) = request.into_parts();
+    let upgrade = match WebSocketUpgrade::from_request_parts(&mut parts, &state).await {
+        Ok(upgrade) => upgrade,
+        Err(rejection) => return rejection.into_response(),
+    };
+    let target = current_target(&state);
+    let target_authority = target.strip_prefix("http://").unwrap_or(target.as_str());
+    let path_and_query = parts
+        .uri
+        .path_and_query()
+        .map(|path_and_query| path_and_query.as_str())
+        .unwrap_or("/");
+    let upstream_url = format!("ws://{target_authority}{path_and_query}");
+    let mut upstream_request = match upstream_url.as_str().into_client_request() {
+        Ok(request) => request,
+        Err(_) => return bad_gateway(),
+    };
+    for (name, value) in parts.headers.iter() {
+        if is_hop_by_hop(name)
+            || matches!(
+                name.as_str(),
+                "host"
+                    | "sec-websocket-key"
+                    | "sec-websocket-version"
+                    | "sec-websocket-extensions"
+                    | "x-engine-token"
+                    | "upgrade"
+                    | "connection"
+            )
+        {
+            continue;
+        }
+        if name == "origin" {
+            if let Ok(value) = HeaderValue::from_str(&target) {
+                upstream_request.headers_mut().insert(header::ORIGIN, value);
+            }
+            continue;
+        }
+        if name == "referer" {
+            if let Some(rewritten) = value
+                .to_str()
+                .ok()
+                .and_then(|referer| rewrite_referer(referer, &target, &state.allowed_origins))
+                .and_then(|referer| HeaderValue::from_str(&referer).ok())
+            {
+                upstream_request
+                    .headers_mut()
+                    .insert(header::REFERER, rewritten);
+            }
+            continue;
+        }
+        upstream_request
+            .headers_mut()
+            .append(name.clone(), value.clone());
+    }
+    let (upstream, upstream_response) =
+        match tokio_tungstenite::connect_async(upstream_request).await {
+            Ok(pair) => pair,
+            Err(_) => return bad_gateway(),
+        };
+    if let Some(protocol) = upstream_response
+        .headers()
+        .get("sec-websocket-protocol")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
+    {
+        return upgrade
+            .protocols([protocol])
+            .on_upgrade(move |client| bridge_websocket(client, upstream));
+    }
+    upgrade.on_upgrade(move |client| bridge_websocket(client, upstream))
+}
+
+async fn bridge_websocket(mut client: WebSocket, mut upstream: UpstreamSocket) {
+    loop {
+        tokio::select! {
+            message = client.recv() => {
+                match message {
+                    Some(Ok(AxumMessage::Text(text))) => {
+                        if upstream.send(WsMessage::Text(text.to_string().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(AxumMessage::Binary(bytes))) => {
+                        if upstream.send(WsMessage::Binary(bytes.to_vec().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(AxumMessage::Ping(bytes))) => {
+                        if upstream.send(WsMessage::Ping(bytes.to_vec().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(AxumMessage::Pong(bytes))) => {
+                        if upstream.send(WsMessage::Pong(bytes.to_vec().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(AxumMessage::Close(_))) | None => {
+                        let _ = upstream.send(WsMessage::Close(None)).await;
+                        break;
+                    }
+                    Some(Err(_)) => break,
+                }
+            }
+            message = upstream.next() => {
+                match message {
+                    Some(Ok(WsMessage::Text(text))) => {
+                        if client.send(AxumMessage::Text(text.to_string().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(WsMessage::Binary(bytes))) => {
+                        if client.send(AxumMessage::Binary(bytes.to_vec().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(WsMessage::Ping(bytes))) => {
+                        if client.send(AxumMessage::Ping(bytes.to_vec().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(WsMessage::Pong(bytes))) => {
+                        if client.send(AxumMessage::Pong(bytes.to_vec().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(WsMessage::Close(_))) | None => {
+                        let _ = client.send(AxumMessage::Close(None)).await;
+                        break;
+                    }
+                    Some(Ok(WsMessage::Frame(_))) => {}
+                    Some(Err(_)) => break,
+                }
+            }
+        }
+    }
+}
+
+fn current_target(state: &PreviewState) -> String {
+    state
+        .target_origin
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+fn request_headers(headers: &HeaderMap, target: &str, allowed_origins: &[String]) -> HeaderMap {
     let listed = connection_header_names(headers);
     let mut outgoing = HeaderMap::new();
     for (name, value) in headers.iter() {
@@ -183,6 +391,23 @@ fn request_headers(headers: &HeaderMap) -> HeaderMap {
         ) {
             continue;
         }
+        if name == "origin" {
+            if let Ok(value) = HeaderValue::from_str(target) {
+                outgoing.insert(header::ORIGIN, value);
+            }
+            continue;
+        }
+        if name == "referer" {
+            if let Some(rewritten) = value
+                .to_str()
+                .ok()
+                .and_then(|referer| rewrite_referer(referer, target, allowed_origins))
+                .and_then(|referer| HeaderValue::from_str(&referer).ok())
+            {
+                outgoing.insert(header::REFERER, rewritten);
+            }
+            continue;
+        }
         outgoing.append(name.clone(), value.clone());
     }
     outgoing.insert(
@@ -190,6 +415,33 @@ fn request_headers(headers: &HeaderMap) -> HeaderMap {
         HeaderValue::from_static("identity"),
     );
     outgoing
+}
+
+fn rewrite_referer(referer: &str, target: &str, allowed_origins: &[String]) -> Option<String> {
+    let url = url::Url::parse(referer).ok()?;
+    let origin = url.origin().ascii_serialization();
+    if !allowed_origins
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(&origin))
+    {
+        return None;
+    }
+    let target = url::Url::parse(target).ok()?;
+    let mut rewritten = target;
+    rewritten.set_path(url.path());
+    rewritten.set_query(url.query());
+    rewritten.set_fragment(url.fragment());
+    Some(rewritten.to_string())
+}
+
+fn rewrite_location(location: &str, target: &str, preview_origin: &str) -> Option<String> {
+    let prefix = format!("{target}/");
+    if location == target {
+        return Some(preview_origin.to_owned());
+    }
+    location
+        .strip_prefix(&prefix)
+        .map(|rest| format!("{preview_origin}/{rest}"))
 }
 
 fn connection_header_names(headers: &HeaderMap) -> HashSet<String> {
@@ -221,7 +473,39 @@ fn is_html_response(headers: &HeaderMap, status: StatusCode) -> bool {
         .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/html"))
 }
 
-fn inject_recorder(body: &[u8], token: &str) -> Vec<u8> {
+fn is_document_request(method: &Method, headers: &HeaderMap) -> bool {
+    if !matches!(*method, Method::GET | Method::HEAD) {
+        return false;
+    }
+    if headers
+        .get("sec-fetch-mode")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|mode| mode.eq_ignore_ascii_case("navigate"))
+    {
+        return true;
+    }
+    if let Some(destination) = headers
+        .get("sec-fetch-dest")
+        .and_then(|value| value.to_str().ok())
+    {
+        return matches!(destination, "document" | "iframe" | "frame");
+    }
+    headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|accept| accept.to_ascii_lowercase().contains("text/html"))
+}
+
+fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
+    let upgrade = headers
+        .get(header::UPGRADE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.eq_ignore_ascii_case("websocket"));
+    let connection = connection_header_names(headers).contains("upgrade");
+    upgrade && connection && headers.contains_key("sec-websocket-key")
+}
+
+fn inject_recorder(body: &[u8], token: &str) -> (Vec<u8>, RecorderInjection) {
     let token_json = serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_owned());
     let injection = format!(
         "<script>window.__ENGINE_RECORDER__={{\"token\":{token_json},\"events\":\"/_engine/events\"}};</script><script src=\"/_engine/recorder.js\"></script>"
@@ -234,12 +518,12 @@ fn inject_recorder(body: &[u8], token: &str) -> Vec<u8> {
             output.extend_from_slice(&body[..index]);
             output.extend_from_slice(&injection);
             output.extend_from_slice(&body[index..]);
-            output
+            (output, RecorderInjection::Injected)
         }
         None => {
             let mut output = injection;
             output.extend_from_slice(body);
-            output
+            (output, RecorderInjection::MissingHead)
         }
     }
 }
@@ -252,6 +536,17 @@ fn find_head_close(body: &[u8]) -> Option<usize> {
             .zip(NEEDLE)
             .all(|(left, right)| left.eq_ignore_ascii_case(right))
     })
+}
+
+fn set_injection(state: &PreviewState, outcome: RecorderInjection) {
+    *state
+        .recorder_injection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(outcome);
+}
+
+fn denied() -> Response {
+    text(StatusCode::FORBIDDEN, "forbidden", None)
 }
 
 fn bad_gateway() -> Response {

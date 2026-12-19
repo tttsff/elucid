@@ -145,3 +145,31 @@ fn saved_edits_are_preserved_by_detection_fingerprint() {
     assert_eq!(saved.title, "test plan");
     assert_ne!(saved, changed);
 }
+
+#[test]
+fn plan_validation_rejects_unsafe_preview_paths() {
+    let mut app = node("app", "npm");
+    app.ports = vec![PortSpec {
+        name: "http".into(),
+        preferred: 8787,
+        env: "PORT".into(),
+    }];
+    let mut plan = plan(vec![app]);
+    plan.preview = Some(PreviewSpec {
+        node_id: "app".into(),
+        port: "http".into(),
+        path: "/".into(),
+    });
+    plan.preview.as_mut().unwrap().path = "//evil.example/".to_owned();
+    assert!(matches!(
+        validate_plan(&plan),
+        Err(engine_launch::PlanError::InvalidPreviewPath(_))
+    ));
+    plan.preview.as_mut().unwrap().path = "/orders?next=1".to_owned();
+    assert!(matches!(
+        validate_plan(&plan),
+        Err(engine_launch::PlanError::InvalidPreviewPath(_))
+    ));
+    plan.preview.as_mut().unwrap().path = "/orders".to_owned();
+    assert!(validate_plan(&plan).is_ok());
+}

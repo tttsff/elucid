@@ -21,7 +21,7 @@ use engine_evidence::{
     ActionAssembler, ProjectFilesHandle, ReqwestFetcher, ScriptFetcher, SourceMapResolver,
     build_story,
 };
-use engine_gateway::{GatewayConfig, GatewayHandle, start_gateway};
+use engine_gateway::{GatewayConfig, GatewayHandle, RecorderInjection, start_gateway};
 use engine_languages::lsp::{
     LanguageServerStatus, LspLimits, LspManager, LspServerSetting, LspTimeouts, descriptor,
 };
@@ -71,11 +71,13 @@ pub struct ManualStart {
 pub struct SessionInfo {
     pub session_id: SessionId,
     pub preview_url: String,
+    pub preview_path: Option<String>,
     pub ingest_url: String,
     pub state: RunSessionState,
     pub plan_fingerprint: String,
     pub nodes: Vec<SessionNodeInfo>,
     pub capabilities: Capabilities,
+    pub recorder_injection: Option<RecorderInjection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,6 +201,7 @@ struct ActiveSession {
     gateway: GatewayHandle,
     pipeline: JoinHandle<()>,
     preview_url: String,
+    preview_path: Option<String>,
     ingest_url: String,
     capabilities: Capabilities,
     #[cfg(test)]
@@ -904,7 +907,8 @@ impl Engine {
             }
         };
 
-        if let Some((port, _path)) = supervisor.preview_target()
+        let preview_target = supervisor.preview_target();
+        if let Some((port, _path)) = &preview_target
             && let Err(error) = gateway.set_preview_target(&format!("http://127.0.0.1:{port}"))
         {
             let _ = tokio::task::spawn_blocking(move || supervisor.stop(PROCESS_STOP_GRACE)).await;
@@ -927,7 +931,8 @@ impl Engine {
             .into_iter()
             .map(SessionNodeInfo::from)
             .collect::<Vec<_>>();
-        let capabilities = Capabilities::session(supervisor.preview_target().is_some());
+        let capabilities = Capabilities::session(preview_target.is_some());
+        let preview_path = preview_target.map(|(_, path)| path);
         let started_at_ms = now_ms();
         let session_text = session_id.to_string();
         let plan_json = serde_json::to_string(&plan)
@@ -959,11 +964,13 @@ impl Engine {
         let info = SessionInfo {
             session_id: session_id.clone(),
             preview_url: preview_url.clone(),
+            preview_path: preview_path.clone(),
             ingest_url: ingest_url.clone(),
             state: RunSessionState::Running,
             plan_fingerprint: fingerprint.clone(),
             nodes,
             capabilities: capabilities.clone(),
+            recorder_injection: gateway.recorder_injection(),
         };
         state.session = Some(ActiveSession {
             session_id,
@@ -972,6 +979,7 @@ impl Engine {
             gateway,
             pipeline,
             preview_url,
+            preview_path,
             ingest_url,
             capabilities,
             #[cfg(test)]
@@ -986,11 +994,13 @@ impl Engine {
         SessionInfo {
             session_id: session.session_id.clone(),
             preview_url: session.preview_url.clone(),
+            preview_path: session.preview_path.clone(),
             ingest_url: session.ingest_url.clone(),
             state: RunSessionState::Running,
             plan_fingerprint: session.plan_fingerprint.clone(),
             nodes,
             capabilities: session.capabilities.clone(),
+            recorder_injection: session.gateway.recorder_injection(),
         }
     }
 
