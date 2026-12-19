@@ -209,7 +209,7 @@ fn redact_otlp_entries(value: &mut Value) -> RedactionState {
                 }
                 // Still redact other nested fields/attributes.
                 for (key, item) in object {
-                    if key != "value" {
+                    if key != "value" && key != "key" {
                         state = state.or(redact_value(item));
                     }
                 }

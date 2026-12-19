@@ -1654,6 +1654,13 @@ impl Engine {
         } else {
             format!("{} {}", program, request.args.join(" "))
         };
+        let redacted_display = redact_text(&display).0;
+        let redacted_program = redact_text(&program).0;
+        let redacted_args = request
+            .args
+            .iter()
+            .map(|argument| redact_text(argument).0)
+            .collect::<Vec<_>>();
         let trace_string = Uuid::new_v4().simple().to_string();
         let trace_id = TraceId::parse(&trace_string)
             .map_err(|error| EngineError::InvalidTerminalCommand(error.to_string()))?;
@@ -1730,8 +1737,8 @@ impl Engine {
             id: action_id.clone(),
             session_id,
             kind: ActionKind::Command,
-            label: format!("Terminal: {display}"),
-            trigger: Some(display.clone()),
+            label: format!("Terminal: {redacted_display}"),
+            trigger: Some(redacted_display.clone()),
             root_trace_ids: vec![trace_id.clone()],
             started_at_ms,
             ended_at_ms: Some(ended_at_ms),
@@ -1754,7 +1761,7 @@ impl Engine {
             parent_id: None,
             kind: StepKind::Process,
             stage: Stage::Process,
-            name: format!("Run {}", display),
+            name: format!("Run {}", redacted_display),
             service: None,
             status: if success {
                 StepStatus::Ok
@@ -1766,8 +1773,8 @@ impl Engine {
             duration_ms,
             attributes: serde_json::json!({
                 "engine.terminal": true,
-                "process.command": program,
-                "process.args": request.args,
+                "process.command": redacted_program,
+                "process.args": redacted_args,
                 "process.exit_code": outcome.exit_code,
                 "process.output": outcome.output.join("\n"),
             }),
@@ -1784,8 +1791,8 @@ impl Engine {
                 now_ms(),
                 serde_json::json!({
                     "type": "terminal_command",
-                    "program": program,
-                    "args": request.args,
+                    "program": redacted_program,
+                    "args": redacted_args,
                     "exitCode": outcome.exit_code,
                     "output": outcome.output,
                 }),
@@ -1799,7 +1806,11 @@ impl Engine {
         Ok(TerminalResult {
             action_id,
             exit_code: outcome.exit_code,
-            output: outcome.output,
+            output: outcome
+                .output
+                .iter()
+                .map(|line| redact_text(line).0)
+                .collect(),
             duration_ms,
             status: action.status,
             error: outcome.error,

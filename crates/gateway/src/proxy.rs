@@ -613,6 +613,23 @@ fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
     upgrade && connection && headers.contains_key("sec-websocket-key")
 }
 
+fn escape_inline_script(source: &str) -> String {
+    let lower = source.to_ascii_lowercase();
+    let needle = "</script";
+    let mut escaped = String::with_capacity(source.len());
+    let mut copied_until = 0;
+    let mut search_from = 0;
+    while let Some(relative) = lower[search_from..].find(needle) {
+        let found = search_from + relative;
+        escaped.push_str(&source[copied_until..found]);
+        escaped.push_str("<\\/script");
+        copied_until = found + needle.len();
+        search_from = copied_until;
+    }
+    escaped.push_str(&source[copied_until..]);
+    escaped
+}
+
 fn inject_recorder(
     body: &[u8],
     token: &str,
@@ -623,14 +640,16 @@ fn inject_recorder(
         .iter()
         .map(|script| serde_json::json!({"id": script.id, "version": script.version}))
         .collect::<Vec<_>>();
-    let adapters_json = serde_json::to_string(&adapters).unwrap_or_else(|_| "[]".to_owned());
+    let adapters_json = serde_json::to_string(&adapters)
+        .unwrap_or_else(|_| "[]".to_owned())
+        .replace('<', "\\u003c");
     let token_json = serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_owned());
     let mut injection = format!(
         "<script>window.__ENGINE_RECORDER__={{\"token\":{token_json},\"events\":\"/_engine/events\",\"values\":{values_mode},\"config\":\"/_engine/config\",\"adapters\":{adapters_json}}};</script><script src=\"/_engine/recorder.js\"></script>"
     );
     for script in scripts {
         injection.push_str("<script>");
-        injection.push_str(&script.source);
+        injection.push_str(&escape_inline_script(&script.source));
         injection.push_str("</script>");
     }
     let injection = injection.into_bytes();

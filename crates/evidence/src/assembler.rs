@@ -259,8 +259,8 @@ impl ActionAssembler {
                 source_resolution,
                 attributes.clone(),
             );
-            redact_step_evidence(&mut ui_step);
             self.map_step(&mut ui_step);
+            redact_step_evidence(&mut ui_step);
             self.store.insert_step(&ui_step)?;
             self.store.merge_action_ui(
                 &action_id,
@@ -307,8 +307,8 @@ impl ActionAssembler {
             source_resolution,
             attributes,
         );
-        redact_step_evidence(&mut ui_step);
         self.map_step(&mut ui_step);
+        redact_step_evidence(&mut ui_step);
         self.store.insert_action(&action)?;
         self.store.insert_step(&ui_step)?;
         self.store.attach_steps_by_trace(&trace_id, &action_id)?;
@@ -465,8 +465,8 @@ impl ActionAssembler {
             raw_evidence,
             values: Vec::new(),
         };
-        redact_step_evidence(&mut step);
         self.map_step(&mut step);
+        redact_step_evidence(&mut step);
         self.store.insert_step(&step)?;
         if kind == StepKind::HttpClient {
             self.infer_link_for_client(&step)?;

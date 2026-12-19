@@ -32,6 +32,12 @@ pub(crate) fn file_uri(root: &Path, relative_path: &str) -> Result<Uri, UriError
         return Err(UriError::InvalidRelative(relative_path.to_owned()));
     }
     let path = root.join(relative);
+    if let Some(parent) = path.parent()
+        && let Ok(canonical_parent) = parent.canonicalize()
+        && !canonical_parent.starts_with(&root)
+    {
+        return Err(UriError::Outside(path.display().to_string()));
+    }
     if fs::symlink_metadata(&path).is_ok() {
         let canonical = path
             .canonicalize()
@@ -73,6 +79,12 @@ pub(crate) fn relative_from_uri(root: &Path, uri: &Uri) -> Option<String> {
         || relative
             .components()
             .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return None;
+    }
+    if let Some(parent) = path.parent()
+        && let Ok(canonical_parent) = parent.canonicalize()
+        && !canonical_parent.starts_with(&root)
     {
         return None;
     }
