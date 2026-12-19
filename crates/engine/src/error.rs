@@ -1,0 +1,39 @@
+use engine_code::CodeError;
+use engine_evidence::EvidenceError;
+use engine_gateway::GatewayError;
+use engine_launch::LaunchError;
+use engine_store::StoreError;
+use std::io;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum EngineError {
+    #[error("no project is open")]
+    ProjectNotOpen,
+    #[error("a session is already active")]
+    SessionActive,
+    #[error("port must be greater than zero")]
+    InvalidPort,
+    #[error("source path must be relative and stay inside the project: {0}")]
+    SourcePathNotRelative(String),
+    #[error("source path resolves outside the project: {0}")]
+    SourceOutsideProject(String),
+    #[error("i/o failed: {0}")]
+    Io(#[from] io::Error),
+    #[error("project failed: {0}")]
+    Code(#[from] CodeError),
+    #[error("process launch failed: {0}")]
+    Launch(#[from] LaunchError),
+    #[error("gateway failed: {0}")]
+    Gateway(#[from] GatewayError),
+    #[error("evidence failed: {0}")]
+    Evidence(#[from] EvidenceError),
+    #[error("store failed: {0}")]
+    Store(#[from] StoreError),
+    #[error("invalid url: {0}")]
+    Url(#[from] url::ParseError),
+    #[error("background task failed: {0}")]
+    Task(#[from] tokio::task::JoinError),
+    #[error("the evidence pipeline did not stop in time")]
+    PipelineTimeout,
+}

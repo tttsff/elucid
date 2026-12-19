@@ -1,0 +1,23 @@
+[package]
+name = "engine"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+engine-code = { path = "../code" }
+engine-domain = { path = "../domain" }
+engine-evidence = { path = "../evidence" }
+engine-gateway = { path = "../gateway" }
+engine-launch = { path = "../launch" }
+engine-store = { path = "../store" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
