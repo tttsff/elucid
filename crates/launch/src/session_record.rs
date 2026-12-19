@@ -1,0 +1,51 @@
+use engine_domain::SessionId;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub(crate) enum RecordError {
+    #[error("record i/o failed: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("record json failed: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SessionRecord {
+    pub session_id: SessionId,
+    pub pid: u32,
+    pub pgid: u32,
+    pub process_start_time: u64,
+    pub program: String,
+    pub cwd: String,
+}
+
+impl SessionRecord {
+    pub(crate) fn write(&self, data_dir: &Path) -> Result<(), RecordError> {
+        let sessions_dir = data_dir.join("sessions");
+        fs::create_dir_all(&sessions_dir)?;
+        let path = record_path(data_dir, &self.session_id);
+        let temporary = sessions_dir.join(format!("{}.json.tmp", self.session_id.0));
+        let bytes = serde_json::to_vec_pretty(self)?;
+        fs::write(&temporary, bytes)?;
+        if let Err(error) = fs::rename(&temporary, &path) {
+            let _ = fs::remove_file(&temporary);
+            return Err(error.into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn read(path: &Path) -> Result<Self, RecordError> {
+        let bytes = fs::read(path)?;
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+}
+
+pub(crate) fn record_path(data_dir: &Path, session_id: &SessionId) -> PathBuf {
+    data_dir
+        .join("sessions")
+        .join(format!("{}.json", session_id.0))
+}

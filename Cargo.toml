@@ -4,6 +4,7 @@ members = [
     "crates/code",
     "crates/domain",
     "crates/languages",
+    "crates/launch",
     "crates/store",
     "crates/ucm",
 ]
