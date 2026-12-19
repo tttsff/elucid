@@ -105,7 +105,7 @@ impl SourceMapResolver {
             .function
             .clone()
             .or_else(|| token.get_name().map(str::to_owned));
-        let source_ref = SourceRef {
+        let mut source_ref = SourceRef {
             path: project_file.relative_path.clone(),
             start_line: line,
             start_column: column,
@@ -116,7 +116,9 @@ impl SourceMapResolver {
             resolution: SourceResolution::Mapped,
             resolved_by: Some("sourcemap".to_owned()),
             file_hash: project_file.file_hash.clone(),
+            ucm_node_id: None,
         };
+        crate::link_source_to_ucm(&projects, &mut source_ref);
         let mapped = Frame {
             function,
             file: project_file.relative_path.clone(),

@@ -2,7 +2,7 @@ use crate::EvidenceError;
 use crate::browser_event::{ResolvedBrowserEvent, ResolvedStack};
 use engine_domain::{
     Action, ActionId, ActionKind, ActionProvenance, ActionSource, ActionStatus, LinkProvenance,
-    SessionId, SpanId, Stage, Step, StepKind, StepLink, StepStatus, TraceId,
+    RawEvidence, SessionId, SpanId, Stage, Step, StepKind, StepLink, StepStatus, TraceId,
 };
 use engine_store::Store;
 use serde_json::Value;
@@ -253,6 +253,16 @@ impl ActionAssembler {
         best_source: Option<engine_domain::SourceRef>,
         source_resolution: engine_domain::SourceResolution,
     ) -> Step {
+        let raw_evidence = Some(RawEvidence::bounded(
+            "browser",
+            now_ms(),
+            serde_json::json!({
+                "type": "browser.action_started",
+                "label": label,
+                "timestampMs": timestamp_ms,
+                "frames": frames,
+            }),
+        ));
         Step {
             id: root_span_id.clone(),
             trace_id: trace_id.clone(),
@@ -275,7 +285,7 @@ impl ActionAssembler {
             language: None,
             process_id: None,
             adapter: None,
-            raw_evidence: None,
+            raw_evidence,
             values: Vec::new(),
         }
     }
@@ -338,6 +348,21 @@ impl ActionAssembler {
                 }
             }
         };
+        let raw_evidence = Some(RawEvidence::bounded(
+            "browser",
+            now_ms(),
+            serde_json::json!({
+                "type": "browser.step",
+                "kind": kind,
+                "name": name,
+                "startedAtMs": started_at_ms,
+                "durationMs": duration_ms,
+                "status": status,
+                "error": error,
+                "attributes": attributes,
+                "frames": frames,
+            }),
+        ));
         let step = Step {
             id: span_id,
             trace_id,
@@ -360,7 +385,7 @@ impl ActionAssembler {
             language: None,
             process_id: None,
             adapter: None,
-            raw_evidence: None,
+            raw_evidence,
             values: Vec::new(),
         };
         self.store.insert_step(&step)?;
@@ -565,4 +590,11 @@ fn step_status_for(status: ActionStatus) -> StepStatus {
         ActionStatus::Failed => StepStatus::Error,
         ActionStatus::Running => StepStatus::Unset,
     }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
 }

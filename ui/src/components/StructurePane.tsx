@@ -22,6 +22,7 @@ export type StructurePaneProps = {
   projectRoot: string | null
   indexRevision: number | null
   onOpenCode: (path: string, line: number | null) => void
+  focusNode?: { nodeId: string; file: string } | null
 }
 
 type OverviewState = {
@@ -228,18 +229,23 @@ export function StructurePane({
   projectRoot,
   indexRevision,
   onOpenCode,
+  focusNode = null,
 }: StructurePaneProps) {
   const [overviewState, setOverviewState] = useState<OverviewState | null>(null)
-  const [selectedFile, setSelectedFile] = useState<string | null>(null)
+  const [selectedFile, setSelectedFile] = useState<string | null>(
+    () => focusNode?.file ?? null,
+  )
   const [outlineState, setOutlineState] = useState<OutlineState | null>(null)
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
+    () => focusNode?.nodeId ?? null,
+  )
   const [contextState, setContextState] = useState<ContextState | null>(null)
   const [overviewRetry, setOverviewRetry] = useState(0)
   const [outlineRetry, setOutlineRetry] = useState(0)
   const [contextRetry, setContextRetry] = useState(0)
   const [contextSelection, setContextSelection] = useState(0)
-  const lastRootRef = useRef<string | null>(null)
-  const selectedFileRef = useRef<string | null>(null)
+  const lastRootRef = useRef<string | null>(projectRoot)
+  const selectedFileRef = useRef<string | null>(focusNode?.file ?? null)
   const focusContextAfterLoadRef = useRef(false)
   const contextHeadingRef = useRef<HTMLHeadingElement | null>(null)
 
@@ -256,7 +262,6 @@ export function StructurePane({
   const overview = overviewCurrent?.data ?? null
   const overviewError = overviewCurrent?.error ?? null
   const overviewLoading = projectRoot !== null && overviewCurrent === null
-
   const visibleSelectedFile =
     selectedFile !== null &&
     overview?.files.some((file) => file.path === selectedFile)

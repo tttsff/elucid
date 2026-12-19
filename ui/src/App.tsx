@@ -418,6 +418,20 @@ export default function App() {
   const locationPath = location?.path ?? null
   const sourceForLocation =
     location !== null && source?.path === location.path ? source : null
+  const sourceDrift =
+    location !== null &&
+    location.fileHash !== null &&
+    sourceForLocation !== null &&
+    sourceForLocation.fileHash !== location.fileHash
+  const selectedStepUcm =
+    selectedStep?.source?.ucmNodeId != null
+      ? { nodeId: selectedStep.source.ucmNodeId, file: selectedStep.source.path }
+      : selectedStep?.callSite?.ucmNodeId != null
+        ? {
+            nodeId: selectedStep.callSite.ucmNodeId,
+            file: selectedStep.callSite.path,
+          }
+        : null
   const sourceErrorForLocation =
     location !== null && sourceError?.path === location.path
       ? sourceError.message
@@ -690,6 +704,7 @@ export default function App() {
       resolution: 'unknown',
       resolvedBy: null,
       fileHash: null,
+      ucmNodeId: null,
     })
     setCodeTab('code')
   }
@@ -868,15 +883,17 @@ export default function App() {
           location={location}
           loading={codeLoading}
           error={sourceErrorForLocation}
+          drift={sourceDrift}
           emptyReason={unresolvedStep ? 'unresolved-step' : 'none'}
           activeTab={codeTab}
           onTabChange={(tab) => setCodeTab(tab)}
           structure={
             <StructurePane
-              key={summary?.root ?? 'no-project'}
+              key={`${summary?.root ?? 'no-project'}:${selectedStepUcm?.nodeId ?? 'none'}`}
               projectRoot={summary?.root ?? null}
               indexRevision={indexStatus?.indexedAtMs ?? null}
               onOpenCode={handleOpenStructureSource}
+              focusNode={selectedStepUcm}
             />
           }
         />

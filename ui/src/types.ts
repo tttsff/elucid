@@ -45,6 +45,7 @@ export type SourceRef = {
   resolution: SourceResolution
   resolvedBy: string | null
   fileHash: string | null
+  ucmNodeId?: string | null
 }
 
 export type Frame = {
@@ -367,6 +368,7 @@ export type ProjectSummary = {
 export type SourceContent = {
   path: string
   content: string
+  fileHash: string
 }
 
 export type FileState =

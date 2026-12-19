@@ -490,4 +490,20 @@ describe('StructurePane', () => {
     )
     expect(await screen.findByText('No symbols in this file.')).toBeInTheDocument()
   })
+  it('focuses an observed UCM node supplied by the selected story step', async () => {
+    renderStructure({
+      focusNode: { nodeId: 'fn:app', file: 'web/src/App.tsx' },
+    })
+    const context = await screen.findByRole('region', {
+      name: 'Symbol context',
+    })
+    expect(
+      await within(context).findByRole('heading', { name: 'App' }),
+    ).toBeInTheDocument()
+    const files = screen.getByRole('region', { name: 'Files' })
+    expect(
+      within(files).getByRole('button', { name: /web\/src\/App\.tsx/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
+  })
+
 })

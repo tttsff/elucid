@@ -1226,6 +1226,7 @@ dependencies = [
  "engine-code",
  "engine-domain",
  "engine-store",
+ "engine-ucm",
  "percent-encoding",
  "reqwest",
  "serde",

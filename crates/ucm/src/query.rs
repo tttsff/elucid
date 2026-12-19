@@ -64,6 +64,44 @@ pub struct SymbolContext {
 }
 
 /// Symbols in a file, ordered by source position.
+/// Find the most specific UCM node that encloses a source location. Used to
+/// link observed runtime source references to code navigation without ever
+/// creating runtime evidence from static facts.
+pub fn enclosing_node<'a>(graph: &'a UcmGraph, file: &str, line: u32) -> Option<&'a UcmNode> {
+    graph
+        .nodes
+        .iter()
+        .filter(|node| {
+            node.file == file
+                && node.start_line <= line
+                && line <= node.end_line.max(node.start_line)
+        })
+        .min_by(|left, right| {
+            let left_span = left.end_line.saturating_sub(left.start_line);
+            let right_span = right.end_line.saturating_sub(right.start_line);
+            left_span
+                .cmp(&right_span)
+                .then_with(|| right.confidence.rank().cmp(&left.confidence.rank()))
+                .then_with(|| kind_rank(left.kind).cmp(&kind_rank(right.kind)))
+                .then_with(|| left.start_line.cmp(&right.start_line))
+                .then_with(|| left.id.0.cmp(&right.id.0))
+        })
+}
+
+fn kind_rank(kind: crate::UcmNodeKind) -> u8 {
+    use crate::UcmNodeKind;
+    match kind {
+        UcmNodeKind::Method | UcmNodeKind::Function => 0,
+        UcmNodeKind::Type => 1,
+        UcmNodeKind::Field => 2,
+        UcmNodeKind::Module | UcmNodeKind::Namespace => 3,
+        UcmNodeKind::ConfigEntity => 4,
+        UcmNodeKind::DocSection => 5,
+        UcmNodeKind::File => 6,
+        UcmNodeKind::Other => 7,
+    }
+}
+
 pub fn outline(graph: &UcmGraph, file: &str) -> Vec<UcmNode> {
     let mut nodes = graph
         .nodes
@@ -1411,5 +1449,38 @@ mod tests {
         assert_eq!(encoded["node"]["origin"], "grammar");
         assert_eq!(encoded["node"]["confidence"], "syntactic");
         assert_eq!(encoded["callers"][0]["edge"]["kind"], "calls");
+    }
+
+    #[test]
+    fn enclosing_node_prefers_inner_span_and_resolved_fact() {
+        let mut file = file_node("src/app.ts", "typescript");
+        file.start_line = 1;
+        file.end_line = 200;
+        let mut outer = symbol("fn:outer", UcmNodeKind::Function, "outer", "src/app.ts", 10);
+        outer.end_line = 120;
+        let mut inner_grammar = symbol(
+            "fn:inner-grammar",
+            UcmNodeKind::Function,
+            "inner",
+            "src/app.ts",
+            40,
+        );
+        inner_grammar.end_line = 60;
+        inner_grammar.origin = UcmOrigin::Grammar;
+        inner_grammar.confidence = UcmConfidence::Syntactic;
+        let mut inner_lsp = inner_grammar.clone();
+        inner_lsp.id = UcmNodeId("fn:inner-lsp".into());
+        inner_lsp.origin = UcmOrigin::Lsp;
+        inner_lsp.confidence = UcmConfidence::Resolved;
+        let graph = UcmGraph {
+            nodes: vec![file, outer, inner_grammar, inner_lsp],
+            edges: vec![],
+        };
+        let found = enclosing_node(&graph, "src/app.ts", 50).unwrap();
+        assert_eq!(found.id.0, "fn:inner-lsp");
+        let outer_found = enclosing_node(&graph, "src/app.ts", 15).unwrap();
+        assert_eq!(outer_found.id.0, "fn:outer");
+        assert!(enclosing_node(&graph, "src/app.ts", 500).is_none());
+        assert!(enclosing_node(&graph, "other.ts", 50).is_none());
     }
 }

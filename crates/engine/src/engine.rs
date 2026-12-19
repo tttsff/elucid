@@ -22,8 +22,8 @@ use engine_code::{
     ScanPolicy, read_indexed_sources_detailed, scan_project_cached_with_lsp,
 };
 use engine_domain::{
-    Action, ActionId, ActionKind, ActionStatus, SessionId, SourceResolution, SpanId, Stage, Step,
-    StepKind, StepStatus, Story, TraceId,
+    Action, ActionId, ActionKind, ActionProvenance, ActionSource, ActionStatus, RawEvidence,
+    SessionId, SourceResolution, SpanId, Stage, Step, StepKind, StepStatus, Story, TraceId,
 };
 use engine_evidence::{
     ActionAssembler, ProjectFilesHandle, ReqwestFetcher, ScriptFetcher, SourceMapResolver,
@@ -108,6 +108,7 @@ pub struct ProjectSummary {
 pub struct SourceContent {
     pub path: String,
     pub content: String,
+    pub file_hash: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1599,7 +1600,10 @@ impl Engine {
                 ActionStatus::Failed
             },
             source_refs: Vec::new(),
-            root_provenance: None,
+            root_provenance: Some(ActionProvenance {
+                source: ActionSource::Command,
+                adapter: None,
+            }),
         };
         let step = Step {
             id: root_span_id,
@@ -1633,7 +1637,17 @@ impl Engine {
             language: None,
             process_id: None,
             adapter: None,
-            raw_evidence: None,
+            raw_evidence: Some(RawEvidence::bounded(
+                "engine",
+                now_ms(),
+                serde_json::json!({
+                    "type": "terminal_command",
+                    "program": program,
+                    "args": request.args,
+                    "exitCode": outcome.exit_code,
+                    "output": outcome.output,
+                }),
+            )),
             values: Vec::new(),
         };
         self.inner.store.insert_action(&action)?;
@@ -2049,9 +2063,14 @@ impl Engine {
             return Err(EngineError::SourceOutsideProject(relative_path.to_owned()));
         }
         let bytes = std::fs::read(&canonical)?;
+        let file_hash = Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         Ok(SourceContent {
             path: relative_path.to_owned(),
             content: String::from_utf8_lossy(&bytes).into_owned(),
+            file_hash,
         })
     }
 }

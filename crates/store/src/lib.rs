@@ -1192,6 +1192,7 @@ mod tests {
             resolution: SourceResolution::Direct,
             resolved_by: Some("test".into()),
             file_hash: Some("abc123".into()),
+            ucm_node_id: None,
         }
     }
 

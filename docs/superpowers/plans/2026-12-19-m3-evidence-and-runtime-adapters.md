@@ -154,6 +154,8 @@ Per user instruction (round 55), the single M3 whole-branch review gate must be 
 - [ ] **Step 4: Run targeted and M0–M2 UI/evidence suites.**
 - [ ] **Step 5: Commit** — `feat: link observed source to UCM and expose raw evidence honestly`.
 
+**Task 5 result (2026-12-19):** Added `UcmQuery`-style `enclosing_node` (inner span, resolved confidence, kind) and linked observed `SourceRef`s to UCM nodes for OTLP code attributes, call-site frames and source-mapped browser frames. `SourceRef.ucm_node_id` is navigation metadata only; UCM facts never become Steps. `read_source` now returns the current SHA-256 file hash; the UI shows a drift warning/badge when captured and current hashes differ while raw evidence remains viewable. Story step detail (selected step only) renders source resolution, UCM-linked marker, links/reasons, application frames with collapsed library frames, bounded raw evidence with truncation marker, and an explicit no-backend-trace note. Browser and terminal steps now record bounded raw evidence; terminal command Actions carry `command` provenance. Code pane exposes source resolution, UCM-link action and drift; the Structure pane receives/focuses the selected step's UCM node via keyed initialization; source drift and UCM focus are covered by App-level tests. Raw evidence redaction remains Task 6. Tests: UCM query test, 37 evidence tests, Engine read_source hash assertion, 95 UI tests; full gates pass. Commit `feat: link observed source to UCM and expose raw evidence honestly`.
+
 ### Task 6: Values mode, deterministic redaction, payload store and UI
 
 **Files:**

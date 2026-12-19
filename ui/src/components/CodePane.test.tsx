@@ -20,6 +20,7 @@ const location: SourceRef = {
 
 const source: SourceContent = {
   path: 'web/src/App.tsx',
+  fileHash: 'hash-current',
   content: [
     'export function App() {',
     '  const orderTotal = 42.5',
@@ -85,7 +86,7 @@ describe('CodePane', () => {
 
   it('renders replacement characters without crashing', () => {
     renderCodePane({
-      source: { path: 'web/src/broken.ts', content: 'before \uFFFD after' },
+      source: { path: 'web/src/broken.ts', content: 'before \uFFFD after', fileHash: 'hash-broken' },
       location: { ...location, path: 'web/src/broken.ts', startLine: 1 },
     })
 
@@ -180,4 +181,30 @@ describe('CodePane', () => {
     expect(screen.getByText('Source unavailable')).toBeInTheDocument()
     expect(screen.getByText('read failed')).toBeInTheDocument()
   })
+  it('shows source resolution, UCM linkage, drift and can open the UCM node', async () => {
+    const ucmLocation: SourceRef = {
+      ...location,
+      symbol: 'App',
+      fileHash: 'hash-old',
+      ucmNodeId: 'fn:app',
+    }
+    const { onTabChange } = renderCodePane({
+      location: ucmLocation,
+      drift: true,
+    })
+    expect(screen.getByText('Source: mapped')).toBeInTheDocument()
+    expect(screen.getByText('App')).toBeInTheDocument()
+    expect(screen.getByText('File changed since capture')).toBeInTheDocument()
+    expect(
+      screen.getByText(/The file has changed since this source was captured/),
+    ).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Open UCM node' }))
+    expect(onTabChange).toHaveBeenCalledWith('structure')
+  })
+
+  it('does not claim a UCM node when the source is not linked', () => {
+    renderCodePane()
+    expect(screen.getByText('UCM unlinked')).toBeInTheDocument()
+  })
+
 })

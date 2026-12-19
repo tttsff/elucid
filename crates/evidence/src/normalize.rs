@@ -430,7 +430,7 @@ fn source_ref(attributes: &Value, projects: &ProjectFiles) -> Option<SourceRef> 
     let file = projects
         .find_exact(path)
         .or_else(|| projects.match_source_path(path))?;
-    Some(SourceRef {
+    let mut source = SourceRef {
         path: file.relative_path.clone(),
         start_line: line,
         start_column: 1,
@@ -441,7 +441,10 @@ fn source_ref(attributes: &Value, projects: &ProjectFiles) -> Option<SourceRef> 
         resolution: SourceResolution::Direct,
         resolved_by: Some("otlp".to_owned()),
         file_hash: file.file_hash.clone(),
-    })
+        ucm_node_id: None,
+    };
+    crate::link_source_to_ucm(projects, &mut source);
+    Some(source)
 }
 
 fn extract_frames(attributes: &Value, projects: &ProjectFiles) -> Vec<Frame> {
@@ -514,7 +517,7 @@ fn call_site_from_frames(
     let file = projects
         .find_exact(&frame.file)
         .or_else(|| projects.match_source_path(&frame.file))?;
-    Some(SourceRef {
+    let mut source = SourceRef {
         path: file.relative_path.clone(),
         start_line: frame.line,
         start_column: frame.column,
@@ -525,7 +528,10 @@ fn call_site_from_frames(
         resolution: SourceResolution::Direct,
         resolved_by: Some("otlp-frames".to_owned()),
         file_hash: file.file_hash.clone(),
-    })
+        ucm_node_id: None,
+    };
+    crate::link_source_to_ucm(projects, &mut source);
+    Some(source)
 }
 
 fn mask_sql_attributes(attributes: &mut Value) {

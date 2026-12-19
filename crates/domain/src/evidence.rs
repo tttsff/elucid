@@ -84,6 +84,8 @@ pub struct SourceRef {
     pub resolution: SourceResolution,
     pub resolved_by: Option<String>,
     pub file_hash: Option<String>,
+    #[serde(default)]
+    pub ucm_node_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -338,6 +340,7 @@ mod tests {
             resolution: SourceResolution::Mapped,
             resolved_by: Some("sourcemap".into()),
             file_hash: None,
+            ucm_node_id: None,
         };
         let step = Step {
             id: "0123456789abcdef".parse().unwrap(),

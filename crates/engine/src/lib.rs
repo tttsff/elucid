@@ -261,6 +261,10 @@ mod tests {
 
         let source = engine.read_source("web/src/App.tsx").await.unwrap();
         assert!(source.content.contains("Load order"));
+        assert_eq!(source.file_hash.len(), 64);
+        fs::write(project_root.join("web/src/App.tsx"), "changed\n").unwrap();
+        let changed = engine.read_source("web/src/App.tsx").await.unwrap();
+        assert_ne!(changed.file_hash, source.file_hash);
 
         assert!(engine.read_source("../secret.txt").await.is_err());
         assert!(engine.read_source(outside.to_str().unwrap()).await.is_err());

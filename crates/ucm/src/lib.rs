@@ -7,6 +7,6 @@ pub use graph::{
 };
 pub use query::{
     ArchitectureGroup, Neighborhood, RelatedNode, SymbolContext, architecture, callees, callers,
-    dependencies, dependents, find_definition, impact, neighborhood, outline, references,
-    search_symbols, symbol_context,
+    dependencies, dependents, enclosing_node, find_definition, impact, neighborhood, outline,
+    references, search_symbols, symbol_context,
 };

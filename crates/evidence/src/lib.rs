@@ -5,7 +5,8 @@ mod project_handle;
 mod sourcemaps;
 mod story;
 
-use engine_domain::IdError;
+use engine_code::ProjectFiles;
+use engine_domain::{IdError, SourceRef};
 use thiserror::Error;
 
 pub use assembler::ActionAssembler;
@@ -17,6 +18,13 @@ pub use normalize::normalize_otlp_trace;
 pub use project_handle::ProjectFilesHandle;
 pub use sourcemaps::{ReqwestFetcher, ScriptFetcher, SourceMapResolver};
 pub use story::build_story;
+
+/// Link a resolved source location to the most specific enclosing UCM node.
+/// This is additive navigation metadata; static facts never become Steps.
+pub(crate) fn link_source_to_ucm(projects: &ProjectFiles, source: &mut SourceRef) {
+    source.ucm_node_id = engine_ucm::enclosing_node(&projects.ucm, &source.path, source.start_line)
+        .map(|node| node.id.0.clone());
+}
 
 #[derive(Debug, Error)]
 pub enum EvidenceError {
@@ -97,6 +105,7 @@ mod tests {
             resolution: SourceResolution::Mapped,
             resolved_by: Some("sourcemap".into()),
             file_hash: None,
+            ucm_node_id: None,
         };
         ResolvedStack {
             frames: vec![Frame {
@@ -571,6 +580,10 @@ mod tests {
         assert_eq!(best.resolution, SourceResolution::Mapped);
         assert_eq!(best.resolved_by.as_deref(), Some("sourcemap"));
         assert_eq!(best.language.as_deref(), Some("tsx"));
+        assert!(
+            best.ucm_node_id.is_some(),
+            "browser source map evidence should link to a UCM node"
+        );
         let expected_hash = projects
             .find_exact("web/src/App.tsx")
             .unwrap()
@@ -2309,5 +2322,72 @@ mod tests {
                 ("GET https://api.example.com/rates", 2),
             ]
         );
+    }
+
+    #[test]
+    fn normalize_otlp_links_source_and_call_site_to_enclosing_ucm_nodes() {
+        let (_dir, projects) = project(&[
+            (
+                "src/OrderService.java",
+                "class OrderService {\n    void loadOrder() {\n        int total = 42;\n    }\n}\n",
+            ),
+            (
+                "src/OrderController.java",
+                "class OrderController {\n    void get() {\n        service.loadOrder();\n    }\n}\n",
+            ),
+        ]);
+        let frames = json!([{
+            "function": "get",
+            "file": "src/OrderController.java",
+            "line": 3,
+            "column": 5,
+            "module": "orders",
+            "isApplication": true
+        }])
+        .to_string();
+        let value = json!({
+            "resourceSpans": [{
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": "0123456789abcdef0123456789abcdef",
+                        "spanId": "1111111111111111",
+                        "name": "OrderService.loadOrder",
+                        "kind": 1,
+                        "startTimeUnixNano": "1700000000000000000",
+                        "endTimeUnixNano": "1700000000005000000",
+                        "attributes": [
+                            {"key": "engine.span.kind", "value": {"stringValue": "method"}},
+                            {"key": "code.filepath", "value": {"stringValue": "src/OrderService.java"}},
+                            {"key": "code.lineno", "value": {"intValue": "3"}},
+                            {"key": "code.function", "value": {"stringValue": "loadOrder"}},
+                            {"key": "engine.frames", "value": {"stringValue": frames}}
+                        ],
+                        "status": {"code": 1}
+                    }]
+                }]
+            }]
+        });
+        let steps = normalize_otlp_trace(&value, &projects).unwrap();
+        let step = &steps[0];
+        let source = step.source.as_ref().unwrap();
+        let source_node_id = source.ucm_node_id.as_ref().expect("source UCM node");
+        let source_node = projects
+            .ucm
+            .nodes
+            .iter()
+            .find(|node| &node.id.0 == source_node_id)
+            .expect("linked source node exists");
+        assert_eq!(source_node.file, "src/OrderService.java");
+        assert!(source_node.start_line <= 3 && 3 <= source_node.end_line);
+        let call_site = step.call_site.as_ref().expect("call-site source");
+        let call_node_id = call_site.ucm_node_id.as_ref().expect("call-site UCM node");
+        let call_node = projects
+            .ucm
+            .nodes
+            .iter()
+            .find(|node| &node.id.0 == call_node_id)
+            .expect("linked call-site node exists");
+        assert_eq!(call_node.file, "src/OrderController.java");
+        assert!(call_node.start_line <= 3 && 3 <= call_node.end_line);
     }
 }

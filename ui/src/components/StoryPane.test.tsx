@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { StoryPane } from './StoryPane'
@@ -301,4 +301,78 @@ describe('StoryPane', () => {
 
     expect(screen.getByText('No actions yet')).toBeInTheDocument()
   })
+  it('shows selected-step detail with UCM link, collapsed library frames, raw evidence and no-backend note', () => {
+    const detailRef = ref({
+      path: 'web/src/checkout.tsx',
+      startLine: 12,
+      resolution: 'mapped',
+      resolvedBy: 'sourcemap',
+      fileHash: 'hash-old',
+      ucmNodeId: 'fn:checkout',
+    })
+    const detailed = step({
+      id: 'span-detail',
+      kind: 'http_client',
+      stage: 'network',
+      name: 'GET /api/order',
+      sourceResolution: 'mapped',
+      source: detailRef,
+      frames: [
+        {
+          function: 'checkout',
+          file: 'web/src/checkout.tsx',
+          line: 12,
+          column: 1,
+          isApplication: true,
+        },
+        {
+          function: 'invoke',
+          file: 'node_modules/agent/index.js',
+          line: 4,
+          column: 2,
+          isApplication: false,
+        },
+      ],
+      links: [
+        {
+          traceId: 'trace-server',
+          spanId: 'span-server',
+          provenance: 'inferred',
+          reason: 'unique OTLP HTTP server match',
+          confidence: 0.6,
+        },
+      ],
+      rawEvidence: {
+        source: 'browser',
+        receivedAtMs: 1_700_000_000_000,
+        payload: { type: 'browser.step', name: 'GET /api/order' },
+        truncated: true,
+      },
+    })
+    const detailStory: Story = {
+      action,
+      steps: [{ step: detailed, title: detailed.name, depth: 0 }],
+    }
+    render(
+      <StoryPane
+        actions={[action]}
+        selectedActionId={action.id}
+        story={detailStory}
+        selectedStepId={detailed.id}
+        onSelectAction={() => {}}
+        onSelectStep={() => {}}
+      />,
+    )
+    const detail = screen.getByRole('region', { name: 'Selected step detail' })
+    expect(within(detail).getByText('Source: mapped')).toBeInTheDocument()
+    expect(within(detail).getByText('UCM linked')).toBeInTheDocument()
+    expect(
+      within(detail).getByText('No backend trace observed in this trace.'),
+    ).toBeInTheDocument()
+    expect(within(detail).getByText('1 library frames')).toBeInTheDocument()
+    expect(within(detail).getByText(/Raw evidence/)).toBeInTheDocument()
+    expect(within(detail).getByText('truncated')).toBeInTheDocument()
+    expect(within(detail).getByText('inferred')).toBeInTheDocument()
+  })
+
 })

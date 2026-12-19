@@ -44,6 +44,19 @@ const stepKindLabel: Record<StepKind, string> = {
   other: 'Other',
 }
 
+const BACKEND_STEP_KINDS: StepKind[] = [
+  'http_server',
+  'method',
+  'db_query',
+  'cache',
+  'queue_publish',
+  'queue_consume',
+  'cloud_call',
+  'process',
+  'error',
+  'other',
+]
+
 const stageLabel: Record<Stage, string> = {
   ui: 'UI',
   network: 'Network',
@@ -76,6 +89,19 @@ export function StoryPane({
 }: StoryPaneProps) {
   const selectedAction =
     actions.find((action) => action.id === selectedActionId) ?? null
+  const selectedStoryStep =
+    selectedStepId !== null && story !== null
+      ? (story.steps.find((item) => item.step.id === selectedStepId) ?? null)
+      : null
+  const selectedStep = selectedStoryStep?.step ?? null
+  const selectedHasBackendTrace =
+    selectedStep !== null &&
+    story !== null &&
+    story.steps.some(
+      (item) =>
+        item.step.traceId === selectedStep.traceId &&
+        BACKEND_STEP_KINDS.includes(item.step.kind),
+    )
 
   return (
     <section className="pane story-pane" aria-label="Story">
@@ -224,6 +250,101 @@ export function StoryPane({
                   })}
                 </ul>
               )}
+
+              {selectedStep ? (
+                <section className="step-detail" aria-label="Selected step detail">
+                  <div className="step-detail-header">
+                    <span className="story-section-label">Selected step</span>
+                    <span className="step-detail-resolution">
+                      Source: {selectedStep.sourceResolution}
+                    </span>
+                    {selectedStep.source?.ucmNodeId ? (
+                      <span className="step-detail-ucm">UCM linked</span>
+                    ) : null}
+                  </div>
+                  <h3 className="step-detail-title">
+                    {selectedStoryStep?.title ?? selectedStep.name}
+                  </h3>
+                  {selectedStep.kind === 'http_client' && !selectedHasBackendTrace ? (
+                    <p className="step-detail-note">
+                      No backend trace observed in this trace.
+                    </p>
+                  ) : null}
+                  {selectedStep.links && selectedStep.links.length > 0 ? (
+                    <div className="step-detail-section">
+                      <h4>Links</h4>
+                      <ul className="step-detail-links">
+                        {selectedStep.links.map((link) => (
+                          <li key={`${link.traceId}:${link.spanId}`}>
+                            <span className="link-provenance">{link.provenance}</span>
+                            <span>
+                              {link.traceId.slice(0, 8)}/{link.spanId}
+                            </span>
+                            {link.reason ? <span>{link.reason}</span> : null}
+                            {link.confidence !== null ? (
+                              <span>confidence {link.confidence}</span>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {selectedStep.frames.length > 0 ? (
+                    <div className="step-detail-section">
+                      <h4>Frames</h4>
+                      <ul className="step-detail-frames">
+                        {selectedStep.frames
+                          .filter((frame) => frame.isApplication)
+                          .map((frame, index) => (
+                            <li key={`${frame.file}:${frame.line}:${index}`}>
+                              <span>{frame.function ?? '<anonymous>'}</span>
+                              <span>
+                                {frame.file}:{frame.line}:{frame.column}
+                              </span>
+                            </li>
+                          ))}
+                      </ul>
+                      {selectedStep.frames.some((frame) => !frame.isApplication) ? (
+                        <details className="library-frames">
+                          <summary>
+                            {selectedStep.frames.filter((frame) => !frame.isApplication).length}{' '}
+                            library frames
+                          </summary>
+                          <ul className="step-detail-frames">
+                            {selectedStep.frames
+                              .filter((frame) => !frame.isApplication)
+                              .map((frame, index) => (
+                                <li key={`${frame.file}:${frame.line}:${index}`}>
+                                  <span>{frame.function ?? '<anonymous>'}</span>
+                                  <span>
+                                    {frame.file}:{frame.line}:{frame.column}
+                                  </span>
+                                </li>
+                              ))}
+                          </ul>
+                        </details>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {selectedStep.rawEvidence ? (
+                    <details className="raw-evidence">
+                      <summary>
+                        Raw evidence
+                        {selectedStep.rawEvidence.truncated ? (
+                          <span className="raw-truncated">truncated</span>
+                        ) : null}
+                      </summary>
+                      <p className="raw-meta">
+                        {selectedStep.rawEvidence.source} ·{' '}
+                        {selectedStep.rawEvidence.receivedAtMs}
+                      </p>
+                      <pre>{JSON.stringify(selectedStep.rawEvidence.payload, null, 2)}</pre>
+                    </details>
+                  ) : (
+                    <p className="step-detail-note">Raw evidence was not recorded.</p>
+                  )}
+                </section>
+              ) : null}
             </div>
           </>
         )}

@@ -9,6 +9,7 @@ export type CodePaneProps = {
   location: SourceRef | null
   loading?: boolean
   error?: string | null
+  drift?: boolean
   emptyReason?: 'none' | 'unresolved-step'
   activeTab: CodeTab
   onTabChange: (tab: CodeTab) => void
@@ -22,6 +23,7 @@ export function CodePane({
   location,
   loading = false,
   error,
+  drift = false,
   emptyReason = 'none',
   activeTab,
   onTabChange,
@@ -97,6 +99,29 @@ export function CodePane({
           {activeTab === 'code' ? locationLabel : 'Active index'}
         </span>
       </header>
+      {activeTab === 'code' && location ? (
+        <div className="code-source-meta">
+          <span>Source: {location.resolution}</span>
+          {location.symbol ? <span>{location.symbol}</span> : null}
+          {location.ucmNodeId ? (
+            <button
+              type="button"
+              className="code-ucm-link"
+              title={location.ucmNodeId}
+              onClick={() => onTabChange('structure')}
+            >
+              Open UCM node
+            </button>
+          ) : (
+            <span className="code-ucm-unlinked">UCM unlinked</span>
+          )}
+          {drift ? (
+            <span className="code-drift-badge" role="status">
+              File changed since capture
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       <div
         className="code-tabs"
@@ -189,8 +214,16 @@ export function CodePane({
             <p>{location.path}</p>
           </div>
         ) : (
-          <div className="code-scroll">
-            <div className="code-lines">
+          <>
+            {drift ? (
+              <p className="drift-warning" role="status">
+                The file has changed since this source was captured. The
+                highlighted location may be stale; the recorded evidence remains
+                available.
+              </p>
+            ) : null}
+            <div className="code-scroll">
+              <div className="code-lines">
               {lines.map((line, index) => {
                 const lineNumber = index + 1
                 const highlighted =
@@ -214,8 +247,9 @@ export function CodePane({
                   </div>
                 )
               })}
+              </div>
             </div>
-          </div>
+          </>
         )}
       </div>
 

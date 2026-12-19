@@ -266,7 +266,7 @@ beforeEach(() => {
   mockListActions.mockResolvedValue([])
   mockGetStory.mockResolvedValue(null)
   mockOpenExternal.mockResolvedValue(undefined)
-  mockReadSource.mockResolvedValue({ path: 'web/src/App.tsx', content: '' })
+  mockReadSource.mockResolvedValue({ path: 'web/src/App.tsx', content: '', fileHash: 'hash-app' })
   mockStartManual.mockRejectedValue(new Error('not used'))
   mockStopSession.mockResolvedValue(undefined)
 })
@@ -376,6 +376,7 @@ function mockGetListActionsWithStory() {
       path === 'web/src/checkout.tsx'
         ? 'const checkout = true'
         : 'export function App() {}',
+    fileHash: `hash-${path}`,
   }))
 }
 
@@ -448,6 +449,7 @@ describe('App index integration', () => {
     mockReadSource.mockResolvedValue({
       path: 'web/src/App.tsx',
       content: 'export function App() {}\n',
+      fileHash: 'hash-app',
     })
     const user = userEvent.setup()
     render(<App />)
@@ -519,6 +521,74 @@ describe('App index integration', () => {
     })
     expect(await screen.findByText('const checkout = true')).toBeInTheDocument()
   })
+  it('warns about source drift and opens the selected UCM node in Structure', async () => {
+    const oldRef = {
+      ...stepRef,
+      fileHash: 'old-hash',
+      ucmNodeId: 'fn:checkout',
+    }
+    const driftAction = { ...storyAction, sourceRefs: [oldRef] }
+    const driftStep = { ...storyStep, source: oldRef }
+    const checkoutNode = {
+      ...structureNode,
+      id: 'fn:checkout',
+      name: 'checkout',
+      file: 'web/src/checkout.tsx',
+      startLine: 12,
+    }
+    mockListActions.mockResolvedValue([driftAction])
+    mockGetStory.mockResolvedValue({
+      action: driftAction,
+      steps: [{ step: driftStep, title: 'Click checkout', depth: 0 }],
+    })
+    mockGetStructureOverview.mockResolvedValue({
+      root: '/repo',
+      totalSymbols: 1,
+      architecture: [{ key: 'web', language: 'tsx', files: 1, nodes: 1 }],
+      files: [
+        {
+          path: 'web/src/checkout.tsx',
+          language: 'tsx',
+          state: 'parsed',
+          symbols: 1,
+        },
+      ],
+    })
+    mockGetFileOutline.mockResolvedValue([checkoutNode])
+    mockGetSymbolContext.mockResolvedValue({
+      ...structureContext,
+      node: checkoutNode,
+      definitions: [checkoutNode],
+    })
+    mockReadSource.mockResolvedValue({
+      path: 'web/src/checkout.tsx',
+      content: 'const checkout = true',
+      fileHash: 'new-hash',
+    })
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await screen.findByRole('button', { name: 'Index ready' })
+    await user.click(
+      await screen.findByRole('button', { name: /Click checkout/ }),
+    )
+    await waitFor(() => {
+      expect(mockReadSource).toHaveBeenCalledWith('web/src/checkout.tsx')
+    })
+    expect(await screen.findByText('File changed since capture')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Open UCM node' }))
+    expect(screen.getByRole('tab', { name: 'Structure' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    const context = await screen.findByRole('region', { name: 'Symbol context' })
+    expect(
+      await within(context).findByRole('heading', { name: 'checkout' }),
+    ).toBeInTheDocument()
+  })
+
   it('replaces the project summary and index status when another project opens', async () => {
     const user = userEvent.setup()
     render(<App />)
@@ -576,6 +646,7 @@ describe('App index integration', () => {
         path === 'web/src/checkout.tsx'
           ? 'const checkout = true'
           : 'export function App() {}',
+      fileHash: `hash-${path}`,
     }))
     const user = userEvent.setup()
     render(<App />)
