@@ -22,10 +22,16 @@ pub enum PositionError {
     ReversedRange,
 }
 
+fn source_lines(text: &str) -> Vec<&str> {
+    text.split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .collect()
+}
+
 /// Convert a one-based line/byte-column UCM position to a zero-based
 /// line/UTF-16-character LSP position.
 pub fn ucm_position_to_lsp(text: &str, line: u32, column: u32) -> Result<Position, PositionError> {
-    let lines = text.split('\n').collect::<Vec<_>>();
+    let lines = source_lines(text);
     if line == 0 || line as usize > lines.len() {
         return Err(PositionError::UcmLine {
             line,
@@ -53,7 +59,7 @@ pub fn ucm_position_to_lsp(text: &str, line: u32, column: u32) -> Result<Positio
 /// Convert a zero-based line/UTF-16-character LSP position to a one-based
 /// line/byte-column UCM position.
 pub fn lsp_position_to_ucm(text: &str, position: Position) -> Result<UcmPosition, PositionError> {
-    let lines = text.split('\n').collect::<Vec<_>>();
+    let lines = source_lines(text);
     let line_index = position.line as usize;
     if line_index >= lines.len() {
         return Err(PositionError::LspLine {

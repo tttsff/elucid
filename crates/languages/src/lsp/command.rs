@@ -38,20 +38,25 @@ pub fn parse_command_line(raw: &str) -> Result<Vec<String>, LspCommandError> {
     let mut chars = raw.chars();
 
     while let Some(character) = chars.next() {
+        if let Some(active_quote) = quote {
+            if character == active_quote {
+                quote = None;
+            } else if character == '\\' && active_quote == '"' {
+                let Some(escaped) = chars.next() else {
+                    return Err(LspCommandError::TrailingEscape);
+                };
+                token.push(escaped);
+            } else {
+                token.push(character);
+            }
+            continue;
+        }
         if character == '\\' {
             let Some(escaped) = chars.next() else {
                 return Err(LspCommandError::TrailingEscape);
             };
             token.push(escaped);
             in_token = true;
-            continue;
-        }
-        if let Some(active_quote) = quote {
-            if character == active_quote {
-                quote = None;
-            } else {
-                token.push(character);
-            }
             continue;
         }
         if character == '\'' || character == '"' {
