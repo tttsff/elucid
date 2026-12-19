@@ -113,6 +113,7 @@ export function sessionFixture(overrides: Partial<SessionInfo> = {}): SessionInf
     prepLogs: [],
     capabilities: { ...capabilities, recorder: { state: 'injected', reason: 'recorder injected' } },
     recorderInjection: 'injected',
+    valuesMode: false,
     ...overrides,
   }
 }

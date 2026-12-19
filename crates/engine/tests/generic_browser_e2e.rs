@@ -100,6 +100,8 @@ async fn generic_browser_flow_records_actions_steps_sources_and_survives_malform
     engine.save_run_plan(candidate).await.unwrap();
     engine.confirm_run_plan().await.unwrap();
     let info = engine.start_plan().await.unwrap();
+    let values = engine.set_values_mode(true).await.unwrap();
+    assert!(values.values_mode);
 
     let client = reqwest::Client::builder()
         .no_proxy()
@@ -203,6 +205,51 @@ async fn generic_browser_flow_records_actions_steps_sources_and_survives_malform
         story_step.step.kind == StepKind::HttpClient
             && story_step.step.attributes["http.request.method"] == "POST"
     }));
+    let values_deadline = Instant::now() + Duration::from_secs(30);
+    let http_step = loop {
+        let story = engine.story(&input.id).unwrap().expect("input story");
+        if let Some(step) = story.steps.iter().find(|story_step| {
+            story_step.step.kind == StepKind::HttpClient
+                && story_step.step.attributes["http.request.method"] == "POST"
+                && !story_step.step.values.is_empty()
+        }) {
+            break step.step.clone();
+        }
+        assert!(
+            Instant::now() < values_deadline,
+            "browser values were not captured for the input fetch"
+        );
+        sleep(Duration::from_millis(100)).await;
+    };
+    assert!(http_step.values.len() >= 2);
+    let request_value = http_step
+        .values
+        .iter()
+        .find(|value| value.label.as_deref() == Some("request body"))
+        .expect("request body value");
+    let request_payload = engine
+        .read_payload(&request_value.hash)
+        .await
+        .unwrap()
+        .expect("request payload");
+    let request_content = String::from_utf8(request_payload.content).unwrap();
+    assert!(request_content.contains("Ada"), "{request_content}");
+    let response_value = http_step
+        .values
+        .iter()
+        .find(|value| value.label.as_deref() == Some("response body"))
+        .expect("response body value");
+    let response_payload = engine
+        .read_payload(&response_value.hash)
+        .await
+        .unwrap()
+        .expect("response payload");
+    let response_content = String::from_utf8(response_payload.content).unwrap();
+    assert!(response_content.contains("Ada"), "{response_content}");
+    assert!(
+        response_content.contains("\"ok\":true"),
+        "{response_content}"
+    );
 
     let navigation = actions
         .iter()

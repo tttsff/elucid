@@ -1,5 +1,7 @@
 import { LoaderCircle, MousePointerClick } from 'lucide-react'
-import type { Action, ActionKind, ActionStatus, Stage, StepKind, Story } from '../types'
+import { useEffect, useState } from 'react'
+import { readPayload } from '../api'
+import type { Action, ActionKind, ActionStatus, Payload, Stage, StepKind, Story } from '../types'
 
 export type StoryPaneProps = {
   actions: Action[]
@@ -94,6 +96,36 @@ export function StoryPane({
       ? (story.steps.find((item) => item.step.id === selectedStepId) ?? null)
       : null
   const selectedStep = selectedStoryStep?.step ?? null
+  const selectedValues = selectedStep?.values ?? []
+  const selectedValueHashes = selectedValues
+    .filter((value) => !value.binary && value.hash)
+    .map((value) => value.hash)
+    .join('|')
+  const [payloads, setPayloads] = useState<Record<string, Payload | null>>({})
+  useEffect(() => {
+    if (!selectedValueHashes) return
+    let active = true
+    const hashes = selectedValueHashes.split('|').filter(Boolean)
+    void Promise.all(
+      hashes.map(async (hash) => {
+        try {
+          return [hash, await readPayload(hash)] as const
+        } catch {
+          return [hash, null] as const
+        }
+      }),
+    ).then((entries) => {
+      if (!active) return
+      setPayloads((current) => {
+        const next = { ...current }
+        for (const [hash, payload] of entries) next[hash] = payload
+        return next
+      })
+    })
+    return () => {
+      active = false
+    }
+  }, [selectedValueHashes])
   const selectedHasBackendTrace =
     selectedStep !== null &&
     story !== null &&
@@ -324,6 +356,58 @@ export function StoryPane({
                           </ul>
                         </details>
                       ) : null}
+                    </div>
+                  ) : null}
+                  {selectedValues.length > 0 ? (
+                    <div className="step-detail-section">
+                      <h4>Values</h4>
+                      <ul className="step-values">
+                        {selectedValues.map((value) => {
+                          const payload = value.hash ? payloads[value.hash] : undefined
+                          const text =
+                            payload && !value.binary
+                              ? new TextDecoder().decode(
+                                  new Uint8Array(payload.content),
+                                )
+                              : null
+                          return (
+                            <li
+                              key={`${value.label ?? value.mediaType ?? 'value'}:${value.hash}:${value.size}`}
+                            >
+                              <div className="value-head">
+                                <span>{value.label ?? 'value'}</span>
+                                <span>
+                                  {value.mediaType ?? 'unknown media'} ·{' '}
+                                  {value.size} bytes
+                                </span>
+                                {value.redaction !== 'clean' ? (
+                                  <span className="value-redaction">
+                                    {value.redaction}
+                                  </span>
+                                ) : null}
+                                {value.truncated ? (
+                                  <span className="value-truncated">
+                                    truncated
+                                  </span>
+                                ) : null}
+                              </div>
+                              {value.binary ? (
+                                <p className="value-note">
+                                  Binary content is metadata-only.
+                                </p>
+                              ) : text !== null ? (
+                                <pre>{text}</pre>
+                              ) : (
+                                <p className="value-note">
+                                  {payload === undefined
+                                    ? 'Loading payload…'
+                                    : 'Payload unavailable.'}
+                                </p>
+                              )}
+                            </li>
+                          )
+                        })}
+                      </ul>
                     </div>
                   ) : null}
                   {selectedStep.rawEvidence ? (

@@ -450,3 +450,48 @@ async fn start_plan_surfaces_log_tails_and_session_status_exposes_prep_logs() {
     );
     engine.stop_session().await.unwrap();
 }
+
+#[tokio::test]
+async fn terminal_outputs_and_records_are_redacted_before_storage() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    let data = dir.path().join("data");
+    project(&root);
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&root).await.unwrap();
+    wait_for_index(&engine).await;
+    engine
+        .start_manual(ManualStart {
+            program: "sleep".into(),
+            args: vec!["30".into()],
+            port: 8787,
+        })
+        .await
+        .unwrap();
+    let result = engine
+        .run_terminal_command(engine::TerminalCommand {
+            program: "sh".into(),
+            args: vec![
+                "-c".into(),
+                "printf 'Authorization: Bearer abcdefghijklmnop\npassword=hunter2\n'".into(),
+            ],
+        })
+        .await
+        .unwrap();
+    let story = engine
+        .story(&result.action_id)
+        .unwrap()
+        .expect("terminal story");
+    assert!(!story.action.label.contains("hunter2"));
+    assert!(!story.action.label.contains("abcdefghijklmnop"));
+    let step = &story.steps[0].step;
+    assert!(!step.name.contains("hunter2"));
+    let attributes = serde_json::to_string(&step.attributes).unwrap();
+    assert!(!attributes.contains("hunter2"), "{attributes}");
+    assert!(!attributes.contains("abcdefghijklmnop"), "{attributes}");
+    let raw = step.raw_evidence.as_ref().expect("terminal raw evidence");
+    let raw = serde_json::to_string(&raw.payload).unwrap();
+    assert!(!raw.contains("hunter2"), "{raw}");
+    assert!(!raw.contains("abcdefghijklmnop"), "{raw}");
+    engine.stop_session().await.unwrap();
+}

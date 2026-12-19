@@ -22,6 +22,7 @@ import {
   getStory,
   listActions,
   openExternal,
+  setValuesMode,
   openProject,
   readSource,
   restartSessionNode,
@@ -55,6 +56,7 @@ type BusyAction =
   | 'confirm'
   | 'terminal'
   | 'restart'
+  | 'values'
   | null
 
 const POLL_MS = 500
@@ -564,6 +566,20 @@ export default function App() {
     }
   }
 
+  async function handleToggleValues(enabled: boolean) {
+    if (!session || busy !== null) return
+    setBusy('values')
+    setCommandError(null)
+    try {
+      const next = await setValuesMode(enabled)
+      setSession(next)
+    } catch (error) {
+      setCommandError(errorMessage(error))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function handleOpenPreview() {
     if (operationRef.current || !session) return
     operationRef.current = true
@@ -826,6 +842,7 @@ export default function App() {
             onSelectNode={setSelectedNodeId}
             onRestart={handleRestartNode}
             onStop={handleStop}
+            onToggleValues={handleToggleValues}
           />
           <div className="app-pane">
             <div className="app-pane-tabs" role="tablist" aria-label="App pane">

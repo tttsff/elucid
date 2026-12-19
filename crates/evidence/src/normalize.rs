@@ -1,4 +1,5 @@
 use crate::EvidenceError;
+use crate::redact::{redact_otlp_span, redact_text, redact_value};
 use engine_code::ProjectFiles;
 use engine_domain::{
     AdapterProvenance, Frame, LinkProvenance, RawEvidence, SourceRef, SourceResolution, SpanId,
@@ -8,8 +9,6 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
-
-const SQL_TEMPLATE_KEYS: [&str; 2] = ["db.statement", "db.query.text"];
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -172,7 +171,7 @@ fn span_to_step(
     let duration_ms = end_ms.saturating_sub(start_ms);
 
     let mut attributes = attribute_map(span.attributes.as_deref());
-    mask_sql_attributes(&mut attributes);
+    redact_value(&mut attributes);
     let (kind, stage) = classify_span(kind_value, &attributes);
     let status = match status_code {
         1 => StepStatus::Ok,
@@ -201,6 +200,8 @@ fn span_to_step(
             });
         }
     }
+    let (name, _) = redact_text(&span.name);
+    let error = error.map(|error| redact_text(&error).0);
     let source = source_ref(&attributes, projects);
     let frames = extract_frames(&attributes, projects);
     let call_site = call_site_from_frames(&frames, source.as_ref(), projects);
@@ -218,7 +219,7 @@ fn span_to_step(
         SourceResolution::Unknown
     };
     let mut raw_span = raw_span;
-    mask_sql_raw_span(&mut raw_span);
+    redact_otlp_span(&mut raw_span);
     let raw_evidence = Some(RawEvidence::bounded("otlp", now_ms(), raw_span));
 
     Ok(Step {
@@ -228,7 +229,7 @@ fn span_to_step(
         parent_id,
         kind,
         stage,
-        name: span.name,
+        name,
         service: metadata.service.clone(),
         status,
         error,
@@ -404,7 +405,7 @@ fn span_link(link: &LinkJson) -> Option<StepLink> {
     let reason = attributes
         .get("engine.link.reason")
         .and_then(Value::as_str)
-        .map(str::to_owned)
+        .map(|reason| redact_text(reason).0)
         .or_else(|| Some("otlp span link".to_owned()));
     Some(StepLink {
         trace_id: TraceId::parse(&link.trace_id).ok()?,
@@ -532,128 +533,6 @@ fn call_site_from_frames(
     };
     crate::link_source_to_ucm(projects, &mut source);
     Some(source)
-}
-
-fn mask_sql_attributes(attributes: &mut Value) {
-    let Some(object) = attributes.as_object_mut() else {
-        return;
-    };
-    for key in SQL_TEMPLATE_KEYS {
-        if let Some(Value::String(statement)) = object.get_mut(key) {
-            *statement = mask_sql_literals(statement);
-        }
-    }
-}
-
-fn mask_sql_raw_span(span: &mut Value) {
-    let Some(object) = span.as_object_mut() else {
-        return;
-    };
-    if let Some(attributes) = object.get_mut("attributes").and_then(Value::as_array_mut) {
-        mask_sql_attribute_array(attributes);
-    }
-    if let Some(events) = object.get_mut("events").and_then(Value::as_array_mut) {
-        for event in events {
-            if let Some(attributes) = event.get_mut("attributes").and_then(Value::as_array_mut) {
-                mask_sql_attribute_array(attributes);
-            }
-        }
-    }
-}
-
-fn mask_sql_attribute_array(attributes: &mut [Value]) {
-    for attribute in attributes {
-        let Some(key) = attribute.get("key").and_then(Value::as_str) else {
-            continue;
-        };
-        if !SQL_TEMPLATE_KEYS.contains(&key) {
-            continue;
-        }
-        let masked = attribute
-            .get("value")
-            .and_then(|value| value.get("stringValue"))
-            .and_then(Value::as_str)
-            .map(mask_sql_literals);
-        if let Some(masked) = masked
-            && let Some(value) = attribute.get_mut("value")
-            && let Some(object) = value.as_object_mut()
-        {
-            object.insert("stringValue".to_owned(), Value::String(masked));
-        }
-    }
-}
-
-/// Replace textual and numeric SQL literals with placeholders. This is a
-/// deterministic syntactic mask, not a SQL parser; it must never reveal bound
-/// value text in stored statements.
-pub fn mask_sql_literals(statement: &str) -> String {
-    let chars: Vec<char> = statement.chars().collect();
-    let mut output = String::with_capacity(statement.len());
-    let mut index = 0;
-    while index < chars.len() {
-        let current = chars[index];
-        if current == '\'' {
-            output.push('?');
-            index += 1;
-            while index < chars.len() {
-                if chars[index] == '\'' {
-                    if index + 1 < chars.len() && chars[index + 1] == '\'' {
-                        index += 2;
-                        continue;
-                    }
-                    index += 1;
-                    break;
-                }
-                index += 1;
-            }
-            continue;
-        }
-        if current == '"' || current == '`' {
-            let quote = current;
-            output.push(current);
-            index += 1;
-            while index < chars.len() {
-                output.push(chars[index]);
-                if chars[index] == quote {
-                    index += 1;
-                    break;
-                }
-                index += 1;
-            }
-            continue;
-        }
-        if current.is_ascii_digit() {
-            let previous = index
-                .checked_sub(1)
-                .and_then(|previous| chars.get(previous));
-            let previous_is_identifier = previous.is_some_and(|previous| {
-                previous.is_ascii_alphanumeric() || *previous == '_' || *previous == '$'
-            });
-            if !previous_is_identifier {
-                let mut end = index;
-                while end < chars.len() {
-                    let next = chars[end];
-                    if next.is_ascii_digit() || next == '.' {
-                        end += 1;
-                    } else {
-                        break;
-                    }
-                }
-                let after = chars.get(end);
-                let after_is_identifier = after.is_some_and(|after| {
-                    after.is_ascii_alphanumeric() || *after == '_' || *after == '$'
-                });
-                if !after_is_identifier {
-                    output.push('?');
-                    index = end;
-                    continue;
-                }
-            }
-        }
-        output.push(current);
-        index += 1;
-    }
-    output
 }
 
 fn attribute_map(attributes: Option<&[AttributeJson]>) -> Value {

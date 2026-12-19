@@ -28,6 +28,7 @@ import {
   searchProject,
   startManual,
   startPlan,
+  setValuesMode,
   stopSession,
   useSearchModelDirectory,
 } from './api'
@@ -73,8 +74,10 @@ vi.mock('./api', () => ({
   restartSessionNode: vi.fn(),
   runTerminalCommand: vi.fn(),
   saveRunPlan: vi.fn(),
+  readPayload: vi.fn(),
   setIncludeExcluded: vi.fn(),
   setLanguageServer: vi.fn(),
+  setValuesMode: vi.fn(),
   startManual: vi.fn(),
   startPlan: vi.fn(),
   stopSession: vi.fn(),
@@ -104,6 +107,7 @@ const mockListActions = vi.mocked(listActions)
 const mockGetStory = vi.mocked(getStory)
 const mockOpenExternal = vi.mocked(openExternal)
 const mockReadSource = vi.mocked(readSource)
+const mockSetValuesMode = vi.mocked(setValuesMode)
 const mockStartManual = vi.mocked(startManual)
 const mockStopSession = vi.mocked(stopSession)
 
@@ -217,6 +221,7 @@ const previewSession: SessionInfo = {
   prepLogs: [],
   capabilities: capabilityFixture(),
   recorderInjection: 'injected',
+  valuesMode: false,
 }
 
 beforeEach(() => {
@@ -732,6 +737,29 @@ describe('embedded preview', () => {
     ).toHaveAttribute('src', 'http://127.0.0.1:43123/')
     expect(screen.getByText('Recorder injected')).toBeInTheDocument()
     expect(mockOpenExternal).not.toHaveBeenCalled()
+  })
+
+  it('toggles values mode through the session command', async () => {
+    const user = userEvent.setup()
+    mockStartManual.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
+    mockSetValuesMode.mockResolvedValue({ ...previewSession, valuesMode: true })
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await user.click(await screen.findByRole('button', { name: 'Values off' }))
+    expect(mockSetValuesMode).toHaveBeenCalledWith(true)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Values on' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+    })
   })
 })
 

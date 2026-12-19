@@ -191,6 +191,10 @@ pub struct ValueRef {
     #[serde(default)]
     pub truncated: bool,
     pub redaction: RedactionState,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub binary: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -393,6 +397,8 @@ mod tests {
                 size: 12,
                 truncated: false,
                 redaction: RedactionState::Redacted,
+                label: Some("response body".into()),
+                binary: false,
             }],
         };
 

@@ -8,6 +8,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures_util::{SinkExt, StreamExt};
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -48,12 +49,14 @@ pub(crate) struct PreviewState {
     pub(crate) allowed_hosts: Arc<Vec<String>>,
     pub(crate) allowed_origins: Arc<Vec<String>>,
     pub(crate) recorder_injection: Arc<Mutex<Option<RecorderInjection>>>,
+    pub(crate) values_mode: Arc<AtomicBool>,
 }
 
 pub(crate) fn router(state: PreviewState) -> Router {
     Router::new()
         .route("/_engine/recorder.js", get(recorder_js))
         .route("/_engine/events", post(receive_event))
+        .route("/_engine/config", get(receive_config))
         .fallback(proxy_fallback)
         .with_state(state)
 }
@@ -68,6 +71,28 @@ async fn recorder_js(State(state): State<PreviewState>, headers: HeaderMap) -> R
         .header(header::CACHE_CONTROL, "no-store")
         .body(Body::from(RECORDER_JS))
         .expect("static recorder script response is valid")
+}
+
+async fn receive_config(State(state): State<PreviewState>, headers: HeaderMap) -> Response {
+    if !crate::request_origin_allowed(&headers, &state.allowed_hosts, &state.allowed_origins) {
+        return denied();
+    }
+    let authorized = headers
+        .get("x-engine-token")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|token| token == state.recorder_token.as_ref());
+    if !authorized {
+        return text(StatusCode::UNAUTHORIZED, "unauthorized", None);
+    }
+    let values_mode = state.values_mode.load(Ordering::Relaxed);
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(
+            serde_json::json!({"valuesMode": values_mode}).to_string(),
+        ))
+        .expect("static values config response is valid")
 }
 
 async fn receive_event(
@@ -195,7 +220,8 @@ async fn proxy_fallback(State(state): State<PreviewState>, request: Request) -> 
                 return bad_gateway();
             }
         };
-        let (injected, outcome) = inject_recorder(&body, &state.recorder_token);
+        let values_mode = state.values_mode.load(Ordering::Relaxed);
+        let (injected, outcome) = inject_recorder(&body, &state.recorder_token, values_mode);
         set_injection(&state, outcome);
         injected
     } else {
@@ -581,10 +607,10 @@ fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
     upgrade && connection && headers.contains_key("sec-websocket-key")
 }
 
-fn inject_recorder(body: &[u8], token: &str) -> (Vec<u8>, RecorderInjection) {
+fn inject_recorder(body: &[u8], token: &str, values_mode: bool) -> (Vec<u8>, RecorderInjection) {
     let token_json = serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_owned());
     let injection = format!(
-        "<script>window.__ENGINE_RECORDER__={{\"token\":{token_json},\"events\":\"/_engine/events\"}};</script><script src=\"/_engine/recorder.js\"></script>"
+        "<script>window.__ENGINE_RECORDER__={{\"token\":{token_json},\"events\":\"/_engine/events\",\"values\":{values_mode},\"config\":\"/_engine/config\"}};</script><script src=\"/_engine/recorder.js\"></script>"
     )
     .into_bytes();
 

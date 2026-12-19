@@ -1,8 +1,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { readPayload } from '../api'
 import { StoryPane } from './StoryPane'
 import type { Action, SourceRef, Step, Story, StoryStep } from '../types'
+
+vi.mock('../api', () => ({ readPayload: vi.fn() }))
+const mockReadPayload = vi.mocked(readPayload)
 
 function ref(
   fields: Pick<SourceRef, 'path' | 'startLine' | 'resolution'> &
@@ -373,6 +377,62 @@ describe('StoryPane', () => {
     expect(within(detail).getByText(/Raw evidence/)).toBeInTheDocument()
     expect(within(detail).getByText('truncated')).toBeInTheDocument()
     expect(within(detail).getByText('inferred')).toBeInTheDocument()
+  })
+
+  it('previews captured values with redaction, truncation and binary metadata', async () => {
+    mockReadPayload.mockResolvedValue({
+      hash: 'value-hash',
+      mediaType: 'application/json',
+      content: Array.from(new TextEncoder().encode('{"token":"[redacted]"}')),
+      truncated: false,
+      redaction: 'redacted',
+    })
+    const valuesStep = step({
+      id: 'span-values',
+      kind: 'http_client',
+      stage: 'network',
+      name: 'POST /api/login',
+      values: [
+        {
+          hash: 'value-hash',
+          mediaType: 'application/json',
+          size: 24,
+          truncated: false,
+          redaction: 'redacted',
+          label: 'response body',
+          binary: false,
+        },
+        {
+          hash: '',
+          mediaType: 'image/png',
+          size: 4096,
+          truncated: false,
+          redaction: 'clean',
+          label: 'screenshot',
+          binary: true,
+        },
+      ],
+    })
+    const valuesStory: Story = {
+      action,
+      steps: [{ step: valuesStep, title: valuesStep.name, depth: 0 }],
+    }
+    render(
+      <StoryPane
+        actions={[action]}
+        selectedActionId={action.id}
+        story={valuesStory}
+        selectedStepId={valuesStep.id}
+        onSelectAction={() => {}}
+        onSelectStep={() => {}}
+      />,
+    )
+    const detail = screen.getByRole('region', { name: 'Selected step detail' })
+    expect(await within(detail).findByText('{"token":"[redacted]"}')).toBeInTheDocument()
+    expect(within(detail).getByText('Binary content is metadata-only.')).toBeInTheDocument()
+    expect(within(detail).getByText('redacted')).toBeInTheDocument()
+    expect(within(detail).getByText('Values')).toBeInTheDocument()
+    expect(mockReadPayload).toHaveBeenCalledWith('value-hash')
   })
 
 })

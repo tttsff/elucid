@@ -16,6 +16,7 @@ import type {
   SearchResponse,
   SearchStatus,
   Capabilities,
+  Payload,
   SessionInfo,
   SourceContent,
   Story,
@@ -88,6 +89,14 @@ export function getStory(actionId: string): Promise<Story | null> {
 
 export function readSource(path: string): Promise<SourceContent> {
   return invoke<SourceContent>('read_source', { path })
+}
+
+export function setValuesMode(enabled: boolean): Promise<SessionInfo> {
+  return invoke<SessionInfo>('set_values_mode', { enabled })
+}
+
+export function readPayload(hash: string): Promise<Payload | null> {
+  return invoke<Payload | null>('read_payload', { hash })
 }
 
 export function openExternal(url: string): Promise<void> {

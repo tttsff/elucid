@@ -7,6 +7,7 @@ use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use thiserror::Error;
 use tokio::net::TcpListener;
@@ -53,6 +54,7 @@ pub struct GatewayConfig {
     pub ingest_token: String,
     pub recorder_token: String,
     pub preview_target: String,
+    pub values_mode: Arc<AtomicBool>,
 }
 
 pub struct GatewayHandle {
@@ -168,6 +170,7 @@ pub async fn start_gateway(
         allowed_hosts: preview_hosts,
         allowed_origins: Arc::clone(&preview_origins),
         recorder_injection: Arc::clone(&recorder_injection),
+        values_mode: Arc::clone(&config.values_mode),
     };
     let ingest_task = spawn_server(
         ingest_listener,
@@ -289,7 +292,7 @@ mod tests {
     };
     use prost::Message;
     use serde_json::{Value, json};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
     use tokio::net::TcpListener;
@@ -487,6 +490,7 @@ mod tests {
                 ingest_token: INGEST_TOKEN.into(),
                 recorder_token: RECORDER_TOKEN.into(),
                 preview_target: target.into(),
+                values_mode: Arc::new(AtomicBool::new(false)),
             },
             tx,
         )
@@ -506,7 +510,7 @@ mod tests {
 
     fn expected_injection(token: &str) -> String {
         format!(
-            "<script>window.__ENGINE_RECORDER__={{\"token\":\"{token}\",\"events\":\"/_engine/events\"}};</script><script src=\"/_engine/recorder.js\"></script>"
+            "<script>window.__ENGINE_RECORDER__={{\"token\":\"{token}\",\"events\":\"/_engine/events\",\"values\":false,\"config\":\"/_engine/config\"}};</script><script src=\"/_engine/recorder.js\"></script>"
         )
     }
 
@@ -1073,6 +1077,7 @@ mod tests {
                 ingest_token: INGEST_TOKEN.into(),
                 recorder_token: RECORDER_TOKEN.into(),
                 preview_target: "http://127.0.0.1:80".into(),
+                values_mode: Arc::new(AtomicBool::new(false)),
             },
             tx,
         )
@@ -1098,6 +1103,7 @@ mod tests {
                     ingest_token: INGEST_TOKEN.into(),
                     recorder_token: RECORDER_TOKEN.into(),
                     preview_target: target.into(),
+                    values_mode: Arc::new(AtomicBool::new(false)),
                 },
                 tx,
             )
@@ -1309,6 +1315,72 @@ mod tests {
             .metadata_mut()
             .insert("origin", "http://evil.example".parse().unwrap());
         assert!(mixed.export(request).await.is_err());
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_reports_values_mode_and_config_endpoint_updates() {
+        let (target, _state) = start_upstream().await;
+        let (tx, _rx) = mpsc::channel(4);
+        let values_mode = Arc::new(AtomicBool::new(false));
+        let handle = start_gateway(
+            GatewayConfig {
+                ingest_token: INGEST_TOKEN.into(),
+                recorder_token: RECORDER_TOKEN.into(),
+                preview_target: target,
+                values_mode: Arc::clone(&values_mode),
+            },
+            tx,
+        )
+        .await
+        .unwrap();
+        let client = test_client();
+        let html = client
+            .get(&handle.preview_url)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(html.contains("\"values\":false"), "{html}");
+        assert!(html.contains("\"config\":\"/_engine/config\""), "{html}");
+
+        let config_url = format!("{}_engine/config", handle.preview_url);
+        let unauthorized = client.get(&config_url).send().await.unwrap();
+        assert_eq!(unauthorized.status().as_u16(), 401);
+        let config = client
+            .get(&config_url)
+            .header("x-engine-token", RECORDER_TOKEN)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(config.status().as_u16(), 200);
+        assert_eq!(
+            config.json::<Value>().await.unwrap(),
+            json!({"valuesMode": false})
+        );
+
+        values_mode.store(true, Ordering::SeqCst);
+        let config = client
+            .get(&config_url)
+            .header("x-engine-token", RECORDER_TOKEN)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            config.json::<Value>().await.unwrap(),
+            json!({"valuesMode": true})
+        );
+        let html = client
+            .get(&handle.preview_url)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(html.contains("\"values\":true"), "{html}");
         handle.shutdown().await.unwrap();
     }
 }

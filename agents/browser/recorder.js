@@ -25,8 +25,11 @@
       : function () {};
   const token = config.token;
   const eventsUrl = config.events;
+  const configUrl = typeof config.config === 'string' ? config.config : '/_engine/config';
+  let valuesMode = config.values === true;
   const sameOrigin = (url) => url.origin === window.location.origin;
   const MAX_STEP_NAME = 240;
+  const MAX_VALUE_CHARS = 8192;
 
   let activeAction = null;
   let inputSession = null;
@@ -122,6 +125,153 @@
       flushPending();
     }
   }
+
+  async function refreshValuesMode() {
+    try {
+      const response = await originalFetch(configUrl, {
+        headers: { 'x-engine-token': token },
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (typeof data.valuesMode === 'boolean') valuesMode = data.valuesMode;
+    } catch {
+      // Values mode polling is best-effort.
+    }
+  }
+
+  function isTextMediaType(mediaType) {
+    if (typeof mediaType !== 'string') return false;
+    const lower = mediaType.toLowerCase();
+    return (
+      lower.startsWith('text/') ||
+      lower.includes('json') ||
+      lower.includes('xml') ||
+      lower.includes('x-www-form-urlencoded') ||
+      lower.includes('javascript')
+    );
+  }
+
+  function headerValue(headers, name) {
+    try {
+      return new Headers(headers ?? []).get(name);
+    } catch {
+      return null;
+    }
+  }
+
+  function captureTextValue(label, mediaType, text) {
+    const size = new TextEncoder().encode(text).length;
+    const truncated = text.length > MAX_VALUE_CHARS;
+    return {
+      label,
+      mediaType,
+      content: truncated ? text.slice(0, MAX_VALUE_CHARS) : text,
+      size,
+      truncated,
+      binary: false,
+    };
+  }
+
+  function captureBinaryValue(label, mediaType, size) {
+    return {
+      label,
+      mediaType,
+      size: Number.isFinite(size) ? Math.max(0, Math.floor(size)) : 0,
+      truncated: false,
+      binary: true,
+    };
+  }
+
+  function requestValueFromBody(body, mediaType, label) {
+    if (body === undefined || body === null) return [];
+    if (typeof body === 'string') return [captureTextValue(label, mediaType, body)];
+    if (body instanceof URLSearchParams) {
+      return [
+        captureTextValue(
+          label,
+          mediaType ?? 'application/x-www-form-urlencoded',
+          body.toString(),
+        ),
+      ];
+    }
+    if (typeof FormData !== 'undefined' && body instanceof FormData) {
+      const parts = [];
+      let binary = null;
+      for (const [key, value] of body.entries()) {
+        if (typeof value === 'string') {
+          parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(value)}`);
+        } else if (value && typeof value === 'object' && typeof value.size === 'number') {
+          binary = captureBinaryValue(label, value.type || mediaType, value.size);
+        }
+      }
+      const values = [];
+      if (parts.length > 0) {
+        values.push(
+          captureTextValue(label, 'application/x-www-form-urlencoded', parts.join('&')),
+        );
+      }
+      if (binary) values.push(binary);
+      return values;
+    }
+    if (typeof Blob !== 'undefined' && body instanceof Blob) {
+      return [captureBinaryValue(label, body.type || mediaType, body.size)];
+    }
+    if (body instanceof ArrayBuffer) {
+      return [captureBinaryValue(label, mediaType, body.byteLength)];
+    }
+    if (ArrayBuffer.isView(body)) {
+      return [captureBinaryValue(label, mediaType, body.byteLength)];
+    }
+    return [];
+  }
+
+  function fetchRequestValues(input, init) {
+    const mediaType =
+      headerValue(init && init.headers, 'content-type') ||
+      (input instanceof Request ? input.headers.get('content-type') : null);
+    return requestValueFromBody(init ? init.body : undefined, mediaType, 'request body');
+  }
+
+  function postValuesEvent(action, spanId, values) {
+    if (!valuesMode || values.length === 0) return;
+    postEvent({
+      type: 'values',
+      trace_id: action.traceId,
+      span_id: spanId,
+      values,
+    });
+  }
+
+  async function recordFetchValues(action, spanId, requestValues, response) {
+    if (!valuesMode) return;
+    const values = Array.isArray(requestValues) ? [...requestValues] : [];
+    if (response) {
+      try {
+        const mediaType = response.headers.get('content-type');
+        if (isTextMediaType(mediaType)) {
+          const text = await response.clone().text();
+          values.push(captureTextValue('response body', mediaType, text));
+        } else if (mediaType) {
+          values.push(
+            captureBinaryValue(
+              'response body',
+              mediaType,
+              Number(response.headers.get('content-length')),
+            ),
+          );
+        }
+      } catch {
+        // Body capture must never affect the app.
+      }
+    }
+    postValuesEvent(action, spanId, values);
+  }
+
+  void refreshValuesMode();
+  setInterval(() => {
+    void refreshValuesMode();
+  }, 1000);
 
   function postEvent(event) {
     let body;
@@ -637,7 +787,7 @@
     });
   }
 
-  function finishFetch(action, clientSpanId, method, url, startedAtMs, response, error, frames, traceInjected) {
+  function finishFetch(action, clientSpanId, method, url, startedAtMs, response, error, frames, traceInjected, requestValues) {
     action.inFlight = Math.max(0, action.inFlight - 1);
     action.lastActivityAt = nowMs();
     try {
@@ -653,6 +803,9 @@
         traceInjected,
         false,
       );
+      if (valuesMode) {
+        void recordFetchValues(action, clientSpanId, requestValues, response);
+      }
     } catch {
       // Recording a step must not affect the caller's fetch.
     }
@@ -684,6 +837,14 @@
     const startedAtMs = nowMs();
     action.inFlight += 1;
     action.lastActivityAt = startedAtMs;
+    let requestValues = [];
+    if (valuesMode) {
+      try {
+        requestValues = fetchRequestValues(input, init);
+      } catch {
+        requestValues = [];
+      }
+    }
 
     let nextInput = input;
     let nextInit = init;
@@ -716,6 +877,7 @@
         error,
         frames,
         traceInjected,
+        requestValues,
       );
       throw error;
     }
@@ -733,6 +895,7 @@
             null,
             frames,
             traceInjected,
+            requestValues,
           );
         },
         (error) => {
@@ -746,6 +909,7 @@
             error,
             frames,
             traceInjected,
+            requestValues,
           );
         },
       )
@@ -768,6 +932,16 @@
       ) {
         return;
       }
+      proto.setRequestHeader = function engineXhrSetRequestHeader(name, value) {
+        try {
+          if (this.__engineXhr && String(name).toLowerCase() === 'content-type') {
+            this.__engineXhr.contentType = String(value);
+          }
+        } catch {
+          // Ignore value metadata failures.
+        }
+        return originalSetRequestHeader.call(this, name, value);
+      };
       proto.open = function engineXhrOpen(method, url, ...rest) {
         let actualUrl = url;
         try {
@@ -801,7 +975,19 @@
         let startedAtMs = 0;
         let traceInjected = false;
         let sent = false;
+        let requestValues = [];
         try {
+          if (valuesMode && info) {
+            try {
+              requestValues = requestValueFromBody(
+                body,
+                info.contentType ?? null,
+                'request body',
+              );
+            } catch {
+              requestValues = [];
+            }
+          }
           if (action && info) {
             frames = captureFrames();
             spanId = info.spanId ?? randomHex(8);
@@ -829,6 +1015,31 @@
                         traceInjected,
                         true,
                       );
+                      if (valuesMode) {
+                        const values = [...requestValues];
+                        try {
+                          const mediaType = this.getResponseHeader('content-type');
+                          if (
+                            (this.responseType === '' || this.responseType === 'text') &&
+                            isTextMediaType(mediaType)
+                          ) {
+                            values.push(
+                              captureTextValue('response body', mediaType, this.responseText),
+                            );
+                          } else if (mediaType) {
+                            values.push(
+                              captureBinaryValue(
+                                'response body',
+                                mediaType,
+                                Number(this.getResponseHeader('content-length')),
+                              ),
+                            );
+                          }
+                        } catch {
+                          // Body capture must never affect XHR completion.
+                        }
+                        postValuesEvent(action, spanId, values);
+                      }
                       scheduleIdleEnd(action);
                     }
                   } catch {

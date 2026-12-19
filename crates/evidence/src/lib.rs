@@ -2,6 +2,7 @@ mod assembler;
 mod browser_event;
 mod normalize;
 mod project_handle;
+mod redact;
 mod sourcemaps;
 mod story;
 
@@ -11,11 +12,12 @@ use thiserror::Error;
 
 pub use assembler::ActionAssembler;
 pub use browser_event::{
-    BrowserEvent, RawFrame, ResolvedBrowserEvent, ResolvedStack, parse_browser_event,
+    BrowserEvent, BrowserValue, RawFrame, ResolvedBrowserEvent, ResolvedStack, parse_browser_event,
     resolve_browser_event,
 };
 pub use normalize::normalize_otlp_trace;
 pub use project_handle::ProjectFilesHandle;
+pub use redact::{redact_action, redact_content, redact_step_evidence, redact_text, redact_value};
 pub use sourcemaps::{ReqwestFetcher, ScriptFetcher, SourceMapResolver};
 pub use story::build_story;
 
@@ -43,14 +45,15 @@ pub enum EvidenceError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::normalize::mask_sql_literals;
+    use crate::redact::mask_sql_literals;
     use async_trait::async_trait;
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
     use engine_code::{ProjectFiles, load_project};
     use engine_domain::{
-        Action, ActionId, ActionKind, ActionSource, ActionStatus, Frame, LinkProvenance, SessionId,
-        SourceRef, SourceResolution, SpanId, Stage, Step, StepKind, StepStatus, TraceId,
+        Action, ActionId, ActionKind, ActionSource, ActionStatus, Frame, LinkProvenance,
+        RedactionState, SessionId, SourceRef, SourceResolution, SpanId, Stage, Step, StepKind,
+        StepStatus, TraceId,
     };
     use engine_store::Store;
     use serde_json::{Value, json};
@@ -58,6 +61,7 @@ mod tests {
     use std::fs;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::thread;
     use tempfile::{TempDir, tempdir};
@@ -1582,7 +1586,9 @@ mod tests {
                                 {"key": "code.filepath", "value": {"stringValue": "src/OrderService.java"}},
                                 {"key": "code.lineno", "value": {"intValue": "12"}},
                                 {"key": "code.function", "value": {"stringValue": "loadOrder"}},
-                                {"key": "engine.frames", "value": {"stringValue": frames}}
+                                {"key": "engine.frames", "value": {"stringValue": frames}},
+                                {"key": "http.request.header.authorization", "value": {"stringValue": "Bearer abcdefghijklmnop"}},
+                                {"key": "http.request.header.cookie", "value": {"stringValue": "session=topsecret"}}
                             ],
                             "status": {"code": 2, "message": "boom"},
                             "links": [{
@@ -1652,6 +1658,21 @@ mod tests {
         );
         assert_eq!(method.status, StepStatus::Error);
         assert_eq!(method.error.as_deref(), Some("boom"));
+        assert_eq!(
+            method.attributes["http.request.header.authorization"],
+            "[redacted]"
+        );
+        assert_eq!(
+            method.attributes["http.request.header.cookie"],
+            "[redacted]"
+        );
+        let raw_authorization = method.raw_evidence.as_ref().unwrap().payload["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|attribute| attribute["key"] == "http.request.header.authorization")
+            .unwrap();
+        assert_eq!(raw_authorization["value"], "[redacted]");
         let raw = method.raw_evidence.as_ref().unwrap();
         assert_eq!(raw.source, "otlp");
         assert_eq!(raw.payload["name"], "OrderService.loadOrder");
@@ -2389,5 +2410,223 @@ mod tests {
             .expect("linked call-site node exists");
         assert_eq!(call_node.file, "src/OrderController.java");
         assert!(call_node.start_line <= 3 && 3 <= call_node.end_line);
+    }
+
+    #[test]
+    fn browser_values_are_captured_only_when_enabled_and_redacted() {
+        let (_dir, store) = new_store();
+        let values_mode = Arc::new(AtomicBool::new(true));
+        let session_id = SessionId::generate();
+        let assembler = ActionAssembler::with_values_mode(
+            Arc::clone(&store),
+            session_id,
+            Arc::clone(&values_mode),
+        );
+        let trace = TraceId::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+        let fetch = SpanId::parse("2222222222222222").unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: trace.clone(),
+                root_span_id: root.clone(),
+                label: "Click".into(),
+                trigger: None,
+                timestamp_ms: 1_000,
+                stack: empty_stack(),
+            })
+            .unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::Step {
+                trace_id: trace.clone(),
+                span_id: fetch.clone(),
+                parent_span_id: Some(root.clone()),
+                kind: StepKind::HttpClient,
+                name: "POST /api/login?token=abc123".into(),
+                started_at_ms: 1_010,
+                duration_ms: 20,
+                status: StepStatus::Ok,
+                error: None,
+                attributes: json!({
+                    "http.request.method": "POST",
+                    "url.full": "http://127.0.0.1:8787/api/login?token=abc123"
+                }),
+                stack: empty_stack(),
+            })
+            .unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::Values {
+                trace_id: trace.clone(),
+                span_id: fetch.clone(),
+                values: vec![
+                    BrowserValue {
+                        label: Some("request body".into()),
+                        media_type: Some("application/json".into()),
+                        content: Some(
+                            r#"{"password":"hunter2","note":"Bearer abcdefghijklmnop"}"#.into(),
+                        ),
+                        size: None,
+                        truncated: false,
+                        binary: false,
+                    },
+                    BrowserValue {
+                        label: Some("response body".into()),
+                        media_type: Some("application/json".into()),
+                        content: Some(r#"{"token":"abc123","ok":true}"#.into()),
+                        size: None,
+                        truncated: false,
+                        binary: false,
+                    },
+                    BrowserValue {
+                        label: Some("screenshot".into()),
+                        media_type: Some("image/png".into()),
+                        content: None,
+                        size: Some(4096),
+                        truncated: false,
+                        binary: true,
+                    },
+                    BrowserValue {
+                        label: Some("oversized".into()),
+                        media_type: Some("text/plain".into()),
+                        content: Some("x".repeat(9_000)),
+                        size: Some(9_000),
+                        truncated: false,
+                        binary: false,
+                    },
+                ],
+            })
+            .unwrap();
+
+        let step = store.find_step(&trace, &fetch).unwrap().unwrap();
+        assert_eq!(step.values.len(), 4);
+        assert_eq!(step.name, "POST /api/login?token=[redacted]");
+        assert_eq!(
+            step.attributes["url.full"],
+            "http://127.0.0.1:8787/api/login?token=[redacted]"
+        );
+        let request = step
+            .values
+            .iter()
+            .find(|value| value.label.as_deref() == Some("request body"))
+            .unwrap();
+        assert_eq!(request.redaction, RedactionState::Redacted);
+        let payload = store.load_payload(&request.hash).unwrap().unwrap();
+        let content = String::from_utf8(payload.content.clone()).unwrap();
+        assert!(!content.contains("hunter2"), "{content}");
+        assert!(!content.contains("abcdefghijklmnop"), "{content}");
+        assert!(content.contains("[redacted]"), "{content}");
+        let binary = step.values.iter().find(|value| value.binary).unwrap();
+        assert_eq!(binary.hash, "");
+        assert_eq!(binary.size, 4096);
+        assert_eq!(binary.media_type.as_deref(), Some("image/png"));
+        let oversized = step
+            .values
+            .iter()
+            .find(|value| value.label.as_deref() == Some("oversized"))
+            .unwrap();
+        assert!(oversized.truncated);
+        let oversized_payload = store.load_payload(&oversized.hash).unwrap().unwrap();
+        assert!(oversized_payload.truncated);
+        assert!(oversized_payload.content.len() <= 8192);
+
+        values_mode.store(false, Ordering::SeqCst);
+        let second = SpanId::parse("3333333333333333").unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::Step {
+                trace_id: trace.clone(),
+                span_id: second.clone(),
+                parent_span_id: Some(root),
+                kind: StepKind::HttpClient,
+                name: "POST /api/after".into(),
+                started_at_ms: 1_020,
+                duration_ms: 5,
+                status: StepStatus::Ok,
+                error: None,
+                attributes: json!({"http.request.method": "POST"}),
+                stack: empty_stack(),
+            })
+            .unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::Values {
+                trace_id: trace.clone(),
+                span_id: second.clone(),
+                values: vec![BrowserValue {
+                    label: Some("request body".into()),
+                    media_type: Some("text/plain".into()),
+                    content: Some("after shutdown".into()),
+                    size: None,
+                    truncated: false,
+                    binary: false,
+                }],
+            })
+            .unwrap();
+        let after = store.find_step(&trace, &second).unwrap().unwrap();
+        assert!(after.values.is_empty());
+    }
+
+    #[test]
+    fn otlp_sql_parameters_are_captured_only_in_values_mode() {
+        let (_dir, store) = new_store();
+        let values_mode = Arc::new(AtomicBool::new(true));
+        let assembler = ActionAssembler::with_values_mode(
+            Arc::clone(&store),
+            SessionId::generate(),
+            Arc::clone(&values_mode),
+        );
+        let trace = TraceId::parse("cccccccccccccccccccccccccccccccc").unwrap();
+        let mut step = sample_step(
+            &trace,
+            None,
+            "1111111111111111",
+            None,
+            1_000,
+            StepKind::DbQuery,
+            Stage::Data,
+            "SELECT orders",
+        );
+        step.attributes = json!({
+            "db.system": "sqlite",
+            "db.statement": "SELECT * FROM orders WHERE id = 42",
+            "db.query.parameter.id": "42",
+            "db.query.parameter.name": "Ada"
+        });
+        assembler.handle_otlp_steps(vec![step.clone()]).unwrap();
+        let stored = store.find_step(&trace, &step.id).unwrap().unwrap();
+        assert_eq!(stored.values.len(), 2);
+        assert!(
+            stored
+                .values
+                .iter()
+                .any(|value| value.label.as_deref() == Some("db.query.parameter.id"))
+        );
+        assert!(
+            stored
+                .values
+                .iter()
+                .any(|value| value.label.as_deref() == Some("db.query.parameter.name"))
+        );
+        assert_eq!(
+            stored.attributes["db.statement"],
+            "SELECT * FROM orders WHERE id = ?"
+        );
+
+        values_mode.store(false, Ordering::SeqCst);
+        let trace_two = TraceId::parse("dddddddddddddddddddddddddddddddd").unwrap();
+        let mut second = sample_step(
+            &trace_two,
+            None,
+            "2222222222222222",
+            None,
+            2_000,
+            StepKind::DbQuery,
+            Stage::Data,
+            "SELECT orders",
+        );
+        second.attributes = json!({
+            "db.system": "sqlite",
+            "db.query.parameter.id": "7"
+        });
+        assembler.handle_otlp_steps(vec![second.clone()]).unwrap();
+        let stored = store.find_step(&trace_two, &second.id).unwrap().unwrap();
+        assert!(stored.values.is_empty());
     }
 }

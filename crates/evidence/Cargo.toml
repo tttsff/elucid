@@ -11,9 +11,11 @@ engine-domain = { path = "../domain" }
 engine-store = { path = "../store" }
 engine-ucm = { path = "../ucm" }
 percent-encoding = "2"
+regex = "1"
 reqwest = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 sourcemap = "9"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }

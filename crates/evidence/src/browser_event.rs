@@ -14,6 +14,23 @@ pub struct RawFrame {
     pub column: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserValue {
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub media_type: Option<String>,
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub truncated: bool,
+    #[serde(default)]
+    pub binary: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum BrowserEvent {
     ActionStarted {
@@ -42,6 +59,11 @@ pub enum BrowserEvent {
         root_span_id: SpanId,
         timestamp_ms: i64,
         status: ActionStatus,
+    },
+    Values {
+        trace_id: TraceId,
+        span_id: SpanId,
+        values: Vec<BrowserValue>,
     },
 }
 
@@ -81,6 +103,11 @@ pub enum ResolvedBrowserEvent {
         timestamp_ms: i64,
         status: ActionStatus,
     },
+    Values {
+        trace_id: TraceId,
+        span_id: SpanId,
+        values: Vec<BrowserValue>,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,6 +142,12 @@ enum IncomingBrowserEvent {
         root_span_id: String,
         timestamp_ms: i64,
         status: ActionStatus,
+    },
+    Values {
+        trace_id: String,
+        span_id: String,
+        #[serde(default)]
+        values: Vec<BrowserValue>,
     },
 }
 
@@ -171,6 +204,15 @@ pub fn parse_browser_event(value: &Value) -> Result<BrowserEvent, EvidenceError>
             root_span_id: SpanId::parse(&root_span_id)?,
             timestamp_ms,
             status,
+        }),
+        IncomingBrowserEvent::Values {
+            trace_id,
+            span_id,
+            values,
+        } => Ok(BrowserEvent::Values {
+            trace_id: TraceId::parse(&trace_id)?,
+            span_id: SpanId::parse(&span_id)?,
+            values,
         }),
     }
 }
@@ -230,6 +272,15 @@ pub async fn resolve_browser_event(
             root_span_id,
             timestamp_ms,
             status,
+        },
+        BrowserEvent::Values {
+            trace_id,
+            span_id,
+            values,
+        } => ResolvedBrowserEvent::Values {
+            trace_id,
+            span_id,
+            values,
         },
     }
 }

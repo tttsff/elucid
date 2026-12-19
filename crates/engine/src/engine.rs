@@ -22,12 +22,13 @@ use engine_code::{
     ScanPolicy, read_indexed_sources_detailed, scan_project_cached_with_lsp,
 };
 use engine_domain::{
-    Action, ActionId, ActionKind, ActionProvenance, ActionSource, ActionStatus, RawEvidence,
-    SessionId, SourceResolution, SpanId, Stage, Step, StepKind, StepStatus, Story, TraceId,
+    Action, ActionId, ActionKind, ActionProvenance, ActionSource, ActionStatus, Payload,
+    RawEvidence, SessionId, SourceResolution, SpanId, Stage, Step, StepKind, StepStatus, Story,
+    TraceId,
 };
 use engine_evidence::{
     ActionAssembler, ProjectFilesHandle, ReqwestFetcher, ScriptFetcher, SourceMapResolver,
-    build_story,
+    build_story, redact_action, redact_step_evidence,
 };
 use engine_gateway::{GatewayConfig, GatewayHandle, RecorderInjection, start_gateway};
 use engine_languages::lsp::{
@@ -50,7 +51,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -92,6 +93,7 @@ pub struct SessionInfo {
     pub prep_logs: Vec<String>,
     pub capabilities: Capabilities,
     pub recorder_injection: Option<RecorderInjection>,
+    pub values_mode: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,6 +274,7 @@ struct ActiveSession {
     preview_path: Option<String>,
     ingest_url: String,
     extra_env: BTreeMap<String, String>,
+    values_mode: Arc<AtomicBool>,
     #[cfg(test)]
     ingest_token: String,
     #[cfg(test)]
@@ -984,6 +987,7 @@ impl Engine {
         let session_id = SessionId::generate();
         let ingest_token = Uuid::new_v4().simple().to_string();
         let recorder_token = Uuid::new_v4().simple().to_string();
+        let values_mode = Arc::new(AtomicBool::new(false));
         let fetcher = ReqwestFetcher::new()?;
         let (tx, rx) = mpsc::channel(CHANNEL_CAPACITY);
         let gateway = start_gateway(
@@ -991,6 +995,7 @@ impl Engine {
                 ingest_token: ingest_token.clone(),
                 recorder_token: recorder_token.clone(),
                 preview_target: "http://127.0.0.1:1".to_owned(),
+                values_mode: Arc::clone(&values_mode),
             },
             tx.clone(),
         )
@@ -1011,7 +1016,11 @@ impl Engine {
         let ingest_url = gateway.ingest_url.clone();
         let fetcher: Arc<dyn ScriptFetcher> = Arc::new(fetcher);
         let resolver = SourceMapResolver::with_handle(preview_origin, snapshot.clone(), fetcher);
-        let assembler = ActionAssembler::new(Arc::clone(&self.inner.store), session_id.clone());
+        let assembler = ActionAssembler::with_values_mode(
+            Arc::clone(&self.inner.store),
+            session_id.clone(),
+            Arc::clone(&values_mode),
+        );
         let agents = Arc::new(StdMutex::new(Vec::new()));
         let pipeline = tokio::spawn(run_pipeline(
             rx,
@@ -1142,6 +1151,7 @@ impl Engine {
             preview_path,
             ingest_url,
             extra_env: session_extra_env,
+            values_mode,
             #[cfg(test)]
             ingest_token,
             #[cfg(test)]
@@ -1184,6 +1194,14 @@ impl Engine {
             prep_logs: snapshot.prep_logs,
             capabilities,
             recorder_injection: snapshot.recorder_injection,
+            values_mode: self
+                .inner
+                .state
+                .lock()
+                .await
+                .session
+                .as_ref()
+                .is_some_and(|session| session.values_mode.load(Ordering::SeqCst)),
         }))
     }
 
@@ -1584,7 +1602,7 @@ impl Engine {
         let duration_ms = u64::try_from((ended_at_ms - started_at_ms).max(0)).unwrap_or_default();
         let success = outcome.error.is_none() && outcome.exit_code == Some(0);
         let action_id = ActionId::generate();
-        let action = Action {
+        let mut action = Action {
             id: action_id.clone(),
             session_id,
             kind: ActionKind::Command,
@@ -1605,7 +1623,7 @@ impl Engine {
                 adapter: None,
             }),
         };
-        let step = Step {
+        let mut step = Step {
             id: root_span_id,
             trace_id,
             action_id: Some(action_id.clone()),
@@ -1650,6 +1668,8 @@ impl Engine {
             )),
             values: Vec::new(),
         };
+        redact_action(&mut action);
+        redact_step_evidence(&mut step);
         self.inner.store.insert_action(&action)?;
         self.inner.store.insert_step(&step)?;
         Ok(TerminalResult {
@@ -1660,6 +1680,24 @@ impl Engine {
             status: action.status,
             error: outcome.error,
         })
+    }
+
+    pub async fn read_payload(&self, hash: &str) -> Result<Option<Payload>, EngineError> {
+        Ok(self.inner.store.load_payload(hash)?)
+    }
+
+    pub async fn set_values_mode(&self, enabled: bool) -> Result<SessionInfo, EngineError> {
+        {
+            let state = self.inner.state.lock().await;
+            let session = state
+                .session
+                .as_ref()
+                .ok_or(EngineError::SessionNotActive)?;
+            session.values_mode.store(enabled, Ordering::SeqCst);
+        }
+        self.session_status()
+            .await?
+            .ok_or(EngineError::SessionNotActive)
     }
 
     pub async fn stop_session(&self) -> Result<(), EngineError> {

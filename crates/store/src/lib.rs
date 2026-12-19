@@ -554,6 +554,21 @@ impl Store {
         }
     }
 
+    pub fn find_step(
+        &self,
+        trace_id: &TraceId,
+        span_id: &SpanId,
+    ) -> Result<Option<Step>, StoreError> {
+        let conn = self.lock()?;
+        let sql = format!("SELECT {STEP_COLUMNS} FROM steps WHERE trace_id = ?1 AND span_id = ?2");
+        let mut statement = conn.prepare(&sql)?;
+        let mut rows = statement.query(params![&trace_id.0, &span_id.0])?;
+        match rows.next()? {
+            Some(row) => Ok(Some(step_from_row(row)?)),
+            None => Ok(None),
+        }
+    }
+
     pub fn find_action_by_span(&self, span_id: &SpanId) -> Result<Option<ActionId>, StoreError> {
         let conn = self.lock()?;
         let mut statement = conn.prepare(
@@ -2001,6 +2016,8 @@ mod tests {
             size: payload_bytes.len() as u64,
             truncated: false,
             redaction: RedactionState::Redacted,
+            label: None,
+            binary: false,
         };
         let mut step = sample_step(
             trace.clone(),

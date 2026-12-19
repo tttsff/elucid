@@ -33,6 +33,7 @@ function session(overrides: Partial<SessionInfo> = {}): SessionInfo {
     prepLogs: [],
     capabilities: capabilitiesFixture(),
     recorderInjection: 'injected',
+    valuesMode: false,
     ...overrides,
   }
 }

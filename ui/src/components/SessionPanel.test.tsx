@@ -30,6 +30,7 @@ describe('SessionPanel', () => {
         onSelectNode={onSelectNode}
         onRestart={onRestart}
         onStop={onStop}
+        onToggleValues={vi.fn()}
       />,
     )
 
@@ -61,8 +62,53 @@ describe('SessionPanel', () => {
         onSelectNode={vi.fn()}
         onRestart={vi.fn()}
         onStop={vi.fn()}
+        onToggleValues={vi.fn()}
       />,
     )
     expect(screen.getByText('No session running.')).toBeInTheDocument()
   })
+  it('toggles values mode from the session header', async () => {
+    const user = userEvent.setup()
+    const onToggleValues = vi.fn()
+    const session = sessionFixture({ valuesMode: false })
+    render(
+      <SessionPanel
+        session={session}
+        logs={[]}
+        logsError={null}
+        selectedNodeId={null}
+        busy={false}
+        error={null}
+        onSelectNode={vi.fn()}
+        onRestart={vi.fn()}
+        onStop={vi.fn()}
+        onToggleValues={onToggleValues}
+      />,
+    )
+    const toggle = screen.getByRole('button', { name: 'Values off' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await user.click(toggle)
+    expect(onToggleValues).toHaveBeenCalledWith(true)
+
+    const onSession = sessionFixture({ valuesMode: true })
+    render(
+      <SessionPanel
+        session={onSession}
+        logs={[]}
+        logsError={null}
+        selectedNodeId={null}
+        busy={false}
+        error={null}
+        onSelectNode={vi.fn()}
+        onRestart={vi.fn()}
+        onStop={vi.fn()}
+        onToggleValues={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Values on' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
 })

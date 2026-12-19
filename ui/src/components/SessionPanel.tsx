@@ -13,6 +13,7 @@ export type SessionPanelProps = {
   onSelectNode: (nodeId: string) => void
   onRestart: (nodeId: string) => void
   onStop: () => void
+  onToggleValues: (enabled: boolean) => void
 }
 
 function readinessLabel(check: ReadinessCheck): string {
@@ -43,6 +44,7 @@ export function SessionPanel({
   onSelectNode,
   onRestart,
   onStop,
+  onToggleValues,
 }: SessionPanelProps) {
   if (!session) {
     return (
@@ -66,17 +68,31 @@ export function SessionPanel({
           <p className="section-kicker">Processes</p>
           <h2 className="section-title">Session</h2>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="session-stop"
-          disabled={stopDisabled}
-          onClick={onStop}
-        >
-          <Square aria-hidden="true" />
-          Stop
-        </Button>
+        <div className="session-head-actions">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="session-values"
+            aria-pressed={session.valuesMode}
+            disabled={busy}
+            title="Capture redacted request/response bodies for new requests in this session"
+            onClick={() => onToggleValues(!session.valuesMode)}
+          >
+            {session.valuesMode ? 'Values on' : 'Values off'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="session-stop"
+            disabled={stopDisabled}
+            onClick={onStop}
+          >
+            <Square aria-hidden="true" />
+            Stop
+          </Button>
+        </div>
       </header>
 
       <ul className="session-nodes" aria-label="Session nodes">

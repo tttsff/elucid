@@ -1,8 +1,8 @@
 use engine::{
     Capabilities, Engine, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
-    ManualStart, ProjectSummary, RunPlan, RunPlanView, SearchRequest, SearchResponse, SearchStatus,
-    SessionInfo, SourceContent, StructureOverview, SymbolContext, TerminalCommand, TerminalResult,
-    UcmNode,
+    ManualStart, Payload, ProjectSummary, RunPlan, RunPlanView, SearchRequest, SearchResponse,
+    SearchStatus, SessionInfo, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
+    TerminalResult, UcmNode,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -139,6 +139,22 @@ pub async fn get_story(
 #[tauri::command]
 pub async fn read_source(engine: State<'_, Engine>, path: String) -> Result<SourceContent, String> {
     read_source_core(engine.inner(), path).await
+}
+
+#[tauri::command]
+pub async fn set_values_mode(
+    engine: State<'_, Engine>,
+    enabled: bool,
+) -> Result<SessionInfo, String> {
+    set_values_mode_core(engine.inner(), enabled).await
+}
+
+#[tauri::command]
+pub async fn read_payload(
+    engine: State<'_, Engine>,
+    hash: String,
+) -> Result<Option<Payload>, String> {
+    read_payload_core(engine.inner(), hash).await
 }
 
 #[tauri::command]
@@ -326,6 +342,20 @@ fn list_actions_core(engine: &Engine) -> Result<Vec<Action>, String> {
 fn get_story_core(engine: &Engine, action_id: String) -> Result<Option<Story>, String> {
     let action_id = ActionId::parse(&action_id).map_err(|error| error.to_string())?;
     engine.story(&action_id).map_err(|error| error.to_string())
+}
+
+async fn set_values_mode_core(engine: &Engine, enabled: bool) -> Result<SessionInfo, String> {
+    engine
+        .set_values_mode(enabled)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn read_payload_core(engine: &Engine, hash: String) -> Result<Option<Payload>, String> {
+    engine
+        .read_payload(&hash)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 async fn read_source_core(engine: &Engine, path: String) -> Result<SourceContent, String> {

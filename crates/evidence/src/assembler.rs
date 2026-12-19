@@ -1,12 +1,16 @@
 use crate::EvidenceError;
-use crate::browser_event::{ResolvedBrowserEvent, ResolvedStack};
+use crate::browser_event::{BrowserValue, ResolvedBrowserEvent, ResolvedStack};
+use crate::redact::{redact_action, redact_content, redact_step_evidence, redact_text};
 use engine_domain::{
     Action, ActionId, ActionKind, ActionProvenance, ActionSource, ActionStatus, LinkProvenance,
-    RawEvidence, SessionId, SpanId, Stage, Step, StepKind, StepLink, StepStatus, TraceId,
+    Payload, RawEvidence, RedactionState, SessionId, SpanId, Stage, Step, StepKind, StepLink,
+    StepStatus, TraceId, ValueRef,
 };
 use engine_store::Store;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use url::Url;
 
@@ -14,6 +18,7 @@ use url::Url;
 /// may still be the same request. This is deliberately narrow; ambiguity is
 /// preferred over a false link.
 const INFERRED_WINDOW_MS: i64 = 2_000;
+const VALUE_CAPTURE_MAX_BYTES: usize = 8 * 1024;
 
 #[derive(Debug, Clone)]
 struct PendingActionEnd {
@@ -26,14 +31,24 @@ pub struct ActionAssembler {
     store: Arc<Store>,
     session_id: SessionId,
     pending_ends: Mutex<HashMap<TraceId, PendingActionEnd>>,
+    values_mode: Arc<AtomicBool>,
 }
 
 impl ActionAssembler {
     pub fn new(store: Arc<Store>, session_id: SessionId) -> Self {
+        Self::with_values_mode(store, session_id, Arc::new(AtomicBool::new(false)))
+    }
+
+    pub fn with_values_mode(
+        store: Arc<Store>,
+        session_id: SessionId,
+        values_mode: Arc<AtomicBool>,
+    ) -> Self {
         Self {
             store,
             session_id,
             pending_ends: Mutex::new(HashMap::new()),
+            values_mode,
         }
     }
 
@@ -78,6 +93,11 @@ impl ActionAssembler {
                 timestamp_ms,
                 status,
             } => self.end_action(trace_id, root_span_id, timestamp_ms, status),
+            ResolvedBrowserEvent::Values {
+                trace_id,
+                span_id,
+                values,
+            } => self.capture_browser_values(trace_id, span_id, values),
         }
     }
 
@@ -85,6 +105,11 @@ impl ActionAssembler {
         for step in &mut steps {
             if let Some(action_id) = self.store.find_action_by_trace(&step.trace_id)? {
                 step.action_id = Some(action_id);
+            }
+            redact_step_evidence(step);
+            if self.values_mode.load(Ordering::Relaxed) {
+                let values = otlp_values(step);
+                self.capture_values(step, values)?;
             }
             self.store.insert_step(step)?;
         }
@@ -107,7 +132,8 @@ impl ActionAssembler {
             else {
                 continue;
             };
-            let action = self.action_for_root(root);
+            let mut action = self.action_for_root(root);
+            redact_action(&mut action);
             self.store.insert_action(&action)?;
             self.store.attach_steps_by_trace(&trace_id, &action.id)?;
         }
@@ -171,6 +197,8 @@ impl ActionAssembler {
             best_source,
             source_resolution,
         } = stack;
+        let label = redact_text(&label).0;
+        let trigger = trigger.map(|trigger| redact_text(&trigger).0);
 
         if let Some(action_id) = self.store.find_action_by_trace(&trace_id)? {
             let Some(action) = self.store.get_action(&action_id)? else {
@@ -180,7 +208,7 @@ impl ActionAssembler {
                 // Duplicate browser start: idempotent.
                 return Ok(());
             }
-            let ui_step = self.ui_root_step(
+            let mut ui_step = self.ui_root_step(
                 &trace_id,
                 &root_span_id,
                 &label,
@@ -190,6 +218,7 @@ impl ActionAssembler {
                 best_source.clone(),
                 source_resolution,
             );
+            redact_step_evidence(&mut ui_step);
             self.store.insert_step(&ui_step)?;
             self.store.merge_action_ui(
                 &action_id,
@@ -207,7 +236,7 @@ impl ActionAssembler {
         }
 
         let action_id = ActionId::generate();
-        let action = Action {
+        let mut action = Action {
             id: action_id.clone(),
             session_id: self.session_id.clone(),
             kind: ActionKind::Ui,
@@ -224,7 +253,8 @@ impl ActionAssembler {
                 adapter: None,
             }),
         };
-        let ui_step = self.ui_root_step(
+        redact_action(&mut action);
+        let mut ui_step = self.ui_root_step(
             &trace_id,
             &root_span_id,
             &label,
@@ -234,6 +264,7 @@ impl ActionAssembler {
             best_source,
             source_resolution,
         );
+        redact_step_evidence(&mut ui_step);
         self.store.insert_action(&action)?;
         self.store.insert_step(&ui_step)?;
         self.store.attach_steps_by_trace(&trace_id, &action_id)?;
@@ -363,7 +394,7 @@ impl ActionAssembler {
                 "frames": frames,
             }),
         ));
-        let step = Step {
+        let mut step = Step {
             id: span_id,
             trace_id,
             action_id,
@@ -388,6 +419,7 @@ impl ActionAssembler {
             raw_evidence,
             values: Vec::new(),
         };
+        redact_step_evidence(&mut step);
         self.store.insert_step(&step)?;
         if kind == StepKind::HttpClient {
             self.infer_link_for_client(&step)?;
@@ -430,6 +462,80 @@ impl ActionAssembler {
             timestamp_ms,
             step_status_for(status),
         )?;
+        Ok(())
+    }
+
+    fn capture_browser_values(
+        &self,
+        trace_id: TraceId,
+        span_id: SpanId,
+        values: Vec<BrowserValue>,
+    ) -> Result<(), EvidenceError> {
+        if !self.values_mode.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let Some(mut step) = self.store.find_step(&trace_id, &span_id)? else {
+            return Ok(());
+        };
+        self.capture_values(&mut step, values)?;
+        self.store.insert_step(&step)?;
+        Ok(())
+    }
+
+    fn capture_values(
+        &self,
+        step: &mut Step,
+        values: Vec<BrowserValue>,
+    ) -> Result<(), EvidenceError> {
+        for value in values {
+            let binary = value.binary || !is_text_media(value.media_type.as_deref());
+            let mut content = if binary {
+                String::new()
+            } else {
+                value.content.unwrap_or_default()
+            };
+            let original_size = value
+                .size
+                .unwrap_or_else(|| u64::try_from(content.len()).unwrap_or(u64::MAX));
+            let mut truncated = value.truncated;
+            if content.len() > VALUE_CAPTURE_MAX_BYTES {
+                let mut end = VALUE_CAPTURE_MAX_BYTES;
+                while end > 0 && !content.is_char_boundary(end) {
+                    end -= 1;
+                }
+                content.truncate(end);
+                truncated = true;
+            }
+            let (stored, redaction) = if binary {
+                (String::new(), RedactionState::Clean)
+            } else {
+                redact_content(&content)
+            };
+            let bytes = stored.into_bytes();
+            let hash = if binary {
+                String::new()
+            } else {
+                sha256_hex(&bytes)
+            };
+            if !binary {
+                self.store.insert_payload(&Payload {
+                    hash: hash.clone(),
+                    media_type: value.media_type.clone(),
+                    content: bytes,
+                    truncated,
+                    redaction,
+                })?;
+            }
+            step.values.push(ValueRef {
+                hash,
+                media_type: value.media_type,
+                size: original_size,
+                truncated,
+                redaction,
+                label: value.label,
+                binary,
+            });
+        }
         Ok(())
     }
 
@@ -515,6 +621,54 @@ impl ActionAssembler {
         self.store.insert_step(&updated)?;
         Ok(())
     }
+}
+
+fn is_text_media(media_type: Option<&str>) -> bool {
+    let Some(media_type) = media_type else {
+        return true;
+    };
+    let lower = media_type.to_ascii_lowercase();
+    lower.starts_with("text/")
+        || lower.contains("json")
+        || lower.contains("xml")
+        || lower.contains("x-www-form-urlencoded")
+        || lower.contains("javascript")
+}
+
+fn sha256_hex(content: &[u8]) -> String {
+    Sha256::digest(content)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn otlp_values(step: &Step) -> Vec<BrowserValue> {
+    let Some(attributes) = step.attributes.as_object() else {
+        return Vec::new();
+    };
+    attributes
+        .iter()
+        .filter(|(key, _)| {
+            key.starts_with("db.query.parameter.")
+                || key.starts_with("engine.value.")
+                || *key == "http.request.body"
+                || *key == "http.response.body"
+        })
+        .map(|(key, value)| {
+            let content = match value {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            BrowserValue {
+                label: Some(key.clone()),
+                media_type: None,
+                size: Some(u64::try_from(content.len()).unwrap_or(u64::MAX)),
+                content: Some(content),
+                truncated: false,
+                binary: false,
+            }
+        })
+        .collect()
 }
 
 fn inbound_label(root: &Step) -> String {

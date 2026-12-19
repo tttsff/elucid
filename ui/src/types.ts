@@ -89,6 +89,8 @@ export type ValueRef = {
   size: number
   truncated: boolean
   redaction: RedactionState
+  label?: string | null
+  binary?: boolean
 }
 
 export type ActionSource = 'browser' | 'otlp' | 'command' | 'engine' | 'other'
@@ -356,6 +358,15 @@ export type SessionInfo = {
   prepLogs: string[]
   capabilities: Capabilities
   recorderInjection: RecorderInjection | null
+  valuesMode: boolean
+}
+
+export type Payload = {
+  hash: string
+  mediaType: string | null
+  content: number[]
+  truncated: boolean
+  redaction: RedactionState
 }
 
 export type ProjectSummary = {
