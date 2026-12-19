@@ -190,6 +190,11 @@ impl SupervisedSession {
                 node.state = NodeState::Crashed;
                 node.exit_code = exit;
                 node.error = Some(format!("process exited unexpectedly (status {exit:?})"));
+                // Reap any remaining group members and drop the session record/readers
+                // immediately; logs stay available on the stopped process handle.
+                if let Some(process) = node.process.as_mut() {
+                    let _ = process.stop(Duration::from_millis(100));
+                }
                 crashed.push(index);
             }
         }
