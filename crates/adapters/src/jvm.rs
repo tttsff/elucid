@@ -147,21 +147,21 @@ impl JvmAdapter {
         let mut options = Vec::new();
         options.push(format!(
             "-javaagent:{}",
-            quote_option(&self.paths.otel_agent.to_string_lossy())
+            quote_option(&self.paths.otel_agent.to_string_lossy())?
         ));
         options.push(format!(
             "-Dotel.javaagent.extensions={}",
-            quote_option(&self.paths.extension.to_string_lossy())
+            quote_option(&self.paths.extension.to_string_lossy())?
         ));
         if !packages.is_empty() {
             options.push(format!(
                 "-Dengine.jvm.include={}",
-                quote_option(&packages.join(","))
+                quote_option(&packages.join(","))?
             ));
         }
         options.push(format!(
             "-Dengine.jvm.sourceRoot={}",
-            quote_option(&source_root.to_string_lossy())
+            quote_option(&source_root.to_string_lossy())?
         ));
         let mut env = BTreeMap::new();
         let existing = node.env.get("JAVA_TOOL_OPTIONS").cloned();
@@ -262,11 +262,20 @@ fn service_name(label: &str, id: &str) -> String {
         .collect()
 }
 
-fn quote_option(value: &str) -> String {
+fn quote_option(value: &str) -> Result<String, String> {
+    if value
+        .chars()
+        .any(|character| matches!(character, '"' | '\n' | '\r' | '\0'))
+    {
+        return Err(
+            "JVM agent option values containing quotes or control characters are not supported"
+                .to_owned(),
+        );
+    }
     if value.chars().any(char::is_whitespace) {
-        format!("\"{}\"", value.replace('"', "\\\""))
+        Ok(format!("\"{value}\""))
     } else {
-        value.to_owned()
+        Ok(value.to_owned())
     }
 }
 
