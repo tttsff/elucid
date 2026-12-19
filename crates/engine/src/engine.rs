@@ -185,11 +185,7 @@ impl Engine {
             user_excluded: record.user_excluded.into_iter().collect(),
             indexed_at_ms,
         };
-        let data_dir = self
-            .inner
-            .data_dir
-            .canonicalize()
-            .unwrap_or_else(|_| self.inner.data_dir.clone());
+        let data_dir = policy_data_dir(&self.inner);
         let policy = active.scan_policy(&data_dir);
         let summary = active.summary();
         let now = now_ms();
@@ -201,28 +197,154 @@ impl Engine {
         let job = {
             let mut runtime = lock_index(&self.inner.index);
             let job = runtime.begin(true);
-            runtime.status = IndexStatus {
-                root: Some(summary.root.clone()),
-                state: IndexRunState::Running,
-                stage: None,
-                completed: 0,
-                total: 0,
-                files: summary.files,
-                ucm_nodes: summary.ucm_nodes,
-                ucm_edges: summary.ucm_edges,
-                indexed_at_ms: active.indexed_at_ms,
-                started_at_ms: Some(now),
-                finished_at_ms: None,
-                error: None,
-                watcher_error: None,
-                include_excluded: active.include_excluded,
-            };
+            runtime.status = running_index_status(
+                &root,
+                &active.files,
+                active.include_excluded,
+                active.indexed_at_ms,
+                now,
+                None,
+            );
             job
         };
         state.project = Some(active);
         drop(state);
         spawn_index_worker(Arc::clone(&self.inner), job, root, policy);
         Ok(summary)
+    }
+
+    pub async fn rebuild_index(&self) -> Result<(), EngineError> {
+        let state = self.inner.state.lock().await;
+        let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        let root = active.files.root.clone();
+        let policy = active.scan_policy(&policy_data_dir(&self.inner));
+        let now = now_ms();
+        let job = {
+            let mut runtime = lock_index(&self.inner.index);
+            let watcher_error = runtime.status.watcher_error.clone();
+            let job = runtime.begin(false);
+            runtime.status = running_index_status(
+                &root,
+                &active.files,
+                active.include_excluded,
+                active.indexed_at_ms,
+                now,
+                watcher_error,
+            );
+            job
+        };
+        drop(state);
+        spawn_index_worker(Arc::clone(&self.inner), job, root, policy);
+        Ok(())
+    }
+
+    pub async fn set_include_excluded(&self, include_excluded: bool) -> Result<(), EngineError> {
+        let mut state = self.inner.state.lock().await;
+        let root = state
+            .project
+            .as_ref()
+            .ok_or(EngineError::ProjectNotOpen)?
+            .files
+            .root
+            .clone();
+        let store = Arc::clone(&self.inner.store);
+        let update_root = root.clone();
+        tokio::task::spawn_blocking(move || {
+            store.set_include_excluded(&update_root, include_excluded)
+        })
+        .await??;
+        let active = state.project.as_mut().ok_or(EngineError::ProjectNotOpen)?;
+        active.include_excluded = include_excluded;
+        let policy = active.scan_policy(&policy_data_dir(&self.inner));
+        let now = now_ms();
+        let job = {
+            let mut runtime = lock_index(&self.inner.index);
+            let watcher_error = runtime.status.watcher_error.clone();
+            let job = runtime.begin(false);
+            runtime.status = running_index_status(
+                &root,
+                &active.files,
+                active.include_excluded,
+                active.indexed_at_ms,
+                now,
+                watcher_error,
+            );
+            job
+        };
+        drop(state);
+        spawn_index_worker(Arc::clone(&self.inner), job, root, policy);
+        Ok(())
+    }
+
+    pub async fn delete_index(&self) -> Result<(), EngineError> {
+        let _commit = self.inner.commit_lock.lock().await;
+        let mut state = self.inner.state.lock().await;
+        let root = state
+            .project
+            .as_ref()
+            .ok_or(EngineError::ProjectNotOpen)?
+            .files
+            .root
+            .clone();
+        {
+            let mut runtime = lock_index(&self.inner.index);
+            if let Some(job) = runtime.running.take() {
+                job.cancel.store(true, Ordering::SeqCst);
+            }
+        }
+        let store = Arc::clone(&self.inner.store);
+        let delete_root = root.clone();
+        let deleted =
+            tokio::task::spawn_blocking(move || store.delete_project_index(&delete_root)).await;
+        match deleted {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                let message = format!("could not delete the index: {error}");
+                let mut runtime = lock_index(&self.inner.index);
+                runtime.running = None;
+                runtime.status.state = IndexRunState::Error;
+                runtime.status.stage = None;
+                runtime.status.finished_at_ms = Some(now_ms());
+                runtime.status.error = Some(message);
+                return Err(error.into());
+            }
+            Err(error) => {
+                let message = format!("index delete task failed: {error}");
+                let mut runtime = lock_index(&self.inner.index);
+                runtime.running = None;
+                runtime.status.state = IndexRunState::Error;
+                runtime.status.stage = None;
+                runtime.status.finished_at_ms = Some(now_ms());
+                runtime.status.error = Some(message);
+                return Err(EngineError::Task(error));
+            }
+        }
+        let active = state.project.as_mut().ok_or(EngineError::ProjectNotOpen)?;
+        active.files = Arc::new(empty_project(&root));
+        active.indexed_at_ms = None;
+        let include_excluded = active.include_excluded;
+        {
+            let mut runtime = lock_index(&self.inner.index);
+            runtime.running = None;
+            runtime.status = IndexStatus {
+                root: Some(root.to_string_lossy().into_owned()),
+                state: IndexRunState::Idle,
+                stage: None,
+                completed: 0,
+                total: 0,
+                files: 0,
+                ucm_nodes: 0,
+                ucm_edges: 0,
+                indexed_at_ms: None,
+                started_at_ms: None,
+                finished_at_ms: Some(now_ms()),
+                error: None,
+                watcher_error: None,
+                include_excluded,
+            };
+        }
+        drop(state);
+        Ok(())
     }
 
     pub async fn start_manual(&self, request: ManualStart) -> Result<SessionInfo, EngineError> {
@@ -436,6 +558,39 @@ impl Engine {
             path: relative_path.to_owned(),
             content: String::from_utf8_lossy(&bytes).into_owned(),
         })
+    }
+}
+
+fn policy_data_dir(inner: &EngineInner) -> PathBuf {
+    inner
+        .data_dir
+        .canonicalize()
+        .unwrap_or_else(|_| inner.data_dir.clone())
+}
+
+fn running_index_status(
+    root: &Path,
+    files: &ProjectFiles,
+    include_excluded: bool,
+    indexed_at_ms: Option<i64>,
+    started_at_ms: i64,
+    watcher_error: Option<String>,
+) -> IndexStatus {
+    IndexStatus {
+        root: Some(root.to_string_lossy().into_owned()),
+        state: IndexRunState::Running,
+        stage: None,
+        completed: 0,
+        total: 0,
+        files: files.files.len(),
+        ucm_nodes: files.ucm.nodes.len(),
+        ucm_edges: files.ucm.edges.len(),
+        indexed_at_ms,
+        started_at_ms: Some(started_at_ms),
+        finished_at_ms: None,
+        error: None,
+        watcher_error,
+        include_excluded,
     }
 }
 

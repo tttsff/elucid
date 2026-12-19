@@ -10,8 +10,10 @@ pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderSta
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_code::FileState;
     use engine_domain::{ActionId, SessionId};
     use engine_launch::{ProcessSpec, start_process};
+    use engine_store::Store;
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::Path;
@@ -52,6 +54,14 @@ mod tests {
             )
             .unwrap();
         }
+    }
+
+    fn report_file<'a>(report: &'a IndexReport, path: &str) -> &'a engine_code::ProjectFileInfo {
+        report
+            .files
+            .iter()
+            .find(|file| file.relative_path == path)
+            .unwrap_or_else(|| panic!("missing reported file {path}"))
     }
 
     fn assert_send_sync<T: Send + Sync + 'static>() {}
@@ -114,6 +124,10 @@ mod tests {
 
         let summary = engine.open_project(&project_root).await.unwrap();
         assert_eq!(summary.files, 0);
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 1);
+        engine.set_include_excluded(true).await.unwrap();
         let status = wait_for_index(&engine).await;
         assert_eq!(status.state, IndexRunState::Ready);
         assert_eq!(status.files, 1);
@@ -327,6 +341,241 @@ mod tests {
         assert!(status.error.is_some());
         assert_eq!(status.files, 1);
         assert_eq!(second.index_report().await.unwrap().files.len(), 1);
+        fs::set_permissions(&project_root, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[tokio::test]
+    async fn index_controls_require_an_open_project() {
+        let dir = tempdir().unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+
+        assert!(matches!(
+            engine.rebuild_index().await,
+            Err(EngineError::ProjectNotOpen)
+        ));
+        assert!(matches!(
+            engine.delete_index().await,
+            Err(EngineError::ProjectNotOpen)
+        ));
+        assert!(matches!(
+            engine.set_include_excluded(true).await,
+            Err(EngineError::ProjectNotOpen)
+        ));
+    }
+
+    #[tokio::test]
+    async fn rebuild_index_refreshes_after_file_changes() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&project_root).await.unwrap();
+        wait_for_index(&engine).await;
+        assert_eq!(engine.index_report().await.unwrap().files.len(), 1);
+
+        fs::write(
+            project_root.join("web/src/New.tsx"),
+            "export function New() { return <main />; }\n",
+        )
+        .unwrap();
+        engine.rebuild_index().await.unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 2);
+        let report = engine.index_report().await.unwrap();
+        assert_eq!(report.files.len(), 2);
+        assert!(
+            report
+                .files
+                .iter()
+                .any(|file| file.relative_path == "web/src/New.tsx")
+        );
+    }
+
+    #[tokio::test]
+    async fn delete_index_clears_store_and_preserves_settings_until_rebuild() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        let root = project_root.canonicalize().unwrap();
+        {
+            let store = Store::open(&data_dir).unwrap();
+            store.ensure_project(&root, "project").unwrap();
+            store.set_include_excluded(&root, true).unwrap();
+            store
+                .set_user_excluded(&root, &["generated".to_owned()])
+                .unwrap();
+        }
+
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&project_root).await.unwrap();
+        wait_for_index(&engine).await;
+        let report = engine.index_report().await.unwrap();
+        assert!(report.include_excluded);
+        assert_eq!(report.files.len(), 1);
+
+        engine.delete_index().await.unwrap();
+        let status = engine.index_status();
+        assert_eq!(status.state, IndexRunState::Idle);
+        assert_eq!(status.files, 0);
+        assert_eq!(status.ucm_nodes, 0);
+        assert_eq!(status.indexed_at_ms, None);
+        assert!(status.include_excluded);
+        let report = engine.index_report().await.unwrap();
+        assert!(report.files.is_empty());
+        assert!(report.include_excluded);
+        {
+            let store = Store::open(&data_dir).unwrap();
+            assert!(store.load_project_index(&root).unwrap().is_none());
+            let project = store.project(&root).unwrap().unwrap();
+            assert!(project.include_excluded);
+            assert_eq!(project.user_excluded, vec!["generated".to_owned()]);
+        }
+
+        engine.rebuild_index().await.unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 1);
+        assert_eq!(engine.index_report().await.unwrap().files.len(), 1);
+        {
+            let store = Store::open(&data_dir).unwrap();
+            assert!(store.load_project_index(&root).unwrap().is_some());
+        }
+
+        engine.delete_index().await.unwrap();
+        drop(engine);
+        let second = Engine::new(&data_dir).unwrap();
+        let summary = second.open_project(&project_root).await.unwrap();
+        assert_eq!(summary.files, 0);
+        let status = wait_for_index(&second).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert!(status.include_excluded);
+        let report = second.index_report().await.unwrap();
+        assert!(report.include_excluded);
+        let store = Store::open(&data_dir).unwrap();
+        let project = store.project(&root).unwrap().unwrap();
+        assert!(project.include_excluded);
+        assert_eq!(project.user_excluded, vec!["generated".to_owned()]);
+    }
+
+    #[tokio::test]
+    async fn delete_during_a_refresh_prevents_the_running_job_from_committing() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        let first = Engine::new(&data_dir).unwrap();
+        first.open_project(&project_root).await.unwrap();
+        wait_for_index(&first).await;
+        drop(first);
+
+        write_many_files(&project_root, 2_000);
+        let engine = Engine::new(&data_dir).unwrap();
+        let summary = engine.open_project(&project_root).await.unwrap();
+        assert_eq!(summary.files, 1);
+        assert_eq!(engine.index_status().state, IndexRunState::Running);
+        engine.delete_index().await.unwrap();
+        assert_eq!(engine.index_status().state, IndexRunState::Idle);
+        assert!(engine.index_report().await.unwrap().files.is_empty());
+        let root = project_root.canonicalize().unwrap();
+        {
+            let store = Store::open(&data_dir).unwrap();
+            assert!(store.load_project_index(&root).unwrap().is_none());
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(engine.index_status().state, IndexRunState::Idle);
+        let store = Store::open(&data_dir).unwrap();
+        assert!(store.load_project_index(&root).unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn include_excluded_reindexes_and_preserves_user_exclusions_across_restart() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        fs::create_dir_all(project_root.join("node_modules/pkg")).unwrap();
+        fs::write(
+            project_root.join("node_modules/pkg/index.js"),
+            "export function ignored() {}\n",
+        )
+        .unwrap();
+        let root = project_root.canonicalize().unwrap();
+        {
+            let store = Store::open(&data_dir).unwrap();
+            store.ensure_project(&root, "project").unwrap();
+            store
+                .set_user_excluded(&root, &["generated".to_owned()])
+                .unwrap();
+        }
+
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&project_root).await.unwrap();
+        wait_for_index(&engine).await;
+        let report = engine.index_report().await.unwrap();
+        assert!(!report.include_excluded);
+        assert_eq!(
+            report_file(&report, "node_modules/pkg/index.js").state,
+            FileState::Excluded
+        );
+
+        engine.set_include_excluded(true).await.unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert!(status.include_excluded);
+        let report = engine.index_report().await.unwrap();
+        assert!(report.include_excluded);
+        assert_eq!(
+            report_file(&report, "node_modules/pkg/index.js").state,
+            FileState::Parsed
+        );
+        {
+            let store = Store::open(&data_dir).unwrap();
+            let project = store.project(&root).unwrap().unwrap();
+            assert!(project.include_excluded);
+            assert_eq!(project.user_excluded, vec!["generated".to_owned()]);
+        }
+
+        drop(engine);
+        let second = Engine::new(&data_dir).unwrap();
+        let summary = second.open_project(&project_root).await.unwrap();
+        assert_eq!(summary.files, 2);
+        let status = wait_for_index(&second).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert!(status.include_excluded);
+        let report = second.index_report().await.unwrap();
+        assert_eq!(
+            report_file(&report, "node_modules/pkg/index.js").state,
+            FileState::Parsed
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failed_rebuild_keeps_the_last_committed_index() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        write_project(&project_root);
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&project_root).await.unwrap();
+        wait_for_index(&engine).await;
+
+        fs::set_permissions(&project_root, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::read_dir(&project_root).is_ok() {
+            fs::set_permissions(&project_root, fs::Permissions::from_mode(0o755)).unwrap();
+            return;
+        }
+        engine.rebuild_index().await.unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Error);
+        assert!(status.error.is_some());
+        assert_eq!(status.files, 1);
+        assert_eq!(engine.index_report().await.unwrap().files.len(), 1);
         fs::set_permissions(&project_root, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
