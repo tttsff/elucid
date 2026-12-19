@@ -42,10 +42,11 @@ function envToText(env: Record<string, string>): string {
 function textToEnv(value: string): Record<string, string> {
   const env: Record<string, string> = {}
   for (const line of value.split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed || !trimmed.includes('=')) continue
-    const index = trimmed.indexOf('=')
-    env[trimmed.slice(0, index).trim()] = trimmed.slice(index + 1).trim()
+    const index = line.indexOf('=')
+    if (index <= 0) continue
+    const key = line.slice(0, index).trim()
+    if (!key) continue
+    env[key] = line.slice(index + 1)
   }
   return env
 }
@@ -420,8 +421,8 @@ export function RunPlanScreen({
                           ))}
                       </div>
                       <ul className="plan-readiness">
-                        {node.readiness.map((check) => (
-                          <li key={readinessLabel(check)}>{readinessLabel(check)}</li>
+                        {node.readiness.map((check, index) => (
+                          <li key={`${index}-${readinessLabel(check)}`}>{readinessLabel(check)}</li>
                         ))}
                       </ul>
                       <EvidenceList nodes={[node]} />
