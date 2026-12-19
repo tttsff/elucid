@@ -33,6 +33,7 @@ describe('TerminalPane', () => {
           output: ['terminal-ok'],
           durationMs: 12,
           status: 'completed',
+          error: null,
         }}
         onRun={onRun}
       />,
@@ -55,5 +56,42 @@ describe('TerminalPane', () => {
     expect(screen.getByRole('button', { name: 'Run command' })).toBeDisabled()
     expect(screen.getByText('Start a session to use the terminal.')).toBeInTheDocument()
     expect(screen.getByText('terminal failed')).toBeInTheDocument()
+  })
+
+  it('offers Stop while a command is running and shows failure reasons', async () => {
+    const user = userEvent.setup()
+    const onStop = vi.fn()
+    const { rerender } = render(
+      <TerminalPane
+        session={sessionFixture()}
+        busy
+        error={null}
+        result={null}
+        onRun={vi.fn()}
+        onStop={onStop}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Running…' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Stop session' }))
+    expect(onStop).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <TerminalPane
+        session={sessionFixture()}
+        busy={false}
+        error={null}
+        result={{
+          actionId: 'action-terminal',
+          exitCode: null,
+          output: ['partial output'],
+          durationMs: 5,
+          status: 'failed',
+          error: 'terminal command timed out after 600 seconds',
+        }}
+        onRun={vi.fn()}
+        onStop={onStop}
+      />,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('timed out')
   })
 })

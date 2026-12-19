@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { chromium } from 'playwright';
 
 const previewUrl = process.argv[2];
@@ -7,14 +8,17 @@ if (!previewUrl) {
 }
 
 const events = [];
-const apiRequests = [];
+const apiTraceparents = [];
 let crossOriginHeaders = null;
+let redirectHeaders = [];
 let browser;
+let redirectServer = null;
 
 function clear() {
   events.length = 0;
-  apiRequests.length = 0;
+  apiTraceparents.length = 0;
   crossOriginHeaders = null;
+  redirectHeaders = [];
 }
 
 function waitFor(predicate, description, timeout = 12_000) {
@@ -65,15 +69,24 @@ async function main() {
           if (event && typeof event.type === 'string') events.push(event);
         }
       }
-      if (
-        url.origin === new URL(previewUrl).origin &&
-        url.pathname === '/api/customer' &&
-        request.method() === 'POST'
-      ) {
-        apiRequests.push({ headers: request.headers() });
-      }
     } catch {
       // Ignore non-JSON or unrelated requests.
+    }
+  });
+  page.on('response', async (response) => {
+    try {
+      const url = new URL(response.url());
+      if (
+        url.pathname.endsWith('/api/customer') &&
+        response.request().method() === 'POST'
+      ) {
+        const payload = await response.json();
+        if (payload && typeof payload.traceparent === 'string') {
+          apiTraceparents.push(payload.traceparent);
+        }
+      }
+    } catch {
+      // Ignore unrelated responses.
     }
   });
   page.on('pageerror', () => {});
@@ -123,9 +136,12 @@ async function main() {
   if (events.some((event) => event.type === 'action_started' && event.label === 'Click "Save customer"')) {
     throw new Error('the submit click started a second Action');
   }
-  const sameOrigin = apiRequests.at(-1);
-  if (!sameOrigin || !sameOrigin.headers.traceparent) {
-    throw new Error('same-origin fetch did not carry traceparent');
+  await waitFor(
+    () => apiTraceparents.length > 0,
+    'same-origin fetch traceparent at the backend',
+  );
+  if (!apiTraceparents.at(-1).startsWith('00-')) {
+    throw new Error('same-origin fetch did not reach the backend with traceparent');
   }
 
   // SPA history navigation belongs to the click Action and does not start a
@@ -262,9 +278,12 @@ async function main() {
       ),
     'xhr http step',
   );
-  await waitFor(() => apiRequests.length > 0, 'xhr request');
-  if (!apiRequests.at(-1).headers.traceparent) {
-    throw new Error('same-origin XHR did not carry traceparent');
+  await waitFor(
+    () => apiTraceparents.length > 0,
+    'same-origin XHR traceparent at the backend',
+  );
+  if (!apiTraceparents.at(-1).startsWith('00-')) {
+    throw new Error('same-origin XHR did not reach the backend with traceparent');
   }
 
   // Cross-origin fetches never receive traceparent.
@@ -283,6 +302,55 @@ async function main() {
     throw new Error('traceparent leaked to a cross-origin request');
   }
   await page.unroute('http://127.0.0.1:9/**');
+
+  // A same-origin request that redirects cross-origin must not carry
+  // traceparent to the redirect target (fetch and XHR). Playwright routes do
+  // not reliably intercept browser-followed redirects, so use a real CORS
+  // server on the documented redirect port.
+  clear();
+  redirectHeaders = [];
+  redirectServer = createServer((request, response) => {
+    redirectHeaders.push(request.headers);
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET,POST,OPTIONS',
+      'access-control-allow-headers': 'content-type',
+      'content-type': 'text/plain',
+    };
+    if (request.method === 'OPTIONS') {
+      response.writeHead(204, headers);
+      response.end();
+      return;
+    }
+    response.writeHead(200, headers);
+    response.end('ok');
+  });
+  await new Promise((resolve, reject) => {
+    redirectServer.once('error', reject);
+    redirectServer.listen(8789, '127.0.0.1', resolve);
+  });
+  await page.getByRole('button', { name: 'Fetch redirect cross-origin' }).click();
+  await waitFor(
+    () => redirectHeaders.length > 0,
+    'fetch redirect cross-origin',
+  );
+  if (redirectHeaders.some((headers) => headers.traceparent)) {
+    throw new Error('traceparent leaked through a same-origin fetch redirect');
+  }
+  clear();
+  redirectHeaders = [];
+  await page
+    .getByRole('button', { name: 'XHR redirect cross-origin' })
+    .click();
+  await waitFor(
+    () => redirectHeaders.length > 0,
+    'xhr redirect cross-origin',
+  );
+  if (redirectHeaders.some((headers) => headers.traceparent)) {
+    throw new Error('traceparent leaked through a same-origin XHR redirect');
+  }
+  await new Promise((resolve) => redirectServer.close(resolve));
+  redirectServer = null;
 
   // pagehide ends the active Action and flushes action_ended with keepalive.
   clear();
@@ -331,5 +399,8 @@ try {
   console.error(error);
   process.exitCode = 1;
 } finally {
+  if (redirectServer) {
+    await new Promise((resolve) => redirectServer.close(resolve));
+  }
   await browser?.close();
 }

@@ -14,6 +14,7 @@ export type StartFormProps = {
   sessionActive: boolean
   busy: boolean
   busyAction: StartFormBusyAction
+  stopDisabled?: boolean
   error: string | null
   onProjectPathChange: (value: string) => void
   onProgramChange: (value: string) => void
@@ -37,6 +38,7 @@ export function StartForm({
   sessionActive,
   busy,
   busyAction,
+  stopDisabled = false,
   error,
   onProjectPathChange,
   onProgramChange,
@@ -49,7 +51,7 @@ export function StartForm({
   const openDisabled =
     busy || sessionActive || projectPath.trim().length === 0
   const startDisabled = busy || sessionActive || summary === null
-  const stopDisabled = busy || !sessionActive
+  const stopDisabledNow = !sessionActive || stopDisabled
 
   return (
     <section className="start-form" aria-label="Project and session">
@@ -195,7 +197,7 @@ export function StartForm({
             type="button"
             variant="outline"
             className="run-button stop-button"
-            disabled={stopDisabled}
+            disabled={stopDisabledNow}
             aria-busy={busyAction === 'stop'}
             onClick={onStop}
           >

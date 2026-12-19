@@ -20,6 +20,10 @@ pub enum EngineError {
     RunPlanMissing,
     #[error("run plan is invalid: {0}")]
     RunPlanInvalid(String),
+    #[error(
+        "detection inputs changed since this run plan was confirmed; review the diff and confirm it again"
+    )]
+    RunPlanChanged,
     #[error("invalid terminal command: {0}")]
     InvalidTerminalCommand(String),
     #[error("the run plan has not been confirmed; review and confirm it before starting")]

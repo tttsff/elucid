@@ -573,19 +573,23 @@
     return 'GET';
   }
 
-  function headersFor(input, init) {
-    const headers = new Headers(input instanceof Request ? input.headers : undefined);
-    if (init && typeof init === 'object' && init.headers !== undefined) {
-      new Headers(init.headers).forEach((value, key) => headers.set(key, value));
-    }
-    return headers;
+  // Trace context is carried only to the preview proxy, in an origin-bound URL
+  // prefix. The proxy strips the prefix and adds traceparent to the upstream
+  // same-origin request. A browser redirect to another origin therefore never
+  // receives traceparent, because the browser request never carried it.
+  function tracePrefixedUrl(url, traceparent) {
+    const prefixed = new URL(url.href);
+    prefixed.pathname = `/_engine/trace/${traceparent}${url.pathname}`;
+    return prefixed;
   }
 
-  function initWithTraceparent(input, init, traceparent) {
-    const headers = headersFor(input, init);
-    headers.set('traceparent', traceparent);
-    const base = init && typeof init === 'object' ? init : {};
-    return { ...base, headers };
+  function fetchInputWithTrace(input, init, prefix) {
+    if (input instanceof Request) {
+      const base = new Request(prefix.toString(), input);
+      const nextInit = init && typeof init === 'object' ? init : undefined;
+      return { input: nextInit ? new Request(base, nextInit) : base, init: undefined };
+    }
+    return { input: prefix.toString(), init };
   }
 
   function postHttpStep(
@@ -681,21 +685,26 @@
     action.inFlight += 1;
     action.lastActivityAt = startedAtMs;
 
+    let nextInput = input;
     let nextInit = init;
     let traceInjected = false;
     if (sameOrigin(url)) {
       const traceparent = `00-${action.traceId}-${clientSpanId}-01`;
       try {
-        nextInit = initWithTraceparent(input, init, traceparent);
+        const traced = fetchInputWithTrace(input, init, tracePrefixedUrl(url, traceparent));
+        nextInput = traced.input;
+        nextInit = traced.init;
         traceInjected = true;
       } catch {
+        nextInput = input;
         nextInit = init;
+        traceInjected = false;
       }
     }
 
     let result;
     try {
-      result = originalFetch(input, nextInit);
+      result = originalFetch(nextInput, nextInit);
     } catch (error) {
       finishFetch(
         action,
@@ -760,20 +769,33 @@
         return;
       }
       proto.open = function engineXhrOpen(method, url, ...rest) {
+        let actualUrl = url;
         try {
+          const resolved = new URL(String(url), window.location.href);
+          const action = activeAction;
+          let spanId = null;
+          let traceInjected = false;
+          if (action && sameOrigin(resolved) && !isEngineRequest(resolved)) {
+            spanId = randomHex(8);
+            const traceparent = `00-${action.traceId}-${spanId}-01`;
+            actualUrl = tracePrefixedUrl(resolved, traceparent).toString();
+            traceInjected = true;
+          }
           this.__engineXhr = {
             method: String(method).toUpperCase(),
-            url: new URL(String(url), window.location.href),
-            traceInjected: false,
+            url: resolved,
+            action,
+            spanId,
+            traceInjected,
           };
         } catch {
           this.__engineXhr = null;
         }
-        return originalOpen.call(this, method, url, ...rest);
+        return originalOpen.call(this, method, actualUrl, ...rest);
       };
       proto.send = function engineXhrSend(body) {
-        const action = activeAction;
         const info = this.__engineXhr;
+        const action = info && info.action ? info.action : activeAction;
         let frames = [];
         let spanId = null;
         let startedAtMs = 0;
@@ -782,20 +804,11 @@
         try {
           if (action && info) {
             frames = captureFrames();
-            spanId = randomHex(8);
+            spanId = info.spanId ?? randomHex(8);
             startedAtMs = nowMs();
             action.inFlight += 1;
             action.lastActivityAt = startedAtMs;
-            if (sameOrigin(info.url)) {
-              const traceparent = `00-${action.traceId}-${spanId}-01`;
-              try {
-                originalSetRequestHeader.call(this, 'traceparent', traceparent);
-                traceInjected = true;
-              } catch {
-                traceInjected = false;
-              }
-            }
-            info.traceInjected = traceInjected;
+            traceInjected = info.traceInjected === true;
             if (typeof this.addEventListener === 'function') {
               this.addEventListener(
                 'loadend',

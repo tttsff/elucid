@@ -387,3 +387,85 @@ fn process_exists(pid: u32) -> bool {
     )
     .is_ok()
 }
+
+#[test]
+fn cleanup_verifies_a_process_that_changed_its_working_directory() {
+    let dir = tempdir().unwrap();
+    let project = dir.path().join("project");
+    fs::create_dir_all(project.join("subdir")).unwrap();
+    let data = dir.path().join("data");
+    let app = log_readiness(
+        node("app", "sh", &["-c", "cd subdir; echo ready; sleep 60"]),
+        "ready",
+    );
+    let plan = plan(vec![app], Vec::new(), None);
+    let session_id = SessionId::generate();
+    let mut session =
+        SupervisedSession::start(&plan, &project, &session_id, &data, start_env()).unwrap();
+    let pid = session.snapshots()[0].pid.unwrap();
+    // The leader has changed directory since its session record was written.
+    let report = engine_launch::cleanup_stale_sessions(&data);
+    assert_eq!(
+        report.removed,
+        vec![session_id],
+        "cleanup report: {report:?}"
+    );
+    assert!(
+        !process_exists(pid),
+        "session-owned process must be terminated"
+    );
+    let _ = session.stop(Duration::from_secs(2));
+}
+
+#[test]
+fn missing_command_reports_the_node_and_program_without_orphans() {
+    let dir = tempdir().unwrap();
+    let project = dir.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let data = dir.path().join("data");
+    let app = node("app", "engine-provider-does-not-exist", &["--serve"]);
+    let plan = plan(vec![app], Vec::new(), None);
+    let error =
+        SupervisedSession::start(&plan, &project, &SessionId::generate(), &data, start_env())
+            .expect_err("a missing executable must fail to start");
+    let message = error.to_string();
+    assert!(
+        message.contains("app"),
+        "error should name the node: {message}"
+    );
+    assert!(
+        message.contains("engine-provider-does-not-exist"),
+        "error should name the program: {message}"
+    );
+    assert_eq!(
+        session_files(&data),
+        0,
+        "no record may remain for a failed spawn"
+    );
+}
+
+#[test]
+fn readiness_error_includes_the_bounded_log_tail() {
+    let dir = tempdir().unwrap();
+    let project = dir.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let data = dir.path().join("data");
+    let mut app = node("app", "sh", &["-c", "echo marker-never-ready; sleep 60"]);
+    app.readiness = vec![ReadinessCheck::Log {
+        pattern: "never-printed".to_owned(),
+        timeout_ms: 120,
+    }];
+    let plan = plan(vec![app], Vec::new(), None);
+    let error =
+        SupervisedSession::start(&plan, &project, &SessionId::generate(), &data, start_env())
+            .expect_err("readiness must time out");
+    let message = error.to_string();
+    assert!(
+        message.contains("log tail"),
+        "tail heading missing: {message}"
+    );
+    assert!(
+        message.contains("marker-never-ready"),
+        "readiness error must carry the captured log marker: {message}"
+    );
+}

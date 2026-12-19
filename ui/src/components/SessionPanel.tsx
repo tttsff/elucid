@@ -8,6 +8,7 @@ export type SessionPanelProps = {
   logsError: string | null
   selectedNodeId: string | null
   busy: boolean
+  stopDisabled?: boolean
   error: string | null
   onSelectNode: (nodeId: string) => void
   onRestart: (nodeId: string) => void
@@ -37,6 +38,7 @@ export function SessionPanel({
   logsError,
   selectedNodeId,
   busy,
+  stopDisabled = false,
   error,
   onSelectNode,
   onRestart,
@@ -69,7 +71,7 @@ export function SessionPanel({
           variant="outline"
           size="sm"
           className="session-stop"
-          disabled={busy}
+          disabled={stopDisabled}
           onClick={onStop}
         >
           <Square aria-hidden="true" />
@@ -102,6 +104,18 @@ export function SessionPanel({
           </li>
         ))}
       </ul>
+
+      {session.prepLogs.length > 0 ? (
+        <div className="session-prep-logs">
+          <div className="session-logs-head">
+            <span>Preparation logs</span>
+            <span>{session.prepLogs.length} lines</span>
+          </div>
+          <pre className="session-logs" aria-label="Preparation logs">
+            {session.prepLogs.join('\n')}
+          </pre>
+        </div>
+      ) : null}
 
       {selected ? (
         <div className="session-detail">

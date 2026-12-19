@@ -49,6 +49,15 @@ async function handleRequest(request, response) {
     return;
   }
 
+  if (url.pathname === '/redirect-cross-origin') {
+    response.writeHead(302, {
+      location: 'http://127.0.0.1:8789/redirected',
+      'cache-control': 'no-store',
+    });
+    response.end();
+    return;
+  }
+
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     sendJson(response, 405, { ok: false });
     return;

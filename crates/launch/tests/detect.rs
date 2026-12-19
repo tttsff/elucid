@@ -16,7 +16,7 @@ fn web_sql_input(node_modules: bool, dist: bool) -> DetectionInput {
         files,
         has_node_modules: node_modules,
         has_dist: dist,
-        docker_available: false,
+        kiri_available: false,
     }
 }
 
@@ -94,7 +94,7 @@ fn detect_returns_every_package_script_candidate_instead_of_silently_picking_one
         files: BTreeMap::from([("package.json".to_owned(), package.to_owned())]),
         has_node_modules: true,
         has_dist: true,
-        docker_available: false,
+        kiri_available: false,
     };
     let outcome = detect_run_plans(&input);
     let scripts = outcome
@@ -128,12 +128,12 @@ fn detect_compose_makefile_and_readme_candidates_report_ambiguity_and_absence() 
         files: files.clone(),
         has_node_modules: false,
         has_dist: false,
-        docker_available: true,
+        kiri_available: true,
     });
     assert!(available.candidates.iter().any(|plan| {
         plan.nodes
             .iter()
-            .any(|node| node.kind == NodeKind::Compose && node.command.program == "docker")
+            .any(|node| node.kind == NodeKind::Compose && node.command.program == "kiri")
     }));
     assert!(available.candidates.iter().any(|plan| {
         plan.nodes
@@ -147,23 +147,23 @@ fn detect_compose_makefile_and_readme_candidates_report_ambiguity_and_absence() 
             .any(|plan| plan.nodes.iter().any(|node| node.command.program == "npm"))
     );
 
-    let no_docker = detect_run_plans(&DetectionInput {
+    let no_kiri = detect_run_plans(&DetectionInput {
         files: files.clone(),
         has_node_modules: false,
         has_dist: false,
-        docker_available: false,
+        kiri_available: false,
     });
     assert!(
-        no_docker
+        no_kiri
             .candidates
             .iter()
             .all(|plan| plan.nodes.iter().all(|node| node.kind != NodeKind::Compose))
     );
     assert!(
-        no_docker
+        no_kiri
             .warnings
             .iter()
-            .any(|warning| warning.contains("Docker"))
+            .any(|warning| warning.contains("Kiri"))
     );
 
     let none = detect_run_plans(&DetectionInput {
@@ -173,8 +173,62 @@ fn detect_compose_makefile_and_readme_candidates_report_ambiguity_and_absence() 
         )]),
         has_node_modules: false,
         has_dist: false,
-        docker_available: false,
+        kiri_available: false,
     });
     assert!(none.candidates.is_empty());
     assert!(!none.warnings.is_empty());
+}
+
+#[test]
+fn detect_translates_readme_docker_compose_to_kiri_and_never_proposes_docker() {
+    let readme = "Run everything:\n\n```sh\ndocker compose up\n```\n";
+    let files = BTreeMap::from([("README.md".to_owned(), readme.to_owned())]);
+    let available = detect_run_plans(&DetectionInput {
+        files: files.clone(),
+        has_node_modules: false,
+        has_dist: false,
+        kiri_available: true,
+    });
+    let plan = available
+        .candidates
+        .iter()
+        .find(|plan| plan.nodes.iter().any(|node| node.kind == NodeKind::Compose))
+        .expect("README docker compose should produce a Kiri Compose candidate");
+    let node = &plan.nodes[0];
+    assert_eq!(node.command.program, "kiri");
+    assert_eq!(args(node), ["compose", "up"]);
+    assert!(available.candidates.iter().all(|plan| {
+        plan.nodes
+            .iter()
+            .all(|node| node.command.program != "docker")
+    }));
+
+    let unavailable = detect_run_plans(&DetectionInput {
+        files,
+        has_node_modules: false,
+        has_dist: false,
+        kiri_available: false,
+    });
+    assert!(unavailable.candidates.is_empty());
+    assert!(
+        unavailable
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("Kiri"))
+    );
+
+    // An explicit Kiri command is accepted only when the Kiri CLI exists.
+    let readme = "```sh\nkiri compose up\n```\n";
+    let explicit = detect_run_plans(&DetectionInput {
+        files: BTreeMap::from([("README.md".to_owned(), readme.to_owned())]),
+        has_node_modules: false,
+        has_dist: false,
+        kiri_available: true,
+    });
+    assert!(
+        explicit
+            .candidates
+            .iter()
+            .any(|plan| plan.nodes.iter().any(|node| node.command.program == "kiri"))
+    );
 }

@@ -7,8 +7,8 @@ use crate::pipeline::run_pipeline;
 use crate::run::{
     Capabilities, Capability, LanguageServersCapability, RUN_SESSION_FAILED, RUN_SESSION_RUNNING,
     RUN_SESSION_STOPPED, ReadingCapability, RunPlanView, RunSessionState, SearchCapability,
-    SessionNodeInfo, TerminalCommand, TerminalResult, detect_project, manual_plan,
-    plan_is_confirmed,
+    SessionNodeInfo, TerminalCommand, TerminalResult, detect_project, manual_plan, plan_diff,
+    plan_is_confirmed, select_diff_candidate,
 };
 use crate::search::{EmbeddingJobStatus, SearchRuntime, SearchStatus};
 use crate::structure::{
@@ -59,6 +59,7 @@ use uuid::Uuid;
 
 const CHANNEL_CAPACITY: usize = 256;
 const PROCESS_STOP_GRACE: Duration = Duration::from_secs(5);
+const TERMINAL_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
 const PIPELINE_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const WATCHER_DEBOUNCE: Duration = Duration::from_millis(250);
 const SEARCH_MODEL_DIRECTORY_SETTING: &str = "search_model_directory";
@@ -83,6 +84,8 @@ pub struct SessionInfo {
     pub state: RunSessionState,
     pub plan_fingerprint: String,
     pub nodes: Vec<SessionNodeInfo>,
+    /// Bounded tail of preparation commands that already completed.
+    pub prep_logs: Vec<String>,
     pub capabilities: Capabilities,
     pub recorder_injection: Option<RecorderInjection>,
 }
@@ -137,6 +140,7 @@ struct SessionSnapshot {
     ingest_url: String,
     plan_fingerprint: String,
     nodes: Vec<SessionNodeInfo>,
+    prep_logs: Vec<String>,
     recorder_injection: Option<RecorderInjection>,
 }
 
@@ -782,12 +786,26 @@ impl Engine {
                 .as_deref()
                 .is_some_and(|fingerprint| fingerprint != detection.fingerprint)
         });
-        let confirmation_required = saved.as_ref().is_none_or(|plan| !plan_is_confirmed(plan));
+        let confirmation_required = saved
+            .as_ref()
+            .is_none_or(|plan| !plan_is_confirmed(plan) || changed);
+        let diff = if changed {
+            saved
+                .as_ref()
+                .and_then(|plan| {
+                    select_diff_candidate(plan, &detection)
+                        .map(|candidate| plan_diff(plan, candidate))
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         Ok(RunPlanView {
             saved,
             detected: Some(detection),
             changed,
             confirmation_required,
+            diff,
         })
     }
 
@@ -816,11 +834,16 @@ impl Engine {
     }
 
     pub async fn confirm_run_plan(&self) -> Result<RunPlanView, EngineError> {
-        let (root, _) = self.run_plan_context().await?;
+        let (root, files) = self.run_plan_context().await?;
+        let detection = detect_project(&files, &root);
         let mut plan = self
             .load_saved_plan(&root)?
             .ok_or(EngineError::RunPlanMissing)?;
         validate_plan(&plan).map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
+        if plan.detected_fingerprint.is_some() {
+            // Confirmation is renewed against the detection the user just saw.
+            plan.detected_fingerprint = Some(detection.fingerprint);
+        }
         plan.confirmed_fingerprint = Some(plan_fingerprint(&plan));
         plan.updated_at_ms = now_ms();
         let json = serde_json::to_string(&plan)
@@ -834,16 +857,28 @@ impl Engine {
         if state.session.is_some() {
             return Err(EngineError::SessionActive);
         }
-        let (project_root, snapshot) = state
+        let (project_root, snapshot, files) = state
             .project
             .as_ref()
-            .map(|active| (active.files.root.clone(), active.snapshot.clone()))
+            .map(|active| {
+                (
+                    active.files.root.clone(),
+                    active.snapshot.clone(),
+                    Arc::clone(&active.files),
+                )
+            })
             .ok_or(EngineError::ProjectNotOpen)?;
         let plan = self
             .load_saved_plan(&project_root)?
             .ok_or(EngineError::RunPlanMissing)?;
         if !plan_is_confirmed(&plan) {
             return Err(EngineError::RunPlanUnconfirmed);
+        }
+        if plan.detected_fingerprint.is_some() {
+            let detection = detect_project(&files, &project_root);
+            if plan.detected_fingerprint.as_deref() != Some(detection.fingerprint.as_str()) {
+                return Err(EngineError::RunPlanChanged);
+            }
         }
         validate_plan(&plan).map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
         self.start_session(&mut state, plan, project_root, snapshot)
@@ -1056,6 +1091,7 @@ impl Engine {
                     .into_iter()
                     .map(SessionNodeInfo::from)
                     .collect(),
+                prep_logs: session.supervisor.prep_logs(),
                 recorder_injection: session.gateway.recorder_injection(),
             }
         };
@@ -1068,6 +1104,7 @@ impl Engine {
             state: RunSessionState::Running,
             plan_fingerprint: snapshot.plan_fingerprint,
             nodes: snapshot.nodes,
+            prep_logs: snapshot.prep_logs,
             capabilities,
             recorder_injection: snapshot.recorder_injection,
         }))
@@ -1383,8 +1420,20 @@ impl Engine {
                         };
                     }
                 };
+            let started = Instant::now();
             loop {
                 match process.is_running() {
+                    Ok(true) if started.elapsed() >= TERMINAL_COMMAND_TIMEOUT => {
+                        let _ = process.stop(Duration::from_millis(500));
+                        return TerminalOutcome {
+                            exit_code: None,
+                            output: process.logs(),
+                            error: Some(format!(
+                                "terminal command timed out after {} seconds",
+                                TERMINAL_COMMAND_TIMEOUT.as_secs()
+                            )),
+                        };
+                    }
                     Ok(true) => thread::sleep(Duration::from_millis(20)),
                     Ok(false) => break,
                     Err(error) => {
@@ -1470,6 +1519,7 @@ impl Engine {
             output: outcome.output,
             duration_ms,
             status: action.status,
+            error: outcome.error,
         })
     }
 

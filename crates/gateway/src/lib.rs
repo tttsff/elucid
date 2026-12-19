@@ -335,6 +335,22 @@ mod tests {
         "proxied"
     }
 
+    async fn upstream_redirect_same() -> Response {
+        Response::builder()
+            .status(StatusCode::FOUND)
+            .header(header::LOCATION, "/asset")
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    async fn upstream_redirect_cross() -> Response {
+        Response::builder()
+            .status(StatusCode::FOUND)
+            .header(header::LOCATION, "http://127.0.0.1:9/cross-origin")
+            .body(Body::empty())
+            .unwrap()
+    }
+
     async fn upstream_not_modified(
         State(state): State<Arc<UpstreamState>>,
         headers: HeaderMap,
@@ -409,6 +425,8 @@ mod tests {
             .route("/nohead", get(upstream_no_head))
             .route("/asset", get(upstream_asset))
             .route("/cached", get(upstream_not_modified))
+            .route("/redirect-same", get(upstream_redirect_same))
+            .route("/redirect-cross", get(upstream_redirect_cross))
             .route("/echo", axum::routing::any(upstream_echo))
             .route("/cors", get(upstream_cors))
             .route("/socket", get(upstream_socket))
@@ -488,7 +506,82 @@ mod tests {
         assert_eq!(content_length, body.len());
 
         let forwarded = upstream.traceparent.lock().unwrap().clone();
-        assert_eq!(forwarded.as_deref(), Some(DOCUMENTED_TRACE));
+        assert_eq!(
+            forwarded, None,
+            "a browser-supplied traceparent must not be trusted or forwarded"
+        );
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_adds_traceparent_only_from_the_origin_bound_trace_prefix() {
+        let (upstream_url, upstream) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&upstream_url).await;
+        let traceparent = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+        let path = format!("/_engine/trace/{traceparent}/asset");
+        let response = test_client()
+            .get(format!(
+                "{}{path}",
+                handle.preview_url.trim_end_matches('/')
+            ))
+            .header("traceparent", DOCUMENTED_TRACE)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        let forwarded = upstream.traceparent.lock().unwrap().clone();
+        assert_eq!(forwarded.as_deref(), Some(traceparent));
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_keeps_trace_context_on_same_origin_redirects_only() {
+        let (upstream_url, upstream) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&upstream_url).await;
+        let traceparent = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+        let base = handle.preview_url.trim_end_matches('/').to_owned();
+
+        let response = test_client()
+            .get(format!("{base}/_engine/trace/{traceparent}/redirect-same"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 302);
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            location,
+            format!("{base}/_engine/trace/{traceparent}/asset"),
+            "same-origin redirects must retain the trace prefix"
+        );
+        let follow = test_client().get(&location).send().await.unwrap();
+        assert_eq!(follow.status().as_u16(), 200);
+        let forwarded = upstream.traceparent.lock().unwrap().clone();
+        assert_eq!(forwarded.as_deref(), Some(traceparent));
+
+        let response = test_client()
+            .get(format!("{base}/_engine/trace/{traceparent}/redirect-cross"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 302);
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(location, "http://127.0.0.1:9/cross-origin");
+        assert!(
+            !location.contains("_engine/trace"),
+            "cross-origin redirects must not carry the trace prefix"
+        );
         handle.shutdown().await.unwrap();
     }
 

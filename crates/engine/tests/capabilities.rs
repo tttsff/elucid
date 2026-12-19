@@ -1,7 +1,7 @@
 use engine::{Engine, IndexRunState, ManualStart, RunPlan, RunSessionState};
 use engine_launch::{
-    NodeKind, Ownership, PlanSource, RUN_PLAN_SCHEMA_VERSION, ReadinessCheck, RunCommand, RunNode,
-    validate_plan,
+    NodeKind, Ownership, PlanSource, PrepStep, RUN_PLAN_SCHEMA_VERSION, ReadinessCheck, RunCommand,
+    RunNode, validate_plan,
 };
 use std::fs;
 use std::net::TcpListener;
@@ -279,6 +279,10 @@ async fn terminal_commands_use_session_env_and_record_command_process_actions() 
         .unwrap();
     assert_eq!(failed.exit_code, Some(7));
     assert_eq!(failed.status, engine_domain::ActionStatus::Failed);
+    assert!(
+        failed.error.is_some(),
+        "terminal failure reason must be returned"
+    );
     assert!(failed.output.iter().any(|line| line.contains("nope")));
     let failed_story = engine.story(&failed.action_id).unwrap().unwrap();
     assert!(failed_story.steps.iter().any(|story_step| {
@@ -350,4 +354,99 @@ async fn stopping_a_session_terminates_an_in_flight_terminal_command() {
         .map(|entries| entries.filter_map(Result::ok).count())
         .unwrap_or(0);
     assert_eq!(remaining, 0, "terminal and node records must be removed");
+}
+
+fn prep_plan(node_script: &str, readiness: ReadinessCheck) -> RunPlan {
+    RunPlan {
+        schema_version: RUN_PLAN_SCHEMA_VERSION,
+        title: "prep and readiness".to_owned(),
+        source: PlanSource::Manual,
+        preview: None,
+        prep: vec![PrepStep {
+            label: "prepare".to_owned(),
+            command: RunCommand {
+                program: "sh".to_owned(),
+                args: vec!["-c".to_owned(), "echo prep-ok".to_owned()],
+            },
+            cwd: ".".to_owned(),
+            env: Default::default(),
+        }],
+        nodes: vec![RunNode {
+            id: "app".to_owned(),
+            label: "App".to_owned(),
+            kind: NodeKind::App,
+            command: RunCommand {
+                program: "sh".to_owned(),
+                args: vec!["-c".to_owned(), node_script.to_owned()],
+            },
+            cwd: ".".to_owned(),
+            env: Default::default(),
+            ports: Vec::new(),
+            readiness: vec![readiness],
+            depends_on: Vec::new(),
+            ownership: Ownership::EngineOwned,
+            evidence: Vec::new(),
+        }],
+        detected_fingerprint: None,
+        confirmed_fingerprint: None,
+        created_at_ms: 1,
+        updated_at_ms: 2,
+    }
+}
+
+#[tokio::test]
+async fn start_plan_surfaces_log_tails_and_session_status_exposes_prep_logs() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    let data = dir.path().join("data");
+    project(&root);
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&root).await.unwrap();
+    wait_for_index(&engine).await;
+
+    let failing = prep_plan(
+        "echo app-tail-marker; sleep 30",
+        ReadinessCheck::Log {
+            pattern: "never-ready".to_owned(),
+            timeout_ms: 150,
+        },
+    );
+    validate_plan(&failing).unwrap();
+    engine.save_run_plan(failing).await.unwrap();
+    engine.confirm_run_plan().await.unwrap();
+    let error = engine
+        .start_plan()
+        .await
+        .expect_err("readiness must fail")
+        .to_string();
+    assert!(error.contains("app"), "node must be named: {error}");
+    assert!(error.contains("log tail"), "tail heading missing: {error}");
+    assert!(
+        error.contains("app-tail-marker"),
+        "captured node output must reach the start error: {error}"
+    );
+
+    let successful = prep_plan(
+        "echo ready; sleep 30",
+        ReadinessCheck::Log {
+            pattern: "ready".to_owned(),
+            timeout_ms: 8_000,
+        },
+    );
+    validate_plan(&successful).unwrap();
+    engine.save_run_plan(successful).await.unwrap();
+    engine.confirm_run_plan().await.unwrap();
+    let info = engine.start_plan().await.unwrap();
+    assert!(
+        info.prep_logs.iter().any(|line| line.contains("prep-ok")),
+        "successful prep logs must reach SessionInfo: {:?}",
+        info.prep_logs
+    );
+    let status = engine.session_status().await.unwrap().unwrap();
+    assert!(
+        status.prep_logs.iter().any(|line| line.contains("prep-ok")),
+        "session_status must keep prep logs: {:?}",
+        status.prep_logs
+    );
+    engine.stop_session().await.unwrap();
 }

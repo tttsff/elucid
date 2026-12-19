@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Play } from 'lucide-react'
+import { Play, Square } from 'lucide-react'
 import type { SessionInfo, TerminalCommand, TerminalResult } from '../types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,6 +10,8 @@ export type TerminalPaneProps = {
   error: string | null
   result: TerminalResult | null
   onRun: (request: TerminalCommand) => void
+  onStop?: () => void
+  stopDisabled?: boolean
 }
 
 export function TerminalPane({
@@ -18,6 +20,8 @@ export function TerminalPane({
   error,
   result,
   onRun,
+  onStop,
+  stopDisabled = false,
 }: TerminalPaneProps) {
   const [program, setProgram] = useState('')
   const [args, setArgs] = useState('')
@@ -72,6 +76,18 @@ export function TerminalPane({
           {busy ? 'Running…' : 'Run command'}
         </Button>
       </form>
+      {busy && onStop ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="terminal-stop"
+          disabled={stopDisabled}
+          onClick={onStop}
+        >
+          <Square aria-hidden="true" />
+          Stop session
+        </Button>
+      ) : null}
       {!session ? <p className="terminal-empty">Start a session to use the terminal.</p> : null}
       {error ? (
         <p className="form-error" role="alert">
@@ -85,6 +101,11 @@ export function TerminalPane({
             {result.durationMs} ms
             <span className="terminal-action">Action {result.actionId}</span>
           </p>
+          {result.error ? (
+            <p className="form-error" role="alert">
+              {result.error}
+            </p>
+          ) : null}
           <pre className="terminal-output" aria-label="Terminal output">
             {result.output.length > 0 ? result.output.join('\n') : 'No output.'}
           </pre>

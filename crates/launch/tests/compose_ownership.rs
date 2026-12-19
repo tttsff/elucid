@@ -6,16 +6,17 @@ use engine_launch::{
 };
 use std::collections::BTreeMap;
 use std::fs;
+use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 use support::{plan, session_files};
 use tempfile::tempdir;
 
-fn fake_docker(dir: &Path, log: &Path, stop_log: &Path) -> std::path::PathBuf {
-    let path = dir.join("docker");
+fn fake_kiri(dir: &Path, log: &Path, stop_log: &Path) -> std::path::PathBuf {
+    let path = dir.join("kiri");
     let script = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {log}\ncase \"$1 $2\" in\n  'compose ps') printf 'pre-existing\\n'; exit 0;;\n  'compose up') echo compose-up; sleep 60;;\n  'compose stop') printf '%s\\n' \"$*\" >> {stop_log}; exit 0;;\nesac\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {log}\ncase \"$1 $2\" in\n  'compose ps') printf 'pre-existing\\n'; exit 0;;\n  'compose config') printf 'pre-existing\\nowned\\nunported\\n'; exit 0;;\n  'compose up') echo kiri-compose-up; sleep 60;;\n  'compose stop') printf '%s\\n' \"$*\" >> {stop_log}; exit 0;;\nesac\n",
         log = log.display(),
         stop_log = stop_log.display()
     );
@@ -32,25 +33,27 @@ fn compose_pre_existing_services_are_not_stopped_and_owned_services_are() {
     let project = dir.path().join("project");
     fs::create_dir_all(&project).unwrap();
     let data = dir.path().join("data");
-    let log = dir.path().join("docker.log");
-    let stop_log = dir.path().join("docker-stop.log");
-    let docker = fake_docker(dir.path(), &log, &stop_log);
+    let log = dir.path().join("kiri.log");
+    let stop_log = dir.path().join("kiri-stop.log");
+    let kiri = fake_kiri(dir.path(), &log, &stop_log);
+    let held = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let held_port = held.local_addr().unwrap().port();
     let node = RunNode {
         id: "compose".to_owned(),
         label: "Compose".to_owned(),
         kind: NodeKind::Compose,
         command: RunCommand {
-            program: docker.to_string_lossy().into_owned(),
+            program: kiri.to_string_lossy().into_owned(),
             args: vec!["compose".to_owned(), "up".to_owned()],
         },
         cwd: ".".to_owned(),
         env: BTreeMap::from([
             (
-                "FAKE_DOCKER_LOG".to_owned(),
+                "FAKE_KIRI_LOG".to_owned(),
                 log.to_string_lossy().into_owned(),
             ),
             (
-                "FAKE_DOCKER_STOP".to_owned(),
+                "FAKE_KIRI_STOP".to_owned(),
                 stop_log.to_string_lossy().into_owned(),
             ),
         ]),
@@ -62,7 +65,7 @@ fn compose_pre_existing_services_are_not_stopped_and_owned_services_are() {
             },
             PortSpec {
                 name: "owned".to_owned(),
-                preferred: 0,
+                preferred: held_port,
                 env: String::new(),
             },
         ],
@@ -81,14 +84,38 @@ fn compose_pre_existing_services_are_not_stopped_and_owned_services_are() {
         BTreeMap::new(),
     )
     .unwrap();
+    assert_eq!(
+        session.snapshots()[0].ports.get("owned"),
+        Some(&held_port),
+        "Compose must use its published port instead of pretending an alternative was applied"
+    );
     let ownership = session.service_ownership("compose");
     assert_eq!(ownership.get("pre-existing"), Some(&Ownership::PreExisting));
     assert_eq!(ownership.get("owned"), Some(&Ownership::EngineOwned));
+    assert_eq!(
+        ownership.get("unported"),
+        Some(&Ownership::EngineOwned),
+        "services without published ports must still be owned"
+    );
+
+    session.restart_node("compose").unwrap();
+    let ownership = session.service_ownership("compose");
+    assert_eq!(ownership.get("pre-existing"), Some(&Ownership::PreExisting));
+    assert_eq!(ownership.get("owned"), Some(&Ownership::EngineOwned));
+    assert_eq!(
+        ownership.get("unported"),
+        Some(&Ownership::EngineOwned),
+        "restart must not reclassify session-owned services as pre-existing"
+    );
     session.stop(Duration::from_secs(2)).unwrap();
     let stopped = fs::read_to_string(&stop_log).unwrap_or_default();
     assert!(
         stopped.contains("owned"),
         "owned service should be stopped: {stopped:?}"
+    );
+    assert!(
+        stopped.contains("unported"),
+        "owned service without a published port must be stopped: {stopped:?}"
     );
     assert!(
         !stopped.contains("pre-existing"),
@@ -99,5 +126,9 @@ fn compose_pre_existing_services_are_not_stopped_and_owned_services_are() {
     assert!(
         invocations.contains("compose ps"),
         "ownership query must run: {invocations:?}"
+    );
+    assert!(
+        invocations.contains("compose config --services"),
+        "complete service inventory must be queried: {invocations:?}"
     );
 }

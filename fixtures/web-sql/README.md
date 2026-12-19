@@ -45,7 +45,7 @@ The scripts do not install browsers. Run `npx playwright install chromium` first
   | `ENGINE_OTLP_TOKEN` | Bearer token for the ingest URL |
 
 - If both `ENGINE_OTLP_ENDPOINT` and `ENGINE_OTLP_TOKEN` are present, the server exports a server span (kind `2`) with a DB child span (kind `1`, `db.system`/`db.statement`, source attributes). Export failure is logged and never changes the API response. Without those variables the fixture runs completely standalone and does not export.
-- The server span takes its trace id and parent span id from the W3C `traceparent` request header when present. The browser recorder adds that header to same-origin fetches when the app runs under Engine. The DB span is a child of the server span.
+- The server span takes its trace id and parent span id from the W3C `traceparent` request header when present. Engine's recorder sends the trace context only to the preview proxy in an origin-bound URL prefix; the proxy removes that prefix and adds `traceparent` to the same-origin upstream request. A cross-origin redirect therefore never carries `traceparent`. The DB span is a child of the server span.
 - Resource attribute `service.name` is `fixture-web-sql`.
 - The `code.filepath`/`code.lineno` source attributes point at the API handler and at the SQL call in `server.mjs`. Their line numbers are kept in the `SERVER_SOURCE_LINE`/`SQL_SOURCE_LINE` constants near the top of the file; update both constants if those lines move.
 

@@ -76,6 +76,7 @@ export function runPlanViewFixture(overrides: Partial<RunPlanView> = {}): RunPla
     detected: { fingerprint: 'detected', candidates: [candidate], warnings: [] },
     changed: false,
     confirmationRequired: true,
+    diff: [],
     ...overrides,
   }
 }
@@ -108,6 +109,7 @@ export function sessionFixture(overrides: Partial<SessionInfo> = {}): SessionInf
     state: 'running',
     planFingerprint: 'fingerprint-1',
     nodes: [sessionNodeFixture()],
+    prepLogs: [],
     capabilities: { ...capabilities, recorder: { state: 'injected', reason: 'recorder injected' } },
     recorderInjection: 'injected',
     ...overrides,

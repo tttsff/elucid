@@ -143,8 +143,8 @@ async fn first_run_confirmation_is_required_and_edits_invalidate_it() {
 }
 
 #[tokio::test]
-async fn changed_detection_is_reported_but_saved_edits_win() {
-    let (dir, engine, root) = setup().await;
+async fn changed_detection_requires_renewed_confirmation_and_saved_edits_win() {
+    let (_dir, engine, root) = setup().await;
     let view = engine.run_plan_view().await.unwrap();
     let detected = view.detected.unwrap();
     let mut plan = sleep_plan(Some(detected.fingerprint.clone()));
@@ -153,18 +153,34 @@ async fn changed_detection_is_reported_but_saved_edits_win() {
     engine.confirm_run_plan().await.unwrap();
     fs::write(
         root.join("README.md"),
-        "Demo project\n\nchanged detection input\n",
+        "Demo project\n\n```sh\nnpm start\n```\n",
     )
     .unwrap();
     let changed = engine.run_plan_view().await.unwrap();
     assert!(changed.changed);
-    assert_eq!(changed.saved.as_ref().unwrap().title, "my edited plan");
-    assert!(!changed.confirmation_required);
+    assert!(
+        changed.confirmation_required,
+        "changed detection must renew confirmation"
+    );
+    assert!(
+        changed
+            .diff
+            .iter()
+            .any(|entry| entry.field.contains("command") || entry.field.contains("evidence")),
+        "changed detection must expose a concrete executable/evidence diff: {:?}",
+        changed.diff
+    );
+    assert!(
+        matches!(engine.start_plan().await, Err(EngineError::RunPlanChanged)),
+        "changed detection must refuse start until explicit reconfirmation"
+    );
+    let reconfirmed = engine.confirm_run_plan().await.unwrap();
+    assert!(!reconfirmed.changed);
+    assert!(!reconfirmed.confirmation_required);
+    assert_eq!(reconfirmed.saved.as_ref().unwrap().title, "my edited plan");
     let session = engine.start_plan().await.unwrap();
     assert_eq!(session.nodes[0].state, engine_launch::NodeState::Ready);
     engine.stop_session().await.unwrap();
-    drop(engine);
-    drop(dir);
 }
 
 #[tokio::test]

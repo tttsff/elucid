@@ -64,6 +64,19 @@ function fetchCrossOrigin(): void {
   });
 }
 
+function fetchRedirectCrossOrigin(): void {
+  void fetch('/redirect-cross-origin').catch(() => {
+    setStatus('redirect cross-origin fetch finished');
+  });
+}
+
+function xhrRedirectCrossOrigin(): void {
+  const request = new XMLHttpRequest();
+  request.open('POST', '/redirect-cross-origin');
+  request.setRequestHeader('content-type', 'application/json');
+  request.send('{}');
+}
+
 function leavePage(): void {
   window.location.assign('/left');
 }
@@ -79,4 +92,10 @@ document.querySelector('#console-error')?.addEventListener('click', logConsoleEr
 document.querySelector('#throw-error')?.addEventListener('click', throwWindowError);
 document.querySelector('#reject-promise')?.addEventListener('click', rejectPromise);
 document.querySelector('#fetch-cross-origin')?.addEventListener('click', fetchCrossOrigin);
+document
+  .querySelector('#fetch-redirect-cross-origin')
+  ?.addEventListener('click', fetchRedirectCrossOrigin);
+document
+  .querySelector('#xhr-redirect-cross-origin')
+  ?.addEventListener('click', xhrRedirectCrossOrigin);
 document.querySelector('#leave-page')?.addEventListener('click', leavePage);

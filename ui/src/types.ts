@@ -175,11 +175,18 @@ export type DetectionOutcome = {
   warnings: string[]
 }
 
+export type PlanDiffEntry = {
+  field: string
+  saved: string | null
+  detected: string | null
+}
+
 export type RunPlanView = {
   saved: RunPlan | null
   detected: DetectionOutcome | null
   changed: boolean
   confirmationRequired: boolean
+  diff: PlanDiffEntry[]
 }
 
 export type NodeState = 'pending' | 'starting' | 'ready' | 'failed' | 'crashed' | 'stopped'
@@ -260,6 +267,7 @@ export type TerminalResult = {
   output: string[]
   durationMs: number
   status: ActionStatus
+  error: string | null
 }
 
 export type StartupStatus = {
@@ -274,6 +282,7 @@ export type SessionInfo = {
   state: RunSessionState
   planFingerprint: string
   nodes: SessionNodeInfo[]
+  prepLogs: string[]
   capabilities: Capabilities
   recorderInjection: RecorderInjection | null
 }

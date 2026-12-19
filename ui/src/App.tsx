@@ -116,6 +116,8 @@ export default function App() {
   const selectedActionRef = useRef<string | null>(null)
   const selectedStepRef = useRef<string | null>(null)
   const operationRef = useRef(false)
+  const stoppingRef = useRef(false)
+  const terminalRunRef = useRef(0)
 
   useEffect(() => {
     let mounted = true
@@ -308,7 +310,13 @@ export default function App() {
     return () => {
       mounted = false
     }
-  }, [projectRoot, activeSessionId, recorderInjection, indexStatus?.state])
+  }, [
+    projectRoot,
+    activeSessionId,
+    recorderInjection,
+    indexStatus?.state,
+    indexStatus?.indexedAtMs,
+  ])
 
   const refreshRunPlan = async () => {
     try {
@@ -336,7 +344,7 @@ export default function App() {
     return () => {
       mounted = false
     }
-  }, [projectRoot])
+  }, [projectRoot, indexStatus?.state, indexStatus?.indexedAtMs])
 
   const activeNodeId = selectedNodeId ?? session?.nodes[0]?.id ?? null
   useEffect(() => {
@@ -513,8 +521,15 @@ export default function App() {
   }
 
   async function handleStop() {
-    if (operationRef.current || !session) return
+    if (!session) return
+    // Stop stays available while a terminal command is in flight; it kills the
+    // command through the Engine's session cleanup. Other operations still
+    // serialize normally.
+    if (operationRef.current && busy !== 'terminal') return
+    if (stoppingRef.current) return
+    stoppingRef.current = true
     operationRef.current = true
+    terminalRunRef.current += 1
     setBusy('stop')
     setCommandError(null)
     try {
@@ -529,6 +544,7 @@ export default function App() {
     } catch (error) {
       setCommandError(errorMessage(error))
     } finally {
+      stoppingRef.current = false
       operationRef.current = false
       setBusy(null)
     }
@@ -626,17 +642,21 @@ export default function App() {
 
   async function handleRunTerminal(request: TerminalCommand) {
     if (operationRef.current || !session) return
+    const run = terminalRunRef.current + 1
+    terminalRunRef.current = run
     operationRef.current = true
     setBusy('terminal')
     setTerminalError(null)
     try {
       const result = await runTerminalCommand(request)
-      setTerminalResult(result)
+      if (run === terminalRunRef.current) setTerminalResult(result)
     } catch (error) {
-      setTerminalError(errorMessage(error))
+      if (run === terminalRunRef.current) setTerminalError(errorMessage(error))
     } finally {
-      operationRef.current = false
-      setBusy(null)
+      if (run === terminalRunRef.current) {
+        operationRef.current = false
+        setBusy(null)
+      }
     }
   }
 
@@ -676,6 +696,7 @@ export default function App() {
 
   const formBusyAction =
     busy === 'open' || busy === 'start' || busy === 'stop' ? busy : null
+  const stopDisabled = busy !== null && busy !== 'terminal'
   const pollError =
     [actionPollError, storyPollError].filter(Boolean).join(' ') || null
 
@@ -757,6 +778,7 @@ export default function App() {
             sessionActive={session !== null}
             busy={busy !== null}
             busyAction={formBusyAction}
+            stopDisabled={stopDisabled}
             error={commandError}
             onProjectPathChange={setProjectPath}
             onProgramChange={setProgram}
@@ -767,10 +789,11 @@ export default function App() {
             onStop={handleStop}
           />
           <RunPlanScreen
-            key={runPlanView?.saved?.updatedAtMs ?? 'no-saved-plan'}
+            key={`${runPlanView?.saved?.updatedAtMs ?? 'no-saved-plan'}:${runPlanView?.changed ?? false}:${runPlanView?.confirmationRequired ?? false}:${runPlanView?.detected?.fingerprint ?? ''}`}
             view={runPlanView}
             session={session}
             busy={busy !== null}
+            stopDisabled={stopDisabled}
             error={runPlanError}
             onSave={handleSavePlan}
             onConfirm={handleConfirmPlan}
@@ -783,6 +806,7 @@ export default function App() {
             logsError={nodeLogsError}
             selectedNodeId={activeNodeId}
             busy={busy !== null}
+            stopDisabled={stopDisabled}
             error={null}
             onSelectNode={setSelectedNodeId}
             onRestart={handleRestartNode}
@@ -822,6 +846,8 @@ export default function App() {
                 error={terminalError}
                 result={terminalResult}
                 onRun={handleRunTerminal}
+                onStop={handleStop}
+                stopDisabled={stopDisabled}
               />
             )}
           </div>

@@ -96,7 +96,15 @@ impl SupervisedSession {
         for node in &plan.nodes {
             let mut ports = BTreeMap::new();
             for port in &node.ports {
-                let selected = allocate_port(port.preferred)?;
+                // Compose publishes its configured host ports outside Engine's
+                // process group. A preferred port cannot be remapped without
+                // editing the Compose file, so never report a different port
+                // that the container does not actually bind.
+                let selected = if node.kind == NodeKind::Compose {
+                    port.preferred
+                } else {
+                    allocate_port(port.preferred)?
+                };
                 if ports.insert(port.name.clone(), selected).is_some() {
                     return Err(LaunchError::Plan(format!(
                         "node {} has duplicate port name {}",
@@ -201,7 +209,7 @@ impl SupervisedSession {
     }
 
     pub fn prep_logs(&self) -> Vec<String> {
-        self.prep_logs.clone()
+        tail_of(&self.prep_logs)
     }
 
     pub fn preview_target(&self) -> Option<(u16, String)> {
@@ -214,16 +222,16 @@ impl SupervisedSession {
             .find(|node| node.node.id == node_id)
             .and_then(|node| node.compose.as_ref())
             .map(|compose| {
-                node_ports(&self.nodes, node_id)
-                    .into_iter()
-                    .map(|service| {
-                        let ownership = if compose.pre_existing.contains(&service) {
-                            Ownership::PreExisting
-                        } else {
-                            Ownership::EngineOwned
-                        };
-                        (service, ownership)
-                    })
+                compose
+                    .pre_existing
+                    .iter()
+                    .map(|service| (service.clone(), Ownership::PreExisting))
+                    .chain(
+                        compose
+                            .owned
+                            .iter()
+                            .map(|service| (service.clone(), Ownership::EngineOwned)),
+                    )
                     .collect()
             })
             .unwrap_or_default()
@@ -260,6 +268,14 @@ impl SupervisedSession {
             .iter()
             .position(|node| node.node.id == node_id)
             .ok_or_else(|| LaunchError::UnknownNode(node_id.to_owned()))?;
+        let compose = self.nodes[index].node.kind == NodeKind::Compose;
+        if compose {
+            // Stop only the services this session owns before preparing the
+            // node again. Otherwise the still-running containers would be
+            // reclassified as pre-existing and lost on the next stop.
+            self.stop_compose(index)?;
+            self.nodes[index].compose = None;
+        }
         if let Some(process) = self.nodes[index].process.as_mut() {
             process.stop(Duration::from_secs(2))?;
         }
@@ -341,7 +357,11 @@ impl SupervisedSession {
             self.prepare_compose(index)?;
         }
         let spec = self.process_spec(index);
-        let process = start_node_process(&spec, &self.session_id, Some(&node.id), &self.data_dir)?;
+        let process = start_node_process(&spec, &self.session_id, Some(&node.id), &self.data_dir)
+            .map_err(|error| LaunchError::Node {
+            node: node.id.clone(),
+            message: format!("could not start {}: {error}", node.command.program),
+        })?;
         self.nodes[index].state = NodeState::Starting;
         self.nodes[index].exit_code = None;
         self.nodes[index].error = None;
@@ -544,12 +564,36 @@ impl SupervisedSession {
             .filter(|line| !line.is_empty())
             .map(str::to_owned)
             .collect::<BTreeSet<_>>();
-        let services = self.nodes[index]
-            .node
-            .ports
-            .iter()
-            .map(|port| port.name.clone())
+
+        // Published ports are not the service inventory. Compose starts every
+        // service, including services without a host port, so ask the Compose
+        // engine for the complete service list and track ownership for all of
+        // them.
+        let mut config_command = Command::new(&node.command.program);
+        config_command
+            .args(&base_args)
+            .args(["config", "--services"])
+            .current_dir(resolve_cwd(&self.project_root, &node.cwd))
+            .envs(&env);
+        let config = bounded_output(config_command, "compose config", COMPOSE_TIMEOUT)?;
+        if !config.status.success() {
+            return Err(LaunchError::Compose(format!(
+                "compose config exited with status {:?}: {}",
+                config.status.code(),
+                String::from_utf8_lossy(&config.stderr).trim()
+            )));
+        }
+        let services = String::from_utf8_lossy(&config.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
             .collect::<BTreeSet<_>>();
+        if services.is_empty() {
+            return Err(LaunchError::Compose(
+                "compose config returned no services".to_owned(),
+            ));
+        }
         let owned = services
             .difference(&pre_existing)
             .cloned()
@@ -607,20 +651,6 @@ fn snapshot(node: &NodeRuntime) -> NodeSnapshot {
             NodeState::Ready | NodeState::Failed | NodeState::Crashed | NodeState::Stopped
         ),
     }
-}
-
-fn node_ports(nodes: &[NodeRuntime], node_id: &str) -> Vec<String> {
-    nodes
-        .iter()
-        .find(|node| node.node.id == node_id)
-        .map(|node| {
-            node.node
-                .ports
-                .iter()
-                .map(|port| port.name.clone())
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 fn allocate_port(preferred: u16) -> Result<u16, LaunchError> {
@@ -706,7 +736,14 @@ fn run_prep(
         env,
     };
     let node_id = format!("prep-{}", sanitize_label(&prep.label));
-    let mut process = start_node_process(&spec, session_id, Some(&node_id), data_dir)?;
+    let mut process =
+        start_node_process(&spec, session_id, Some(&node_id), data_dir).map_err(|error| {
+            LaunchError::PrepFailed {
+                step: prep.label.clone(),
+                message: format!("could not start {}: {error}", prep.command.program),
+                tail: tail_of(prep_logs),
+            }
+        })?;
     let started = Instant::now();
     loop {
         if !process.is_running()? {

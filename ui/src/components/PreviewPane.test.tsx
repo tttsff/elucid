@@ -29,6 +29,7 @@ function session(overrides: Partial<SessionInfo> = {}): SessionInfo {
     state: 'running',
     planFingerprint: 'fingerprint',
     nodes: [],
+    prepLogs: [],
     capabilities: capabilitiesFixture(),
     recorderInjection: 'injected',
     ...overrides,

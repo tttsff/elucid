@@ -15,7 +15,7 @@ try {
   const responsePromise = page.waitForResponse(
     (response) =>
       response.request().method() === 'GET' &&
-      new URL(response.url()).pathname === '/api/orders/1',
+      new URL(response.url()).pathname.endsWith('/api/orders/1'),
   );
   await page.getByRole('button', { name: 'Load order' }).click();
   const response = await responsePromise;

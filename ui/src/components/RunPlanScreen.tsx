@@ -17,6 +17,7 @@ export type RunPlanScreenProps = {
   view: RunPlanView | null
   session: SessionInfo | null
   busy: boolean
+  stopDisabled?: boolean
   error: string | null
   onSave: (plan: RunPlan) => Promise<RunPlanView>
   onConfirm: () => Promise<RunPlanView>
@@ -74,6 +75,7 @@ export function RunPlanScreen({
   view,
   session,
   busy,
+  stopDisabled = false,
   error,
   onSave,
   onConfirm,
@@ -171,9 +173,38 @@ export function RunPlanScreen({
       ) : (
         <>
           {view.changed ? (
-            <p className="plan-changed" role="status">
-              Detection inputs changed since this plan was saved. Saved edits still win.
-            </p>
+            <div className="plan-changed" role="status">
+              <p>
+                Detection changed since this plan was saved. Saved edits are kept, but
+                Start requires a new confirmation.
+              </p>
+              {saved?.detectedFingerprint && view.detected ? (
+                <p className="plan-fingerprint">
+                  Detection {saved.detectedFingerprint.slice(0, 8)} →{' '}
+                  {view.detected.fingerprint.slice(0, 8)}
+                </p>
+              ) : null}
+              {view.diff.length > 0 ? (
+                <ul className="plan-diff">
+                  {view.diff.map((entry, index) => (
+                    <li key={`${entry.field}-${index}`}>
+                      <strong>{entry.field}</strong>
+                      <span>saved: {entry.saved ?? 'none'}</span>
+                      <span>detected: {entry.detected ?? 'none'}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No executable command or evidence differs; detection inputs changed.</p>
+              )}
+            </div>
+          ) : null}
+          {view.detected?.warnings.length ? (
+            <ul className="plan-warnings" aria-label="Detection warnings">
+              {view.detected.warnings.map((warning, index) => (
+                <li key={`${warning}-${index}`}>{warning}</li>
+              ))}
+            </ul>
           ) : null}
 
           {!saved ? (
@@ -511,7 +542,7 @@ export function RunPlanScreen({
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={busy || session === null}
+                      disabled={stopDisabled || session === null}
                       onClick={() => void onStop()}
                     >
                       <Square aria-hidden="true" />

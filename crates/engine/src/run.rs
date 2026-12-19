@@ -5,7 +5,7 @@ use engine_launch::{
     RunPlan, detect_run_plans, plan_fingerprint,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub const RUN_SESSION_RUNNING: &str = "running";
@@ -171,6 +171,15 @@ pub struct TerminalResult {
     pub output: Vec<String>,
     pub duration_ms: u64,
     pub status: ActionStatus,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanDiffEntry {
+    pub field: String,
+    pub saved: Option<String>,
+    pub detected: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +189,180 @@ pub struct RunPlanView {
     pub detected: Option<DetectionOutcome>,
     pub changed: bool,
     pub confirmation_required: bool,
+    /// Concrete executable/evidence differences between the saved plan and
+    /// the most similar current detection candidate. Empty when the detection
+    /// inputs changed without changing any proposed command or evidence.
+    pub diff: Vec<PlanDiffEntry>,
+}
+
+pub(crate) fn select_diff_candidate<'a>(
+    saved: &RunPlan,
+    outcome: &'a DetectionOutcome,
+) -> Option<&'a RunPlan> {
+    outcome.candidates.iter().max_by_key(|candidate| {
+        let same_source = candidate.source == saved.source;
+        let overlap = candidate
+            .nodes
+            .iter()
+            .filter(|node| saved.nodes.iter().any(|saved| saved.id == node.id))
+            .count();
+        (same_source, overlap)
+    })
+}
+
+fn plan_field(entries: &mut Vec<PlanDiffEntry>, field: &str, saved: String, detected: String) {
+    if saved != detected {
+        entries.push(PlanDiffEntry {
+            field: field.to_owned(),
+            saved: Some(saved),
+            detected: Some(detected),
+        });
+    }
+}
+
+fn command_text(command: &engine_launch::RunCommand) -> String {
+    if command.args.is_empty() {
+        command.program.clone()
+    } else {
+        format!("{} {}", command.program, command.args.join(" "))
+    }
+}
+
+fn env_text(env: &BTreeMap<String, String>) -> String {
+    env.iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn ports_text(ports: &[engine_launch::PortSpec]) -> String {
+    ports
+        .iter()
+        .map(|port| format!("{}={}:{}", port.name, port.preferred, port.env))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn readiness_text(readiness: &[engine_launch::ReadinessCheck]) -> String {
+    serde_json::to_string(readiness).unwrap_or_else(|_| "[]".to_owned())
+}
+
+fn evidence_text(evidence: &[engine_launch::PlanEvidence]) -> String {
+    evidence
+        .iter()
+        .map(|entry| {
+            format!(
+                "{}:{} {}",
+                entry.path,
+                entry.line.unwrap_or(0),
+                entry.summary
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn node_summary(node: &engine_launch::RunNode) -> String {
+    format!(
+        "{}\ncwd: {}\nenv:\n{}\nports:\n{}\nreadiness: {}",
+        command_text(&node.command),
+        node.cwd,
+        env_text(&node.env),
+        ports_text(&node.ports),
+        readiness_text(&node.readiness)
+    )
+}
+
+/// Compare the saved plan with a current detection candidate. Only executable
+/// fields and the detection evidence are compared; presentation fields such as
+/// the user's title are deliberately excluded.
+pub(crate) fn plan_diff(saved: &RunPlan, detected: &RunPlan) -> Vec<PlanDiffEntry> {
+    let mut entries = Vec::new();
+    let saved_preview = serde_json::to_string(&saved.preview).unwrap_or_default();
+    let detected_preview = serde_json::to_string(&detected.preview).unwrap_or_default();
+    plan_field(&mut entries, "Preview", saved_preview, detected_preview);
+    let saved_prep = serde_json::to_string(&saved.prep).unwrap_or_default();
+    let detected_prep = serde_json::to_string(&detected.prep).unwrap_or_default();
+    plan_field(&mut entries, "Preparation", saved_prep, detected_prep);
+
+    let mut ids = BTreeSet::new();
+    for node in saved.nodes.iter().chain(detected.nodes.iter()) {
+        ids.insert(node.id.as_str());
+    }
+    for id in ids {
+        let saved_node = saved.nodes.iter().find(|node| node.id == id);
+        let detected_node = detected.nodes.iter().find(|node| node.id == id);
+        match (saved_node, detected_node) {
+            (Some(saved_node), None) => entries.push(PlanDiffEntry {
+                field: format!("Node {id}"),
+                saved: Some(node_summary(saved_node)),
+                detected: None,
+            }),
+            (None, Some(detected_node)) => entries.push(PlanDiffEntry {
+                field: format!("Node {id}"),
+                saved: None,
+                detected: Some(node_summary(detected_node)),
+            }),
+            (Some(saved_node), Some(detected_node)) => {
+                plan_field(
+                    &mut entries,
+                    &format!("Node {id} command"),
+                    command_text(&saved_node.command),
+                    command_text(&detected_node.command),
+                );
+                plan_field(
+                    &mut entries,
+                    &format!("Node {id} kind"),
+                    serde_json::to_string(&saved_node.kind).unwrap_or_default(),
+                    serde_json::to_string(&detected_node.kind).unwrap_or_default(),
+                );
+                plan_field(
+                    &mut entries,
+                    &format!("Node {id} cwd"),
+                    saved_node.cwd.clone(),
+                    detected_node.cwd.clone(),
+                );
+                plan_field(
+                    &mut entries,
+                    &format!("Node {id} environment"),
+                    env_text(&saved_node.env),
+                    env_text(&detected_node.env),
+                );
+                plan_field(
+                    &mut entries,
+                    &format!("Node {id} ports"),
+                    ports_text(&saved_node.ports),
+                    ports_text(&detected_node.ports),
+                );
+                plan_field(
+                    &mut entries,
+                    &format!("Node {id} readiness"),
+                    readiness_text(&saved_node.readiness),
+                    readiness_text(&detected_node.readiness),
+                );
+                plan_field(
+                    &mut entries,
+                    &format!("Node {id} dependencies"),
+                    saved_node.depends_on.join(", "),
+                    detected_node.depends_on.join(", "),
+                );
+                plan_field(
+                    &mut entries,
+                    &format!("Node {id} ownership"),
+                    serde_json::to_string(&saved_node.ownership).unwrap_or_default(),
+                    serde_json::to_string(&detected_node.ownership).unwrap_or_default(),
+                );
+                plan_field(
+                    &mut entries,
+                    &format!("Node {id} evidence"),
+                    evidence_text(&saved_node.evidence),
+                    evidence_text(&detected_node.evidence),
+                );
+            }
+            (None, None) => {}
+        }
+    }
+    entries
 }
 
 pub(crate) fn detect_project(files: &ProjectFiles, root: &Path) -> DetectionOutcome {
@@ -206,16 +389,16 @@ pub(crate) fn detect_project(files: &ProjectFiles, root: &Path) -> DetectionOutc
         files: contents,
         has_node_modules: root.join("node_modules").is_dir(),
         has_dist: root.join("dist").is_dir(),
-        docker_available: docker_on_path(),
+        kiri_available: kiri_on_path(),
     })
 }
 
-fn docker_on_path() -> bool {
+fn kiri_on_path() -> bool {
     let Some(path) = std::env::var_os("PATH") else {
         return false;
     };
     std::env::split_paths(&path).any(|directory| {
-        let candidate = directory.join("docker");
+        let candidate = directory.join("kiri");
         candidate.is_file()
     })
 }

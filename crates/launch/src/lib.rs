@@ -22,6 +22,7 @@ pub use supervisor::{
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session_record::SessionRecord;
     use engine_domain::SessionId;
     use nix::sys::signal::{Signal, kill as nix_kill, killpg};
     use nix::sys::wait::{WaitPidFlag, WaitStatus, waitpid};
@@ -328,5 +329,44 @@ mod tests {
 
         running.stop(Duration::from_secs(2)).unwrap();
         assert!(!process_exists(pid));
+    }
+    #[test]
+    fn concurrent_node_records_do_not_share_a_temporary_file() {
+        let dir = tempdir().unwrap();
+        let data = dir.path().join("data");
+        let session = SessionId::generate();
+        let mut handles = Vec::new();
+        for index in 0..24 {
+            let data = data.clone();
+            let session = session.clone();
+            handles.push(std::thread::spawn(move || {
+                SessionRecord {
+                    session_id: session,
+                    node_id: Some(format!("node-{index}")),
+                    pid: 1000 + index,
+                    pgid: 1000 + index,
+                    process_start_time: 1,
+                    program: "sh".to_owned(),
+                    cwd: ".".to_owned(),
+                }
+                .write(&data)
+                .unwrap();
+            }));
+        }
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        let records = fs::read_dir(data.join("sessions"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("json"))
+            .count();
+        assert_eq!(records, 24, "all concurrent node records must survive");
+        let leftovers = fs::read_dir(data.join("sessions"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftovers, 0, "temporary record files must be renamed away");
     }
 }

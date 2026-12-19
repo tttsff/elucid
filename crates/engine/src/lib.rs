@@ -21,8 +21,9 @@ pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use error::EngineError;
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
 pub use run::{
-    Capabilities, Capability, LanguageServersCapability, ReadingCapability, RunPlanView,
-    RunSessionState, SearchCapability, SessionNodeInfo, TerminalCommand, TerminalResult,
+    Capabilities, Capability, LanguageServersCapability, PlanDiffEntry, ReadingCapability,
+    RunPlanView, RunSessionState, SearchCapability, SessionNodeInfo, TerminalCommand,
+    TerminalResult,
 };
 pub use search::{EmbeddingJobStatus, SearchStatus};
 pub use structure::{StructureFile, StructureOverview};

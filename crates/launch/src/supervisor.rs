@@ -36,13 +36,13 @@ pub enum LaunchError {
     Signal(String),
     #[error("run plan is invalid: {0}")]
     Plan(String),
-    #[error("prep step {step} failed: {message}")]
+    #[error("prep step {step} failed: {message}{}", tail_suffix(.tail))]
     PrepFailed {
         step: String,
         message: String,
         tail: Vec<String>,
     },
-    #[error("node {node} did not become ready: {message}")]
+    #[error("node {node} did not become ready: {message}{}", tail_suffix(.tail))]
     Readiness {
         node: String,
         message: String,
@@ -336,8 +336,16 @@ pub fn cleanup_stale_sessions(data_dir: &Path) -> CleanupReport {
                 }
             }
             Some(_) => {
-                let _ = fs::remove_file(&path);
-                report.skipped.push(record.session_id);
+                // The leader pid exists but its start time (or pgid shape) no
+                // longer proves this record. Never delete the record for a
+                // still-live group: keep it so a later recovery or an operator
+                // can make an honest decision.
+                if group_exists {
+                    report.skipped.push(record.session_id);
+                } else {
+                    let _ = fs::remove_file(&path);
+                    report.skipped.push(record.session_id);
+                }
             }
             None if group_exists && group_has_session_marker(&mut system, &record) => {
                 if terminate_stale_group(None, record.pgid) {
@@ -368,11 +376,14 @@ struct ProcessIdentity {
 }
 
 fn record_matches(record: &SessionRecord, identity: &ProcessIdentity) -> bool {
+    // cwd is mutable: a shell can legitimately chdir before exec or while
+    // supervising its group. Ownership is proven by the stable pid/pgid shape,
+    // the observed process start time and the inherited ENGINE_SESSION_ID
+    // marker checked by the caller, never by the current working directory.
     record.process_start_time > 0
         && record.pid == record.pgid
         && record.pid > 1
         && record.process_start_time == identity.start_time
-        && identity.cwd.as_deref() == Some(Path::new(&record.cwd))
 }
 
 fn process_group_exists(pgid: u32) -> bool {
@@ -425,6 +436,14 @@ fn wait_for_group_cleanup(leader_pid: Option<u32>, pgid: u32, timeout: Duration)
             return false;
         }
         thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn tail_suffix(lines: &[String]) -> String {
+    if lines.is_empty() {
+        String::new()
+    } else {
+        format!("\nlog tail:\n{}", lines.join("\n"))
     }
 }
 

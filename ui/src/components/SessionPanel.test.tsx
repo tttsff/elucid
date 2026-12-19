@@ -17,6 +17,7 @@ describe('SessionPanel', () => {
           error: 'readiness failed',
         },
       ],
+      prepLogs: ['prep marker', 'prep done'],
     })
     render(
       <SessionPanel
@@ -39,7 +40,8 @@ describe('SessionPanel', () => {
     expect(screen.getByText('HTTP http/ (10000 ms)')).toBeInTheDocument()
     expect(screen.getByLabelText('Node logs')).toHaveTextContent('line one')
     expect(screen.getByLabelText('Node logs')).toHaveTextContent('line two')
-    expect(screen.getByText('2 lines')).toBeInTheDocument()
+    expect(screen.getAllByText('2 lines')).toHaveLength(2)
+    expect(screen.getByLabelText('Preparation logs')).toHaveTextContent('prep marker')
 
     await user.click(screen.getByRole('button', { name: 'Restart' }))
     expect(onRestart).toHaveBeenCalledWith('app')

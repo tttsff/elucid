@@ -34,6 +34,8 @@ const REMOVED_HTML_HEADERS: &[&str] = &[
 ];
 
 const MAX_REQUEST_BODY: usize = 64 * 1024 * 1024;
+const TRACE_PREFIX: &str = "/_engine/trace/";
+const TRACEPARENT_HEADER: &str = "traceparent";
 type UpstreamSocket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -115,10 +117,20 @@ async fn proxy_fallback(State(state): State<PreviewState>, request: Request) -> 
         return denied();
     }
     let path = request.uri().path();
-    if path == "/_engine" || path.starts_with("/_engine/") {
+    let raw_path_and_query = request
+        .uri()
+        .path_and_query()
+        .map(|path_and_query| path_and_query.as_str())
+        .unwrap_or("/")
+        .to_owned();
+    let trace_request = split_trace_path(&raw_path_and_query);
+    if trace_request.is_none() && (path == "/_engine" || path.starts_with("/_engine/")) {
         return text(StatusCode::NOT_FOUND, "not found", None);
     }
     if is_websocket_upgrade(request.headers()) {
+        if trace_request.is_some() {
+            return text(StatusCode::NOT_FOUND, "not found", None);
+        }
         return proxy_websocket(state, request).await;
     }
 
@@ -136,13 +148,24 @@ async fn proxy_fallback(State(state): State<PreviewState>, request: Request) -> 
             );
         }
     };
-    let path_and_query = uri
-        .path_and_query()
-        .map(|path_and_query| path_and_query.as_str())
-        .unwrap_or("/");
+    let (traceparent, path_and_query) = match trace_request {
+        Some((traceparent, path_and_query)) => (Some(traceparent), path_and_query),
+        None => (
+            None,
+            uri.path_and_query()
+                .map(|path_and_query| path_and_query.as_str())
+                .unwrap_or("/")
+                .to_owned(),
+        ),
+    };
     let target = current_target(&state);
     let upstream_url = format!("{target}{path_and_query}");
-    let upstream_headers = request_headers(&headers, &target, &state.allowed_origins);
+    let upstream_headers = request_headers(
+        &headers,
+        &target,
+        &state.allowed_origins,
+        traceparent.as_deref(),
+    );
 
     let mut request = state
         .client
@@ -213,7 +236,8 @@ async fn proxy_fallback(State(state): State<PreviewState>, request: Request) -> 
     if let Some(preview_origin) = state.allowed_origins.first()
         && let Some(location) = outgoing_headers.get(header::LOCATION).cloned()
         && let Ok(location) = location.to_str()
-        && let Some(rewritten) = rewrite_location(location, &target, preview_origin)
+        && let Some(rewritten) =
+            rewrite_location(location, &target, preview_origin, traceparent.as_deref())
         && let Ok(value) = HeaderValue::from_str(&rewritten)
     {
         outgoing_headers.insert(header::LOCATION, value);
@@ -378,7 +402,12 @@ fn current_target(state: &PreviewState) -> String {
         .clone()
 }
 
-fn request_headers(headers: &HeaderMap, target: &str, allowed_origins: &[String]) -> HeaderMap {
+fn request_headers(
+    headers: &HeaderMap,
+    target: &str,
+    allowed_origins: &[String],
+    traceparent: Option<&str>,
+) -> HeaderMap {
     let listed = connection_header_names(headers);
     let mut outgoing = HeaderMap::new();
     for (name, value) in headers.iter() {
@@ -387,7 +416,12 @@ fn request_headers(headers: &HeaderMap, target: &str, allowed_origins: &[String]
         }
         if matches!(
             name.as_str(),
-            "host" | "content-length" | "accept-encoding" | "x-engine-token"
+            "host"
+                | "content-length"
+                | "accept-encoding"
+                | "x-engine-token"
+                | "traceparent"
+                | "tracestate"
         ) {
             continue;
         }
@@ -414,7 +448,34 @@ fn request_headers(headers: &HeaderMap, target: &str, allowed_origins: &[String]
         header::ACCEPT_ENCODING,
         HeaderValue::from_static("identity"),
     );
+    if let Some(value) = traceparent
+        && let Ok(value) = HeaderValue::from_str(value)
+    {
+        outgoing.insert(HeaderName::from_static(TRACEPARENT_HEADER), value);
+    }
     outgoing
+}
+
+fn split_trace_path(path_and_query: &str) -> Option<(String, String)> {
+    let rest = path_and_query.strip_prefix(TRACE_PREFIX)?;
+    let (traceparent, remainder) = rest.split_once('/')?;
+    if !valid_traceparent(traceparent) {
+        return None;
+    }
+    Some((traceparent.to_owned(), format!("/{remainder}")))
+}
+
+fn valid_traceparent(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 55
+        && value.starts_with("00-")
+        && bytes[3..35].iter().all(u8::is_ascii_hexdigit)
+        && bytes[35] == b'-'
+        && bytes[36..52].iter().all(u8::is_ascii_hexdigit)
+        && bytes[52] == b'-'
+        && bytes[53..55].iter().all(u8::is_ascii_hexdigit)
+        && !bytes[3..35].iter().all(|byte| *byte == b'0')
+        && !bytes[36..52].iter().all(|byte| *byte == b'0')
 }
 
 fn rewrite_referer(referer: &str, target: &str, allowed_origins: &[String]) -> Option<String> {
@@ -434,14 +495,29 @@ fn rewrite_referer(referer: &str, target: &str, allowed_origins: &[String]) -> O
     Some(rewritten.to_string())
 }
 
-fn rewrite_location(location: &str, target: &str, preview_origin: &str) -> Option<String> {
-    let prefix = format!("{target}/");
-    if location == target {
-        return Some(preview_origin.to_owned());
+fn rewrite_location(
+    location: &str,
+    target: &str,
+    preview_origin: &str,
+    traceparent: Option<&str>,
+) -> Option<String> {
+    let target = url::Url::parse(target).ok()?;
+    let resolved = target.join(location).ok()?;
+    let preview = url::Url::parse(preview_origin).ok()?;
+    let target_origin = target.origin().ascii_serialization();
+    let resolved_origin = resolved.origin().ascii_serialization();
+    let preview_origin = preview.origin().ascii_serialization();
+    if resolved_origin != target_origin && resolved_origin != preview_origin {
+        return None;
     }
-    location
-        .strip_prefix(&prefix)
-        .map(|rest| format!("{preview_origin}/{rest}"))
+    let mut rewritten = preview;
+    let prefix = traceparent.map_or_else(String::new, |traceparent| {
+        format!("{TRACE_PREFIX}{traceparent}")
+    });
+    rewritten.set_path(&format!("{prefix}{}", resolved.path()));
+    rewritten.set_query(resolved.query());
+    rewritten.set_fragment(resolved.fragment());
+    Some(rewritten.to_string())
 }
 
 fn connection_header_names(headers: &HeaderMap) -> HashSet<String> {

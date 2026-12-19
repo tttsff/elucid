@@ -39,7 +39,7 @@ describe('RunPlanScreen', () => {
     expect(onSave.mock.calls[0][0].title).toBe('fixture plan')
   })
 
-  it('shows the changed notice, saves edits, requires confirmation and then enables Start', async () => {
+  it('shows the changed diff, renews confirmation and gates Start until saved and confirmed', async () => {
     const user = userEvent.setup()
     const view = runPlanViewFixture({
       saved: planFixture({
@@ -47,7 +47,14 @@ describe('RunPlanScreen', () => {
         updatedAtMs: 2,
       }),
       changed: true,
-      confirmationRequired: false,
+      confirmationRequired: true,
+      diff: [
+        {
+          field: 'Node app command',
+          saved: 'npm run start',
+          detected: 'pnpm run start',
+        },
+      ],
     })
     const unconfirmed = runPlanViewFixture({
       saved: planFixture({ confirmedFingerprint: null, updatedAtMs: 3 }),
@@ -59,7 +66,7 @@ describe('RunPlanScreen', () => {
         confirmedFingerprint: 'confirmed-fingerprint',
         updatedAtMs: 4,
       }),
-      changed: true,
+      changed: false,
       confirmationRequired: false,
     })
     const onSave = vi.fn().mockResolvedValue(unconfirmed)
@@ -78,10 +85,17 @@ describe('RunPlanScreen', () => {
       />,
     )
 
-    expect(screen.getByText(/Detection inputs changed/)).toBeInTheDocument()
-    expect(screen.getByText('Plan confirmed')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Start plan' })).toBeEnabled()
+    expect(screen.getByText(/Detection changed since this plan was saved/)).toBeInTheDocument()
+    expect(screen.getByText('Node app command')).toBeInTheDocument()
+    expect(screen.getByText('saved: npm run start')).toBeInTheDocument()
+    expect(screen.getByText('detected: pnpm run start')).toBeInTheDocument()
+    expect(screen.getByText('Confirmation required before starting')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start plan' })).toBeDisabled()
     expect(screen.getAllByText('package.json:4').length).toBeGreaterThan(0)
+
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('button', { name: 'Start plan' })).toBeEnabled()
 
     const program = screen.getByLabelText('Program')
     await user.clear(program)
@@ -96,11 +110,29 @@ describe('RunPlanScreen', () => {
     expect(screen.getByText('Confirmation required before starting')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Confirm' }))
-    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(2))
     expect(screen.getByRole('button', { name: 'Start plan' })).toBeEnabled()
 
     await user.click(screen.getByRole('button', { name: 'Start plan' }))
     await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1))
+  })
+
+  it('shows a launch error with its log tail', () => {
+    render(
+      <RunPlanScreen
+        view={null}
+        session={null}
+        busy={false}
+        error={'process launch failed: node app did not become ready: timed out\nlog tail:\napp-tail-marker'}
+        onSave={vi.fn()}
+        onConfirm={vi.fn()}
+        onStart={vi.fn()}
+        onStop={vi.fn()}
+      />,
+    )
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('app-tail-marker')
+    expect(alert).toHaveTextContent('log tail')
   })
 
   it('keeps Start disabled while a session is active and exposes editable ports, env and dependencies', () => {

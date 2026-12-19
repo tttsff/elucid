@@ -13,7 +13,9 @@ pub struct DetectionInput {
     pub files: BTreeMap<String, String>,
     pub has_node_modules: bool,
     pub has_dist: bool,
-    pub docker_available: bool,
+    /// Kiri is Engine's Docker-compatible container engine. Docker itself is
+    /// never selected or executed for Compose plans.
+    pub kiri_available: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,7 +32,7 @@ struct FingerprintInput<'a> {
     files: &'a BTreeMap<String, String>,
     has_node_modules: bool,
     has_dist: bool,
-    docker_available: bool,
+    kiri_available: bool,
 }
 
 /// Detect runnable commands from repository files. This function is read-only,
@@ -46,6 +48,12 @@ pub fn detect_run_plans(input: &DetectionInput) -> DetectionOutcome {
         .get("README.md")
         .map(String::as_str)
         .unwrap_or("");
+    if !input.kiri_available && readme_compose_requested(readme) {
+        warnings.push(
+            "A README Compose command was found, but the Kiri CLI is unavailable; no Compose plan was proposed."
+                .to_owned(),
+        );
+    }
     let readme_port = readme_port(readme);
     let dockerfile_port = input
         .files
@@ -67,13 +75,13 @@ pub fn detect_run_plans(input: &DetectionInput) -> DetectionOutcome {
         .or_else(|| input.files.get("docker-compose.yml"))
         .or_else(|| input.files.get("docker-compose.yaml"))
     {
-        if input.docker_available {
+        if input.kiri_available {
             if let Some(plan) = compose_plan(compose, &fingerprint, now) {
                 candidates.push(plan);
             }
         } else {
             warnings.push(
-                "A Compose file was found, but the Docker CLI is unavailable; no Compose plan was proposed."
+                "A Compose file was found, but the Kiri CLI is unavailable; no Compose plan was proposed."
                     .to_owned(),
             );
         }
@@ -99,9 +107,17 @@ pub fn detect_run_plans(input: &DetectionInput) -> DetectionOutcome {
     if candidates
         .iter()
         .all(|plan| plan.source != PlanSource::GenericLauncher || !has_package_command(plan))
-        && let Some(plan) = readme_plan(readme, &fingerprint, input.docker_available, now)
+        && let Some(plan) = readme_plan(readme, &fingerprint, input.kiri_available, now)
     {
-        candidates.push(plan);
+        // A Compose-file candidate already owns the Compose lifecycle. A
+        // README "docker compose up" is evidence, not a second ownership path.
+        let readme_is_compose = plan.nodes.iter().all(|node| node.kind == NodeKind::Compose);
+        let has_compose_candidate = candidates
+            .iter()
+            .any(|plan| plan.source == PlanSource::Compose);
+        if !(readme_is_compose && has_compose_candidate) {
+            candidates.push(plan);
+        }
     }
 
     if candidates.is_empty() {
@@ -131,7 +147,7 @@ fn fingerprint(input: &DetectionInput) -> String {
         files: &input.files,
         has_node_modules: input.has_node_modules,
         has_dist: input.has_dist,
-        docker_available: input.docker_available,
+        kiri_available: input.kiri_available,
     };
     let bytes = serde_json::to_vec(&payload).unwrap_or_default();
     Sha256::digest(bytes)
@@ -497,10 +513,10 @@ fn compose_plan(text: &str, fingerprint: &str, now: i64) -> Option<RunPlan> {
         .collect::<Vec<_>>();
     let node = RunNode {
         id: "compose".into(),
-        label: "Docker Compose services".into(),
+        label: "Kiri Compose services".into(),
         kind: NodeKind::Compose,
         command: RunCommand {
-            program: "docker".into(),
+            program: "kiri".into(),
             args: vec!["compose".into(), "up".into()],
         },
         cwd: ".".into(),
@@ -512,11 +528,11 @@ fn compose_plan(text: &str, fingerprint: &str, now: i64) -> Option<RunPlan> {
         evidence: vec![evidence(
             "compose.yaml",
             None,
-            "Compose services and published ports",
+            "Compose services and published ports (run with Kiri)",
         )],
     };
     let plan = plan(
-        "Run Docker Compose services",
+        "Run Kiri Compose services",
         PlanSource::Compose,
         vec![node],
         preview,
@@ -628,7 +644,29 @@ fn makefile_plan(
     validate_plan(&plan).ok().map(|_| plan)
 }
 
-fn readme_plan(text: &str, fingerprint: &str, docker_available: bool, now: i64) -> Option<RunPlan> {
+fn readme_compose_requested(text: &str) -> bool {
+    let mut in_fence = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if !in_fence || trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let tokens = trimmed.split_whitespace().collect::<Vec<_>>();
+        if matches!(tokens.first().copied(), Some("docker" | "kiri"))
+            && tokens.get(1).copied() == Some("compose")
+            && tokens.get(2).copied() == Some("up")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn readme_plan(text: &str, fingerprint: &str, kiri_available: bool, now: i64) -> Option<RunPlan> {
     let mut commands = Vec::new();
     let mut in_fence = false;
     for (index, line) in text.lines().enumerate() {
@@ -641,7 +679,7 @@ fn readme_plan(text: &str, fingerprint: &str, docker_available: bool, now: i64) 
             continue;
         }
         let tokens = trimmed.split_whitespace().collect::<Vec<_>>();
-        let Some(command) = readme_command(&tokens, docker_available) else {
+        let Some(command) = readme_command(&tokens, kiri_available) else {
             continue;
         };
         commands.push((command, u32::try_from(index + 1).ok(), trimmed.to_owned()));
@@ -688,7 +726,11 @@ fn readme_plan(text: &str, fingerprint: &str, docker_available: bool, now: i64) 
     let node = RunNode {
         id: node_id,
         label: "README command".into(),
-        kind: NodeKind::App,
+        kind: if command.program == "kiri" {
+            NodeKind::Compose
+        } else {
+            NodeKind::App
+        },
         command,
         cwd: ".".into(),
         env: BTreeMap::new(),
@@ -710,17 +752,19 @@ fn readme_plan(text: &str, fingerprint: &str, docker_available: bool, now: i64) 
     validate_plan(&plan).ok().map(|_| plan)
 }
 
-fn readme_command(tokens: &[&str], docker_available: bool) -> Option<RunCommand> {
+fn readme_command(tokens: &[&str], kiri_available: bool) -> Option<RunCommand> {
     let program = *tokens.first()?;
     let args = &tokens[1..];
     if !matches!(
         program,
-        "npm" | "pnpm" | "yarn" | "bun" | "make" | "node" | "docker"
+        "npm" | "pnpm" | "yarn" | "bun" | "make" | "node" | "docker" | "kiri"
     ) {
         return None;
     }
-    if program == "docker"
-        && (!docker_available
+    // The Engine's container engine is Kiri. A README that invokes Docker
+    // Compose is translated to Kiri Compose; Docker itself is never run.
+    if matches!(program, "docker" | "kiri")
+        && (!kiri_available
             || args.first().copied() != Some("compose")
             || args.get(1).copied() != Some("up"))
     {
@@ -746,7 +790,11 @@ fn readme_command(tokens: &[&str], docker_available: bool) -> Option<RunCommand>
         return None;
     }
     Some(RunCommand {
-        program: program.to_owned(),
+        program: if program == "docker" {
+            "kiri".to_owned()
+        } else {
+            program.to_owned()
+        },
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
     })
 }

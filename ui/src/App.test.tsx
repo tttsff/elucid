@@ -41,6 +41,7 @@ import type {
   Step,
   Story,
   SymbolContext,
+  TerminalResult,
   UcmNode,
 } from './types'
 
@@ -212,6 +213,7 @@ const previewSession: SessionInfo = {
   state: 'running',
   planFingerprint: 'fingerprint',
   nodes: [],
+  prepLogs: [],
   capabilities: capabilityFixture(),
   recorderInjection: 'injected',
 }
@@ -234,6 +236,7 @@ beforeEach(() => {
     detected: { fingerprint: 'detected', candidates: [], warnings: [] },
     changed: false,
     confirmationRequired: false,
+    diff: [],
   })
   mockGetSessionLogs.mockResolvedValue([])
   mockRestartSessionNode.mockResolvedValue(undefined)
@@ -243,6 +246,7 @@ beforeEach(() => {
     output: ['terminal-ok'],
     durationMs: 4,
     status: 'completed',
+    error: null,
   })
   mockSaveRunPlan.mockRejectedValue(new Error('not used'))
   mockConfirmRunPlan.mockRejectedValue(new Error('not used'))
@@ -671,6 +675,38 @@ describe('startup, run plan and terminal integration', () => {
     ).toBeInTheDocument()
   })
 
+
+  it('refreshes detected run plans when indexing completes', async () => {
+    const user = userEvent.setup()
+    let indexed = false
+    mockGetIndexStatus.mockImplementation(async () =>
+      indexed
+        ? status
+        : { ...status, state: 'running', indexedAtMs: null, files: 0, completed: 0 },
+    )
+    mockGetRunPlan.mockImplementation(async () =>
+      runPlanViewFixture({
+        saved: null,
+        detected: {
+          fingerprint: 'detected',
+          candidates: indexed ? [planFixture()] : [],
+          warnings: [],
+        },
+      }),
+    )
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    expect(await screen.findByText(/No runnable commands detected/)).toBeInTheDocument()
+    expect(mockGetRunPlan).toHaveBeenCalled()
+
+    indexed = true
+    expect(
+      await screen.findByText('fixture plan', {}, { timeout: 3000 }),
+    ).toBeInTheDocument()
+    expect(mockGetRunPlan.mock.calls.length).toBeGreaterThan(1)
+  })
+
   it('saves a detected plan, requires confirmation and starts it from the App', async () => {
     const user = userEvent.setup()
     const candidate = planFixture()
@@ -711,6 +747,46 @@ describe('startup, run plan and terminal integration', () => {
     expect(await screen.findByTitle('Application preview')).toBeInTheDocument()
   })
 
+
+  it('keeps Stop available while a terminal command is pending', async () => {
+    const user = userEvent.setup()
+    const pending = {
+      resolve: null as ((value: TerminalResult) => void) | null,
+    }
+    mockStartManual.mockResolvedValue(previewSession)
+    mockRunTerminalCommand.mockImplementation(
+      () =>
+        new Promise<TerminalResult>((resolve) => {
+          pending.resolve = resolve
+        }),
+    )
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await screen.findByTitle('Application preview')
+    await user.click(screen.getByRole('tab', { name: 'Terminal' }))
+    const terminal = screen.getByRole('region', { name: 'Terminal' })
+    await user.type(within(terminal).getByLabelText('Program'), 'sleep')
+    await user.type(within(terminal).getByLabelText('Arguments'), '3600')
+    await user.click(within(terminal).getByRole('button', { name: 'Run command' }))
+    await waitFor(() => expect(mockRunTerminalCommand).toHaveBeenCalled())
+
+    const stop = within(terminal).getByRole('button', { name: 'Stop session' })
+    expect(stop).toBeEnabled()
+    await user.click(stop)
+    await waitFor(() => expect(mockStopSession).toHaveBeenCalledTimes(1))
+    pending.resolve?.({
+      actionId: 'action-terminal',
+      exitCode: null,
+      output: [],
+      durationMs: 1,
+      status: 'failed',
+      error: 'terminal command stopped',
+    })
+  })
+
   it('runs a CLI command from the terminal tab with a structured request', async () => {
     const user = userEvent.setup()
     mockStartManual.mockResolvedValue(previewSession)
@@ -720,6 +796,7 @@ describe('startup, run plan and terminal integration', () => {
       output: ['terminal-ok'],
       durationMs: 9,
       status: 'completed',
+      error: null,
     })
     render(<App />)
     await user.type(screen.getByLabelText('Project path'), '/repo')

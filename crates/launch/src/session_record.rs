@@ -30,7 +30,13 @@ impl SessionRecord {
         let sessions_dir = data_dir.join("sessions");
         fs::create_dir_all(&sessions_dir)?;
         let path = record_path_for(data_dir, &self.session_id, self.node_id.as_deref());
-        let temporary = sessions_dir.join(format!("{}.json.tmp", self.session_id.0));
+        // One temporary file per record path. Concurrent node/terminal starts
+        // in the same session must never share a temporary name.
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| std::io::Error::other("session record path has no file name"))?;
+        let temporary = sessions_dir.join(format!("{file_name}.tmp"));
         let bytes = serde_json::to_vec_pretty(self)?;
         fs::write(&temporary, bytes)?;
         if let Err(error) = fs::rename(&temporary, &path) {
