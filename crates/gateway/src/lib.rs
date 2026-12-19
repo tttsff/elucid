@@ -1,0 +1,607 @@
+mod ingest;
+mod proxy;
+
+use axum::Router;
+use std::sync::Arc;
+use std::time::Duration;
+use thiserror::Error;
+use tokio::net::TcpListener;
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use url::Url;
+
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
+pub(crate) const RECORDER_JS: &str = include_str!("../../../agents/browser/recorder.js");
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum GatewayMessage {
+    OtlpJson(serde_json::Value),
+    BrowserEvent(serde_json::Value),
+}
+
+#[derive(Debug, Clone)]
+pub struct GatewayConfig {
+    pub ingest_token: String,
+    pub recorder_token: String,
+    pub preview_target: String,
+}
+
+pub struct GatewayHandle {
+    pub ingest_url: String,
+    pub preview_url: String,
+    shutdown: watch::Sender<bool>,
+    tasks: Vec<JoinHandle<()>>,
+}
+
+impl GatewayHandle {
+    pub async fn shutdown(mut self) -> Result<(), GatewayError> {
+        let _ = self.shutdown.send(true);
+        for mut task in self.tasks.drain(..) {
+            match tokio::time::timeout(SHUTDOWN_GRACE, &mut task).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => return Err(GatewayError::Shutdown(error.to_string())),
+                Err(_) => {
+                    task.abort();
+                    let _ = task.await;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum GatewayError {
+    #[error("invalid preview target: {0}")]
+    InvalidTarget(String),
+    #[error("invalid gateway configuration: {0}")]
+    InvalidConfig(String),
+    #[error("failed to bind a loopback listener: {0}")]
+    Bind(#[from] std::io::Error),
+    #[error("gateway task failed: {0}")]
+    Shutdown(String),
+}
+
+pub async fn start_gateway(
+    config: GatewayConfig,
+    tx: mpsc::Sender<GatewayMessage>,
+) -> Result<GatewayHandle, GatewayError> {
+    if config.ingest_token.is_empty() || config.recorder_token.is_empty() {
+        return Err(GatewayError::InvalidConfig(
+            "ingest and recorder tokens must not be empty".to_owned(),
+        ));
+    }
+    let target_origin = validate_preview_target(&config.preview_target)?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+        .map_err(|error| GatewayError::InvalidConfig(error.to_string()))?;
+
+    let ingest_listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let preview_listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let ingest_address = ingest_listener.local_addr()?;
+    let preview_address = preview_listener.local_addr()?;
+
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let ingest_state = ingest::IngestState {
+        token: Arc::from(config.ingest_token),
+        tx: tx.clone(),
+    };
+    let preview_state = proxy::PreviewState {
+        client,
+        target_origin: Arc::from(target_origin),
+        recorder_token: Arc::from(config.recorder_token),
+        tx,
+    };
+    let ingest_task = spawn_server(
+        ingest_listener,
+        ingest::router(ingest_state),
+        shutdown_rx.clone(),
+    );
+    let preview_task = spawn_server(preview_listener, proxy::router(preview_state), shutdown_rx);
+
+    Ok(GatewayHandle {
+        ingest_url: format!("http://{ingest_address}"),
+        preview_url: format!("http://{preview_address}/"),
+        shutdown: shutdown_tx,
+        tasks: vec![ingest_task, preview_task],
+    })
+}
+
+fn spawn_server(
+    listener: TcpListener,
+    router: Router,
+    mut shutdown: watch::Receiver<bool>,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router)
+            .with_graceful_shutdown(async move {
+                let _ = shutdown.changed().await;
+            })
+            .await;
+    })
+}
+
+fn validate_preview_target(raw: &str) -> Result<String, GatewayError> {
+    let target = Url::parse(raw).map_err(|_| GatewayError::InvalidTarget(raw.to_owned()))?;
+    let host = target.host_str().unwrap_or_default();
+    let valid_host = matches!(host, "127.0.0.1" | "localhost");
+    let valid_port = match target.port() {
+        Some(port) => port > 0,
+        None => {
+            has_explicit_port(raw) && target.port_or_known_default().is_some_and(|port| port > 0)
+        }
+    };
+    let has_credentials = !target.username().is_empty() || target.password().is_some();
+    let valid_path =
+        target.path() == "/" && target.query().is_none() && target.fragment().is_none();
+
+    if target.scheme() != "http" || !valid_host || !valid_port || has_credentials || !valid_path {
+        return Err(GatewayError::InvalidTarget(raw.to_owned()));
+    }
+    Ok(target.as_str().trim_end_matches('/').to_owned())
+}
+
+fn has_explicit_port(raw: &str) -> bool {
+    let Some((_, authority_and_path)) = raw.split_once("://") else {
+        return false;
+    };
+    let authority = authority_and_path
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    let host_and_port = authority.rsplit('@').next().unwrap_or(authority);
+    host_and_port.contains(':')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::Router;
+    use axum::body::Body;
+    use axum::extract::State;
+    use axum::http::{HeaderMap, StatusCode, header};
+    use axum::response::Response;
+    use axum::routing::get;
+    use serde_json::{Value, json};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+    use tokio::net::TcpListener;
+    use tokio::sync::mpsc;
+
+    const INGEST_TOKEN: &str = "ingest-token-test";
+    const RECORDER_TOKEN: &str = "recorder-token-test";
+    const DOCUMENTED_TRACE: &str = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+    const UNUSED_TARGET: &str = "http://127.0.0.1:9";
+    const ROOT_HTML: &str = "<!doctype html><html><head><title>Upstream</title></head><body><h1>Hello</h1></body></html>";
+    const UPPER_HTML: &str = "<html><HEAD><title>Upper</title></HEAD><body>upper</body></html>";
+    const NO_HEAD_HTML: &str = "<html><body>no head</body></html>";
+
+    #[derive(Default)]
+    struct UpstreamState {
+        traceparent: Mutex<Option<String>>,
+        hits: AtomicUsize,
+    }
+
+    impl UpstreamState {
+        fn record(&self, headers: &HeaderMap) {
+            let traceparent = headers
+                .get("traceparent")
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+            *self.traceparent.lock().unwrap() = traceparent;
+        }
+    }
+
+    fn html_response(body: &'static str, security_headers: bool) -> Response {
+        let mut builder = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8");
+        if security_headers {
+            builder = builder
+                .header("content-security-policy", "default-src 'none'")
+                .header("x-frame-options", "DENY")
+                .header("content-encoding", "identity");
+        }
+        builder.body(Body::from(body)).unwrap()
+    }
+
+    async fn upstream_root(
+        State(state): State<Arc<UpstreamState>>,
+        headers: HeaderMap,
+    ) -> Response {
+        state.record(&headers);
+        html_response(ROOT_HTML, true)
+    }
+
+    async fn upstream_upper(
+        State(state): State<Arc<UpstreamState>>,
+        headers: HeaderMap,
+    ) -> Response {
+        state.record(&headers);
+        html_response(UPPER_HTML, false)
+    }
+
+    async fn upstream_no_head(
+        State(state): State<Arc<UpstreamState>>,
+        headers: HeaderMap,
+    ) -> Response {
+        state.record(&headers);
+        html_response(NO_HEAD_HTML, false)
+    }
+
+    async fn upstream_asset(
+        State(state): State<Arc<UpstreamState>>,
+        headers: HeaderMap,
+    ) -> Response {
+        state.record(&headers);
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "application/octet-stream")
+            .header("x-asset", "yes")
+            .body(Body::from(vec![0u8, 1, 2, 3, 255]))
+            .unwrap()
+    }
+
+    async fn upstream_fallback(State(state): State<Arc<UpstreamState>>) -> &'static str {
+        state.hits.fetch_add(1, Ordering::SeqCst);
+        "proxied"
+    }
+
+    async fn start_upstream() -> (String, Arc<UpstreamState>) {
+        let state = Arc::new(UpstreamState::default());
+        let app = Router::new()
+            .route("/", get(upstream_root))
+            .route("/upper", get(upstream_upper))
+            .route("/nohead", get(upstream_no_head))
+            .route("/asset", get(upstream_asset))
+            .fallback(upstream_fallback)
+            .with_state(Arc::clone(&state));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        (format!("http://{address}"), state)
+    }
+
+    async fn start_test_gateway(target: &str) -> (GatewayHandle, mpsc::Receiver<GatewayMessage>) {
+        let (tx, rx) = mpsc::channel(16);
+        let handle = start_gateway(
+            GatewayConfig {
+                ingest_token: INGEST_TOKEN.into(),
+                recorder_token: RECORDER_TOKEN.into(),
+                preview_target: target.into(),
+            },
+            tx,
+        )
+        .await
+        .unwrap();
+        (handle, rx)
+    }
+
+    fn test_client() -> reqwest::Client {
+        reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .pool_max_idle_per_host(0)
+            .build()
+            .unwrap()
+    }
+
+    fn expected_injection(token: &str) -> String {
+        format!(
+            "<script>window.__ENGINE_RECORDER__={{\"token\":\"{token}\",\"events\":\"/_engine/events\"}};</script><script src=\"/_engine/recorder.js\"></script>"
+        )
+    }
+
+    #[tokio::test]
+    async fn preview_injects_recorder_and_strips_frame_headers() {
+        let (upstream_url, upstream) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&upstream_url).await;
+
+        let response = test_client()
+            .get(&handle.preview_url)
+            .header("traceparent", DOCUMENTED_TRACE)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        let headers = response.headers().clone();
+        assert!(headers.get("content-security-policy").is_none());
+        assert!(headers.get("x-frame-options").is_none());
+        assert!(headers.get("content-encoding").is_none());
+
+        let body = response.bytes().await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        let injection = expected_injection(RECORDER_TOKEN);
+        let injected_at = text.find(&injection).expect("recorder injection is absent");
+        let head_end = text
+            .to_ascii_lowercase()
+            .find("</head>")
+            .expect("head close is absent");
+        assert!(injected_at < head_end);
+        let content_length = headers
+            .get("content-length")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        assert_eq!(content_length, body.len());
+
+        let forwarded = upstream.traceparent.lock().unwrap().clone();
+        assert_eq!(forwarded.as_deref(), Some(DOCUMENTED_TRACE));
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_injects_for_uppercase_head_and_no_head() {
+        let (upstream_url, _) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&upstream_url).await;
+        let client = test_client();
+        let injection = expected_injection(RECORDER_TOKEN);
+
+        let upper = client
+            .get(format!("{}upper", handle.preview_url))
+            .send()
+            .await
+            .unwrap();
+        let text = String::from_utf8(upper.bytes().await.unwrap().to_vec()).unwrap();
+        let injected_at = text
+            .find(&injection)
+            .expect("uppercase injection is absent");
+        let head_end = text
+            .find("</HEAD>")
+            .expect("uppercase head close is absent");
+        assert!(injected_at < head_end);
+
+        let no_head = client
+            .get(format!("{}nohead", handle.preview_url))
+            .send()
+            .await
+            .unwrap();
+        let text = String::from_utf8(no_head.bytes().await.unwrap().to_vec()).unwrap();
+        assert!(text.starts_with(&injection));
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_serves_non_html_unchanged() {
+        let (upstream_url, _) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&upstream_url).await;
+
+        let response = test_client()
+            .get(format!("{}asset", handle.preview_url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(
+            response
+                .headers()
+                .get("content-type")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "application/octet-stream"
+        );
+        assert_eq!(
+            response.headers().get("x-asset").unwrap().to_str().unwrap(),
+            "yes"
+        );
+        let body = response.bytes().await.unwrap();
+        assert_eq!(body.as_ref(), &[0u8, 1, 2, 3, 255][..]);
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_returns_502_when_upstream_is_unreachable() {
+        let held = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = held.local_addr().unwrap();
+        let target = format!("http://{address}");
+        let (handle, _rx) = start_test_gateway(&target).await;
+        drop(held);
+
+        let response = test_client().get(&handle.preview_url).send().await.unwrap();
+        assert_eq!(response.status().as_u16(), 502);
+        assert!(!response.bytes().await.unwrap().is_empty());
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_reserves_engine_paths() {
+        let (upstream_url, upstream) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&upstream_url).await;
+
+        let status = test_client()
+            .get(format!("{}_engine/unknown", handle.preview_url))
+            .send()
+            .await
+            .unwrap()
+            .status();
+        assert_eq!(status.as_u16(), 404);
+        assert_eq!(upstream.hits.load(Ordering::SeqCst), 0);
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn recorder_script_is_served() {
+        let (upstream_url, _) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&upstream_url).await;
+
+        let response = test_client()
+            .get(format!("{}_engine/recorder.js", handle.preview_url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        assert!(
+            response
+                .headers()
+                .get("content-type")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("text/javascript")
+        );
+        let body = response.bytes().await.unwrap();
+        assert!(
+            String::from_utf8(body.to_vec())
+                .unwrap()
+                .contains("__ENGINE_RECORDER__")
+        );
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn browser_events_require_token_and_forward_json() {
+        let (handle, mut rx) = start_test_gateway(UNUSED_TARGET).await;
+        let client = test_client();
+        let url = format!("{}_engine/events", handle.preview_url);
+        let payload = json!({
+            "type": "action_started",
+            "trace_id": "0123456789abcdef0123456789abcdef"
+        });
+
+        let missing = client.post(&url).json(&payload).send().await.unwrap();
+        assert_eq!(missing.status().as_u16(), 401);
+        let wrong = client
+            .post(&url)
+            .header("x-engine-token", "wrong")
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong.status().as_u16(), 401);
+        let malformed = client
+            .post(&url)
+            .header("x-engine-token", RECORDER_TOKEN)
+            .body("{")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(malformed.status().as_u16(), 400);
+        assert!(rx.try_recv().is_err());
+
+        let accepted = client
+            .post(&url)
+            .header("x-engine-token", RECORDER_TOKEN)
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(accepted.status().as_u16(), 204);
+        let message = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        match message {
+            GatewayMessage::BrowserEvent(value) => assert_eq!(value, payload),
+            other => panic!("unexpected gateway message: {other:?}"),
+        }
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn otlp_requires_bearer_token_and_rejects_malformed_json() {
+        let (handle, mut rx) = start_test_gateway(UNUSED_TARGET).await;
+        let client = test_client();
+        let url = format!("{}/v1/traces", handle.ingest_url);
+        let payload = json!({"resourceSpans": []});
+
+        let missing = client.post(&url).json(&payload).send().await.unwrap();
+        assert_eq!(missing.status().as_u16(), 401);
+        let wrong = client
+            .post(&url)
+            .bearer_auth("wrong")
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong.status().as_u16(), 401);
+        let malformed = client
+            .post(&url)
+            .bearer_auth(INGEST_TOKEN)
+            .body("{")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(malformed.status().as_u16(), 400);
+        assert!(rx.try_recv().is_err());
+
+        let accepted = client
+            .post(&url)
+            .bearer_auth(INGEST_TOKEN)
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(accepted.status().as_u16(), 200);
+        let body = accepted.bytes().await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(body.as_ref()).unwrap(),
+            json!({})
+        );
+        let message = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        match message {
+            GatewayMessage::OtlpJson(value) => assert_eq!(value, payload),
+            other => panic!("unexpected gateway message: {other:?}"),
+        }
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn gateway_accepts_explicit_loopback_default_port() {
+        let (tx, _rx) = mpsc::channel(1);
+        let handle = start_gateway(
+            GatewayConfig {
+                ingest_token: INGEST_TOKEN.into(),
+                recorder_token: RECORDER_TOKEN.into(),
+                preview_target: "http://127.0.0.1:80".into(),
+            },
+            tx,
+        )
+        .await
+        .unwrap();
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn gateway_rejects_non_loopback_target() {
+        for target in [
+            "http://example.com:8080",
+            "https://127.0.0.1:8080",
+            "http://192.168.1.10:8080",
+            "http://127.0.0.1:8080/path",
+            "http://localhost",
+            "http://user:pass@127.0.0.1:8080",
+            "http://127.0.0.1:0",
+        ] {
+            let (tx, _rx) = mpsc::channel(1);
+            let result = start_gateway(
+                GatewayConfig {
+                    ingest_token: INGEST_TOKEN.into(),
+                    recorder_token: RECORDER_TOKEN.into(),
+                    preview_target: target.into(),
+                },
+                tx,
+            )
+            .await;
+            match result {
+                Ok(handle) => {
+                    handle.shutdown().await.unwrap();
+                    panic!("target {target} was accepted");
+                }
+                Err(GatewayError::InvalidTarget(_)) => {}
+                Err(error) => panic!("target {target} failed unexpectedly: {error}"),
+            }
+        }
+    }
+}
