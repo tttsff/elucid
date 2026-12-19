@@ -112,17 +112,25 @@ impl GatewayHandle {
 
     pub async fn shutdown(mut self) -> Result<(), GatewayError> {
         let _ = self.shutdown.send(true);
+        let mut first_error: Option<String> = None;
         for mut task in self.tasks.drain(..) {
             match tokio::time::timeout(SHUTDOWN_GRACE, &mut task).await {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) => return Err(GatewayError::Shutdown(error.to_string())),
+                Ok(Err(error)) => {
+                    if first_error.is_none() {
+                        first_error = Some(error.to_string());
+                    }
+                }
                 Err(_) => {
                     task.abort();
                     let _ = task.await;
                 }
             }
         }
-        Ok(())
+        match first_error {
+            Some(error) => Err(GatewayError::Shutdown(error)),
+            None => Ok(()),
+        }
     }
 }
 
@@ -261,7 +269,7 @@ fn spawn_server(
     tokio::spawn(async move {
         let _ = axum::serve(listener, router)
             .with_graceful_shutdown(async move {
-                let _ = shutdown.changed().await;
+                let _ = shutdown.wait_for(|value| *value).await;
             })
             .await;
     })
