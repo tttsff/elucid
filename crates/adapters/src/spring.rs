@@ -26,22 +26,24 @@ impl SpringBootAdapter {
 
     fn evidence(&self, root: &Path) -> Vec<PlanEvidence> {
         let mut evidence = Vec::new();
-        let Ok(text) = fs::read_to_string(root.join("pom.xml")) else {
-            return evidence;
-        };
-        if text.contains("spring-boot") {
-            evidence.push(PlanEvidence {
-                path: "pom.xml".to_owned(),
-                line: None,
-                summary: "Spring Boot dependency or plugin marker".to_owned(),
-            });
-        }
-        if text.contains("spring-boot-starter-actuator") {
-            evidence.push(PlanEvidence {
-                path: "pom.xml".to_owned(),
-                line: None,
-                summary: "Spring Boot actuator readiness marker".to_owned(),
-            });
+        for file in ["pom.xml", "build.gradle", "build.gradle.kts"] {
+            let Ok(text) = fs::read_to_string(root.join(file)) else {
+                continue;
+            };
+            if text.contains("spring-boot") {
+                evidence.push(PlanEvidence {
+                    path: file.to_owned(),
+                    line: None,
+                    summary: "Spring Boot dependency or plugin marker".to_owned(),
+                });
+            }
+            if text.contains("spring-boot-starter-actuator") {
+                evidence.push(PlanEvidence {
+                    path: file.to_owned(),
+                    line: None,
+                    summary: "Spring Boot actuator readiness marker".to_owned(),
+                });
+            }
         }
         evidence
     }
