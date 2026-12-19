@@ -9,12 +9,16 @@ import type {
   AiProvider,
   AiProviderInput,
   AiStreamEvent,
+  Diagnostics,
+  EvidenceUsage,
   IndexReport,
   IndexStatus,
   LanguageServerStatus,
   LanguageServerUpdate,
   ManualStart,
   ProjectSummary,
+  PruneReport,
+  RetentionPolicy,
   RunPlan,
   RunPlanView,
   StartupStatus,
@@ -235,4 +239,30 @@ export async function explainWithAi(
   const channel = new Channel<AiStreamEvent>()
   channel.onmessage = onEvent
   await invoke<void>('ai_explain', { request, channel })
+}
+
+export function getRetentionPolicy(): Promise<RetentionPolicy> {
+  return invoke<RetentionPolicy>('retention_policy')
+}
+
+export function setRetentionPolicy(
+  policy: RetentionPolicy,
+): Promise<RetentionPolicy> {
+  return invoke<RetentionPolicy>('set_retention_policy', { policy })
+}
+
+export function getEvidenceUsage(): Promise<EvidenceUsage> {
+  return invoke<EvidenceUsage>('evidence_usage')
+}
+
+export function pruneEvidence(): Promise<PruneReport> {
+  return invoke<PruneReport>('prune_evidence')
+}
+
+export function deleteAllEvidence(): Promise<void> {
+  return invoke<void>('delete_all_evidence')
+}
+
+export function getDiagnostics(): Promise<Diagnostics> {
+  return invoke<Diagnostics>('diagnostics')
 }

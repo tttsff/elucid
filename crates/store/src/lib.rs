@@ -36,6 +36,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (7, include_str!("migrations/0007_run_sessions.sql")),
     (8, include_str!("migrations/0008_evidence.sql")),
     (9, include_str!("migrations/0009_ai.sql")),
+    (10, include_str!("migrations/0010_retention.sql")),
 ];
 
 #[derive(Debug, Error)]
@@ -83,6 +84,29 @@ pub struct AiProviderRecord {
     pub timeout_ms: u64,
     pub context_tokens: u32,
     pub is_default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoreEvidenceUsage {
+    pub actions: u64,
+    pub steps: u64,
+    pub payloads: u64,
+    pub payload_bytes: u64,
+    pub answers: u64,
+    pub evidence_bytes: u64,
+    pub database_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorePruneReport {
+    pub actions: u64,
+    pub steps: u64,
+    pub payloads: u64,
+    pub answers: u64,
+    pub sessions: u64,
+    pub freed_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -214,6 +238,136 @@ impl Store {
         if updated == 0 {
             return Err(StoreError::ProjectNotFound(root_text));
         }
+        Ok(())
+    }
+
+    pub fn app_setting(&self, key: &str) -> Result<Option<String>, StoreError> {
+        let conn = self.lock()?;
+        let mut statement = conn.prepare("SELECT value FROM app_settings WHERE key = ?1")?;
+        let mut rows = statement.query(params![key])?;
+        Ok(rows
+            .next()?
+            .map(|row| row.get::<_, String>(0))
+            .transpose()?)
+    }
+
+    pub fn set_app_setting(&self, key: &str, value: &str) -> Result<(), StoreError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_action_pinned(
+        &self,
+        action_id: &ActionId,
+        pinned: bool,
+    ) -> Result<bool, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE actions SET pinned = ?2 WHERE id = ?1",
+            params![&action_id.0, i64::from(pinned)],
+        )? > 0)
+    }
+
+    pub fn evidence_usage(&self) -> Result<StoreEvidenceUsage, StoreError> {
+        let conn = self.lock()?;
+        evidence_usage(&conn)
+    }
+
+    pub fn prune_evidence(
+        &self,
+        cutoff_ms: i64,
+        max_bytes: u64,
+    ) -> Result<StorePruneReport, StoreError> {
+        let conn = self.lock()?;
+        let tx = conn.unchecked_transaction()?;
+        let before = evidence_usage(&tx)?;
+        tx.execute(
+            "DELETE FROM actions WHERE pinned = 0 AND started_at_ms < ?1",
+            params![cutoff_ms],
+        )?;
+        tx.execute(
+            "DELETE FROM steps WHERE action_id IS NULL AND started_at_ms < ?1",
+            params![cutoff_ms],
+        )?;
+        tx.execute(
+            "DELETE FROM ai_answers WHERE created_at_ms < ?1",
+            params![cutoff_ms],
+        )?;
+        tx.execute(
+            "DELETE FROM run_sessions WHERE pinned = 0 AND started_at_ms < ?1",
+            params![cutoff_ms],
+        )?;
+        let sessions_before: i64 =
+            tx.query_row("SELECT COUNT(*) FROM run_sessions", [], |row| row.get(0))?;
+        loop {
+            let current = evidence_usage(&tx)?;
+            if current.evidence_bytes <= max_bytes {
+                break;
+            }
+            let removed = tx.execute(
+                "DELETE FROM actions WHERE id IN (
+                    SELECT id FROM actions WHERE pinned = 0
+                    ORDER BY started_at_ms ASC, id ASC LIMIT 25
+                 )",
+                [],
+            )?;
+            if removed == 0 {
+                break;
+            }
+        }
+        let mut referenced = std::collections::BTreeSet::new();
+        {
+            let mut statement = tx.prepare("SELECT value_refs FROM steps")?;
+            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                if let Ok(values) = serde_json::from_str::<Vec<ValueRef>>(&row?) {
+                    for value in values {
+                        referenced.insert(value.hash);
+                    }
+                }
+            }
+        }
+        let mut payloads = Vec::new();
+        {
+            let mut statement = tx.prepare("SELECT hash FROM payloads")?;
+            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                payloads.push(row?);
+            }
+        }
+        for hash in payloads {
+            if !referenced.contains(&hash) {
+                tx.execute("DELETE FROM payloads WHERE hash = ?1", params![&hash])?;
+            }
+        }
+        let after = evidence_usage(&tx)?;
+        let sessions_after: i64 =
+            tx.query_row("SELECT COUNT(*) FROM run_sessions", [], |row| row.get(0))?;
+        tx.commit()?;
+        Ok(StorePruneReport {
+            actions: before.actions.saturating_sub(after.actions),
+            steps: before.steps.saturating_sub(after.steps),
+            payloads: before.payloads.saturating_sub(after.payloads),
+            answers: before.answers.saturating_sub(after.answers),
+            sessions: sessions_before.saturating_sub(sessions_after).max(0) as u64,
+            freed_bytes: before.evidence_bytes.saturating_sub(after.evidence_bytes),
+        })
+    }
+
+    pub fn delete_evidence(&self) -> Result<(), StoreError> {
+        let conn = self.lock()?;
+        let tx = conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM actions", [])?;
+        tx.execute("DELETE FROM steps WHERE action_id IS NULL", [])?;
+        tx.execute("DELETE FROM payloads", [])?;
+        tx.execute("DELETE FROM ai_answers", [])?;
+        tx.execute("DELETE FROM run_sessions", [])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -1220,6 +1374,43 @@ fn step_from_row(row: &Row<'_>) -> Result<Step, StoreError> {
     })
 }
 
+fn evidence_usage(conn: &Connection) -> Result<StoreEvidenceUsage, StoreError> {
+    let count = |sql: &str| -> Result<u64, StoreError> {
+        Ok(conn.query_row(sql, [], |row| row.get::<_, i64>(0))?.max(0) as u64)
+    };
+    let actions = count("SELECT COUNT(*) FROM actions")?;
+    let steps = count("SELECT COUNT(*) FROM steps")?;
+    let payloads = count("SELECT COUNT(*) FROM payloads")?;
+    let answers = count("SELECT COUNT(*) FROM ai_answers")?;
+    let payload_bytes = count("SELECT COALESCE(SUM(LENGTH(content)), 0) FROM payloads")?;
+    let step_bytes = count(
+        "SELECT COALESCE(SUM(LENGTH(attributes) + LENGTH(source) + LENGTH(frames)
+            + LENGTH(links) + COALESCE(LENGTH(raw_evidence), 0) + LENGTH(value_refs)
+            + LENGTH(name) + COALESCE(LENGTH(error), 0) + COALESCE(LENGTH(service), 0)), 0)
+         FROM steps",
+    )?;
+    let action_bytes = count(
+        "SELECT COALESCE(SUM(LENGTH(label) + COALESCE(LENGTH(trigger_text), 0)
+            + LENGTH(source_refs) + LENGTH(root_trace_ids)
+            + COALESCE(LENGTH(root_provenance), 0)), 0) FROM actions",
+    )?;
+    let answer_bytes = count(
+        "SELECT COALESCE(SUM(LENGTH(question) + LENGTH(answer) + LENGTH(citations)
+            + LENGTH(sources)), 0) FROM ai_answers",
+    )?;
+    let page_count = conn.query_row("PRAGMA page_count", [], |row| row.get::<_, i64>(0))?;
+    let page_size = conn.query_row("PRAGMA page_size", [], |row| row.get::<_, i64>(0))?;
+    Ok(StoreEvidenceUsage {
+        actions,
+        steps,
+        payloads,
+        payload_bytes,
+        answers,
+        evidence_bytes: payload_bytes + step_bytes + action_bytes + answer_bytes,
+        database_bytes: (page_count.max(0) as u64).saturating_mul(page_size.max(0) as u64),
+    })
+}
+
 struct IndexMeta {
     files_count: i64,
     nodes_count: i64,
@@ -2181,7 +2372,7 @@ mod tests {
                 entry
                     .file_name()
                     .to_string_lossy()
-                    .starts_with("engine.db.pre-migration-v7-to-v9-")
+                    .starts_with("engine.db.pre-migration-v7-to-v10-")
             })
             .count();
         assert_eq!(
@@ -2513,5 +2704,108 @@ mod tests {
             )
             .unwrap();
         assert_eq!(key_columns, 0);
+    }
+    #[test]
+    fn retention_prunes_old_unpinned_evidence_and_keeps_pinned_payloads() {
+        let dir = tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let old_id = action_id("01ARZ3NDEKTSV4RRFFQ69G5FA1");
+        let pinned_id = action_id("01ARZ3NDEKTSV4RRFFQ69G5FA2");
+        let recent_id = action_id("01ARZ3NDEKTSV4RRFFQ69G5FA3");
+        let old_trace = trace_id('a');
+        let pinned_trace = trace_id('b');
+        let recent_trace = trace_id('c');
+        let old_action = sample_action(old_id.clone(), 1_000, vec![old_trace.clone()]);
+        let pinned_action = sample_action(pinned_id.clone(), 1_000, vec![pinned_trace.clone()]);
+        let recent_action = sample_action(recent_id.clone(), 10_000, vec![recent_trace.clone()]);
+        store.insert_action(&old_action).unwrap();
+        store.insert_action(&pinned_action).unwrap();
+        store.insert_action(&recent_action).unwrap();
+        store.set_action_pinned(&pinned_id, true).unwrap();
+        assert!(
+            !store
+                .set_action_pinned(&action_id("01ARZ3NDEKTSV4RRFFQ69G5FA9"), false)
+                .unwrap()
+        );
+
+        let old_payload = Payload {
+            hash: sha256_hex(b"old payload"),
+            media_type: Some("text/plain".to_owned()),
+            content: b"old payload".to_vec(),
+            truncated: false,
+            redaction: RedactionState::Clean,
+        };
+        let pinned_payload = Payload {
+            hash: sha256_hex(b"pinned payload"),
+            media_type: Some("text/plain".to_owned()),
+            content: b"pinned payload".to_vec(),
+            truncated: false,
+            redaction: RedactionState::Clean,
+        };
+        store.insert_payload(&old_payload).unwrap();
+        store.insert_payload(&pinned_payload).unwrap();
+        let value_ref = |hash: &str| ValueRef {
+            hash: hash.to_owned(),
+            media_type: Some("text/plain".to_owned()),
+            size: 3,
+            truncated: false,
+            redaction: RedactionState::Clean,
+            label: None,
+            binary: false,
+        };
+        let mut old_step = sample_step(
+            old_trace,
+            Some(old_id.clone()),
+            SpanId::parse("1111111111111111").unwrap(),
+            1_000,
+        );
+        old_step.values.push(value_ref(&old_payload.hash));
+        let mut pinned_step = sample_step(
+            pinned_trace,
+            Some(pinned_id.clone()),
+            SpanId::parse("2222222222222222").unwrap(),
+            1_000,
+        );
+        pinned_step.values.push(value_ref(&pinned_payload.hash));
+        let recent_step = sample_step(
+            recent_trace,
+            Some(recent_id.clone()),
+            SpanId::parse("3333333333333333").unwrap(),
+            10_000,
+        );
+        store.insert_step(&old_step).unwrap();
+        store.insert_step(&pinned_step).unwrap();
+        store.insert_step(&recent_step).unwrap();
+        let usage = store.evidence_usage().unwrap();
+        assert_eq!((usage.actions, usage.steps, usage.payloads), (3, 3, 2));
+
+        store.set_app_setting("retention.days", "30").unwrap();
+        assert_eq!(
+            store.app_setting("retention.days").unwrap(),
+            Some("30".to_owned())
+        );
+        let report = store.prune_evidence(5_000, u64::MAX).unwrap();
+        assert_eq!(report.actions, 1);
+        assert_eq!(report.steps, 1);
+        assert_eq!(report.payloads, 1);
+        let usage = store.evidence_usage().unwrap();
+        assert_eq!((usage.actions, usage.steps, usage.payloads), (2, 2, 1));
+        assert!(store.load_payload(&pinned_payload.hash).unwrap().is_some());
+        assert!(store.load_payload(&old_payload.hash).unwrap().is_none());
+        assert!(store.get_action(&old_id).unwrap().is_none());
+        assert!(store.get_action(&pinned_id).unwrap().is_some());
+        assert!(store.get_action(&recent_id).unwrap().is_some());
+
+        // A tiny byte cap removes the oldest remaining unpinned action but
+        // never the pinned one.
+        let report = store.prune_evidence(0, 1).unwrap();
+        assert!(report.actions >= 1);
+        assert!(store.get_action(&pinned_id).unwrap().is_some());
+        store.delete_evidence().unwrap();
+        let usage = store.evidence_usage().unwrap();
+        assert_eq!(
+            (usage.actions, usage.steps, usage.payloads, usage.answers),
+            (0, 0, 0, 0)
+        );
     }
 }

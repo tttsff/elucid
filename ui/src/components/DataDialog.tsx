@@ -1,0 +1,326 @@
+import { Dialog } from '@base-ui/react/dialog'
+import { Database, Download, RefreshCw, Trash2, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import {
+  deleteAllEvidence,
+  getDiagnostics,
+  getEvidenceUsage,
+  getRetentionPolicy,
+  pruneEvidence,
+  setRetentionPolicy,
+} from '../api'
+import type {
+  Diagnostics,
+  EvidenceUsage,
+  PruneReport,
+  RetentionPolicy,
+} from '../types'
+
+export type DataDialogProps = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+
+function bytes(value: number): string {
+  if (!Number.isFinite(value)) return '0 B'
+  if (value < 1024) return `${value} B`
+  const units = ['KiB', 'MiB', 'GiB', 'TiB']
+  let current = value / 1024
+  let unit = 0
+  while (current >= 1024 && unit < units.length - 1) {
+    current /= 1024
+    unit += 1
+  }
+  return `${current.toFixed(current >= 10 ? 1 : 2)} ${units[unit]}`
+}
+
+function errorText(error: unknown): string {
+  if (typeof error === 'string') return error
+  if (error instanceof Error) return error.message
+  return 'The engine reported an unexpected data error.'
+}
+
+export function DataDialog({ open, onOpenChange }: DataDialogProps) {
+  const [policy, setPolicy] = useState<RetentionPolicy | null>(null)
+  const [days, setDays] = useState('30')
+  const [maxGiB, setMaxGiB] = useState('2')
+  const [usage, setUsage] = useState<EvidenceUsage | null>(null)
+  const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null)
+  const [report, setReport] = useState<PruneReport | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function reload() {
+    try {
+      const [nextPolicy, nextUsage, nextDiagnostics] = await Promise.all([
+        getRetentionPolicy(),
+        getEvidenceUsage(),
+        getDiagnostics(),
+      ])
+      setPolicy(nextPolicy)
+      setDays(String(nextPolicy.days))
+      setMaxGiB(String(Number((nextPolicy.maxBytes / 1024 ** 3).toFixed(2))))
+      setUsage(nextUsage)
+      setDiagnostics(nextDiagnostics)
+      setError(null)
+    } catch (failure) {
+      setError(errorText(failure))
+    }
+  }
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    Promise.all([getRetentionPolicy(), getEvidenceUsage(), getDiagnostics()])
+      .then(([nextPolicy, nextUsage, nextDiagnostics]) => {
+        if (!active) return
+        setPolicy(nextPolicy)
+        setDays(String(nextPolicy.days))
+        setMaxGiB(String(Number((nextPolicy.maxBytes / 1024 ** 3).toFixed(2))))
+        setUsage(nextUsage)
+        setDiagnostics(nextDiagnostics)
+        setError(null)
+      })
+      .catch((failure) => {
+        if (active) setError(errorText(failure))
+      })
+    return () => {
+      active = false
+    }
+  }, [open])
+
+  async function savePolicy() {
+    const parsedDays = Number(days)
+    const parsedGiB = Number(maxGiB)
+    if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 3650) {
+      setError('Retention days must be a whole number between 1 and 3650.')
+      return
+    }
+    if (!Number.isFinite(parsedGiB) || parsedGiB < 0.0625) {
+      setError('The evidence cap must be at least 0.0625 GiB (64 MiB).')
+      return
+    }
+    setBusy(true)
+    try {
+      const next = await setRetentionPolicy({
+        days: parsedDays,
+        maxBytes: Math.round(parsedGiB * 1024 ** 3),
+      })
+      setPolicy(next)
+      setError(null)
+      await reload()
+    } catch (failure) {
+      setError(errorText(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function pruneNow() {
+    setBusy(true)
+    setError(null)
+    try {
+      const next = await pruneEvidence()
+      setReport(next)
+      await reload()
+    } catch (failure) {
+      setError(errorText(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function removeAll() {
+    setBusy(true)
+    setError(null)
+    try {
+      await deleteAllEvidence()
+      setConfirmDelete(false)
+      setReport(null)
+      await reload()
+    } catch (failure) {
+      setError(errorText(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function downloadDiagnostics() {
+    if (!diagnostics) return
+    const blob = new Blob([JSON.stringify(diagnostics, null, 2)], {
+      type: 'application/json',
+    })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = 'engine-diagnostics.json'
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="ai-backdrop" />
+        <Dialog.Popup className="palette data-dialog" aria-label="Data and diagnostics">
+          <header className="keymap-head">
+            <div>
+              <Dialog.Title className="keymap-title">
+                <Database size={16} aria-hidden="true" /> Data &amp; diagnostics
+              </Dialog.Title>
+              <Dialog.Description className="keymap-description">
+                Evidence, payloads and AI history are local. Project/index data and source
+                files are not removed by evidence pruning. Deleting evidence is immediate and
+                cannot be undone.
+              </Dialog.Description>
+            </div>
+            <Dialog.Close className="palette-close" aria-label="Close data and diagnostics">
+              <X size={14} aria-hidden="true" />
+            </Dialog.Close>
+          </header>
+          <div className="data-scroll">
+            {policy && usage ? (
+              <div className="data-grid">
+                <section className="data-card">
+                  <h4>Retention</h4>
+                  <div className="ai-field-grid">
+                    <label className="ai-field">
+                      <span>Days</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={3650}
+                        value={days}
+                        onChange={(event) => setDays(event.target.value)}
+                      />
+                    </label>
+                    <label className="ai-field">
+                      <span>Evidence cap (GiB)</span>
+                      <input
+                        type="number"
+                        min={0.0625}
+                        step={0.25}
+                        value={maxGiB}
+                        onChange={(event) => setMaxGiB(event.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <p className="ai-muted">
+                    Default: 30 days or 2 GiB of evidence, whichever comes first. Pinned
+                    actions are protected from pruning.
+                  </p>
+                  <div className="ai-row">
+                    <button
+                      type="button"
+                      className="ai-primary-button"
+                      onClick={() => void savePolicy()}
+                      disabled={busy}
+                    >
+                      Save policy
+                    </button>
+                  </div>
+                </section>
+                <section className="data-card">
+                  <h4>Current local data</h4>
+                  <dl className="data-usage">
+                    <div>
+                      <dt>Actions / steps</dt>
+                      <dd>{usage.actions} / {usage.steps}</dd>
+                    </div>
+                    <div>
+                      <dt>Payloads</dt>
+                      <dd>{usage.payloads} · {bytes(usage.payloadBytes)}</dd>
+                    </div>
+                    <div>
+                      <dt>AI answers</dt>
+                      <dd>{usage.answers}</dd>
+                    </div>
+                    <div>
+                      <dt>Evidence</dt>
+                      <dd>{bytes(usage.evidenceBytes)}</dd>
+                    </div>
+                    <div>
+                      <dt>Database</dt>
+                      <dd>{bytes(usage.databaseBytes)}</dd>
+                    </div>
+                  </dl>
+                  <div className="ai-row">
+                    <button
+                      type="button"
+                      className="ai-small-button"
+                      onClick={() => void pruneNow()}
+                      disabled={busy}
+                    >
+                      <RefreshCw size={13} aria-hidden="true" /> Prune now
+                    </button>
+                    {confirmDelete ? (
+                      <>
+                        <button
+                          type="button"
+                          className="ai-small-button is-danger"
+                          onClick={() => void removeAll()}
+                          disabled={busy}
+                        >
+                          Confirm delete evidence
+                        </button>
+                        <button
+                          type="button"
+                          className="ai-small-button"
+                          onClick={() => setConfirmDelete(false)}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="ai-small-button is-danger"
+                        onClick={() => setConfirmDelete(true)}
+                        disabled={busy}
+                      >
+                        <Trash2 size={13} aria-hidden="true" /> Delete all evidence
+                      </button>
+                    )}
+                  </div>
+                </section>
+              </div>
+            ) : null}
+            {report ? (
+              <p className="ai-success" role="status">
+                Pruned {report.actions} actions, {report.steps} steps, {report.payloads}{' '}
+                payloads and {report.answers} AI answers; freed {bytes(report.freedBytes)}.
+              </p>
+            ) : null}
+            {error ? (
+              <p className="ai-error" role="alert">
+                {error}
+              </p>
+            ) : null}
+            {diagnostics ? (
+              <section className="data-card">
+                <div className="ai-section-head">
+                  <h4>Diagnostics</h4>
+                  <button
+                    type="button"
+                    className="ai-small-button"
+                    onClick={downloadDiagnostics}
+                  >
+                    <Download size={13} aria-hidden="true" /> Export JSON
+                  </button>
+                </div>
+                <p className="ai-muted">
+                  Contains versions, provider endpoints/models and counts. It excludes API
+                  keys, tokens, captured values, source content and evidence payloads.
+                </p>
+                <pre className="ai-preview-context data-diagnostics">
+                  {JSON.stringify(diagnostics, null, 2)}
+                </pre>
+              </section>
+            ) : null}
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}

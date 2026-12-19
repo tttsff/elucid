@@ -3,6 +3,7 @@ mod engine;
 mod error;
 mod index;
 mod pipeline;
+mod retention;
 mod run;
 mod search;
 mod structure;
@@ -24,9 +25,11 @@ pub use engine_launch::{DetectionOutcome, RunPlan};
 pub use engine_search::{
     EmbeddingModelInfo, ModelAssetStatus, SearchMode, SearchRequest, SearchResponse, SearchResult,
 };
+pub use engine_store::{StoreEvidenceUsage as EvidenceUsage, StorePruneReport as PruneReport};
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use error::EngineError;
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
+pub use retention::RetentionPolicy;
 pub use run::{
     Capabilities, Capability, LanguageServersCapability, PlanDiffEntry, ReadingCapability,
     RunPlanView, RunSessionState, SearchCapability, SessionNodeInfo, TerminalCommand,

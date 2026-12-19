@@ -27,6 +27,7 @@ const order = [
   'preview.open',
   'project.focus',
   'index.open',
+  'data.open',
 ]
 
 export function KeymapDialog({

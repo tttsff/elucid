@@ -792,3 +792,29 @@ export type AiExplainRequest = {
   consentRemote: boolean
   history: Array<{ role: 'user' | 'assistant'; content: string }>
 }
+
+export type RetentionPolicy = {
+  days: number
+  maxBytes: number
+}
+
+export type EvidenceUsage = {
+  actions: number
+  steps: number
+  payloads: number
+  payloadBytes: number
+  answers: number
+  evidenceBytes: number
+  databaseBytes: number
+}
+
+export type PruneReport = {
+  actions: number
+  steps: number
+  payloads: number
+  answers: number
+  sessions: number
+  freedBytes: number
+}
+
+export type Diagnostics = Record<string, unknown>

@@ -70,4 +70,6 @@ pub enum EngineError {
     AiConsentRequired,
     #[error("AI provider has no API key")]
     AiNoKey,
+    #[error("invalid retention policy: {0}")]
+    InvalidRetention(String),
 }

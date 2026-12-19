@@ -72,6 +72,13 @@ pub fn run() -> tauri::Result<()> {
             commands::ai_history,
             commands::ai_delete_answer,
             commands::ai_clear_history,
+            commands::retention_policy,
+            commands::set_retention_policy,
+            commands::evidence_usage,
+            commands::prune_evidence,
+            commands::delete_all_evidence,
+            commands::pin_action,
+            commands::diagnostics,
         ])
         .on_window_event(handle_window_event)
         .build(tauri::generate_context!())?;

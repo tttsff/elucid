@@ -391,6 +391,25 @@ impl Engine {
         })
     }
 
+    pub(crate) fn retention_store(&self) -> Arc<Store> {
+        Arc::clone(&self.inner.store)
+    }
+
+    pub(crate) fn retention_data_dir(&self) -> PathBuf {
+        self.inner.data_dir.clone()
+    }
+
+    pub(crate) async fn retention_context(&self) -> (Option<String>, bool) {
+        let state = self.inner.state.lock().await;
+        (
+            state
+                .project
+                .as_ref()
+                .map(|project| project.files.root.display().to_string()),
+            state.session.is_some(),
+        )
+    }
+
     pub(crate) fn ai_runtime(&self) -> Arc<AiRuntime> {
         Arc::clone(&self.inner.ai)
     }

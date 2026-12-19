@@ -1,0 +1,101 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  deleteAllEvidence,
+  getDiagnostics,
+  getEvidenceUsage,
+  getRetentionPolicy,
+  pruneEvidence,
+  setRetentionPolicy,
+} from '../api'
+import { DataDialog } from './DataDialog'
+
+vi.mock('../api', () => ({
+  getRetentionPolicy: vi.fn(),
+  setRetentionPolicy: vi.fn(),
+  getEvidenceUsage: vi.fn(),
+  pruneEvidence: vi.fn(),
+  deleteAllEvidence: vi.fn(),
+  getDiagnostics: vi.fn(),
+}))
+
+const mockPolicy = vi.mocked(getRetentionPolicy)
+const mockSetPolicy = vi.mocked(setRetentionPolicy)
+const mockUsage = vi.mocked(getEvidenceUsage)
+const mockPrune = vi.mocked(pruneEvidence)
+const mockDelete = vi.mocked(deleteAllEvidence)
+const mockDiagnostics = vi.mocked(getDiagnostics)
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mockPolicy.mockResolvedValue({ days: 30, maxBytes: 2 * 1024 ** 3 })
+  mockUsage.mockResolvedValue({
+    actions: 3,
+    steps: 5,
+    payloads: 2,
+    payloadBytes: 2048,
+    answers: 1,
+    evidenceBytes: 4096,
+    databaseBytes: 8192,
+  })
+  mockDiagnostics.mockResolvedValue({
+    appVersion: '0.1.0',
+    providers: [],
+    notes: [],
+  })
+  mockSetPolicy.mockResolvedValue({ days: 14, maxBytes: 1024 ** 3 })
+  mockPrune.mockResolvedValue({
+    actions: 1,
+    steps: 2,
+    payloads: 1,
+    answers: 0,
+    sessions: 0,
+    freedBytes: 1024,
+  })
+  mockDelete.mockResolvedValue(undefined)
+})
+
+describe('DataDialog', () => {
+  it('shows retention policy, usage and prunes', async () => {
+    render(<DataDialog open onOpenChange={() => undefined} />)
+    expect(await screen.findByText('Retention')).toBeInTheDocument()
+    expect(await screen.findByText(/Current local data/)).toBeInTheDocument()
+    expect(screen.getByText('3 / 5')).toBeInTheDocument()
+    expect(screen.getByLabelText('Days')).toHaveValue(30)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /Prune now/ }))
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        /Pruned 1 actions/,
+      ),
+    )
+    expect(mockPrune).toHaveBeenCalled()
+  })
+
+  it('saves a changed policy and guards evidence deletion', async () => {
+    render(<DataDialog open onOpenChange={() => undefined} />)
+    expect(await screen.findByLabelText('Days')).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.clear(screen.getByLabelText('Days'))
+    await user.type(screen.getByLabelText('Days'), '14')
+    await user.click(screen.getByRole('button', { name: 'Save policy' }))
+    await waitFor(() =>
+      expect(mockSetPolicy).toHaveBeenCalledWith({
+        days: 14,
+        maxBytes: expect.any(Number),
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: /Delete all evidence/ }))
+    expect(mockDelete).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Confirm delete evidence' }))
+    await waitFor(() => expect(mockDelete).toHaveBeenCalled())
+  })
+
+  it('shows diagnostics without keys or values', async () => {
+    render(<DataDialog open onOpenChange={() => undefined} />)
+    expect(await screen.findByText(/Diagnostics/)).toBeInTheDocument()
+    expect(screen.getByText(/Excludes API keys|excludes API keys/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Export JSON/ })).toBeInTheDocument()
+  })
+})

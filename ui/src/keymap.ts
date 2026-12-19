@@ -16,6 +16,7 @@ export const STANDARD_KEYMAP: Keymap = {
   'preview.open': 'Space o',
   'project.focus': 'Space p',
   'index.open': 'Space i',
+  'data.open': 'Space d',
 }
 
 export const COMMAND_LABELS: Record<string, string> = {
@@ -33,6 +34,7 @@ export const COMMAND_LABELS: Record<string, string> = {
   'preview.open': 'Open the preview in a browser',
   'project.focus': 'Focus the project path',
   'index.open': 'Open the index report',
+  'data.open': 'Open data and diagnostics',
 }
 
 export function isMacPlatform(): boolean {

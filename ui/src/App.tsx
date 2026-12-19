@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Command as CommandIcon,
   Contrast,
+  Database,
   Moon,
   Search as SearchIcon,
   Sparkles,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react'
 import { AiSheet } from './components/AiSheet'
 import { CommandPalette, type AppCommand } from './components/CommandPalette'
+import { DataDialog } from './components/DataDialog'
 import { CapabilityBadge } from './components/CapabilityBadge'
 import { CodePane, type CodeTab } from './components/CodePane'
 import { IndexDialog } from './components/IndexDialog'
@@ -108,6 +110,7 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false)
   const [aiTarget, setAiTarget] = useState<AiTarget | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [dataOpen, setDataOpen] = useState(false)
   const [keymapOpen, setKeymapOpen] = useState(false)
   const [keymap, setKeymap] = useState<Keymap>(() => loadKeymap())
   const [capturingCommand, setCapturingCommand] = useState<string | null>(null)
@@ -847,6 +850,12 @@ export default function App() {
       run: () => document.getElementById('index-trigger')?.click(),
       disabled: summary === null,
     },
+    {
+      id: 'data.open',
+      label: 'Open data and diagnostics',
+      shortcut: keymap['data.open'] ?? '',
+      run: () => setDataOpen(true),
+    },
   ]
 
   useEffect(() => {
@@ -1028,6 +1037,16 @@ export default function App() {
               <Contrast size={14} aria-hidden="true" />
             )}
             <span>{themeLabel(theme)}</span>
+          </button>
+          <button
+            type="button"
+            className="search-trigger"
+            onClick={() => setDataOpen(true)}
+            aria-label="Open data and diagnostics"
+            title="Data, retention and diagnostics"
+          >
+            <Database size={14} aria-hidden="true" />
+            <span>Data</span>
           </button>
           <button
             type="button"
@@ -1227,6 +1246,9 @@ export default function App() {
           commands={commands}
           keymap={keymap}
         />
+      ) : null}
+      {dataOpen ? (
+        <DataDialog open onOpenChange={setDataOpen} />
       ) : null}
       {keymapOpen ? (
         <KeymapDialog

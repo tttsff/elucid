@@ -1,9 +1,9 @@
 use engine::{
     AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
     Capabilities, Engine, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
-    ManualStart, Payload, ProjectSummary, RunPlan, RunPlanView, SearchRequest, SearchResponse,
-    SearchStatus, SessionInfo, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
-    TerminalResult, UcmNode,
+    ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SearchRequest,
+    SearchResponse, SearchStatus, SessionInfo, SourceContent, StructureOverview, SymbolContext,
+    TerminalCommand, TerminalResult, UcmNode,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -1215,4 +1215,58 @@ pub fn ai_delete_answer(engine: State<'_, Engine>, id: String) -> Result<bool, S
 #[tauri::command]
 pub fn ai_clear_history(engine: State<'_, Engine>) -> Result<usize, String> {
     engine.ai_clear_history().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn retention_policy(engine: State<'_, Engine>) -> Result<RetentionPolicy, String> {
+    engine.retention_policy().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn set_retention_policy(
+    engine: State<'_, Engine>,
+    policy: RetentionPolicy,
+) -> Result<RetentionPolicy, String> {
+    engine
+        .set_retention_policy(policy)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn evidence_usage(engine: State<'_, Engine>) -> Result<engine::EvidenceUsage, String> {
+    engine.evidence_usage().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn prune_evidence(engine: State<'_, Engine>) -> Result<engine::PruneReport, String> {
+    engine.prune_evidence().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn delete_all_evidence(engine: State<'_, Engine>) -> Result<(), String> {
+    engine
+        .delete_all_evidence()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn pin_action(
+    engine: State<'_, Engine>,
+    action_id: String,
+    pinned: bool,
+) -> Result<bool, String> {
+    let action_id = action_id
+        .parse::<engine_domain::ActionId>()
+        .map_err(|error| error.to_string())?;
+    engine
+        .pin_action(&action_id, pinned)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn diagnostics(engine: State<'_, Engine>) -> Result<serde_json::Value, String> {
+    engine
+        .diagnostics()
+        .await
+        .map_err(|error| error.to_string())
 }
