@@ -1,5 +1,6 @@
 pub mod detect;
 pub mod grammar;
+pub mod lsp;
 pub mod provider;
 pub mod text;
 

@@ -5,6 +5,7 @@ use engine_domain::{
     SpanId, Stage, Step, StepKind, StepStatus, TraceId,
 };
 use engine_languages::ProviderInfo;
+use engine_languages::lsp::LspServerSetting;
 use engine_ucm::{UcmEdge, UcmGraph, UcmNode};
 use rusqlite::{Connection, Row, params};
 use serde::Serialize;
@@ -21,6 +22,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (1, include_str!("migrations/0001_initial.sql")),
     (2, include_str!("migrations/0002_project_index.sql")),
     (3, include_str!("migrations/0003_project_index_meta.sql")),
+    (4, include_str!("migrations/0004_language_servers.sql")),
 ];
 
 #[derive(Debug, Error)]
@@ -165,6 +167,45 @@ impl Store {
         if updated == 0 {
             return Err(StoreError::ProjectNotFound(root_text));
         }
+        Ok(())
+    }
+
+    pub fn lsp_server_settings(&self) -> Result<Vec<LspServerSetting>, StoreError> {
+        let conn = self.lock()?;
+        let mut statement = conn.prepare(
+            "SELECT server_id, enabled, command
+             FROM language_servers ORDER BY server_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(LspServerSetting {
+                server_id: row.get(0)?,
+                enabled: row.get::<_, i64>(1)? != 0,
+                command: row.get(2)?,
+            })
+        })?;
+        let mut settings = Vec::new();
+        for row in rows {
+            settings.push(row?);
+        }
+        Ok(settings)
+    }
+
+    pub fn set_lsp_server_setting(&self, setting: &LspServerSetting) -> Result<(), StoreError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO language_servers (server_id, enabled, command, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(server_id) DO UPDATE SET
+                enabled = excluded.enabled,
+                command = excluded.command,
+                updated_at_ms = excluded.updated_at_ms",
+            params![
+                &setting.server_id,
+                if setting.enabled { 1_i64 } else { 0_i64 },
+                setting.command.as_deref(),
+                now_ms()
+            ],
+        )?;
         Ok(())
     }
 
@@ -856,6 +897,7 @@ mod tests {
         Action, ActionId, ActionKind, ActionStatus, Frame, SessionId, SourceRef, SourceResolution,
         SpanId, Stage, Step, StepKind, StepStatus, TraceId,
     };
+    use engine_languages::lsp::LspServerSetting;
     use rusqlite::{Connection, params};
     use std::fs;
     use std::path::Path;
@@ -1116,6 +1158,44 @@ mod tests {
     }
 
     #[test]
+    fn language_server_settings_round_trip_and_update() {
+        let dir = tempdir().unwrap();
+        let data = dir.path().join("data");
+        let python = LspServerSetting {
+            server_id: "python".into(),
+            enabled: false,
+            command: None,
+        };
+        let typescript = LspServerSetting {
+            server_id: "typescript".into(),
+            enabled: true,
+            command: Some("typescript-language-server --stdio".into()),
+        };
+        {
+            let store = Store::open(&data).unwrap();
+            assert!(store.lsp_server_settings().unwrap().is_empty());
+            store.set_lsp_server_setting(&typescript).unwrap();
+            store.set_lsp_server_setting(&python).unwrap();
+        }
+
+        let store = Store::open(&data).unwrap();
+        assert_eq!(
+            store.lsp_server_settings().unwrap(),
+            vec![python.clone(), typescript.clone()]
+        );
+        let updated = LspServerSetting {
+            server_id: "typescript".into(),
+            enabled: false,
+            command: None,
+        };
+        store.set_lsp_server_setting(&updated).unwrap();
+        drop(store);
+
+        let store = Store::open(&data).unwrap();
+        assert_eq!(store.lsp_server_settings().unwrap(), vec![python, updated]);
+    }
+
+    #[test]
     fn store_applies_migrations_to_an_existing_v1_database() {
         let dir = tempdir().unwrap();
         let database = dir.path().join("engine.db");
@@ -1167,10 +1247,26 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
+        let version_four: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 4",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let language_servers: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'language_servers'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(version_two, 1);
         assert_eq!(version_three, 1);
+        assert_eq!(version_four, 1);
         assert_eq!(projects, 1);
         assert_eq!(meta, 1);
+        assert_eq!(language_servers, 1);
     }
 
     #[test]
@@ -1218,7 +1314,8 @@ mod tests {
             let conn = Connection::open(data.join("engine.db")).unwrap();
             conn.execute_batch(
                 "DROP TABLE project_index_meta;
-                 DELETE FROM schema_migrations WHERE version = 3;",
+                 DROP TABLE language_servers;
+                 DELETE FROM schema_migrations WHERE version IN (3, 4);",
             )
             .unwrap();
         }
@@ -1265,7 +1362,8 @@ mod tests {
             let conn = Connection::open(data.join("engine.db")).unwrap();
             conn.execute_batch(
                 "DROP TABLE project_index_meta;
-                 DELETE FROM schema_migrations WHERE version = 3;",
+                 DROP TABLE language_servers;
+                 DELETE FROM schema_migrations WHERE version IN (3, 4);",
             )
             .unwrap();
         }
@@ -1280,7 +1378,7 @@ mod tests {
             .filter(|path| {
                 path.file_name().is_some_and(|name| {
                     name.to_string_lossy()
-                        .starts_with("engine.db.pre-migration-v2-to-v3-")
+                        .starts_with("engine.db.pre-migration-v2-to-v4-")
                 })
             })
             .collect();
@@ -1289,15 +1387,15 @@ mod tests {
         let actions: i64 = backup
             .query_row("SELECT COUNT(*) FROM actions", [], |row| row.get(0))
             .unwrap();
-        let version_three: i64 = backup
+        let version_four: i64 = backup
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version = 3",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 4",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
         assert_eq!(actions, 1);
-        assert_eq!(version_three, 0);
+        assert_eq!(version_four, 0);
     }
 
     #[test]
