@@ -131,10 +131,10 @@ impl Store {
 - Do not add raw provider extraction cache persistence here.
 
 **Steps:**
-- [ ] Write failing tests: v1→v2 migration; ensure-project preserves settings; round trip of a scanned UCM (nodes, edges, attributes/conflicts, providers, scan errors, file reasons/states, hashes/encodings); atomic replacement; settings update; index deletion preserving project/settings; reopen Store and load.
-- [ ] Update provider metadata to owned/serializable types and all constructors/tests.
-- [ ] Add migration and Store APIs; make save/delete transactional.
-- [ ] Run focused tests, full workspace compile/tests, fmt and clippy; commit: `feat: persist project index snapshots and settings`.
+- [x] Write failing tests: v1→v2 migration; ensure-project preserves settings; round trip of a scanned UCM (nodes, edges, attributes/conflicts, providers, scan errors, file reasons/states, hashes/encodings); atomic replacement; settings update; index deletion preserving project/settings; reopen Store and load.
+- [x] Update provider metadata to owned/serializable types and all constructors/tests.
+- [x] Add migration and Store APIs; make save/delete transactional.
+- [x] Run focused tests, full workspace compile/tests, fmt and clippy; commit: `feat: persist project index snapshots and settings`.
 
 ## Task 2: Observable, cancellable scanning
 
@@ -172,9 +172,9 @@ pub fn scan_project_with_observer(
 - A future Task 3 adds a cache parameter; `scan_project_with_observer` will remain the convenient no-cache entry point.
 
 **Steps:**
-- [ ] Write failing tests with a recording observer: stages and totals are monotonic, every file advances progress, final total matches accounted files; an observer that cancels before/at extraction yields `Cancelled` and no successful result; no project is treated as cancellation.
-- [ ] Implement the observer API and wire all exits through it.
-- [ ] Run tests, fmt, clippy; commit: `feat: report progress and cancel project scans`.
+- [x] Write failing tests with a recording observer: stages and totals are monotonic, every file advances progress, final total matches accounted files; an observer that cancels before/at extraction yields `Cancelled` and no successful result; no project is treated as cancellation.
+- [x] Implement the observer API and wire all exits through it.
+- [x] Run tests, fmt, clippy; commit: `feat: report progress and cancel project scans`.
 
 ## Task 3: Incremental provider-extraction cache
 
@@ -199,9 +199,9 @@ pub fn scan_project_cached(
 - Reuse Task 2's observer/progress/cancel behavior on cache hits.
 
 **Steps:**
-- [ ] Write failing tests with a counting grammar provider: first scan extracts once per file; identical rescan with the same cache does not call `extract`; changed content extracts again; deleted entries do not return stale facts; a provider version change invalidates; results with/without cache are identical (facts/order/hashes).
-- [ ] Refactor extraction into a cacheable unit without changing extracted facts; implement matching and invalidation; add tests for cancellation on a cache hit and preserved progress totals.
-- [ ] Run tests, fmt, clippy; commit: `feat: cache unchanged provider extractions during rescans`.
+- [x] Write failing tests with a counting grammar provider: first scan extracts once per file; identical rescan with the same cache does not call `extract`; changed content extracts again; deleted entries do not return stale facts; a provider version change invalidates; results with/without cache are identical (facts/order/hashes).
+- [x] Refactor extraction into a cacheable unit without changing extracted facts; implement matching and invalidation; add tests for cancellation on a cache hit and preserved progress totals.
+- [x] Run tests, fmt, clippy; commit: `feat: cache unchanged provider extractions during rescans`.
 
 ## Task 4: Background index job, status, report and persistence
 
@@ -270,9 +270,9 @@ impl Engine {
 - Background failures are visible through status, not returned from `open_project` once a job has started. Store-load/validation errors remain open errors.
 
 **Steps:**
-- [ ] Write failing tests for: first open returns background-count summary and reaches `Ready` with UCM/report; a second Engine instance loads the persisted snapshot before refresh and reaches `Ready`; scan/store errors preserve the last good report; a token-invalidated/stale job cannot replace a newer snapshot; cancel keeps the last good snapshot and reports `Cancelled`. Use a wait helper that polls status with a timeout; for deterministic cancellation coverage use a generated multi-file project and/or an internal controlled job seam, never sleeps as the sole pass condition.
-- [ ] Implement the index status/report types and guarded job runtime; update Engine state and `open_project`; update existing tests and fixture e2e to wait for the index when they depend on UCM facts.
-- [ ] Run engine/store/code tests, fmt, clippy; commit: `feat: index projects in the background with status and persistence`.
+- [x] Write failing tests for: first open returns background-count summary and reaches `Ready` with UCM/report; a second Engine instance loads the persisted snapshot before refresh and reaches `Ready`; scan/store errors preserve the last good report; a token-invalidated/stale job cannot replace a newer snapshot; cancel keeps the last good snapshot and reports `Cancelled`. Use a wait helper that polls status with a timeout; for deterministic cancellation coverage use a generated multi-file project and/or an internal controlled job seam, never sleeps as the sole pass condition.
+- [x] Implement the index status/report types and guarded job runtime; update Engine state and `open_project`; update existing tests and fixture e2e to wait for the index when they depend on UCM facts.
+- [x] Run engine/store/code tests, fmt, clippy; commit: `feat: index projects in the background with status and persistence`.
 
 ## Task 5: Rebuild, delete and include-excluded controls
 
@@ -294,9 +294,9 @@ impl Engine {
 - All controls report errors through `EngineError`; scan failures continue to be status `Error` (with prior snapshot preserved).
 
 **Steps:**
-- [ ] Write failing tests: rebuild after editing a file updates the report; deleting clears report/store and persists across a new Engine while preserving settings; rebuild after delete repopulates; include-excluded changes the state of a vendor/ignored file, persists across restart, and starts a new job; a reindex after making the root unavailable reports `Error` while the previous report remains; a running job cannot commit after delete.
-- [ ] Implement the controls with the same token/commit-lock rules; ensure report/status use the active settings.
-- [ ] Run tests, fmt, clippy; commit: `feat: add index rebuild, deletion and exclusion controls`.
+- [x] Write failing tests: rebuild after editing a file updates the report; deleting clears report/store and persists across a new Engine while preserving settings; rebuild after delete repopulates; include-excluded changes the state of a vendor/ignored file, persists across restart, and starts a new job; a reindex after making the root unavailable reports `Error` while the previous report remains; a running job cannot commit after delete.
+- [x] Implement the controls with the same token/commit-lock rules; ensure report/status use the active settings.
+- [x] Run tests, fmt, clippy; commit: `feat: add index rebuild, deletion and exclusion controls`.
 
 ## Task 6: Debounced watcher refresh
 
@@ -328,9 +328,9 @@ impl ProjectWatcher {
 - Task 6 updates `open_project` to start the watcher and `delete_index` to stop it; `rebuild_index`/`set_include_excluded` ensure it exists.
 
 **Steps:**
-- [ ] Write failing tests: a burst of writes invokes one callback; reads/access events do not; excluded roots and `.git` are ignored; dropping the handle stops callbacks. Engine test: after Ready, editing a project file triggers a background refresh and the report reflects the new file; a data directory inside the project does not cause a self-trigger loop; delete stops automatic refresh; a project switch ignores an old watcher event.
-- [ ] Implement the watcher and wire lifecycle/pending triggers through the token/epoch rules.
-- [ ] Run tests (with bounded timeouts), fmt, clippy; commit: `feat: watch projects and refresh the index incrementally`.
+- [x] Write failing tests: a burst of writes invokes one callback; reads/access events do not; excluded roots and `.git` are ignored; dropping the handle stops callbacks. Engine test: after Ready, editing a project file triggers a background refresh and the report reflects the new file; a data directory inside the project does not cause a self-trigger loop; delete stops automatic refresh; a project switch ignores an old watcher event.
+- [x] Implement the watcher and wire lifecycle/pending triggers through the token/epoch rules.
+- [x] Run tests (with bounded timeouts), fmt, clippy; commit: `feat: watch projects and refresh the index incrementally`.
 
 ## Task 7: Structure and symbol navigation APIs
 
@@ -390,9 +390,9 @@ impl Engine {
 - Add `EngineError::ProjectFileNotFound(String)` and `EngineError::UcmNodeNotFound(String)`. Re-export the UCM query/result types needed by Tauri commands.
 
 **Steps:**
-- [ ] Write failing UCM test for `symbol_context` with callers/callees/references/imports/types, definitions, dependencies/dependents, impact and missing-target behavior. Add engine tests for overview architecture/files/outline, symbol context navigation, no-project/no-node/no-file errors, and empty active index behavior.
-- [ ] Implement the UCM query, engine wrappers and error variants.
-- [ ] Run tests, fmt, clippy; commit: `feat: expose UCM structure and symbol navigation`.
+- [x] Write failing UCM test for `symbol_context` with callers/callees/references/imports/types, definitions, dependencies/dependents, impact and missing-target behavior. Add engine tests for overview architecture/files/outline, symbol context navigation, no-project/no-node/no-file errors, and empty active index behavior.
+- [x] Implement the UCM query, engine wrappers and error variants.
+- [x] Run tests, fmt, clippy; commit: `feat: expose UCM structure and symbol navigation`.
 
 ## Task 8: Tauri commands and TypeScript client
 
@@ -418,9 +418,9 @@ impl Engine {
 - Update command round-trip tests to wait for index and assert index status/report and structure calls. Add `tokio` time feature only if the test wait needs it.
 
 **Steps:**
-- [ ] Write failing command-core tests for the new IPC operations (with a temp fixture and bounded status wait) and type/API compile failures.
-- [ ] Implement/register commands and TypeScript client; add return types and camelCase mapping.
-- [ ] Run desktop tests, UI build/tsc, fmt, clippy; commit: `feat: expose index and structure navigation over Tauri IPC`.
+- [x] Write failing command-core tests for the new IPC operations (with a temp fixture and bounded status wait) and type/API compile failures.
+- [x] Implement/register commands and TypeScript client; add return types and camelCase mapping.
+- [x] Run desktop tests, UI build/tsc, fmt, clippy; commit: `feat: expose index and structure navigation over Tauri IPC`.
 
 ## Task 9: Index report and provider status UI
 
@@ -450,9 +450,9 @@ impl Engine {
 - Use existing CSS tokens/fonts; add dialog/backdrop/report/provider/table styles responsive to the pane and accessible focus. No search overlay, syntax highlighting or model controls in this task.
 
 **Steps:**
-- [ ] Write failing Vitest/Testing Library tests: trigger labels for idle/running/ready/error/cancelled; opening loads report and shows counts, providers/languages/capabilities, diagnostics and files; rebuild/cancel/delete-confirm/include calls the correct API; close/escape restores trigger focus; empty/missing report error states.
-- [ ] Implement `IndexDialog`, App polling/integration and styles.
-- [ ] Run `npm test -- --run`, `npm run lint`, `npm run build`; commit: `feat: add the index report and provider status UI`.
+- [x] Write failing Vitest/Testing Library tests: trigger labels for idle/running/ready/error/cancelled; opening loads report and shows counts, providers/languages/capabilities, diagnostics and files; rebuild/cancel/delete-confirm/include calls the correct API; close/escape restores trigger focus; empty/missing report error states.
+- [x] Implement `IndexDialog`, App polling/integration and styles.
+- [x] Run `npm test -- --run`, `npm run lint`, `npm run build`; commit: `feat: add the index report and provider status UI`.
 
 ## Task 10: Structure and Code navigation UI
 
