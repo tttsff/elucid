@@ -987,6 +987,7 @@ name = "engine-search"
 version = "0.1.0"
 dependencies = [
  "engine-ucm",
+ "regex",
  "serde",
  "serde_json",
  "sha2",

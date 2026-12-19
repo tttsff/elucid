@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 engine-ucm = { path = "../ucm" }
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.11"
 thiserror = "2"
