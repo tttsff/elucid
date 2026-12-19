@@ -778,6 +778,34 @@ export default function App() {
       },
     },
     {
+      id: 'ai.explain.action',
+      label: 'Explain the selected action',
+      shortcut: keymap['ai.explain.action'] ?? '',
+      run: () => {
+        if (selectedActionId) {
+          setAiTarget({ kind: 'action', actionId: selectedActionId })
+          setAiOpen(true)
+        }
+      },
+      disabled: selectedActionId === null,
+    },
+    {
+      id: 'ai.explain.step',
+      label: 'Explain the selected step',
+      shortcut: keymap['ai.explain.step'] ?? '',
+      run: () => {
+        if (selectedActionId && selectedStepId) {
+          setAiTarget({
+            kind: 'step',
+            actionId: selectedActionId,
+            stepId: selectedStepId,
+          })
+          setAiOpen(true)
+        }
+      },
+      disabled: selectedActionId === null || selectedStepId === null,
+    },
+    {
       id: 'help.open',
       label: 'Keyboard shortcuts',
       shortcut: keymap['help.open'] ?? '?',

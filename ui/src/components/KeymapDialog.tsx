@@ -21,6 +21,8 @@ const order = [
   'palette.open',
   'search.open',
   'ai.open',
+  'ai.explain.action',
+  'ai.explain.step',
   'help.open',
   'theme.cycle',
   'values.toggle',
