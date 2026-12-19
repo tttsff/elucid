@@ -12,7 +12,7 @@ Engine is a local-first desktop tool for seeing what actually happens when you u
 - show the Story and highlighted source in a minimal Tauri desktop UI
 - open the preview in the system browser and stop the session cleanly
 
-The app still has no code-search UI, language-server integration, AI explanations, embedded preview, tray, automatic updates, installers or final visual design. M1C (optional LSP provider), M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search and search UI) and M2-M5 remain required for 0.1. Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md), the [M1B index-lifecycle plan](docs/superpowers/plans/2026-12-19-m1b-index-lifecycle-and-structure.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs.
+The app still has no code-search UI, language-server integration, AI explanations, embedded preview, tray, automatic updates, installers or final visual design. M1C (optional LSP provider), M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search and search UI) and M2-M5 remain required for 0.1. Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md), the [M1B index-lifecycle plan](docs/superpowers/plans/2026-12-19-m1b-index-lifecycle-and-structure.md), the [M1C optional-LSP plan](docs/superpowers/plans/2026-12-19-m1c-optional-lsp-provider.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs.
 
 ## Workspace layout
 
