@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Waypoints } from 'lucide-react'
-import { CodePane } from './components/CodePane'
+import { CodePane, type CodeTab } from './components/CodePane'
 import { IndexDialog } from './components/IndexDialog'
 import { PreviewPane } from './components/PreviewPane'
 import { StartForm } from './components/StartForm'
 import { StoryPane } from './components/StoryPane'
+import { StructurePane } from './components/StructurePane'
 import {
   getIndexStatus,
   getStory,
@@ -21,6 +22,7 @@ import type {
   ProjectSummary,
   SessionInfo,
   SourceContent,
+  SourceRef,
   Story,
 } from './types'
 
@@ -61,6 +63,8 @@ export default function App() {
     path: string
     message: string
   } | null>(null)
+  const [codeTab, setCodeTab] = useState<CodeTab>('code')
+  const [structureLocation, setStructureLocation] = useState<SourceRef | null>(null)
 
   const [busy, setBusy] = useState<BusyAction>(null)
   const [commandError, setCommandError] = useState<string | null>(null)
@@ -206,7 +210,8 @@ export default function App() {
       ? (currentStory.steps.find((item) => item.step.id === selectedStepId)
           ?.step ?? null)
       : null
-  const location = selectedStep?.source ?? selectedStep?.callSite ?? null
+  const stepLocation = selectedStep?.source ?? selectedStep?.callSite ?? null
+  const location = structureLocation ?? stepLocation
   const locationPath = location?.path ?? null
   const sourceForLocation =
     location !== null && source?.path === location.path ? source : null
@@ -238,7 +243,7 @@ export default function App() {
     return () => {
       mounted = false
     }
-  }, [locationPath, selectedStepId])
+  }, [locationPath, selectedStepId, structureLocation])
 
   async function handleOpenProject() {
     if (operationRef.current || session) return
@@ -255,6 +260,8 @@ export default function App() {
       const next = await openProject(path)
       setIndexStatus(null)
       setIndexPollError(null)
+      setStructureLocation(null)
+      setCodeTab('code')
       setSummary(next)
       setProjectPath(next.root)
     } catch (error) {
@@ -347,6 +354,25 @@ export default function App() {
   function handleSelectStep(stepId: string) {
     selectedStepRef.current = stepId
     setSelectedStepId(stepId)
+    setStructureLocation(null)
+    setCodeTab('code')
+  }
+
+  function handleOpenStructureSource(path: string, line: number | null) {
+    if (sourceError?.path === path) setSourceError(null)
+    setStructureLocation({
+      path,
+      startLine: line ?? 0,
+      startColumn: 1,
+      endLine: null,
+      endColumn: null,
+      symbol: null,
+      language: null,
+      resolution: 'unknown',
+      resolvedBy: null,
+      fileHash: null,
+    })
+    setCodeTab('code')
   }
 
   const formBusyAction =
@@ -434,6 +460,16 @@ export default function App() {
           location={location}
           loading={codeLoading}
           error={sourceErrorForLocation}
+          activeTab={codeTab}
+          onTabChange={(tab) => setCodeTab(tab)}
+          structure={
+            <StructurePane
+              key={summary?.root ?? 'no-project'}
+              projectRoot={summary?.root ?? null}
+              indexRevision={indexStatus?.indexedAtMs ?? null}
+              onOpenCode={handleOpenStructureSource}
+            />
+          }
         />
       </main>
     </div>

@@ -1,6 +1,8 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
-import { CodePane } from './CodePane'
+import { useState } from 'react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { CodePane, type CodePaneProps, type CodeTab } from './CodePane'
 import type { SourceContent, SourceRef } from '../types'
 
 const location: SourceRef = {
@@ -26,11 +28,44 @@ const source: SourceContent = {
   ].join('\n'),
 }
 
+function ControlledCodePane({
+  onTabChange,
+}: {
+  onTabChange: (tab: CodeTab) => void
+}) {
+  const [activeTab, setActiveTab] = useState<CodeTab>('code')
+  return (
+    <CodePane
+      source={source}
+      location={location}
+      activeTab={activeTab}
+      onTabChange={(tab) => {
+        onTabChange(tab)
+        setActiveTab(tab)
+      }}
+      structure={<div>Structure content</div>}
+    />
+  )
+}
+
+function renderCodePane(overrides: Partial<CodePaneProps> = {}) {
+  const onTabChange = overrides.onTabChange ?? vi.fn()
+  const view = render(
+    <CodePane
+      source={source}
+      location={location}
+      activeTab="code"
+      onTabChange={onTabChange}
+      structure={<div>Structure content</div>}
+      {...overrides}
+    />,
+  )
+  return { ...view, onTabChange }
+}
+
 describe('CodePane', () => {
   it('renders numbered lines and highlights the selected line', () => {
-    const { container } = render(
-      <CodePane source={source} location={location} />,
-    )
+    const { container } = renderCodePane()
 
     const lineNumbers = Array.from(
       container.querySelectorAll('[data-line-number]'),
@@ -49,18 +84,88 @@ describe('CodePane', () => {
   })
 
   it('renders replacement characters without crashing', () => {
-    render(
-      <CodePane
-        source={{ path: 'web/src/broken.ts', content: 'before \uFFFD after' }}
-        location={{ ...location, path: 'web/src/broken.ts', startLine: 1 }}
-      />,
-    )
+    renderCodePane({
+      source: { path: 'web/src/broken.ts', content: 'before \uFFFD after' },
+      location: { ...location, path: 'web/src/broken.ts', startLine: 1 },
+    })
 
     expect(screen.getByText('before \uFFFD after')).toBeInTheDocument()
   })
 
-  it('shows an unavailable state when the step has no location', () => {
-    render(<CodePane source={null} location={null} />)
-    expect(screen.getByText('Unknown location')).toBeInTheDocument()
+  it('shows an unavailable state when no tree or structure target is selected', () => {
+    renderCodePane({ source: null, location: null })
+    expect(screen.getByRole('heading', { name: 'No source selected' })).toBeInTheDocument()
+    expect(
+      screen.getByText(/Select a step in Story or choose a file or symbol in Structure/),
+    ).toBeInTheDocument()
+  })
+
+  it('renders accessible tabs and handles clicks and arrow keys', async () => {
+    const user = userEvent.setup()
+    const onTabChange = vi.fn()
+    render(<ControlledCodePane onTabChange={onTabChange} />)
+    const codeTab = screen.getByRole('tab', { name: 'Code' })
+    const structureTab = screen.getByRole('tab', { name: 'Structure' })
+
+    expect(codeTab).toHaveAttribute('aria-selected', 'true')
+    expect(structureTab).toHaveAttribute('aria-selected', 'false')
+    expect(codeTab).toHaveAttribute('aria-controls')
+
+    codeTab.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(onTabChange).toHaveBeenCalledWith('structure')
+    expect(structureTab).toHaveFocus()
+    expect(structureTab).toHaveAttribute('aria-selected', 'true')
+
+    await user.keyboard('{ArrowLeft}')
+    expect(onTabChange).toHaveBeenCalledWith('code')
+    expect(codeTab).toHaveFocus()
+    expect(codeTab).toHaveAttribute('aria-selected', 'true')
+
+    await user.click(structureTab)
+    expect(onTabChange).toHaveBeenLastCalledWith('structure')
+    expect(structureTab).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('renders structure content in its tab panel and hides the code panel', () => {
+    renderCodePane({ activeTab: 'structure' })
+
+    expect(screen.getByRole('tab', { name: 'Structure' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    const panel = screen.getByRole('tabpanel', { name: 'Structure' })
+    expect(within(panel).getByText('Structure content')).toBeInTheDocument()
+    expect(screen.queryByRole('tabpanel', { name: 'Code' })).toBeNull()
+  })
+
+  it('renders a file-level source target without highlighting a line', () => {
+    const { container } = renderCodePane({
+      location: { ...location, startLine: 0 },
+    })
+
+    expect(container.querySelectorAll('[data-highlighted="true"]')).toHaveLength(0)
+    expect(
+      screen.getByText('web/src/App.tsx', { selector: '.code-location' }),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps loading and error states for a source target', () => {
+    const onTabChange = vi.fn()
+    const { rerender } = renderCodePane({ source: null, loading: true })
+    expect(screen.getByText('Reading source…')).toBeInTheDocument()
+
+    rerender(
+      <CodePane
+        source={null}
+        location={location}
+        error="read failed"
+        activeTab="code"
+        onTabChange={onTabChange}
+        structure={<div>Structure content</div>}
+      />,
+    )
+    expect(screen.getByText('Source unavailable')).toBeInTheDocument()
+    expect(screen.getByText('read failed')).toBeInTheDocument()
   })
 })

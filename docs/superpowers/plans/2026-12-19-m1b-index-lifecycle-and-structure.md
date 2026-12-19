@@ -494,9 +494,9 @@ impl Engine {
 - Do not add the M1D search overlay; no syntax highlighting requirement here.
 
 **Steps:**
-- [ ] Write failing tests for Code/Structure tabs and keyboard switching, line/source states, structure overview/file/outline/context rendering, selection/navigation, provider/confidence labels, empty/error states and opening source.
-- [ ] Implement `StructurePane`, CodePane tabs and App integration/styles.
-- [ ] Run `npm test -- --run`, `npm run lint`, `npm run build`; commit: `feat: add structure navigation and Code/Structure tabs`.
+- [x] Write failing tests for Code/Structure tabs and keyboard switching, line/source states, structure overview/file/outline/context rendering, selection/navigation, provider/confidence labels, empty/error states and opening source.
+- [x] Implement `StructurePane`, CodePane tabs and App integration/styles.
+- [x] Run `npm test -- --run`, `npm run lint`, `npm run build`; commit: `feat: add structure navigation and Code/Structure tabs`.
 
 ## Task 11: Acceptance, documentation and final verification
 

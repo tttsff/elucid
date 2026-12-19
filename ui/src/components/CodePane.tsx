@@ -1,97 +1,200 @@
-import { CircleAlert, FileCode2, LoaderCircle } from 'lucide-react'
+import { CircleAlert, FileCode2, ListTree, LoaderCircle } from 'lucide-react'
+import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import type { SourceContent, SourceRef } from '../types'
+
+export type CodeTab = 'code' | 'structure'
 
 export type CodePaneProps = {
   source: SourceContent | null
   location: SourceRef | null
   loading?: boolean
   error?: string | null
+  activeTab: CodeTab
+  onTabChange: (tab: CodeTab) => void
+  structure: ReactNode
 }
+
+const TABS: CodeTab[] = ['code', 'structure']
 
 export function CodePane({
   source,
   location,
   loading = false,
   error,
+  activeTab,
+  onTabChange,
+  structure,
 }: CodePaneProps) {
+  const baseId = useId()
+  const tabRefs = useRef<Record<CodeTab, HTMLButtonElement | null>>({
+    code: null,
+    structure: null,
+  })
   const lines = source ? source.content.split(/\r?\n/) : []
+  const fileLevel = location !== null && location.startLine <= 0
   const locationLabel = location
-    ? `${location.path}:${location.startLine}`
+    ? fileLevel
+      ? location.path
+      : `${location.path}:${location.startLine}`
     : 'No source selected'
 
+  function tabId(tab: CodeTab) {
+    return `${baseId}-${tab}-tab`
+  }
+
+  function panelId(tab: CodeTab) {
+    return `${baseId}-${tab}-panel`
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const currentIndex = TABS.indexOf(activeTab)
+    let nextIndex: number | null = null
+    if (event.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % TABS.length
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + TABS.length) % TABS.length
+    } else if (event.key === 'Home') {
+      nextIndex = 0
+    } else if (event.key === 'End') {
+      nextIndex = TABS.length - 1
+    }
+    if (nextIndex === null) return
+    event.preventDefault()
+    const nextTab = TABS[nextIndex] ?? activeTab
+    onTabChange(nextTab)
+    tabRefs.current[nextTab]?.focus()
+  }
+
   return (
-    <section className="pane code-pane" aria-label="Source code">
-      <header className="pane-header">
+    <section className="pane code-pane" aria-label="Code and structure">
+      <header className="pane-header code-header">
         <div>
           <p className="pane-kicker">Read-only</p>
-          <h2 className="pane-title">Code</h2>
+          <h2 className="pane-title">Code / Structure</h2>
         </div>
-        <span className="pane-count code-location">{locationLabel}</span>
+        <span className="pane-count code-location">
+          {activeTab === 'code' ? locationLabel : 'Active index'}
+        </span>
       </header>
 
-      {!location ? (
-        <div className="empty-state code-empty">
-          <span className="empty-icon" aria-hidden="true">
-            <FileCode2 size={18} />
-          </span>
-          <h3>Unknown location</h3>
-          <p>
-            This step is real evidence, but its code location could not be
-            resolved.
-          </p>
-        </div>
-      ) : loading && !source ? (
-        <div className="empty-state code-empty" role="status">
-          <span className="empty-icon" aria-hidden="true">
-            <LoaderCircle className="spin" size={18} />
-          </span>
-          <h3>Reading source…</h3>
-          <p>{location.path}</p>
-        </div>
-      ) : error ? (
-        <div className="empty-state code-empty" role="alert">
-          <span className="empty-icon" aria-hidden="true">
-            <CircleAlert size={18} />
-          </span>
-          <h3>Source unavailable</h3>
-          <p>{error}</p>
-        </div>
-      ) : !source ? (
-        <div className="empty-state code-empty" role="status">
-          <span className="empty-icon" aria-hidden="true">
-            <FileCode2 size={18} />
-          </span>
-          <h3>Source unavailable</h3>
-          <p>{location.path}</p>
-        </div>
-      ) : (
-        <div className="code-scroll">
-          <div className="code-lines">
-            {lines.map((line, index) => {
-              const lineNumber = index + 1
-              const highlighted = lineNumber === location.startLine
-              return (
-                <div
-                  key={lineNumber}
-                  className="code-line"
-                  data-line={lineNumber}
-                  data-highlighted={highlighted ? 'true' : undefined}
-                  aria-current={highlighted ? 'location' : undefined}
-                >
-                  <span
-                    className="line-number"
-                    data-line-number={lineNumber}
-                    aria-hidden="true"
-                  >
-                    {lineNumber}
-                  </span>
-                  <code className="line-code">{line}</code>
-                </div>
-              )
-            })}
+      <div
+        className="code-tabs"
+        role="tablist"
+        aria-label="Code and structure tabs"
+        onKeyDown={handleTabKeyDown}
+      >
+        {TABS.map((tab) => {
+          const selected = activeTab === tab
+          return (
+            <button
+              key={tab}
+              ref={(element) => {
+                tabRefs.current[tab] = element
+              }}
+              type="button"
+              role="tab"
+              id={tabId(tab)}
+              aria-selected={selected}
+              aria-controls={panelId(tab)}
+              tabIndex={selected ? 0 : -1}
+              className={`code-tab${selected ? ' is-active' : ''}`}
+              onClick={() => onTabChange(tab)}
+            >
+              {tab === 'code' ? (
+                <FileCode2 size={14} aria-hidden="true" />
+              ) : (
+                <ListTree size={14} aria-hidden="true" />
+              )}
+              {tab === 'code' ? 'Code' : 'Structure'}
+            </button>
+          )
+        })}
+      </div>
+
+      <div
+        id={panelId('code')}
+        role="tabpanel"
+        aria-labelledby={tabId('code')}
+        tabIndex={0}
+        className="code-panel"
+        hidden={activeTab !== 'code'}
+      >
+        {!location ? (
+          <div className="empty-state code-empty">
+            <span className="empty-icon" aria-hidden="true">
+              <FileCode2 size={18} />
+            </span>
+            <h3>No source selected</h3>
+            <p>
+              Select a step in Story or choose a file or symbol in Structure to
+              read source.
+            </p>
           </div>
-        </div>
-      )}
+        ) : loading && !source ? (
+          <div className="empty-state code-empty" role="status">
+            <span className="empty-icon" aria-hidden="true">
+              <LoaderCircle className="spin" size={18} />
+            </span>
+            <h3>Reading source…</h3>
+            <p>{location.path}</p>
+          </div>
+        ) : error ? (
+          <div className="empty-state code-empty" role="alert">
+            <span className="empty-icon" aria-hidden="true">
+              <CircleAlert size={18} />
+            </span>
+            <h3>Source unavailable</h3>
+            <p>{error}</p>
+          </div>
+        ) : !source ? (
+          <div className="empty-state code-empty" role="status">
+            <span className="empty-icon" aria-hidden="true">
+              <FileCode2 size={18} />
+            </span>
+            <h3>Source unavailable</h3>
+            <p>{location.path}</p>
+          </div>
+        ) : (
+          <div className="code-scroll">
+            <div className="code-lines">
+              {lines.map((line, index) => {
+                const lineNumber = index + 1
+                const highlighted =
+                  !fileLevel && lineNumber === location.startLine
+                return (
+                  <div
+                    key={lineNumber}
+                    className="code-line"
+                    data-line={lineNumber}
+                    data-highlighted={highlighted ? 'true' : undefined}
+                    aria-current={highlighted ? 'location' : undefined}
+                  >
+                    <span
+                      className="line-number"
+                      data-line-number={lineNumber}
+                      aria-hidden="true"
+                    >
+                      {lineNumber}
+                    </span>
+                    <code className="line-code">{line}</code>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div
+        id={panelId('structure')}
+        role="tabpanel"
+        aria-labelledby={tabId('structure')}
+        tabIndex={0}
+        className="structure-panel-host"
+        hidden={activeTab !== 'structure'}
+      >
+        {structure}
+      </div>
     </section>
   )
 }
