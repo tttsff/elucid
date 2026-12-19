@@ -302,6 +302,12 @@ export default function App() {
     }
   }, [projectRoot])
 
+  const cycleThemeNow = () => {
+    const next = cycleTheme(theme)
+    setTheme(next)
+    saveTheme(next)
+  }
+
   const activeSessionId = session?.sessionId ?? null
   useEffect(() => {
     if (!activeSessionId) return
@@ -423,7 +429,6 @@ export default function App() {
 
   useEffect(() => {
     applyTheme(theme)
-    saveTheme(theme)
   }, [theme])
 
   useEffect(() => {
@@ -849,7 +854,7 @@ export default function App() {
       label: 'Cycle theme',
       detail: `Current: ${themeLabel(theme)}`,
       shortcut: keymap['theme.cycle'] ?? '',
-      run: () => setTheme(cycleTheme(theme)),
+      run: () => cycleThemeNow(),
     },
     {
       id: 'project.focus',
@@ -1121,7 +1126,7 @@ export default function App() {
           <button
             type="button"
             className="search-trigger"
-            onClick={() => setTheme(cycleTheme(theme))}
+            onClick={() => cycleThemeNow()}
             aria-label={`Cycle theme (current: ${themeLabel(theme)})`}
             title={`Theme: ${themeLabel(theme)} · click to cycle`}
           >
@@ -1355,7 +1360,7 @@ export default function App() {
           open
           onOpenChange={setDesignOpen}
           theme={theme}
-          onCycleTheme={() => setTheme(cycleTheme(theme))}
+          onCycleTheme={() => cycleThemeNow()}
         />
       ) : null}
       {keymapOpen ? (

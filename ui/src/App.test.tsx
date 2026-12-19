@@ -928,6 +928,7 @@ describe('startup, run plan and terminal integration', () => {
 describe('keyboard-first commands', () => {
   it('opens the command palette and cycles the theme from it', async () => {
     const user = userEvent.setup()
+    window.localStorage.setItem('engine.theme.v1', 'dark')
     render(<App />)
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     expect(
@@ -940,6 +941,7 @@ describe('keyboard-first commands', () => {
         name: /Cycle theme \(current: Light\)/,
       }),
     ).toBeInTheDocument()
+    expect(window.localStorage.getItem('engine.theme.v1')).toBe('light')
   })
 
   it('opens the shortcut map with ? and rebinds a chord', async () => {

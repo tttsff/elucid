@@ -2,6 +2,17 @@ export type Theme = 'dark' | 'light' | 'contrast'
 
 const STORAGE_KEY = 'engine.theme.v1'
 
+function systemTheme(): Theme {
+  try {
+    if (window.matchMedia?.('(prefers-color-scheme: light)').matches) {
+      return 'light'
+    }
+  } catch {
+    // Fall through to the dark default.
+  }
+  return 'dark'
+}
+
 export function loadTheme(): Theme {
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY)
@@ -9,9 +20,9 @@ export function loadTheme(): Theme {
       return stored
     }
   } catch {
-    // Fall through to the default theme.
+    // Fall through to the system/default theme.
   }
-  return 'dark'
+  return systemTheme()
 }
 
 export function cycleTheme(theme: Theme): Theme {
