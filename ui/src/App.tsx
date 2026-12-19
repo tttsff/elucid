@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Waypoints } from 'lucide-react'
 import { CodePane } from './components/CodePane'
+import { IndexDialog } from './components/IndexDialog'
 import { PreviewPane } from './components/PreviewPane'
 import { StartForm } from './components/StartForm'
 import { StoryPane } from './components/StoryPane'
 import {
+  getIndexStatus,
   getStory,
   listActions,
   openExternal,
@@ -15,6 +17,7 @@ import {
 } from './api'
 import type {
   Action,
+  IndexStatus,
   ProjectSummary,
   SessionInfo,
   SourceContent,
@@ -50,6 +53,8 @@ export default function App() {
   const [selectedActionId, setSelectedActionId] = useState<string | null>(null)
   const [story, setStory] = useState<Story | null>(null)
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null)
+  const [indexStatus, setIndexStatus] = useState<IndexStatus | null>(null)
+  const [indexPollError, setIndexPollError] = useState<string | null>(null)
 
   const [source, setSource] = useState<SourceContent | null>(null)
   const [sourceError, setSourceError] = useState<{
@@ -144,6 +149,54 @@ export default function App() {
     }
   }, [selectedActionId])
 
+  const projectRoot = summary?.root ?? null
+
+  useEffect(() => {
+    if (!projectRoot) return
+
+    let mounted = true
+    let timer: number | undefined
+
+    async function poll() {
+      try {
+        const next = await getIndexStatus()
+        if (!mounted) return
+        if (next.root === projectRoot) {
+          setIndexStatus(next)
+          setIndexPollError(null)
+          setSummary((current) => {
+            if (!current || current.root !== projectRoot) return current
+            if (
+              current.files === next.files &&
+              current.ucmNodes === next.ucmNodes &&
+              current.ucmEdges === next.ucmEdges
+            ) {
+              return current
+            }
+            return {
+              ...current,
+              files: next.files,
+              ucmNodes: next.ucmNodes,
+              ucmEdges: next.ucmEdges,
+            }
+          })
+        }
+      } catch (error) {
+        if (mounted) setIndexPollError(errorMessage(error))
+      }
+
+      if (mounted) {
+        timer = window.setTimeout(poll, POLL_MS)
+      }
+    }
+
+    void poll()
+    return () => {
+      mounted = false
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [projectRoot])
+
   const currentStory =
     selectedActionId !== null && story?.action.id === selectedActionId
       ? story
@@ -200,6 +253,8 @@ export default function App() {
     setCommandError(null)
     try {
       const next = await openProject(path)
+      setIndexStatus(null)
+      setIndexPollError(null)
       setSummary(next)
       setProjectPath(next.root)
     } catch (error) {
@@ -307,7 +362,7 @@ export default function App() {
             <Waypoints size={17} />
           </span>
           <span className="brand-name">Engine</span>
-          <span className="brand-badge">M0</span>
+          <span className="brand-badge">0.1</span>
         </div>
 
         <div className="topbar-context">
@@ -326,6 +381,12 @@ export default function App() {
             <span className="session-dot" aria-hidden="true" />
             {session ? 'Session live' : 'No session'}
           </span>
+          <IndexDialog
+            key={summary?.root ?? 'no-project'}
+            status={indexStatus}
+            queryError={indexPollError}
+            projectOpen={summary !== null}
+          />
         </div>
       </header>
 
