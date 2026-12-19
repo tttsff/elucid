@@ -6,8 +6,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use thiserror::Error;
+
+const MAX_DEBOUNCE_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Error)]
 pub enum WatchError {
@@ -75,12 +77,21 @@ impl ProjectWatcher {
                     if event_rx.recv().is_err() {
                         break;
                     }
+                    let burst_start = Instant::now();
                     loop {
                         if thread_stop.load(Ordering::SeqCst) {
                             break;
                         }
                         match event_rx.recv_timeout(debounce) {
-                            Ok(()) => continue,
+                            Ok(()) => {
+                                if burst_start.elapsed() >= MAX_DEBOUNCE_WAIT {
+                                    if !thread_stop.load(Ordering::SeqCst) {
+                                        on_change();
+                                    }
+                                    break;
+                                }
+                                continue;
+                            }
                             Err(RecvTimeoutError::Timeout) => {
                                 if !thread_stop.load(Ordering::SeqCst) {
                                     on_change();

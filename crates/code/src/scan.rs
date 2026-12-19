@@ -841,7 +841,8 @@ fn is_user_excluded(relative_path: &str, entries: &BTreeSet<String>) -> bool {
         } else {
             entry.clone()
         };
-        let normalized = normalized.trim_start_matches("./").trim_end_matches('/');
+        let normalized = normalized.strip_prefix("./").unwrap_or(&normalized);
+        let normalized = normalized.strip_suffix('/').unwrap_or(normalized);
         !normalized.is_empty()
             && (relative_path == normalized || relative_path.starts_with(&format!("{normalized}/")))
     })
