@@ -1,2 +1,8 @@
 .worktrees/
 .superpowers/
+target/
+node_modules/
+dist/
+app-data/
+*.log
+.DS_Store
