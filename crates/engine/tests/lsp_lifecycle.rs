@@ -1,4 +1,5 @@
 use engine::{Engine, IndexReport, IndexRunState, LanguageServerState, LanguageServerUpdate};
+use engine_code::FileState;
 use engine_ucm::{UcmConfidence, UcmNodeKind, UcmOrigin};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -211,7 +212,20 @@ async fn language_server_lifecycle_adds_removes_and_rebuilds_lsp_facts() {
     ));
     let logged = fs::read_to_string(&log).unwrap();
     assert!(logged.contains("textDocument/definition"), "{logged:?}");
-    assert!(!logged.contains("textDocument/rename"), "{logged:?}");
+    for forbidden in [
+        "textDocument/rename",
+        "textDocument/prepareRename",
+        "textDocument/formatting",
+        "textDocument/rangeFormatting",
+        "workspace/executeCommand",
+        "workspace/applyEdit",
+        "textDocument/codeAction",
+    ] {
+        assert!(
+            !logged.contains(forbidden),
+            "unexpected mutating method {forbidden}: {logged:?}"
+        );
+    }
 
     engine.rebuild_index().await.unwrap();
     wait_for_ready_report(&engine, "LSP rebuild", |report| {
@@ -291,8 +305,12 @@ async fn language_server_lifecycle_adds_removes_and_rebuilds_lsp_facts() {
 #[tokio::test]
 async fn missing_and_crashing_servers_fall_back_to_grammar() {
     let missing_temp = tempdir().unwrap();
+    let missing_project = missing_temp.path().join("project");
+    copy_tree(&fixture_root(), &missing_project);
+    fs::create_dir_all(missing_project.join("notes")).unwrap();
+    fs::write(missing_project.join("notes/plain.notes"), "plain text\n").unwrap();
     let missing_engine = Engine::new(&missing_temp.path().join("data")).unwrap();
-    missing_engine.open_project(&fixture_root()).await.unwrap();
+    missing_engine.open_project(&missing_project).await.unwrap();
     missing_engine
         .set_language_server(update(
             true,
@@ -327,11 +345,38 @@ async fn missing_and_crashing_servers_fall_back_to_grammar() {
         .await
         .unwrap();
     assert!(outline.iter().any(|node| node.origin == UcmOrigin::Grammar));
+    let note = missing_report
+        .files
+        .iter()
+        .find(|file| file.relative_path == "notes/plain.notes")
+        .expect("text-only file should remain indexed");
+    assert_eq!(note.state, FileState::IndexedText);
+    assert!(
+        missing_engine
+            .structure_overview()
+            .await
+            .unwrap()
+            .files
+            .iter()
+            .any(|file| file.path == "notes/plain.notes")
+    );
+    assert_eq!(
+        missing_engine
+            .read_source("notes/plain.notes")
+            .await
+            .unwrap()
+            .content,
+        "plain text\n"
+    );
 
     let crash_temp = tempdir().unwrap();
     let crash_log = crash_temp.path().join("crash.log");
+    let crash_project = crash_temp.path().join("project");
+    copy_tree(&fixture_root(), &crash_project);
+    fs::create_dir_all(crash_project.join("notes")).unwrap();
+    fs::write(crash_project.join("notes/plain.notes"), "plain text\n").unwrap();
     let crash_engine = Engine::new(&crash_temp.path().join("data")).unwrap();
-    crash_engine.open_project(&fixture_root()).await.unwrap();
+    crash_engine.open_project(&crash_project).await.unwrap();
     crash_engine
         .set_language_server(update(true, Some(command("crash", &crash_log))))
         .await
@@ -359,6 +404,20 @@ async fn missing_and_crashing_servers_fall_back_to_grammar() {
             .unwrap()
             .iter()
             .any(|node| node.origin == UcmOrigin::Grammar)
+    );
+    let note = crash_report
+        .files
+        .iter()
+        .find(|file| file.relative_path == "notes/plain.notes")
+        .expect("text-only file should remain indexed");
+    assert_eq!(note.state, FileState::IndexedText);
+    assert_eq!(
+        crash_engine
+            .read_source("notes/plain.notes")
+            .await
+            .unwrap()
+            .content,
+        "plain text\n"
     );
 }
 

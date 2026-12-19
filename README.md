@@ -2,7 +2,7 @@
 
 Engine is a local-first desktop tool for seeing what actually happens when you use a project: from a UI event through the network and backend code to data, side by side with the source. The engine core is Rust. The visible interface is a TypeScript UI inside a Tauri desktop app. The longer-term design adds framework-independent code understanding, search, runtime adapters and AI explanations.
 
-**Status: Engine 0.1 is in development. M0, M1A and M1B are implemented, reviewed and tested: the desktop app opens a project, builds and persists a background index, watches for changes, exposes the Index report and Code/Structure navigation, and still proves the M0 runtime-evidence path.** The M0 path proves one complete path with one manual session:
+**Status: Engine 0.1 is in development. M0, M1A, M1B and M1C are implemented and tested: the desktop app opens a project, builds and persists a background index, enriches it with optional user-installed language servers, watches for changes, exposes the Index report and Code/Structure navigation, and still proves the M0 runtime-evidence path. M1C's final whole-branch review is pending.** The M0 path proves one complete path with one manual session:
 
 - open a local project and seed a Universal Code Model (UCM)
 - run one manually configured process
@@ -12,7 +12,7 @@ Engine is a local-first desktop tool for seeing what actually happens when you u
 - show the Story and highlighted source in a minimal Tauri desktop UI
 - open the preview in the system browser and stop the session cleanly
 
-The app still has no code-search UI, language-server integration, AI explanations, embedded preview, tray, automatic updates, installers or final visual design. M1C (optional LSP provider), M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search and search UI) and M2-M5 remain required for 0.1. Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md), the [M1B index-lifecycle plan](docs/superpowers/plans/2026-12-19-m1b-index-lifecycle-and-structure.md), the [M1C optional-LSP plan](docs/superpowers/plans/2026-12-19-m1c-optional-lsp-provider.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs.
+The app still has no code-search UI, AI explanations, embedded preview, tray, automatic updates, installers or final visual design. M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search and search UI) and M2-M5 remain required for 0.1; M1C's final whole-branch review is its remaining gate. Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md), the [M1B index-lifecycle plan](docs/superpowers/plans/2026-12-19-m1b-index-lifecycle-and-structure.md), the [M1C optional-LSP plan](docs/superpowers/plans/2026-12-19-m1c-optional-lsp-provider.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs.
 
 ## Workspace layout
 
@@ -25,8 +25,9 @@ crates/
   engine                 Engine facade, session and index lifecycle and evidence pipeline
   evidence               OTLP normalization, source maps, action assembly and stories
   gateway                Loopback ingest/receiver gateway and preview proxy
-  languages              Provider contract, registry, bundled grammars and detection
+  languages              Provider contract, bundled grammar/text pack, optional LSP module and detection
   launch                 Process supervision and crash-safe session records
+  lsp-test-server        Controlled LSP peer for tests and acceptance; never shipped
   store                  SQLite persistence and project-index snapshots
   ucm                    Universal Code Model graph, merge rules and navigation queries
 fixtures/web-sql         Owned reference project: React UI, Node server and SQLite
@@ -36,7 +37,7 @@ docs                     Design spec, plans and research
 .github/workflows        Linux/macOS CI
 ```
 
-The [UI README](ui/README.md) documents the frontend stack and commands. The [fixture README](fixtures/web-sql/README.md) documents the fixture's server, recorder checks and source-map layout. The [languages README](crates/languages/README.md) documents the bundled provider pack.
+The [UI README](ui/README.md) documents the frontend stack and commands. The [fixture README](fixtures/web-sql/README.md) documents the fixture's server, recorder checks and source-map layout. The [languages README](crates/languages/README.md) documents the bundled provider pack and the optional LSP module.
 
 ## Code understanding and indexing (M1A + M1B)
 
@@ -57,19 +58,31 @@ The M1A foundation and M1B index lifecycle are implemented, reviewed and tested.
 - A recursive `notify` watcher debounces bursts at 250 ms, ignores access events, `.git` and Engine data roots, coalesces events while a job is running into one pending refresh, and starts watcher-triggered jobs from the shared extraction cache.
 - The Index trigger and dialog show status, file-state and reason counts, provider facts and coverage, scan diagnostics and every accounted file, with rebuild, cancel, delete and include-excluded controls. The Code/Structure tabs provide architecture, file, outline and symbol-context navigation with provider/confidence labels and open-source actions.
 
-M1C (optional LSP provider) and M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search, search UI and retrieval evaluation) are still required before M1 is complete. M2-M5 remain as designed.
+### Optional LSP provider (M1C)
+
+M1C adds an optional semantic provider on top of the grammar/text baseline. The implementation is tested; its whole-branch review is pending.
+
+- **Explicit opt-in.** Servers are user-installed tools. Engine never downloads, installs, bundles or auto-starts them. Each catalog entry is disabled by default; the user enables it and may override the command in the Index dialog's Language servers section. Settings are global SQLite rows (migration 0004).
+- **Known catalog.** TypeScript/JavaScript (`typescript`, `tsx`, `javascript`) with `typescript-language-server --stdio`; Python with `pyright-langserver --stdio`; Java with `jdtls`; Rust with `rust-analyzer`; Go with `gopls`.
+- **Safe commands.** Commands are parsed as argv without a shell, resolved from the user's PATH or an absolute path, and rejected if the resulting executable lies inside the project root. Project-supplied commands are never executed.
+- **Read-only and scoped.** The client allowlist contains lifecycle, document sync, document/workspace symbols, definition, references, typeDefinition, hover and call hierarchy. It sends no rename, edit, formatting, code-action or execute-command requests and refuses other server requests. Sessions start lazily per project with a canonical root/cwd and bounded timeouts, message sizes and query counts.
+- **Lifecycle and fallback.** Opening, rebuilding, disabling, deleting, switching projects or changing settings replaces or stops the manager; failed starts are not retried, while a missing command is rechecked. Missing, crashing, timed-out or disabled servers leave grammar/text facts, indexing and navigation usable with a visible state and reason. Server facts carry `lsp`/`resolved` provenance and provider id/version/file hash; matched grammar facts remain in `ucm.conflicts`.
+- **Surface.** The Index dialog lists every catalog entry with status, executable, effective command, reason and enable/command-override controls. The catalog is fixed in this milestone; there is no general server registry, install flow, semantic-token or diagnostic stream, editing, rename, formatting or execute-command capability.
+- **Test peer.** `crates/lsp-test-server` is a publish-false controlled peer used by language, engine and provider-contract tests. It speaks Content-Length JSON-RPC and has full, crash, hang, no-references, outside-definition and capability-isolation modes. It is not part of the app.
+
+M1D (chunks, FTS5 BM25, EmbeddingGemma 2, hybrid search, search UI and retrieval evaluation) is still required before M1 is complete, and M1C's final whole-branch review remains. M2-M5 remain as designed.
 
 Current code-understanding and indexing boundaries are recorded so they do not become silent omissions:
 
 - Grammar lowering uses one shared AST traversal with per-language rules; tree-sitter query packs, deeper Rust/Go containment and richer SQL/CSS/HTML structure remain follow-up provider work (see the [languages README](crates/languages/README.md)).
-- Call/reference resolution is a deterministic name heuristic filtered by symbol kind; ambiguous or missing targets stay unresolved and are never upgraded. There is no optional LSP provider yet.
+- Call/reference resolution is a deterministic name heuristic filtered by symbol kind; ambiguous or missing targets stay unresolved and are never upgraded by grammar. Optional LSP facts supplement this when a server is enabled and healthy.
 - The decoder is intentionally permissive (replacement for invalid bytes), so the `DecodeError` state is reserved rather than emitted; per-file read and provider failures (including provider panics) are reported. VCS ignore handling uses repository/ancestor rules and built-in vendor defaults; user-global gitignore is not consulted.
 - Architecture is a top-level path-segment/language summary, not a semantic package graph. UCM semantic nodes cover parsed/indexed text; excluded, catalogued and unreadable files remain inventory records (plus any `ProjectFiles.errors` diagnostics). Provider capabilities and versions are at provider/pack granularity rather than per language or per grammar crate.
 - The provider-extraction cache is in memory only. It is owned by the active Engine, reused for watcher and pending refreshes, and discarded on Engine restart and on explicit open, rebuild and include-excluded jobs. There is no on-disk provider-extraction cache.
 - Delete clears the persisted index and stops the watcher. Automatic refresh remains stopped until an explicit rebuild or reopening the project. Watcher startup failures are reported in Index status but do not block manual rebuild.
 - M1B persists one active project snapshot at a time; there is no cross-project navigation, index history, versioning or export.
 - Evidence that arrives before the first successful index commit is not retroactively relinked; later evidence uses the latest committed snapshot. The manual walkthrough waits for Index ready before starting a session.
-- The Code view remains a read-only, line-numbered plain-text viewer with line highlighting. Syntax highlighting, an embedded preview and the M1D search overlay are not implemented. LSP and chunks/embeddings are also not implemented.
+- The Code view remains a read-only, line-numbered plain-text viewer with line highlighting. Syntax highlighting, an embedded preview and the M1D search overlay are not implemented. Optional LSP is implemented; chunks and embeddings are not.
 
 ## Prerequisites
 
@@ -77,6 +90,7 @@ Current code-understanding and indexing boundaries are recorded so they do not b
 - **Node.js 24 or newer** and npm. CI runs Node 24.
 - **Playwright Chromium** for the fixture browser tests: `(cd fixtures/web-sql && npx playwright install chromium)`.
 - A graphical session for the Tauri window. The automated Rust and UI tests do not need a display.
+- Optional language servers are user-installed tools; no real server is required for the baseline or tests. The controlled test peer is built from this repository.
 
 Linux also needs the Tauri 2 webview and build prerequisites. On Debian/Ubuntu:
 
@@ -114,6 +128,7 @@ The fixture build produces `fixtures/web-sql/dist`, including the source maps us
 After the install/build steps:
 
 ```sh
+cargo build -p engine-lsp-test-server
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
@@ -124,7 +139,7 @@ npm --prefix ui run lint
 npm --prefix fixtures/web-sql run test:e2e
 ```
 
-`cargo test --workspace` includes the Rust unit tests, the desktop command tests, the grammar-only polyglot acceptance test, the M1B index lifecycle acceptance test (`crates/engine/tests/index_lifecycle.rs`) and the fixture end-to-end test that drives a real browser click through the browser recorder, preview proxy, OTLP ingest, assembler and store. The lifecycle test copies the polyglot fixture, adds malformed, catalogued and excluded files, and verifies background indexing, watched refresh, delete, rebuild and reopen persistence. The end-to-end test requires the fixture to be built and Playwright Chromium to be installed; the polyglot scan and index-lifecycle acceptance tests need neither a browser nor a running project. The separate fixture e2e command runs the fixture's standalone browser test. The M1B final review added regression tests for commit serialization, snapshot integrity and migration backups, live session snapshot resolution, watcher pending/error recovery, JSON DTO field contracts and UI focus/accessibility.
+`cargo test --workspace` includes the Rust unit tests, the desktop command tests, the grammar-only polyglot acceptance test, the M1B index lifecycle acceptance test (`crates/engine/tests/index_lifecycle.rs`) and the fixture end-to-end test that drives a real browser click through the browser recorder, preview proxy, OTLP ingest, assembler and store. The lifecycle test copies the polyglot fixture, adds malformed, catalogued and excluded files, and verifies background indexing, watched refresh, delete, rebuild and reopen persistence. The end-to-end test requires the fixture to be built and Playwright Chromium to be installed; the polyglot scan and index-lifecycle acceptance tests need neither a browser nor a running project. The separate fixture e2e command runs the fixture's standalone browser test. The M1B final review added regression tests for commit serialization, snapshot integrity and migration backups, live session snapshot resolution, watcher pending/error recovery, JSON DTO field contracts and UI focus/accessibility. The M1C suite builds the controlled peer first and adds `crates/languages/tests/provider_contract.rs` and `crates/engine/tests/lsp_lifecycle.rs`: provenance/conflict merging, read-only method checks, enable/disable/delete/rebuild, missing and crashing fallback with grammar and text navigation, settings persistence, project-switch shutdown and watcher reuse. The peer is test-only; the M1C whole-branch review is pending.
 
 Run the desktop UI with the native window:
 
