@@ -837,6 +837,7 @@ impl Engine {
                 }
             }
         }
+        let values_start = body.len();
         if values_allowed {
             for (values, action_id, step_id) in steps_for_values {
                 for value in values {
@@ -875,6 +876,11 @@ impl Engine {
                 }
                 kept.push_str(line);
                 kept.push('\n');
+            }
+            if built.values_included && kept.len() <= values_start {
+                // The budget cut off the values section entirely; do not claim
+                // values were included in the prompt.
+                built.values_included = false;
             }
             kept.push_str("\n…[context truncated to the configured model budget]");
             body = kept;
