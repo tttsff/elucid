@@ -1,34 +1,61 @@
 import { useEffect, useRef, useState } from 'react'
 import { Search as SearchIcon, Waypoints } from 'lucide-react'
+import { CapabilityBadge } from './components/CapabilityBadge'
 import { CodePane, type CodeTab } from './components/CodePane'
 import { IndexDialog } from './components/IndexDialog'
 import { PreviewPane } from './components/PreviewPane'
+import { RunPlanScreen } from './components/RunPlanScreen'
+import { SessionPanel } from './components/SessionPanel'
+import { TerminalPane } from './components/TerminalPane'
 import { SearchOverlay } from './components/SearchOverlay'
 import { StartForm } from './components/StartForm'
 import { StoryPane } from './components/StoryPane'
 import { StructurePane } from './components/StructurePane'
 import {
+  confirmRunPlan,
+  getCapabilities,
   getIndexStatus,
+  getRunPlan,
+  getSessionLogs,
   getSessionStatus,
+  getStartupStatus,
   getStory,
   listActions,
   openExternal,
   openProject,
   readSource,
+  restartSessionNode,
+  runTerminalCommand,
+  saveRunPlan,
   startManual,
+  startPlan,
   stopSession,
 } from './api'
 import type {
   Action,
+  Capabilities,
   IndexStatus,
   ProjectSummary,
+  RunPlan,
+  RunPlanView,
   SessionInfo,
   SourceContent,
   SourceRef,
   Story,
+  TerminalCommand,
+  TerminalResult,
 } from './types'
 
-type BusyAction = 'open' | 'start' | 'stop' | 'preview' | null
+type BusyAction =
+  | 'open'
+  | 'start'
+  | 'stop'
+  | 'preview'
+  | 'plan'
+  | 'confirm'
+  | 'terminal'
+  | 'restart'
+  | null
 
 const POLL_MS = 500
 
@@ -53,6 +80,17 @@ export default function App() {
   const [summary, setSummary] = useState<ProjectSummary | null>(null)
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [startupError, setStartupError] = useState<string | null>(null)
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null)
+  const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null)
+  const [runPlanView, setRunPlanView] = useState<RunPlanView | null>(null)
+  const [runPlanError, setRunPlanError] = useState<string | null>(null)
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [nodeLogs, setNodeLogs] = useState<string[]>([])
+  const [nodeLogsError, setNodeLogsError] = useState<string | null>(null)
+  const [terminalResult, setTerminalResult] = useState<TerminalResult | null>(null)
+  const [terminalError, setTerminalError] = useState<string | null>(null)
+  const [paneTab, setPaneTab] = useState<'preview' | 'terminal'>('preview')
 
   const [actions, setActions] = useState<Action[]>([])
   const [selectedActionId, setSelectedActionId] = useState<string | null>(null)
@@ -78,6 +116,20 @@ export default function App() {
   const selectedActionRef = useRef<string | null>(null)
   const selectedStepRef = useRef<string | null>(null)
   const operationRef = useRef(false)
+
+  useEffect(() => {
+    let mounted = true
+    void getStartupStatus()
+      .then((status) => {
+        if (mounted) setStartupError(status.error)
+      })
+      .catch((error) => {
+        if (mounted) setStartupError(errorMessage(error))
+      })
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   useEffect(() => {
     let mounted = true
@@ -229,6 +281,89 @@ export default function App() {
     }
   }, [activeSessionId])
 
+  const refreshCapabilities = async () => {
+    try {
+      const next = await getCapabilities()
+      setCapabilities(next)
+      setCapabilitiesError(null)
+    } catch (error) {
+      setCapabilitiesError(errorMessage(error))
+    }
+  }
+
+  const recorderInjection = session?.recorderInjection ?? null
+  useEffect(() => {
+    if (!projectRoot) return
+    let mounted = true
+    void getCapabilities()
+      .then((next) => {
+        if (mounted) {
+          setCapabilities(next)
+          setCapabilitiesError(null)
+        }
+      })
+      .catch((error) => {
+        if (mounted) setCapabilitiesError(errorMessage(error))
+      })
+    return () => {
+      mounted = false
+    }
+  }, [projectRoot, activeSessionId, recorderInjection, indexStatus?.state])
+
+  const refreshRunPlan = async () => {
+    try {
+      const next = await getRunPlan()
+      setRunPlanView(next)
+      setRunPlanError(null)
+    } catch (error) {
+      setRunPlanError(errorMessage(error))
+    }
+  }
+
+  useEffect(() => {
+    if (!projectRoot) return
+    let mounted = true
+    void getRunPlan()
+      .then((next) => {
+        if (mounted) {
+          setRunPlanView(next)
+          setRunPlanError(null)
+        }
+      })
+      .catch((error) => {
+        if (mounted) setRunPlanError(errorMessage(error))
+      })
+    return () => {
+      mounted = false
+    }
+  }, [projectRoot])
+
+  const activeNodeId = selectedNodeId ?? session?.nodes[0]?.id ?? null
+  useEffect(() => {
+    const nodeId = activeNodeId
+    if (!nodeId) return
+    let mounted = true
+    let timer: number | undefined
+    async function poll() {
+      if (!nodeId) return
+      try {
+        const next = await getSessionLogs(nodeId)
+        if (mounted) {
+          setNodeLogs(next)
+          setNodeLogsError(null)
+        }
+      } catch (error) {
+        if (mounted) setNodeLogsError(errorMessage(error))
+      }
+      if (mounted) timer = window.setTimeout(poll, POLL_MS)
+    }
+    void poll()
+    return () => {
+      mounted = false
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [session?.sessionId, activeNodeId])
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -322,6 +457,10 @@ export default function App() {
       setIndexPollError(null)
       setStructureLocation(null)
       setCodeTab('code')
+      setRunPlanView(null)
+      setRunPlanError(null)
+      setCapabilities(null)
+      setCapabilitiesError(null)
       setSummary(next)
       setProjectPath(next.root)
     } catch (error) {
@@ -361,6 +500,10 @@ export default function App() {
         port: portValue,
       })
       setSession(next)
+      setPaneTab(next.capabilities.preview.state === 'available' ? 'preview' : 'terminal')
+      setTerminalResult(null)
+      void refreshRunPlan()
+      void refreshCapabilities()
     } catch (error) {
       setCommandError(errorMessage(error))
     } finally {
@@ -377,7 +520,12 @@ export default function App() {
     try {
       await stopSession()
       setSession(null)
+      setSelectedNodeId(null)
+      setNodeLogs([])
+      setTerminalResult(null)
       setPreviewError(null)
+      void refreshRunPlan()
+      void refreshCapabilities()
     } catch (error) {
       setCommandError(errorMessage(error))
     } finally {
@@ -395,6 +543,97 @@ export default function App() {
       await openExternal(session.previewUrl)
     } catch (error) {
       setPreviewError(errorMessage(error))
+    } finally {
+      operationRef.current = false
+      setBusy(null)
+    }
+  }
+
+  async function handleSavePlan(plan: RunPlan): Promise<RunPlanView> {
+    if (operationRef.current) throw new Error('Another operation is running.')
+    operationRef.current = true
+    setBusy('plan')
+    setRunPlanError(null)
+    try {
+      const next = await saveRunPlan(plan)
+      setRunPlanView(next)
+      void refreshCapabilities()
+      return next
+    } catch (error) {
+      setRunPlanError(errorMessage(error))
+      throw error
+    } finally {
+      operationRef.current = false
+      setBusy(null)
+    }
+  }
+
+  async function handleConfirmPlan(): Promise<RunPlanView> {
+    if (operationRef.current) throw new Error('Another operation is running.')
+    operationRef.current = true
+    setBusy('confirm')
+    setRunPlanError(null)
+    try {
+      const next = await confirmRunPlan()
+      setRunPlanView(next)
+      void refreshCapabilities()
+      return next
+    } catch (error) {
+      setRunPlanError(errorMessage(error))
+      throw error
+    } finally {
+      operationRef.current = false
+      setBusy(null)
+    }
+  }
+
+  async function handleStartPlan() {
+    if (operationRef.current || !runPlanView) return
+    operationRef.current = true
+    setBusy('plan')
+    setRunPlanError(null)
+    try {
+      const next = await startPlan()
+      setSession(next)
+      setPaneTab(next.capabilities.preview.state === 'available' ? 'preview' : 'terminal')
+      setTerminalResult(null)
+      void refreshCapabilities()
+    } catch (error) {
+      setRunPlanError(errorMessage(error))
+      throw error
+    } finally {
+      operationRef.current = false
+      setBusy(null)
+    }
+  }
+
+  async function handleRestartNode(nodeId: string) {
+    if (operationRef.current) return
+    operationRef.current = true
+    setBusy('restart')
+    try {
+      await restartSessionNode(nodeId)
+      const next = await getSessionStatus()
+      if (next) setSession(next)
+      void refreshCapabilities()
+    } catch (error) {
+      setRunPlanError(errorMessage(error))
+    } finally {
+      operationRef.current = false
+      setBusy(null)
+    }
+  }
+
+  async function handleRunTerminal(request: TerminalCommand) {
+    if (operationRef.current || !session) return
+    operationRef.current = true
+    setBusy('terminal')
+    setTerminalError(null)
+    try {
+      const result = await runTerminalCommand(request)
+      setTerminalResult(result)
+    } catch (error) {
+      setTerminalError(errorMessage(error))
     } finally {
       operationRef.current = false
       setBusy(null)
@@ -440,6 +679,22 @@ export default function App() {
   const pollError =
     [actionPollError, storyPollError].filter(Boolean).join(' ') || null
 
+  if (startupError) {
+    return (
+      <main className="startup-error" role="alert">
+        <span className="brand-mark" aria-hidden="true">
+          <Waypoints size={17} />
+        </span>
+        <h1>Engine could not start</h1>
+        <p>{startupError}</p>
+        <p>
+          Close any other Engine instance using the same data directory, or fix the data
+          directory, then reopen the app.
+        </p>
+      </main>
+    )
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar" aria-label="Engine workspace">
@@ -481,6 +736,7 @@ export default function App() {
               {/Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
             </kbd>
           </button>
+          <CapabilityBadge capabilities={capabilities} error={capabilitiesError} />
           <IndexDialog
             key={summary?.root ?? 'no-project'}
             status={indexStatus}
@@ -510,13 +766,65 @@ export default function App() {
             onStart={handleStart}
             onStop={handleStop}
           />
-          <PreviewPane
+          <RunPlanScreen
+            key={runPlanView?.saved?.updatedAtMs ?? 'no-saved-plan'}
+            view={runPlanView}
             session={session}
-            opening={busy === 'preview'}
-            disabled={busy !== null}
-            error={previewError}
-            onOpen={handleOpenPreview}
+            busy={busy !== null}
+            error={runPlanError}
+            onSave={handleSavePlan}
+            onConfirm={handleConfirmPlan}
+            onStart={handleStartPlan}
+            onStop={handleStop}
           />
+          <SessionPanel
+            session={session}
+            logs={nodeLogs}
+            logsError={nodeLogsError}
+            selectedNodeId={activeNodeId}
+            busy={busy !== null}
+            error={null}
+            onSelectNode={setSelectedNodeId}
+            onRestart={handleRestartNode}
+            onStop={handleStop}
+          />
+          <div className="app-pane">
+            <div className="app-pane-tabs" role="tablist" aria-label="App pane">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={paneTab === 'preview'}
+                onClick={() => setPaneTab('preview')}
+              >
+                Preview
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={paneTab === 'terminal'}
+                onClick={() => setPaneTab('terminal')}
+              >
+                Terminal
+              </button>
+            </div>
+            {paneTab === 'preview' ? (
+              <PreviewPane
+                session={session}
+                opening={busy === 'preview'}
+                disabled={busy !== null}
+                error={previewError}
+                onOpen={handleOpenPreview}
+              />
+            ) : (
+              <TerminalPane
+                session={session}
+                busy={busy === 'terminal'}
+                error={terminalError}
+                result={terminalResult}
+                onRun={handleRunTerminal}
+              />
+            )}
+          </div>
         </aside>
 
         <StoryPane

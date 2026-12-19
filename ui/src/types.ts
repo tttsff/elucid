@@ -202,10 +202,39 @@ export type Capability = {
   reason: string | null
 }
 
+export type ReadingCapability = {
+  state: string
+  reason: string | null
+  files: number
+  ucmNodes: number
+  ucmEdges: number
+}
+
+export type SearchCapability = {
+  state: string
+  reason: string | null
+  chunks: number
+  embeddedChunks: number
+  modelState: string
+  modelLoaded: boolean
+}
+
+export type LanguageServersCapability = {
+  state: string
+  reason: string | null
+  enabled: number
+  ready: number
+  total: number
+}
+
 export type Capabilities = {
+  reading: ReadingCapability
+  search: SearchCapability
+  languageServers: LanguageServersCapability
   launch: Capability
   preview: Capability
   recorder: Capability
+  externalFallback: boolean
   otlp: Capability
   runtimeAdapters: Capability[]
   correlation: Capability
@@ -219,6 +248,23 @@ export type RecorderInjection =
   | 'missing_head'
   | 'non_html'
   | 'failed'
+
+export type TerminalCommand = {
+  program: string
+  args: string[]
+}
+
+export type TerminalResult = {
+  actionId: string
+  exitCode: number | null
+  output: string[]
+  durationMs: number
+  status: ActionStatus
+}
+
+export type StartupStatus = {
+  error: string | null
+}
 
 export type SessionInfo = {
   sessionId: string

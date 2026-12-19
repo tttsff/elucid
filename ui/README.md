@@ -1,6 +1,6 @@
 # Engine UI (0.1 development)
 
-The desktop web UI for Engine's M0–M1D development. It is a React 19 + Vite + TypeScript app styled with Tailwind CSS v4 and vendored shadcn/ui components on Base UI primitives. Geist and Geist Mono are bundled locally. It includes the M0 Story/Preview/Code flow, the M1B Index report, background status polling and Code/Structure navigation, the M1C Language servers panel in the Index dialog, and the M1D keyboard-first search overlay with on-device model setup and coverage status.
+The desktop web UI for Engine's M0–M2 development. It is a React 19 + Vite + TypeScript app styled with Tailwind CSS v4 and vendored shadcn/ui components on Base UI primitives. Geist and Geist Mono are bundled locally. It includes the M0 Story/Preview/Code flow, the M1B Index report, background status polling and Code/Structure navigation, the M1C Language servers panel in the Index dialog, the M1D keyboard-first search overlay with on-device model setup and coverage status, and the M2 run-plan/confirmation editor, capability summary, supervised session panel with logs/restart/stop, embedded Preview/Terminal tabs, terminal command runner and startup error surface.
 
 ## Commands
 
@@ -20,10 +20,18 @@ npm run dev
 
 The UI calls these Tauri commands through `src/api.ts`:
 
-`open_project`, `start_manual`, `stop_session`, `list_actions`, `get_story`, `read_source`, `open_external`, `index_status`, `index_report`, `rebuild_index`, `cancel_index`, `delete_index`, `set_include_excluded`, `language_servers`, `set_language_server`, `structure_overview`, `file_outline`, `symbol_context`, `search`, `search_status`, `prepare_search_model`, `use_search_model_directory`.
+`open_project`, `start_manual`, `stop_session`, `list_actions`, `get_story`, `read_source`, `open_external`, `index_status`, `index_report`, `rebuild_index`, `cancel_index`, `delete_index`, `set_include_excluded`, `language_servers`, `set_language_server`, `structure_overview`, `file_outline`, `symbol_context`, `search`, `search_status`, `prepare_search_model`, `use_search_model_directory`, `get_run_plan`, `save_run_plan`, `confirm_run_plan`, `start_plan`, `session_status`, `restart_node`, `capabilities`, `session_logs`, `run_terminal_command`, `startup_status`.
 
 Requests and responses use the camelCase/snake_case shapes in `src/types.ts`. During browser-only development the Tauri invoke bridge is absent, so the UI will report command errors; use the desktop shell for a real session.
 
 Search is available from the top-bar **Search project** button, `Ctrl/Cmd+K`, or `/` outside text fields. The overlay autofocuses the query, supports Hybrid/Literal/Regex modes, arrow-key result navigation, Enter to open code and Escape to close; results load the Code tab at the matching path and line. The model panel reports download/verification/embedding state, license and source, can prepare the on-device EmbeddingGemma 2 model, and accepts a verified local model directory. Search stays usable without a model (lexical fallback), and the UI reports the coverage and warnings honestly.
 
-This is still a development UI, not the complete 0.1 product. The M1D search overlay is now the functional search surface alongside the Index report and Language servers panel; AI controls, a full settings sheet, final packaging and the remaining 0.1 work remain later. The design spec, plan and root README describe the roadmap and current boundaries. Search chunking, the model artifact and the retrieval evaluation are documented in the [search README](../crates/search/README.md).
+The M2 surfaces are:
+
+- **Run plan.** Detected candidates show their file evidence and commands. *Use this plan* saves a candidate; the plan editor changes the title, node and prep commands, working directory, environment, ports and dependency edges. Detection changes are shown without discarding saved edits. A saved plan must be saved and explicitly confirmed before *Start plan* becomes available; editing disables start until save and confirm. The manual command form saves a manual plan and it must still be confirmed before a plan start.
+- **Capabilities.** The top-bar capability summary reports reading/index coverage, search/model state, language servers, launch, preview, recorder injection, OTLP, correlation, runtime adapters and AI from real Engine state, with unavailable/not-configured states and reasons.
+- **Session.** The session panel reports per-node state, pid, ports, readiness, errors and the bounded live node log. It offers node restart and stop. Crash recovery, dependent restarts and stop ordering are Engine side.
+- **Preview/Terminal.** The embedded preview iframe uses a sandbox and the exact loopback preview surface; the external browser fallback remains. The Terminal tab runs a program with separate arguments in the active session environment and shows its output, exit status, duration and Action id. The command is recorded as a command/process Action; environment values are not rendered.
+- **Startup.** A data-directory or single-instance initialization failure is shown as an error screen instead of a half-working workspace.
+
+This is still a development UI, not the complete 0.1 product. M2 Task 7 final validation and the M3–M5 work (runtime adapters, AI, full keyboard keymap, final visual design, packaging) remain. The design spec, plans and root README describe the roadmap and current boundaries. Search chunking, the model artifact and the retrieval evaluation are documented in the [search README](../crates/search/README.md).

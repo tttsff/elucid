@@ -1,7 +1,8 @@
 use engine::{
-    Engine, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, ManualStart,
-    ProjectSummary, RunPlan, RunPlanView, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
-    SourceContent, StructureOverview, SymbolContext, UcmNode,
+    Capabilities, Engine, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
+    ManualStart, ProjectSummary, RunPlan, RunPlanView, SearchRequest, SearchResponse, SearchStatus,
+    SessionInfo, SourceContent, StructureOverview, SymbolContext, TerminalCommand, TerminalResult,
+    UcmNode,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -34,6 +35,17 @@ where
 {
     let url = validate_preview_url(raw)?;
     open(url.as_str()).map_err(|error| format!("could not open the preview in a browser: {error}"))
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupStatus {
+    pub error: Option<String>,
+}
+
+#[tauri::command]
+pub fn startup_status(status: State<'_, StartupStatus>) -> StartupStatus {
+    status.inner().clone()
 }
 
 #[tauri::command]
@@ -88,6 +100,27 @@ pub async fn session_status(engine: State<'_, Engine>) -> Result<Option<SessionI
 #[tauri::command]
 pub async fn restart_node(engine: State<'_, Engine>, node_id: String) -> Result<(), String> {
     restart_node_core(engine.inner(), node_id).await
+}
+
+#[tauri::command]
+pub async fn capabilities(engine: State<'_, Engine>) -> Result<Capabilities, String> {
+    capabilities_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn session_logs(
+    engine: State<'_, Engine>,
+    node_id: String,
+) -> Result<Vec<String>, String> {
+    session_logs_core(engine.inner(), node_id).await
+}
+
+#[tauri::command]
+pub async fn run_terminal_command(
+    engine: State<'_, Engine>,
+    request: TerminalCommand,
+) -> Result<TerminalResult, String> {
+    run_terminal_command_core(engine.inner(), request).await
 }
 
 #[tauri::command]
@@ -254,6 +287,27 @@ async fn session_status_core(engine: &Engine) -> Result<Option<SessionInfo>, Str
 async fn restart_node_core(engine: &Engine, node_id: String) -> Result<(), String> {
     engine
         .restart_node(&node_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn capabilities_core(engine: &Engine) -> Result<Capabilities, String> {
+    Ok(engine.capabilities().await)
+}
+
+async fn session_logs_core(engine: &Engine, node_id: String) -> Result<Vec<String>, String> {
+    engine
+        .session_logs(&node_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn run_terminal_command_core(
+    engine: &Engine,
+    request: TerminalCommand,
+) -> Result<TerminalResult, String> {
+    engine
+        .run_terminal_command(request)
         .await
         .map_err(|error| error.to_string())
 }
@@ -894,6 +948,110 @@ mod tests {
         restart_node_core(&engine, "app".into()).await.unwrap();
         stop_session_core(&engine).await.unwrap();
     }
+    #[tokio::test]
+    async fn tauri_capability_log_and_terminal_cores_round_trip_without_secret_env() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("README.md"), "Demo\n").unwrap();
+        fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+        let before = capabilities_core(&engine).await.unwrap();
+        assert_eq!(before.reading.state, "unavailable");
+        assert_eq!(before.otlp.state, "unavailable");
+
+        open_project_core(&engine, root.to_string_lossy().into_owned())
+            .await
+            .unwrap();
+        assert_eq!(wait_for_index(&engine).await.state, IndexRunState::Ready);
+        assert!(session_logs_core(&engine, "app".into()).await.is_err());
+        assert!(
+            run_terminal_command_core(
+                &engine,
+                TerminalCommand {
+                    program: "sh".into(),
+                    args: vec!["-c".into(), "echo terminal".into()],
+                },
+            )
+            .await
+            .unwrap_err()
+            .contains("no session")
+        );
+
+        let session = start_manual_core(
+            &engine,
+            ManualStart {
+                program: "sleep".into(),
+                args: vec!["30".into()],
+                port: 43123,
+            },
+        )
+        .await
+        .unwrap();
+        let capabilities = capabilities_core(&engine).await.unwrap();
+        assert_eq!(capabilities.launch.state, "manual");
+        assert_eq!(capabilities.preview.state, "available");
+        assert_eq!(capabilities.recorder.state, "pending");
+        assert_eq!(capabilities.otlp.state, "available");
+        assert_eq!(capabilities.ai.state, "not_configured");
+        assert_eq!(capabilities.runtime_adapters[0].state, "unavailable");
+        let capability_value = serde_json::to_value(&capabilities).unwrap();
+        assert!(capability_value["reading"].get("ucmNodes").is_some());
+        assert!(capability_value["search"].get("modelState").is_some());
+        assert!(capability_value["languageServers"].get("total").is_some());
+        assert!(
+            !capability_value.to_string().contains("ENGINE_OTLP_TOKEN"),
+            "capability payload must not expose session env"
+        );
+
+        let session_value = serde_json::to_value(&session).unwrap();
+        assert!(
+            !session_value.to_string().contains("ENGINE_OTLP_TOKEN"),
+            "session payload must not expose session env"
+        );
+        assert!(session_value["capabilities"]["preview"].is_object());
+        assert!(session_value["capabilities"]["runtimeAdapters"].is_array());
+        let logs = session_logs_core(&engine, session.nodes[0].id.clone())
+            .await
+            .unwrap();
+        assert!(logs.len() <= 200);
+
+        let result = run_terminal_command_core(
+            &engine,
+            TerminalCommand {
+                program: "sh".into(),
+                args: vec![
+                    "-c".into(),
+                    "printf '%s' \"$ENGINE_SESSION_ID\"; printf '%s' terminal-core-ok".into(),
+                ],
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.exit_code, Some(0));
+        let output = result.output.join("\n");
+        assert!(output.contains(&session.session_id.to_string()));
+        assert!(output.contains("terminal-core-ok"));
+        assert!(!output.contains("ENGINE_OTLP_TOKEN="));
+        let actions = list_actions_core(&engine).unwrap();
+        let action = actions
+            .iter()
+            .find(|action| action.id == result.action_id)
+            .expect("terminal action must be listed");
+        assert_eq!(action.kind, engine_domain::ActionKind::Command);
+        let story = get_story_core(&engine, result.action_id.to_string())
+            .unwrap()
+            .unwrap();
+        assert!(story.steps.iter().any(|step| {
+            step.step.kind == engine_domain::StepKind::Process
+                && step.step.attributes["engine.terminal"] == true
+        }));
+        stop_session_core(&engine).await.unwrap();
+        let after = capabilities_core(&engine).await.unwrap();
+        assert_eq!(after.preview.state, "unavailable");
+        assert_eq!(after.otlp.state, "unavailable");
+    }
+
     #[test]
     fn tauri_csp_allows_only_the_loopback_preview_surface() {
         let config: serde_json::Value =

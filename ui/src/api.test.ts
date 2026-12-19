@@ -4,8 +4,11 @@ import {
   cancelIndex,
   confirmRunPlan,
   deleteIndex,
+  getCapabilities,
   getRunPlan,
+  getSessionLogs,
   getSessionStatus,
+  getStartupStatus,
   getFileOutline,
   getIndexReport,
   getIndexStatus,
@@ -13,6 +16,7 @@ import {
   getSearchStatus,
   prepareSearchModel,
   restartSessionNode,
+  runTerminalCommand,
   saveRunPlan,
   searchProject,
   startPlan,
@@ -80,6 +84,26 @@ describe('index and structure API', () => {
     })
     expect(mockedInvoke).toHaveBeenCalledWith('symbol_context', {
       nodeId: 'grammar:web/src/App.tsx:function:App:1',
+    })
+  })
+})
+
+describe('session, capability and terminal API', () => {
+  beforeEach(() => {
+    mockedInvoke.mockReset()
+  })
+
+  it('uses the capability, session log, terminal and startup command names', async () => {
+    await getCapabilities()
+    await getSessionLogs('app')
+    await getStartupStatus()
+    await runTerminalCommand({ program: 'node', args: ['--version'] })
+
+    expect(mockedInvoke).toHaveBeenCalledWith('capabilities')
+    expect(mockedInvoke).toHaveBeenCalledWith('session_logs', { nodeId: 'app' })
+    expect(mockedInvoke).toHaveBeenCalledWith('startup_status')
+    expect(mockedInvoke).toHaveBeenCalledWith('run_terminal_command', {
+      request: { program: 'node', args: ['--version'] },
     })
   })
 })

@@ -7,8 +7,17 @@ use tauri::{Manager, RunEvent, Window, WindowEvent};
 pub fn run() -> tauri::Result<()> {
     let app = tauri::Builder::default()
         .setup(|app| {
-            let engine = initialize_engine(app)?;
-            app.manage(engine);
+            match initialize_engine(app) {
+                Ok(engine) => {
+                    app.manage(engine);
+                    app.manage(commands::StartupStatus { error: None });
+                }
+                Err(error) => {
+                    app.manage(commands::StartupStatus {
+                        error: Some(error.to_string()),
+                    });
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -21,6 +30,10 @@ pub fn run() -> tauri::Result<()> {
             commands::start_plan,
             commands::session_status,
             commands::restart_node,
+            commands::capabilities,
+            commands::session_logs,
+            commands::run_terminal_command,
+            commands::startup_status,
             commands::list_actions,
             commands::get_story,
             commands::read_source,

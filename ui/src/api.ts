@@ -9,9 +9,13 @@ import type {
   ProjectSummary,
   RunPlan,
   RunPlanView,
+  StartupStatus,
+  TerminalCommand,
+  TerminalResult,
   SearchRequest,
   SearchResponse,
   SearchStatus,
+  Capabilities,
   SessionInfo,
   SourceContent,
   Story,
@@ -46,6 +50,24 @@ export function startPlan(): Promise<SessionInfo> {
 
 export function getSessionStatus(): Promise<SessionInfo | null> {
   return invoke<SessionInfo | null>('session_status')
+}
+
+export function getCapabilities(): Promise<Capabilities> {
+  return invoke<Capabilities>('capabilities')
+}
+
+export function getSessionLogs(nodeId: string): Promise<string[]> {
+  return invoke<string[]>('session_logs', { nodeId })
+}
+
+export function runTerminalCommand(
+  request: TerminalCommand,
+): Promise<TerminalResult> {
+  return invoke<TerminalResult>('run_terminal_command', { request })
+}
+
+export function getStartupStatus(): Promise<StartupStatus> {
+  return invoke<StartupStatus>('startup_status')
 }
 
 export function restartSessionNode(nodeId: string): Promise<void> {

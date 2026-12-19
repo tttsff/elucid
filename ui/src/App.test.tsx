@@ -2,12 +2,18 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { planFixture, runPlanViewFixture } from './test/fixtures'
 import {
+  confirmRunPlan,
+  getCapabilities,
   getFileOutline,
   getIndexReport,
   getIndexStatus,
+  getRunPlan,
   getSearchStatus,
+  getSessionLogs,
   getSessionStatus,
+  getStartupStatus,
   getStory,
   getStructureOverview,
   getSymbolContext,
@@ -16,8 +22,12 @@ import {
   openProject,
   prepareSearchModel,
   readSource,
+  restartSessionNode,
+  runTerminalCommand,
+  saveRunPlan,
   searchProject,
   startManual,
+  startPlan,
   stopSession,
   useSearchModelDirectory,
 } from './api'
@@ -36,7 +46,12 @@ import type {
 
 vi.mock('./api', () => ({
   cancelIndex: vi.fn(),
+  confirmRunPlan: vi.fn(),
   deleteIndex: vi.fn(),
+  getCapabilities: vi.fn(),
+  getRunPlan: vi.fn(),
+  getSessionLogs: vi.fn(),
+  getStartupStatus: vi.fn(),
   getFileOutline: vi.fn(),
   getIndexReport: vi.fn(),
   getIndexStatus: vi.fn(),
@@ -54,9 +69,13 @@ vi.mock('./api', () => ({
   openProject: vi.fn(),
   readSource: vi.fn(),
   rebuildIndex: vi.fn(),
+  restartSessionNode: vi.fn(),
+  runTerminalCommand: vi.fn(),
+  saveRunPlan: vi.fn(),
   setIncludeExcluded: vi.fn(),
   setLanguageServer: vi.fn(),
   startManual: vi.fn(),
+  startPlan: vi.fn(),
   stopSession: vi.fn(),
 }))
 
@@ -65,6 +84,15 @@ const mockGetIndexStatus = vi.mocked(getIndexStatus)
 const mockGetIndexReport = vi.mocked(getIndexReport)
 const mockGetSearchStatus = vi.mocked(getSearchStatus)
 const mockGetSessionStatus = vi.mocked(getSessionStatus)
+const mockGetCapabilities = vi.mocked(getCapabilities)
+const mockGetRunPlan = vi.mocked(getRunPlan)
+const mockGetStartupStatus = vi.mocked(getStartupStatus)
+const mockGetSessionLogs = vi.mocked(getSessionLogs)
+const mockRestartSessionNode = vi.mocked(restartSessionNode)
+const mockSaveRunPlan = vi.mocked(saveRunPlan)
+const mockConfirmRunPlan = vi.mocked(confirmRunPlan)
+const mockStartPlan = vi.mocked(startPlan)
+const mockRunTerminalCommand = vi.mocked(runTerminalCommand)
 const mockPrepareSearchModel = vi.mocked(prepareSearchModel)
 const mockSearchProject = vi.mocked(searchProject)
 const mockUseSearchModelDirectory = vi.mocked(useSearchModelDirectory)
@@ -162,6 +190,20 @@ const searchResponse: SearchResponse = {
   warnings: [],
 }
 
+const capabilityFixture = (): SessionInfo['capabilities'] => ({
+  reading: { state: 'ready', reason: null, files: 1, ucmNodes: 1, ucmEdges: 0 },
+  search: { state: 'lexical_only', reason: 'model missing', chunks: 1, embeddedChunks: 0, modelState: 'missing', modelLoaded: false },
+  languageServers: { state: 'syntax_only', reason: 'none enabled', enabled: 0, ready: 0, total: 5 },
+  launch: { state: 'manual', reason: 'confirmed plan' },
+  preview: { state: 'available', reason: 'loopback preview proxy' },
+  recorder: { state: 'available', reason: 'recorder injected' },
+  externalFallback: true,
+  otlp: { state: 'available', reason: 'loopback OTLP JSON endpoint' },
+  runtimeAdapters: [{ state: 'unavailable', reason: 'No runtime adapters ship in M2' }],
+  correlation: { state: 'available', reason: 'otlp and browser evidence' },
+  ai: { state: 'not_configured', reason: 'not configured in M2' },
+})
+
 const previewSession: SessionInfo = {
   sessionId: 'session-preview',
   previewUrl: 'http://127.0.0.1:43123/',
@@ -170,15 +212,7 @@ const previewSession: SessionInfo = {
   state: 'running',
   planFingerprint: 'fingerprint',
   nodes: [],
-  capabilities: {
-    launch: { state: 'available', reason: 'manual plan' },
-    preview: { state: 'available', reason: 'loopback preview proxy' },
-    recorder: { state: 'available', reason: 'injected' },
-    otlp: { state: 'available', reason: 'loopback OTLP JSON endpoint' },
-    runtimeAdapters: [],
-    correlation: { state: 'available', reason: 'otlp and browser evidence' },
-    ai: { state: 'unavailable', reason: 'not configured' },
-  },
+  capabilities: capabilityFixture(),
   recorderInjection: 'injected',
 }
 
@@ -193,6 +227,26 @@ beforeEach(() => {
   mockGetIndexStatus.mockResolvedValue(status)
   mockGetSearchStatus.mockResolvedValue(searchStatus)
   mockGetSessionStatus.mockResolvedValue(null)
+  mockGetStartupStatus.mockResolvedValue({ error: null })
+  mockGetCapabilities.mockResolvedValue(capabilityFixture())
+  mockGetRunPlan.mockResolvedValue({
+    saved: null,
+    detected: { fingerprint: 'detected', candidates: [], warnings: [] },
+    changed: false,
+    confirmationRequired: false,
+  })
+  mockGetSessionLogs.mockResolvedValue([])
+  mockRestartSessionNode.mockResolvedValue(undefined)
+  mockRunTerminalCommand.mockResolvedValue({
+    actionId: 'action-terminal',
+    exitCode: 0,
+    output: ['terminal-ok'],
+    durationMs: 4,
+    status: 'completed',
+  })
+  mockSaveRunPlan.mockRejectedValue(new Error('not used'))
+  mockConfirmRunPlan.mockRejectedValue(new Error('not used'))
+  mockStartPlan.mockRejectedValue(new Error('not used'))
   mockSearchProject.mockResolvedValue(searchResponse)
   mockPrepareSearchModel.mockResolvedValue(searchStatus)
   mockUseSearchModelDirectory.mockResolvedValue(searchStatus)
@@ -602,5 +656,89 @@ describe('embedded preview', () => {
     ).toHaveAttribute('src', 'http://127.0.0.1:43123/')
     expect(screen.getByText('Recorder injected')).toBeInTheDocument()
     expect(mockOpenExternal).not.toHaveBeenCalled()
+  })
+})
+
+describe('startup, run plan and terminal integration', () => {
+  it('surfaces a startup/data-directory error instead of the workspace', async () => {
+    mockGetStartupStatus.mockResolvedValue({
+      error: 'another Engine instance is already using this data directory',
+    })
+    render(<App />)
+    expect(await screen.findByText('Engine could not start')).toBeInTheDocument()
+    expect(
+      screen.getByText(/another Engine instance is already using this data directory/),
+    ).toBeInTheDocument()
+  })
+
+  it('saves a detected plan, requires confirmation and starts it from the App', async () => {
+    const user = userEvent.setup()
+    const candidate = planFixture()
+    const unconfirmed = runPlanViewFixture({
+      saved: planFixture({ confirmedFingerprint: null, updatedAtMs: 3 }),
+      confirmationRequired: true,
+    })
+    const confirmed = runPlanViewFixture({
+      saved: planFixture({ confirmedFingerprint: 'confirmed', updatedAtMs: 4 }),
+      confirmationRequired: false,
+    })
+    mockGetRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: null,
+        detected: { fingerprint: 'detected', candidates: [candidate], warnings: [] },
+      }),
+    )
+    mockSaveRunPlan.mockResolvedValue(unconfirmed)
+    mockConfirmRunPlan.mockResolvedValue(confirmed)
+    mockStartPlan.mockResolvedValue(previewSession)
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await screen.findByText('fixture plan')
+    await user.click(screen.getByRole('button', { name: 'Use this plan' }))
+    await waitFor(() => expect(mockSaveRunPlan).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Start plan' })).toBeDisabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(mockConfirmRunPlan).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Start plan' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Start plan' }))
+    await waitFor(() => expect(mockStartPlan).toHaveBeenCalledTimes(1))
+    expect(await screen.findByTitle('Application preview')).toBeInTheDocument()
+  })
+
+  it('runs a CLI command from the terminal tab with a structured request', async () => {
+    const user = userEvent.setup()
+    mockStartManual.mockResolvedValue(previewSession)
+    mockRunTerminalCommand.mockResolvedValue({
+      actionId: 'action-terminal',
+      exitCode: 0,
+      output: ['terminal-ok'],
+      durationMs: 9,
+      status: 'completed',
+    })
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await screen.findByTitle('Application preview')
+    await user.click(screen.getByRole('tab', { name: 'Terminal' }))
+    const terminal = screen.getByRole('region', { name: 'Terminal' })
+    await user.type(within(terminal).getByLabelText('Program'), 'node')
+    await user.type(within(terminal).getByLabelText('Arguments'), '--version')
+    await user.click(screen.getByRole('button', { name: 'Run command' }))
+    await waitFor(() =>
+      expect(mockRunTerminalCommand).toHaveBeenCalledWith({
+        program: 'node',
+        args: ['--version'],
+      }),
+    )
+    expect(await screen.findByText('terminal-ok')).toBeInTheDocument()
+    expect(screen.getByText(/Exit 0/)).toBeInTheDocument()
   })
 })

@@ -20,6 +20,8 @@ pub enum EngineError {
     RunPlanMissing,
     #[error("run plan is invalid: {0}")]
     RunPlanInvalid(String),
+    #[error("invalid terminal command: {0}")]
+    InvalidTerminalCommand(String),
     #[error("the run plan has not been confirmed; review and confirm it before starting")]
     RunPlanUnconfirmed,
     #[error("port must be greater than zero")]

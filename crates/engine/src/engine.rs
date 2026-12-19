@@ -5,8 +5,10 @@ use crate::index::{
 };
 use crate::pipeline::run_pipeline;
 use crate::run::{
-    Capabilities, RUN_SESSION_FAILED, RUN_SESSION_RUNNING, RUN_SESSION_STOPPED, RunPlanView,
-    RunSessionState, SessionNodeInfo, detect_project, manual_plan, plan_is_confirmed,
+    Capabilities, Capability, LanguageServersCapability, RUN_SESSION_FAILED, RUN_SESSION_RUNNING,
+    RUN_SESSION_STOPPED, ReadingCapability, RunPlanView, RunSessionState, SearchCapability,
+    SessionNodeInfo, TerminalCommand, TerminalResult, detect_project, manual_plan,
+    plan_is_confirmed,
 };
 use crate::search::{EmbeddingJobStatus, SearchRuntime, SearchStatus};
 use crate::structure::{
@@ -16,18 +18,22 @@ use engine_code::{
     CodeError, DEFAULT_MAX_TEXT_BYTES, ProjectFiles, ProjectWatcher, ScanCache, ScanError,
     ScanPolicy, read_indexed_sources_detailed, scan_project_cached_with_lsp,
 };
-use engine_domain::{Action, ActionId, SessionId, Story};
+use engine_domain::{
+    Action, ActionId, ActionKind, ActionStatus, SessionId, SourceResolution, SpanId, Stage, Step,
+    StepKind, StepStatus, Story, TraceId,
+};
 use engine_evidence::{
     ActionAssembler, ProjectFilesHandle, ReqwestFetcher, ScriptFetcher, SourceMapResolver,
     build_story,
 };
 use engine_gateway::{GatewayConfig, GatewayHandle, RecorderInjection, start_gateway};
 use engine_languages::lsp::{
-    LanguageServerStatus, LspLimits, LspManager, LspServerSetting, LspTimeouts, descriptor,
+    LanguageServerState, LanguageServerStatus, LspLimits, LspManager, LspServerSetting,
+    LspTimeouts, descriptor,
 };
 use engine_launch::{
-    RUN_PLAN_SCHEMA_VERSION, RunPlan, SupervisedSession, cleanup_stale_sessions, plan_fingerprint,
-    validate_plan,
+    ProcessSpec, RUN_PLAN_SCHEMA_VERSION, RunPlan, SupervisedSession, cleanup_stale_sessions,
+    plan_fingerprint, start_node_process, validate_plan,
 };
 use engine_search::{
     DEFAULT_SEARCH_LIMIT, Embedder, EmbeddingInput, ExactVectorIndex, LexicalCandidate,
@@ -42,6 +48,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex as StdMutex};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
@@ -121,6 +128,55 @@ struct EngineInner {
     commit_gate: StdMutex<Option<Arc<CommitGate>>>,
     #[cfg(test)]
     scan_gate: StdMutex<Option<Arc<CommitGate>>>,
+}
+
+struct SessionSnapshot {
+    session_id: SessionId,
+    preview_url: String,
+    preview_path: Option<String>,
+    ingest_url: String,
+    plan_fingerprint: String,
+    nodes: Vec<SessionNodeInfo>,
+    recorder_injection: Option<RecorderInjection>,
+}
+
+struct TerminalOutcome {
+    exit_code: Option<i32>,
+    output: Vec<String>,
+    error: Option<String>,
+}
+
+struct SessionCapabilityData {
+    has_preview: bool,
+    recorder: Option<RecorderInjection>,
+    has_session: bool,
+}
+
+fn recorder_capability(
+    has_session: bool,
+    has_preview: bool,
+    injection: Option<RecorderInjection>,
+) -> Capability {
+    if !has_session || !has_preview {
+        return Capability::unavailable("no active preview");
+    }
+    match injection {
+        None => Capability::state("pending", Some("waiting for the preview page".to_owned())),
+        Some(RecorderInjection::Injected) => {
+            Capability::available("recorder injected into HTML preview responses")
+        }
+        Some(RecorderInjection::MissingHead) => Capability::state(
+            "degraded",
+            Some("recorder injected without a head element".to_owned()),
+        ),
+        Some(RecorderInjection::NonHtml) => {
+            Capability::unavailable("the preview response is not HTML")
+        }
+        Some(RecorderInjection::Failed) => Capability::state(
+            "failed",
+            Some("the preview could not reach the target application".to_owned()),
+        ),
+    }
 }
 
 struct EngineState {
@@ -203,7 +259,7 @@ struct ActiveSession {
     preview_url: String,
     preview_path: Option<String>,
     ingest_url: String,
-    capabilities: Capabilities,
+    extra_env: BTreeMap<String, String>,
     #[cfg(test)]
     ingest_token: String,
     #[cfg(test)]
@@ -791,7 +847,11 @@ impl Engine {
         }
         validate_plan(&plan).map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
         self.start_session(&mut state, plan, project_root, snapshot)
-            .await
+            .await?;
+        drop(state);
+        self.session_status()
+            .await?
+            .ok_or(EngineError::SessionNotActive)
     }
 
     pub async fn start_manual(&self, request: ManualStart) -> Result<SessionInfo, EngineError> {
@@ -812,7 +872,11 @@ impl Engine {
             .map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
         self.inner.store.save_run_plan(&project_root, &json)?;
         self.start_session(&mut state, plan, project_root, snapshot)
-            .await
+            .await?;
+        drop(state);
+        self.session_status()
+            .await?
+            .ok_or(EngineError::SessionNotActive)
     }
 
     async fn start_session(
@@ -821,7 +885,7 @@ impl Engine {
         plan: RunPlan,
         project_root: PathBuf,
         snapshot: ProjectFilesHandle,
-    ) -> Result<SessionInfo, EngineError> {
+    ) -> Result<(), EngineError> {
         let session_id = SessionId::generate();
         let ingest_token = Uuid::new_v4().simple().to_string();
         let recorder_token = Uuid::new_v4().simple().to_string();
@@ -863,6 +927,7 @@ impl Engine {
             ),
             ("ENGINE_OTLP_TOKEN".to_owned(), ingest_token.clone()),
         ]);
+        let session_extra_env = extra_env.clone();
         let plan_for_start = plan.clone();
         let root_for_start = project_root.clone();
         let data_dir = self.inner.data_dir.clone();
@@ -926,12 +991,6 @@ impl Engine {
         }
 
         let fingerprint = plan_fingerprint(&plan);
-        let nodes = supervisor
-            .snapshots()
-            .into_iter()
-            .map(SessionNodeInfo::from)
-            .collect::<Vec<_>>();
-        let capabilities = Capabilities::session(preview_target.is_some());
         let preview_path = preview_target.map(|(_, path)| path);
         let started_at_ms = now_ms();
         let session_text = session_id.to_string();
@@ -961,17 +1020,6 @@ impl Engine {
             return Err(EngineError::Store(error));
         }
 
-        let info = SessionInfo {
-            session_id: session_id.clone(),
-            preview_url: preview_url.clone(),
-            preview_path: preview_path.clone(),
-            ingest_url: ingest_url.clone(),
-            state: RunSessionState::Running,
-            plan_fingerprint: fingerprint.clone(),
-            nodes,
-            capabilities: capabilities.clone(),
-            recorder_injection: gateway.recorder_injection(),
-        };
         state.session = Some(ActiveSession {
             session_id,
             plan_fingerprint: fingerprint,
@@ -981,48 +1029,279 @@ impl Engine {
             preview_url,
             preview_path,
             ingest_url,
-            capabilities,
+            extra_env: session_extra_env,
             #[cfg(test)]
             ingest_token,
             #[cfg(test)]
             recorder_token,
         });
-        Ok(info)
-    }
-
-    fn active_session_info(session: &ActiveSession, nodes: Vec<SessionNodeInfo>) -> SessionInfo {
-        SessionInfo {
-            session_id: session.session_id.clone(),
-            preview_url: session.preview_url.clone(),
-            preview_path: session.preview_path.clone(),
-            ingest_url: session.ingest_url.clone(),
-            state: RunSessionState::Running,
-            plan_fingerprint: session.plan_fingerprint.clone(),
-            nodes,
-            capabilities: session.capabilities.clone(),
-            recorder_injection: session.gateway.recorder_injection(),
-        }
+        Ok(())
     }
 
     pub async fn session_status(&self) -> Result<Option<SessionInfo>, EngineError> {
-        let mut state = self.inner.state.lock().await;
-        let Some(session) = state.session.as_mut() else {
-            return Ok(None);
+        let snapshot = {
+            let mut state = self.inner.state.lock().await;
+            let Some(session) = state.session.as_mut() else {
+                return Ok(None);
+            };
+            SessionSnapshot {
+                session_id: session.session_id.clone(),
+                preview_url: session.preview_url.clone(),
+                preview_path: session.preview_path.clone(),
+                ingest_url: session.ingest_url.clone(),
+                plan_fingerprint: session.plan_fingerprint.clone(),
+                nodes: session
+                    .supervisor
+                    .refresh()
+                    .into_iter()
+                    .map(SessionNodeInfo::from)
+                    .collect(),
+                recorder_injection: session.gateway.recorder_injection(),
+            }
         };
-        let nodes = session
-            .supervisor
-            .refresh()
-            .into_iter()
-            .map(SessionNodeInfo::from)
-            .collect();
-        Ok(Some(Self::active_session_info(session, nodes)))
+        let capabilities = self.capabilities().await;
+        Ok(Some(SessionInfo {
+            session_id: snapshot.session_id,
+            preview_url: snapshot.preview_url,
+            preview_path: snapshot.preview_path,
+            ingest_url: snapshot.ingest_url,
+            state: RunSessionState::Running,
+            plan_fingerprint: snapshot.plan_fingerprint,
+            nodes: snapshot.nodes,
+            capabilities,
+            recorder_injection: snapshot.recorder_injection,
+        }))
     }
 
     pub async fn capabilities(&self) -> Capabilities {
-        let state = self.inner.state.lock().await;
-        match state.session.as_ref() {
-            Some(session) => session.capabilities.clone(),
-            None => Capabilities::session(false),
+        let (project_open, lsp_statuses, session_data) = {
+            let state = self.inner.state.lock().await;
+            let project_open = state.project.is_some();
+            let lsp_statuses = state
+                .project
+                .as_ref()
+                .map(|active| active.lsp.statuses())
+                .unwrap_or_default();
+            let session_data = state.session.as_ref().map(|session| SessionCapabilityData {
+                has_preview: session.preview_path.is_some(),
+                recorder: session.gateway.recorder_injection(),
+                has_session: true,
+            });
+            (project_open, lsp_statuses, session_data)
+        };
+
+        let index = self.index_status();
+        let reading = if !project_open {
+            ReadingCapability {
+                state: "unavailable".to_owned(),
+                reason: Some("no project open".to_owned()),
+                files: 0,
+                ucm_nodes: 0,
+                ucm_edges: 0,
+            }
+        } else {
+            let (state, reason) = match index.state {
+                IndexRunState::Ready => ("ready", None),
+                IndexRunState::Running => ("indexing", None),
+                IndexRunState::Error => (
+                    "unavailable",
+                    Some(
+                        index
+                            .error
+                            .clone()
+                            .unwrap_or_else(|| "index failed".to_owned()),
+                    ),
+                ),
+                IndexRunState::Cancelled => ("unavailable", Some("index was cancelled".to_owned())),
+                IndexRunState::Idle => {
+                    ("unavailable", Some("index has not started yet".to_owned()))
+                }
+            };
+            ReadingCapability {
+                state: state.to_owned(),
+                reason,
+                files: index.files,
+                ucm_nodes: index.ucm_nodes,
+                ucm_edges: index.ucm_edges,
+            }
+        };
+
+        let search = if !project_open {
+            SearchCapability {
+                state: "unavailable".to_owned(),
+                reason: Some("no project open".to_owned()),
+                chunks: 0,
+                embedded_chunks: 0,
+                model_state: "missing".to_owned(),
+                model_loaded: false,
+            }
+        } else {
+            match self.search_status().await {
+                Ok(status) => {
+                    let model_state = serde_json::to_value(status.model.state)
+                        .ok()
+                        .and_then(|value| value.as_str().map(str::to_owned))
+                        .unwrap_or_else(|| "unknown".to_owned());
+                    let semantic_ready = status.indexed
+                        && status.model.state == ModelAssetState::Ready
+                        && status.embedded_chunks >= status.chunks;
+                    let (state, reason) = if !status.indexed {
+                        (
+                            "unavailable",
+                            Some("search index has not been built yet".to_owned()),
+                        )
+                    } else if semantic_ready {
+                        ("available", Some("BM25 and semantic search".to_owned()))
+                    } else {
+                        (
+                            "lexical_only",
+                            Some(format!(
+                                "semantic model is {}; BM25 remains available",
+                                model_state
+                            )),
+                        )
+                    };
+                    SearchCapability {
+                        state: state.to_owned(),
+                        reason,
+                        chunks: status.chunks,
+                        embedded_chunks: status.embedded_chunks,
+                        model_state,
+                        model_loaded: status.model_loaded,
+                    }
+                }
+                Err(error) => SearchCapability {
+                    state: "unavailable".to_owned(),
+                    reason: Some(error.to_string()),
+                    chunks: 0,
+                    embedded_chunks: 0,
+                    model_state: "missing".to_owned(),
+                    model_loaded: false,
+                },
+            }
+        };
+
+        let language_servers = if !project_open {
+            LanguageServersCapability {
+                state: "unavailable".to_owned(),
+                reason: Some("no project open".to_owned()),
+                enabled: 0,
+                ready: 0,
+                total: 0,
+            }
+        } else {
+            let total = lsp_statuses.len();
+            let enabled = lsp_statuses.iter().filter(|server| server.enabled).count();
+            let ready = lsp_statuses
+                .iter()
+                .filter(|server| server.enabled && server.state == LanguageServerState::Ready)
+                .count();
+            let (state, reason) = if total == 0 {
+                (
+                    "unavailable",
+                    Some("no language servers are available".to_owned()),
+                )
+            } else if ready > 0 {
+                (
+                    "available",
+                    Some(format!("{ready} language server(s) ready")),
+                )
+            } else if enabled > 0 {
+                (
+                    "degraded",
+                    Some(
+                        "enabled language servers are not ready; syntax fallback is active"
+                            .to_owned(),
+                    ),
+                )
+            } else {
+                (
+                    "syntax_only",
+                    Some("no language servers enabled; grammar/text facts only".to_owned()),
+                )
+            };
+            LanguageServersCapability {
+                state: state.to_owned(),
+                reason,
+                enabled,
+                ready,
+                total,
+            }
+        };
+
+        let launch = if !project_open {
+            Capability::unavailable("no project open")
+        } else {
+            match self.run_plan_view().await {
+                Ok(view) => {
+                    if let Some(plan) = view.saved {
+                        let state = match plan.source {
+                            engine_launch::PlanSource::Manual => "manual",
+                            engine_launch::PlanSource::GenericLauncher
+                            | engine_launch::PlanSource::Compose => "detected",
+                        };
+                        Capability::state(
+                            state,
+                            Some(if plan_is_confirmed(&plan) {
+                                "saved plan is confirmed".to_owned()
+                            } else {
+                                "saved plan awaits confirmation".to_owned()
+                            }),
+                        )
+                    } else if view
+                        .detected
+                        .as_ref()
+                        .is_some_and(|detected| !detected.candidates.is_empty())
+                    {
+                        Capability::state(
+                            "detected",
+                            Some("detected commands await review and confirmation".to_owned()),
+                        )
+                    } else {
+                        Capability::unavailable("no runnable commands were detected")
+                    }
+                }
+                Err(error) => Capability::unavailable(error.to_string()),
+            }
+        };
+
+        let has_session = session_data.as_ref().is_some_and(|data| data.has_session);
+        let has_preview = session_data.as_ref().is_some_and(|data| data.has_preview);
+        let recorder_injection = session_data.as_ref().and_then(|data| data.recorder);
+        let preview = if has_session && has_preview {
+            Capability::available("loopback preview proxy")
+        } else if has_session {
+            Capability::unavailable("the plan has no preview target")
+        } else {
+            Capability::unavailable("no active session")
+        };
+        let recorder = recorder_capability(has_session, has_preview, recorder_injection);
+        let otlp = if has_session {
+            Capability::available("loopback OTLP JSON endpoint")
+        } else {
+            Capability::unavailable("no active session")
+        };
+        let correlation = if has_session {
+            Capability::available("OTLP/HTTP and browser evidence")
+        } else {
+            Capability::unavailable("no active session")
+        };
+
+        Capabilities {
+            reading,
+            search,
+            language_servers,
+            launch,
+            preview,
+            recorder,
+            external_fallback: has_session,
+            otlp,
+            runtime_adapters: vec![Capability::unavailable("No runtime adapters ship in M2")],
+            correlation,
+            ai: Capability::state(
+                "not_configured",
+                Some("AI provider is not configured in M2".to_owned()),
+            ),
         }
     }
 
@@ -1034,6 +1313,164 @@ impl Engine {
             .ok_or(EngineError::SessionNotActive)?;
         session.supervisor.restart_node(node_id)?;
         Ok(())
+    }
+
+    pub async fn session_logs(&self, node_id: &str) -> Result<Vec<String>, EngineError> {
+        let state = self.inner.state.lock().await;
+        let session = state
+            .session
+            .as_ref()
+            .ok_or(EngineError::SessionNotActive)?;
+        Ok(session.supervisor.logs(node_id))
+    }
+
+    /// Run a user-typed terminal command with the active session environment
+    /// and record it as a command/process Action. Program and arguments stay
+    /// separate all the way to `Command::new`, so no shell parses user input.
+    pub async fn run_terminal_command(
+        &self,
+        request: TerminalCommand,
+    ) -> Result<TerminalResult, EngineError> {
+        let program = request.program.trim().to_owned();
+        if program.is_empty() {
+            return Err(EngineError::InvalidTerminalCommand(
+                "program must not be empty".to_owned(),
+            ));
+        }
+        let (session_id, project_root, extra_env, data_dir) = {
+            let state = self.inner.state.lock().await;
+            let session = state
+                .session
+                .as_ref()
+                .ok_or(EngineError::SessionNotActive)?;
+            let project = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+            (
+                session.session_id.clone(),
+                project.files.root.clone(),
+                session.extra_env.clone(),
+                self.inner.data_dir.clone(),
+            )
+        };
+        let display = if request.args.is_empty() {
+            program.clone()
+        } else {
+            format!("{} {}", program, request.args.join(" "))
+        };
+        let trace_string = Uuid::new_v4().simple().to_string();
+        let trace_id = TraceId::parse(&trace_string)
+            .map_err(|error| EngineError::InvalidTerminalCommand(error.to_string()))?;
+        let root_span_id = SpanId::parse(&trace_string[..16])
+            .map_err(|error| EngineError::InvalidTerminalCommand(error.to_string()))?;
+        let started_at_ms = now_ms();
+        let spec = ProcessSpec {
+            program: program.clone(),
+            args: request.args.clone(),
+            cwd: project_root,
+            env: extra_env,
+        };
+        let data = data_dir.clone();
+        let session_for_process = session_id.clone();
+        let node_id = format!("terminal-{}", root_span_id.0);
+        let outcome = tokio::task::spawn_blocking(move || {
+            let mut process =
+                match start_node_process(&spec, &session_for_process, Some(&node_id), &data) {
+                    Ok(process) => process,
+                    Err(error) => {
+                        return TerminalOutcome {
+                            exit_code: None,
+                            output: Vec::new(),
+                            error: Some(error.to_string()),
+                        };
+                    }
+                };
+            loop {
+                match process.is_running() {
+                    Ok(true) => thread::sleep(Duration::from_millis(20)),
+                    Ok(false) => break,
+                    Err(error) => {
+                        let _ = process.stop(Duration::from_millis(200));
+                        return TerminalOutcome {
+                            exit_code: None,
+                            output: process.logs(),
+                            error: Some(error.to_string()),
+                        };
+                    }
+                }
+            }
+            let exit_code = process.exit_code().ok().flatten();
+            let _ = process.stop(Duration::from_millis(500));
+            let output = process.logs();
+            TerminalOutcome {
+                exit_code,
+                output,
+                error: if exit_code == Some(0) {
+                    None
+                } else {
+                    Some(format!("process exited with status {exit_code:?}"))
+                },
+            }
+        })
+        .await
+        .map_err(EngineError::Task)?;
+        let ended_at_ms = now_ms();
+        let duration_ms = u64::try_from((ended_at_ms - started_at_ms).max(0)).unwrap_or_default();
+        let success = outcome.error.is_none() && outcome.exit_code == Some(0);
+        let action_id = ActionId::generate();
+        let action = Action {
+            id: action_id.clone(),
+            session_id,
+            kind: ActionKind::Command,
+            label: format!("Terminal: {display}"),
+            trigger: Some(display.clone()),
+            root_trace_ids: vec![trace_id.clone()],
+            started_at_ms,
+            ended_at_ms: Some(ended_at_ms),
+            duration_ms: Some(duration_ms),
+            status: if success {
+                ActionStatus::Completed
+            } else {
+                ActionStatus::Failed
+            },
+            source_refs: Vec::new(),
+        };
+        let step = Step {
+            id: root_span_id,
+            trace_id,
+            action_id: Some(action_id.clone()),
+            parent_id: None,
+            kind: StepKind::Process,
+            stage: Stage::Process,
+            name: format!("Run {}", display),
+            service: None,
+            status: if success {
+                StepStatus::Ok
+            } else {
+                StepStatus::Error
+            },
+            error: outcome.error.clone(),
+            started_at_ms,
+            duration_ms,
+            attributes: serde_json::json!({
+                "engine.terminal": true,
+                "process.command": program,
+                "process.args": request.args,
+                "process.exit_code": outcome.exit_code,
+                "process.output": outcome.output.join("\n"),
+            }),
+            source: None,
+            source_resolution: SourceResolution::Unknown,
+            call_site: None,
+            frames: Vec::new(),
+        };
+        self.inner.store.insert_action(&action)?;
+        self.inner.store.insert_step(&step)?;
+        Ok(TerminalResult {
+            action_id,
+            exit_code: outcome.exit_code,
+            output: outcome.output,
+            duration_ms,
+            status: action.status,
+        })
     }
 
     pub async fn stop_session(&self) -> Result<(), EngineError> {

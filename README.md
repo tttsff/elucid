@@ -2,7 +2,7 @@
 
 Engine is a local-first desktop tool for seeing what actually happens when you use a project: from a UI event through the network and backend code to data, side by side with the source. The engine core is Rust. The visible interface is a TypeScript UI inside a Tauri desktop app. The longer-term design adds framework-independent code understanding, search, runtime adapters and AI explanations.
 
-**Status: Engine 0.1 is in development. M0, M1A, M1B, M1C and M1D are implemented and tested: the desktop app opens a project, builds and persists a background index, enriches it with optional user-installed language servers, watches for changes, exposes the Index report and Code/Structure navigation, still proves the M0 runtime-evidence path, and adds on-device code search with BM25, EmbeddingGemma 2 hybrid retrieval and literal/regex modes. M1B's, M1C's and M1D's final whole-branch reviews are complete with all Important findings fixed.** The M0 path proves one complete path with one manual session:
+**Status: Engine 0.1 is in development. M0, M1A, M1B, M1C and M1D are implemented and tested. M2 (run system and preview) is implemented through Task 6: detected and manual run plans with explicit first-run confirmation and evidence, the plan editor, supervised multi-node sessions with readiness, per-node logs, crash/restart/stop, the loopback all-method and WebSocket preview proxy with browser recorder injection, a live capability DTO, terminal commands with session environment recorded as command/process Actions, and the plan/session/terminal UI with a startup error surface. M1B's, M1C's and M1D's final whole-branch reviews are complete with all Important findings fixed. M2's final end-to-end, documentation, quality and whole-branch validation (Task 7) and M3–M5 remain required for 0.1.** The M0 path proves one complete path:
 
 - open a local project and seed a Universal Code Model (UCM)
 - run one manually configured process
@@ -12,7 +12,7 @@ Engine is a local-first desktop tool for seeing what actually happens when you u
 - show the Story and highlighted source in a minimal Tauri desktop UI
 - open the preview in the system browser and stop the session cleanly
 
-The app still has no AI explanations, embedded preview, tray, automatic updates, installers or final visual design. M2-M5 remain required for 0.1. Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md), the [M1B index-lifecycle plan](docs/superpowers/plans/2026-12-19-m1b-index-lifecycle-and-structure.md), the [M1C optional-LSP plan](docs/superpowers/plans/2026-12-19-m1c-optional-lsp-provider.md), the [M1D search plan](docs/superpowers/plans/2026-12-19-m1d-search-and-embeddings.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs.
+The app still has no AI explanations, tray, automatic updates, installers or final visual design. M2 Task 7 and M3–M5 remain required for 0.1. Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md), the [M1B index-lifecycle plan](docs/superpowers/plans/2026-12-19-m1b-index-lifecycle-and-structure.md), the [M1C optional-LSP plan](docs/superpowers/plans/2026-12-19-m1c-optional-lsp-provider.md), the [M1D search plan](docs/superpowers/plans/2026-12-19-m1d-search-and-embeddings.md), the [M2 run-system and preview plan](docs/superpowers/plans/2026-12-19-m2-run-system-and-preview.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs.
 
 ## Workspace layout
 
@@ -84,7 +84,16 @@ M1D adds adapter-independent, on-device code search. The implementation is revie
 - **Evaluation.** The owned [search-eval fixture](fixtures/search-eval/README.md) has 27 fixed cases (natural language, multi-hop, exact identifiers, quoted literals, regexes, short keywords and an unknown-format note). Release-build numbers: hybrid NDCG@10 0.8981, BM25-only 0.5057, hybrid p95 78 ms over all hybrid cases, BM25 p95 8 ms, warm query-embedding p95 62.4 ms, cold load 990 ms. Queries are capped at 4096 characters, empty files are searchable, and a verified managed model cache is adopted after restart without a download. The gated test asserts every natural-language primary result in the top 3, exact/literal/regex top 1, short keywords in the top 5, unknown content searchable, hybrid NDCG@10 ≥ 0.80 with no regression against BM25, no stale project results, and warm p95 targets (BM25 ≤ 150 ms, hybrid ≤ 500 ms). The real-model gate requires a verified model directory; the model-less baseline runs in normal CI.
 - **Boundaries.** The evaluation is an owned, small synthetic fixture with a fixed case set; results should not be generalized beyond it. Real language-server compatibility is still tested only through the controlled peer. The model download path is exercised by test servers and local directories, not a live network in automated gates. Search is 0.1 text-only semantic search with exact vector scan and a fixed default embedder.
 
-M1D is complete and reviewed. M2-M5 remain as designed.
+M1D is complete and reviewed. M2 is implemented through Task 6; its final Task 7 validation remains.
+
+### Run system and preview (M2)
+
+- **Run plans.** Detection reads package scripts, README commands, Compose, Makefiles and Dockerfiles and records file/line evidence. Detected candidates and manual commands are saved as plans; a saved plan must be explicitly confirmed, edits clear confirmation, and changed detection is shown without discarding saved edits. Node and preparation commands, working directories, environment, ports, dependency edges, readiness checks and preview targets are editable. The Engine validates the plan and its DAG before starting.
+- **Supervision.** One active session runs plan nodes in their own process groups, allocates preferred or ephemeral ports, waits for TCP/HTTP/log/process readiness with a bounded startup prep, rings the last log lines, stops dependents before their dependencies, isolates crashes and restarts dependents, supports single-node restart, and records ownership so pre-existing Compose services are never stopped. Session records persist across restart; stale owned processes are cleaned up only after verifying the session env marker, pid/pgid, start time and cwd.
+- **Preview.** The loopback proxy forwards every HTTP method and WebSockets, strips ingest and recorder tokens, rewrites Origin/Referer/Location, accepts only the exact loopback preview host and origin, and serves the sandboxed iframe. HTML preview responses receive the browser recorder; injection is reported as pending, injected, degraded, unavailable or failed. External browser fallback remains. The Tauri CSP allows only the loopback preview surface and IPC.
+- **Capabilities.** `capabilities` reports reading/index coverage, search and model state, language servers, launch state (`detected`/`manual`/`unavailable`), preview, recorder injection, OTLP, correlation, runtime adapters and AI, always derived from real state with reasons. M2 ships no runtime adapter and no AI provider; they are reported as unavailable and not configured.
+- **Terminal.** A command typed in the terminal runs with the active session environment in the project root. Program and arguments are passed separately (no shell interpolation), and the run is stored as a `Command` Action with a root `Process` step, exit code and bounded output. Session node logs are available through a bounded log viewer; no environment values are rendered.
+- **UI.** The run-plan screen shows detected evidence, saved plans, changed detection, the explicit confirmation gate and an editor. The session panel shows node state, ports, readiness, errors, bounded live logs, restart and stop. A Preview/Terminal tab switches the embedded app pane; capabilities are in the top bar; a startup/data-directory failure (for example another Engine instance holding the data-directory lock) is shown as a dedicated error surface instead of the workspace.
 
 Current code-understanding and indexing boundaries are recorded so they do not become silent omissions:
 
@@ -96,7 +105,7 @@ Current code-understanding and indexing boundaries are recorded so they do not b
 - Delete clears the persisted index and stops the watcher. Automatic refresh remains stopped until an explicit rebuild or reopening the project. Watcher startup failures are reported in Index status but do not block manual rebuild.
 - M1B persists one active project snapshot at a time; there is no cross-project navigation, index history, versioning or export.
 - Evidence that arrives before the first successful index commit is not retroactively relinked; later evidence uses the latest committed snapshot. The manual walkthrough waits for Index ready before starting a session.
-- The Code view remains a read-only, line-numbered plain-text viewer with line highlighting. Syntax highlighting and an embedded preview are not implemented. The M1D search overlay is implemented; it opens results directly in the Code tab. Optional LSP and M1D chunks/embeddings are implemented.
+- The Code view remains a read-only, line-numbered plain-text viewer with line highlighting; syntax highlighting is not implemented. The M1D search overlay opens results directly in the Code tab. Optional LSP and M1D chunks/embeddings are implemented, and the M2 embedded loopback preview and run system are implemented through Task 6.
 
 ## Prerequisites
 
@@ -129,6 +138,8 @@ Run these from the repository root:
 npm ci --prefix ui
 npm ci --prefix fixtures/web-sql
 npm --prefix fixtures/web-sql run build
+npm ci --prefix fixtures/web-generic
+npm --prefix fixtures/web-generic run build
 (cd fixtures/web-sql && npx playwright install chromium)
 npm --prefix ui run build
 ```
@@ -157,6 +168,8 @@ npm --prefix fixtures/web-sql run test:e2e
 
 The M1D suite adds search tokenizer/chunk/retrieval/model/asset tests, store migration/FTS/vector tests, Engine lexical/hybrid/model-lifecycle tests, the model-less BM25 retrieval evaluation and the gated real-model quality/performance evaluation. The 27-case fixture, thresholds, model artifacts, ranking measurements and accepted limitations are documented in the [search README](crates/search/README.md). The model-less baseline always runs; the real-model gate is opt-in and requires a verified local directory:
 
+The M2 suite adds run-plan detection/validation/persistence, process supervision, crash/restart/stop and session-recovery tests, preview proxy method/WebSocket/security/injection tests, recorder evidence tests, a generic browser end-to-end test, capability-state tests and terminal command/evidence tests. Its desktop command tests cover capability, run-plan, session-log and terminal IPC; the UI tests cover the plan editor/confirmation gate, session logs/restart/stop, capability badge, terminal pane and App integration. The generic browser fixture must be installed and built as shown above; the Rust `generic_browser_e2e` test starts it through its detected run plan and drives its recorder scenario.
+
 ```sh
 ENGINE_EMBEDDING_MODEL_DIR=/path/to/embeddinggemma-2 \
   cargo test --release -p engine --test search_eval --test search_eval_embedding -- --nocapture
@@ -171,26 +184,27 @@ cargo run -p engine-desktop
 
 The Tauri app stores its Engine data under the platform application data directory, for example `~/.local/share/dev.engine.desktop` on Linux or `~/Library/Application Support/dev.engine.desktop` on macOS.
 
-### Manual M0 + M1D walkthrough
+### Manual walkthrough (M0–M2)
 
 1. In the Engine window, enter the absolute path to `fixtures/web-sql` and choose **Open project**. The summary starts at zero while indexing runs in the background. Wait for the top-bar trigger to read **Index ready**, then open **Index** to inspect the file states, reasons, providers, diagnostics and every accounted file.
 2. Choose **Search project**, press `Ctrl/Cmd+K`, or press `/` outside a text field. Try a natural-language question in Swedish or English, an identifier in Literal mode, or a `/regex/` in Regex mode. Results open the Code tab at the matching path and line. A missing model keeps BM25/literal/regex search available and offers download, retry and a local-directory path.
 3. Switch to the **Structure** tab, select a file, then a symbol, and inspect its definitions, callers, callees and impact with provider/confidence labels. Choose **Open source** to read and highlight its line in the **Code** tab.
-4. Leave the program as `node`, the arguments as `server.mjs`, and choose a free port (the default is `8787`). Choose **Start**.
-5. Choose **Open in browser** in the Preview pane and click **Load order** on the fixture page. Keep the page open for about a second so the recorder's 700 ms idle timer can close the Action.
+4. The **Run plan** panel shows detected candidates with their evidence. Choose **Use this plan**, review the commands, working directory, environment, ports, dependencies and readiness, then **Save plan**, **Confirm** and **Start plan**. The manual command form remains available; it saves a manual plan, which must still be confirmed in the Run plan panel before plan-based start.
+5. The embedded **Preview** pane loads the app and injects the recorder; **Open in browser** remains as an external fallback. Click **Load order** on the fixture page. Keep the page open for about a second so the recorder's 700 ms idle timer can close the Action.
 6. Back in Engine, the Action and its UI, network, backend and data steps should appear. Select a step to read and highlight its source in the code pane.
-7. Choose **Stop**, or close the window. Both stop the active session; crash leftovers are cleaned up on the next Engine start.
+7. Use **Stop**, a node **Restart** in the Session panel, or close the window. Stop and close clean up the active session and its owned processes; crash leftovers are cleaned up on the next Engine start. A second Engine instance using the same data directory shows the startup error surface instead of the workspace.
 
-The preview is opened in the system browser in M0. There is no embedded iframe yet. The minimal dark UI frame now includes the Index dialog, the keyboard-first search overlay and a keyboard-operable Code/Structure tablist; the full keyboard keymap and final visual design belong to M5. The Code viewer is plain text with line highlighting, not syntax highlighting.
+The preview is embedded as a sandboxed iframe in M2; the system browser remains the external fallback. The minimal dark UI frame includes the Index dialog, the keyboard-first search overlay, the Run plan editor, the Session panel, the Preview/Terminal tabs, the capability summary and a keyboard-operable Code/Structure tablist; the full keyboard keymap and final visual design belong to M5. The Code viewer is plain text with line highlighting, not syntax highlighting.
 
-## Known follow-ups from the M0 review
+## Known follow-ups
 
-M0 deliberately stops short of a few requirements that belong to the full 0.1 product. They are tracked here so they do not disappear while the later milestones are built:
+The M0 follow-ups that are now resolved are no longer tracked here: the gateway enforces exact loopback Host/Origin and deny-by-default CORS, the assembler reconciles an early `ActionEnded` until its `ActionStarted` arrives, the Engine holds a single-instance data-directory lock and stops session-owned processes, and startup failures are surfaced in the UI. Remaining 0.1 work before the final release:
 
-- The gateway binds loopback and authenticates ingestion and browser events with per-session tokens, but Host/Origin validation and deny-by-default CORS from spec §11.3 are not implemented yet. Add them with the M2/M3 gateway hardening.
-- A browser `ActionEnded` that arrives before its `ActionStarted` is ignored by the M0 assembler (the recorder normally posts start roughly 700 ms before end). Out-of-order end reconciliation belongs to the evidence/agent hardening milestone.
-- There is no single-instance/session-ownership lock. A second Engine process using the same data directory can treat a verified live session from the first instance as stale; session ownership moves into the M2 lifecycle work.
-- Initialization failures are returned from Tauri setup with the data-directory path and cause; Tauri reports them as a startup failure, not a native error dialog. A dedicated error surface is later UI work.
+- Runtime adapters, the AI explanation layer, the full keyboard keymap/final visual design and packaging/update scaffolding belong to M3–M5.
+- The M2 terminal executes one program to completion; it is not an interactive PTY or shell. Program and arguments are separate, and no shell interpolation is performed.
+- The preview proxy buffers non-WebSocket response bodies (64 MiB cap) and uses a 5 s upstream timeout; streaming and long-lived non-WebSocket responses are not proxied transparently.
+- M2 ships no runtime adapter and no AI provider; capabilities report both as unavailable/not configured rather than claiming them.
+- The M2 final whole-branch review and its fixes are Task 7.
 
 ## CI
 

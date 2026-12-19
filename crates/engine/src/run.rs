@@ -1,4 +1,5 @@
 use engine_code::ProjectFiles;
+use engine_domain::{ActionId, ActionStatus};
 use engine_launch::{
     DetectionInput, DetectionOutcome, NodeKind, NodeSnapshot, NodeState, Ownership, ReadinessCheck,
     RunPlan, detect_run_plans, plan_fingerprint,
@@ -92,49 +93,84 @@ pub struct Capability {
 }
 
 impl Capability {
-    pub fn available(reason: impl Into<String>) -> Self {
+    pub fn state(state: impl Into<String>, reason: Option<String>) -> Self {
         Self {
-            state: "available".to_owned(),
-            reason: Some(reason.into()),
+            state: state.into(),
+            reason,
         }
     }
 
+    pub fn available(reason: impl Into<String>) -> Self {
+        Self::state("available", Some(reason.into()))
+    }
+
     pub fn unavailable(reason: impl Into<String>) -> Self {
-        Self {
-            state: "unavailable".to_owned(),
-            reason: Some(reason.into()),
-        }
+        Self::state("unavailable", Some(reason.into()))
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ReadingCapability {
+    pub state: String,
+    pub reason: Option<String>,
+    pub files: usize,
+    pub ucm_nodes: usize,
+    pub ucm_edges: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchCapability {
+    pub state: String,
+    pub reason: Option<String>,
+    pub chunks: usize,
+    pub embedded_chunks: usize,
+    pub model_state: String,
+    pub model_loaded: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageServersCapability {
+    pub state: String,
+    pub reason: Option<String>,
+    pub enabled: usize,
+    pub ready: usize,
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Capabilities {
+    pub reading: ReadingCapability,
+    pub search: SearchCapability,
+    pub language_servers: LanguageServersCapability,
     pub launch: Capability,
     pub preview: Capability,
     pub recorder: Capability,
+    pub external_fallback: bool,
     pub otlp: Capability,
     pub runtime_adapters: Vec<Capability>,
     pub correlation: Capability,
     pub ai: Capability,
 }
 
-impl Capabilities {
-    pub fn session(preview: bool) -> Self {
-        Self {
-            launch: Capability::available("confirmed run plan"),
-            preview: if preview {
-                Capability::available("loopback preview proxy")
-            } else {
-                Capability::unavailable("the plan has no preview target")
-            },
-            recorder: Capability::available("injected into HTML preview responses"),
-            otlp: Capability::available("loopback OTLP JSON endpoint"),
-            correlation: Capability::available("OTLP/HTTP and browser evidence"),
-            runtime_adapters: Vec::new(),
-            ai: Capability::unavailable("configure an AI provider in the AI panel"),
-        }
-    }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalCommand {
+    pub program: String,
+    pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalResult {
+    pub action_id: ActionId,
+    pub exit_code: Option<i32>,
+    pub output: Vec<String>,
+    pub duration_ms: u64,
+    pub status: ActionStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

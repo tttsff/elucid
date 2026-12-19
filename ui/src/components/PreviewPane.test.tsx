@@ -2,7 +2,23 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { PreviewPane } from './PreviewPane'
-import type { SessionInfo } from '../types'
+import type { Capabilities, SessionInfo } from '../types'
+
+function capabilitiesFixture(): Capabilities {
+  return {
+    reading: { state: 'ready', reason: null, files: 1, ucmNodes: 1, ucmEdges: 0 },
+    search: { state: 'lexical_only', reason: 'model missing', chunks: 1, embeddedChunks: 0, modelState: 'missing', modelLoaded: false },
+    languageServers: { state: 'syntax_only', reason: 'none enabled', enabled: 0, ready: 0, total: 5 },
+    launch: { state: 'detected', reason: 'confirmed plan' },
+    preview: { state: 'available', reason: 'loopback preview proxy' },
+    recorder: { state: 'available', reason: 'recorder injected' },
+    externalFallback: true,
+    otlp: { state: 'available', reason: 'loopback OTLP JSON endpoint' },
+    runtimeAdapters: [{ state: 'unavailable', reason: 'No runtime adapters ship in M2' }],
+    correlation: { state: 'available', reason: 'otlp and browser evidence' },
+    ai: { state: 'not_configured', reason: 'not configured in M2' },
+  }
+}
 
 function session(overrides: Partial<SessionInfo> = {}): SessionInfo {
   return {
@@ -13,15 +29,7 @@ function session(overrides: Partial<SessionInfo> = {}): SessionInfo {
     state: 'running',
     planFingerprint: 'fingerprint',
     nodes: [],
-    capabilities: {
-      launch: { state: 'available', reason: 'confirmed run plan' },
-      preview: { state: 'available', reason: 'loopback preview proxy' },
-      recorder: { state: 'available', reason: 'injected into HTML preview responses' },
-      otlp: { state: 'available', reason: 'loopback OTLP JSON endpoint' },
-      runtimeAdapters: [],
-      correlation: { state: 'available', reason: 'OTLP/HTTP and browser evidence' },
-      ai: { state: 'unavailable', reason: 'configure an AI provider' },
-    },
+    capabilities: capabilitiesFixture(),
     recorderInjection: 'injected',
     ...overrides,
   }
