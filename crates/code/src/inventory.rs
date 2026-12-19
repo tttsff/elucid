@@ -1,6 +1,6 @@
 use engine_ucm::UcmGraph;
 use percent_encoding::percent_decode_str;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,11 +30,34 @@ impl ProjectFiles {
     pub fn match_source_path(&self, source_path: &str) -> Option<&ProjectFileInfo> {
         let without_query = source_path.split(['?', '#']).next()?;
         let decoded = percent_decode_str(without_query).decode_utf8_lossy();
-        let candidate = normalize_relative_path(decoded.as_ref(), true)?;
-        let suffix = format!("/{candidate}");
+        let source = Path::new(decoded.as_ref());
+        let is_absolute = source.is_absolute();
+        let candidate = if is_absolute {
+            if let Ok(relative) = source.strip_prefix(&self.root) {
+                normalize_relative_path(&relative.to_string_lossy(), false)?
+            } else {
+                normalize_relative_path(decoded.as_ref(), true)?
+            }
+        } else {
+            normalize_relative_path(decoded.as_ref(), true)?
+        };
+
+        let mut candidates = vec![candidate];
+        if !is_absolute {
+            // Toolchains in a monorepo may report paths relative to the repo
+            // root (e.g. `packages/api/server.mjs` while the project root is
+            // `packages/api`). Only relative paths get this prefix-stripping;
+            // absolute paths must be under the actual project root.
+            candidates.extend(self.root_suffix_candidates(&candidates[0]));
+        }
+        candidates.sort();
+        candidates.dedup();
 
         let mut matches = self.files.iter().filter(|file| {
-            file.relative_path == candidate || file.relative_path.ends_with(&suffix)
+            candidates.iter().any(|candidate| {
+                file.relative_path == *candidate
+                    || file.relative_path.ends_with(&format!("/{candidate}"))
+            })
         });
         let first = matches.next()?;
         if matches.next().is_some() {
@@ -42,6 +65,33 @@ impl ProjectFiles {
         } else {
             Some(first)
         }
+    }
+
+    fn root_suffix_candidates(&self, candidate: &str) -> Vec<String> {
+        let root_parts: Vec<String> = self
+            .root
+            .components()
+            .filter_map(|component| match component {
+                Component::Normal(value) => Some(value.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect();
+        let source_parts: Vec<&str> = candidate.split('/').collect();
+        let mut variants = Vec::new();
+        for prefix_len in 1..=root_parts.len() {
+            if source_parts.len() <= prefix_len {
+                continue;
+            }
+            let root_suffix_start = root_parts.len() - prefix_len;
+            if source_parts[..prefix_len]
+                .iter()
+                .zip(root_parts[root_suffix_start..].iter())
+                .all(|(source, root)| *source == root)
+            {
+                variants.push(source_parts[prefix_len..].join("/"));
+            }
+        }
+        variants
     }
 }
 

@@ -286,6 +286,52 @@ mod tests {
     }
 
     #[test]
+    fn normalize_otlp_maps_an_absolute_project_source() {
+        let (_dir, projects) =
+            project(&[("server.mjs", "export function start() { return true; }\n")]);
+        let file_hash = projects.find_exact("server.mjs").unwrap().file_hash.clone();
+        let absolute = projects
+            .root
+            .join("server.mjs")
+            .to_string_lossy()
+            .into_owned();
+        let value = json!({
+            "resourceSpans": [{
+                "resource": {
+                    "attributes": [{
+                        "key": "service.name",
+                        "value": {"stringValue": "fixture-web-sql"}
+                    }]
+                },
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": "0123456789abcdef0123456789abcdef",
+                        "spanId": "1111111111111111",
+                        "name": "GET /api/orders/1",
+                        "kind": 2,
+                        "startTimeUnixNano": "1700000000000000000",
+                        "endTimeUnixNano": "1700000000005000000",
+                        "attributes": [
+                            {"key": "code.filepath", "value": {"stringValue": absolute}},
+                            {"key": "code.lineno", "value": {"intValue": "7"}}
+                        ],
+                        "status": {"code": 1}
+                    }]
+                }]
+            }]
+        });
+
+        let steps = normalize_otlp_trace(&value, &projects).unwrap();
+        let step = &steps[0];
+        let source = step.source.as_ref().expect("absolute source");
+        assert_eq!(source.path, "server.mjs");
+        assert_eq!(source.start_line, 7);
+        assert_eq!(source.resolution, SourceResolution::Direct);
+        assert_eq!(source.file_hash.as_deref(), Some(file_hash.as_str()));
+        assert_eq!(step.source_resolution, SourceResolution::Direct);
+    }
+
+    #[test]
     fn normalize_otlp_rejects_bad_ids_and_missing_spans() {
         let (_dir, projects) =
             project(&[("server.mjs", "export function start() { return true; }\n")]);

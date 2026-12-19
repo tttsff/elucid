@@ -186,6 +186,43 @@ mod tests {
     }
 
     #[test]
+    fn match_source_path_handles_absolute_and_repo_relative_paths() {
+        let dir = tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        let project_root = repo.join("packages/api");
+        write(&project_root, "server.mjs", b"export function start() {}\n");
+        let projects = load_project(&project_root).unwrap();
+
+        let absolute = projects.root.join("server.mjs");
+        assert_eq!(
+            projects
+                .match_source_path(&absolute.to_string_lossy())
+                .unwrap()
+                .relative_path,
+            "server.mjs"
+        );
+        assert_eq!(
+            projects
+                .match_source_path("packages/api/server.mjs")
+                .unwrap()
+                .relative_path,
+            "server.mjs"
+        );
+
+        let outside = repo.join("other/server.mjs");
+        assert!(
+            projects
+                .match_source_path(&outside.to_string_lossy())
+                .is_none()
+        );
+        assert!(
+            projects
+                .match_source_path("/packages/api/server.mjs")
+                .is_none()
+        );
+    }
+
+    #[test]
     fn file_hashes_are_sha256_and_repeatable() {
         let dir = tempdir().unwrap();
         write(dir.path(), "hello.txt", b"hello");
