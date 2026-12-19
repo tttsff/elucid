@@ -12,6 +12,7 @@ import {
 import { AiSheet } from './components/AiSheet'
 import { CommandPalette, type AppCommand } from './components/CommandPalette'
 import { DataDialog } from './components/DataDialog'
+import { DesignDialog } from './components/DesignDialog'
 import { CapabilityBadge } from './components/CapabilityBadge'
 import { CodePane, type CodeTab } from './components/CodePane'
 import { IndexDialog } from './components/IndexDialog'
@@ -111,6 +112,7 @@ export default function App() {
   const [aiTarget, setAiTarget] = useState<AiTarget | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [dataOpen, setDataOpen] = useState(false)
+  const [designOpen, setDesignOpen] = useState(false)
   const [keymapOpen, setKeymapOpen] = useState(false)
   const [keymap, setKeymap] = useState<Keymap>(() => loadKeymap())
   const [capturingCommand, setCapturingCommand] = useState<string | null>(null)
@@ -857,6 +859,12 @@ export default function App() {
       run: () => setDataOpen(true),
     },
     {
+      id: 'design.open',
+      label: 'Open design and components',
+      shortcut: keymap['design.open'] ?? '',
+      run: () => setDesignOpen(true),
+    },
+    {
       id: 'view.code',
       label: 'Show the Code tab',
       shortcut: keymap['view.code'] ?? '',
@@ -1277,6 +1285,14 @@ export default function App() {
       ) : null}
       {dataOpen ? (
         <DataDialog open onOpenChange={setDataOpen} />
+      ) : null}
+      {designOpen ? (
+        <DesignDialog
+          open
+          onOpenChange={setDesignOpen}
+          theme={theme}
+          onCycleTheme={() => setTheme(cycleTheme(theme))}
+        />
       ) : null}
       {keymapOpen ? (
         <KeymapDialog

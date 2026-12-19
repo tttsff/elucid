@@ -89,14 +89,12 @@ export function CommandPalette({
               <li className="palette-empty">No command matches.</li>
             ) : (
               filtered.map((command, index) => (
-                <li
-                  key={command.id}
-                  id={`palette-${command.id}`}
-                  role="option"
-                  aria-selected={index === active}
-                >
+                <li key={command.id} role="presentation">
                   <button
                     type="button"
+                    id={`palette-${command.id}`}
+                    role="option"
+                    aria-selected={index === active}
                     className={`palette-row${index === active ? ' is-active' : ''}`}
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => run(command)}
