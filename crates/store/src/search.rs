@@ -105,13 +105,15 @@ impl Store {
                     .find(|(id, _)| id == chunk_id)
                     .map(|(_, hash)| hash)
                 else {
-                    continue;
+                    return Err(StoreError::Conversion(format!(
+                        "no content hash supplied for chunk {chunk_id}"
+                    )));
                 };
                 let mut blob = Vec::with_capacity(vector.len() * 4);
                 for value in vector {
                     blob.extend_from_slice(&value.to_le_bytes());
                 }
-                statement.execute(params![
+                let written = statement.execute(params![
                     &root_text,
                     &info.id,
                     &info.version,
@@ -121,6 +123,11 @@ impl Store {
                     chunk_id,
                     content_hash,
                 ])?;
+                if written == 0 {
+                    return Err(StoreError::Conversion(format!(
+                        "chunk {chunk_id} changed while its vector was being saved"
+                    )));
+                }
             }
         }
         tx.commit()?;
