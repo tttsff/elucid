@@ -181,6 +181,46 @@ describe('StoryPane', () => {
     expect(screen.getByText('Cloud')).toBeInTheDocument()
   })
 
+  it('labels action kinds and inferred links', () => {
+    const inboundAction: Action = {
+      ...action,
+      id: 'action-inbound',
+      kind: 'inbound_request',
+      label: 'GET /api/orders/1',
+    }
+    const linkedStep = step({
+      id: 'span-linked',
+      kind: 'http_client',
+      stage: 'network',
+      name: 'GET /api/orders/1',
+      links: [
+        {
+          traceId: 'trace-server',
+          spanId: 'span-server',
+          provenance: 'inferred',
+          reason: 'unique OTLP HTTP server match',
+          confidence: 0.6,
+        },
+      ],
+    })
+    const linkedStory: Story = {
+      action: inboundAction,
+      steps: [{ step: linkedStep, title: linkedStep.name, depth: 0 }],
+    }
+    render(
+      <StoryPane
+        actions={[inboundAction]}
+        selectedActionId={inboundAction.id}
+        story={linkedStory}
+        selectedStepId={null}
+        onSelectAction={() => {}}
+        onSelectStep={() => {}}
+      />,
+    )
+    expect(screen.getByText('Inbound request')).toBeInTheDocument()
+    expect(screen.getByText('inferred link')).toBeInTheDocument()
+  })
+
   it('renders action, step labels, indentation, and provenance, and reports step selection', () => {
     const onSelectAction = vi.fn()
     const onSelectStep = vi.fn()

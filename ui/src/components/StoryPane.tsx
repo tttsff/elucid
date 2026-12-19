@@ -1,5 +1,5 @@
 import { LoaderCircle, MousePointerClick } from 'lucide-react'
-import type { Action, ActionStatus, Stage, StepKind, Story } from '../types'
+import type { Action, ActionKind, ActionStatus, Stage, StepKind, Story } from '../types'
 
 export type StoryPaneProps = {
   actions: Action[]
@@ -9,6 +9,14 @@ export type StoryPaneProps = {
   error?: string | null
   onSelectAction: (actionId: string) => void
   onSelectStep: (stepId: string) => void
+}
+
+const actionKindLabel: Record<ActionKind, string> = {
+  ui: 'UI',
+  inbound_request: 'Inbound request',
+  command: 'Command',
+  background: 'Background',
+  other: 'Other',
 }
 
 const actionStatusLabel: Record<ActionStatus, string> = {
@@ -119,6 +127,9 @@ export function StoryPane({
                         <span className="action-dot" aria-hidden="true" />
                         <span className="action-label">{action.label}</span>
                         <span className="action-meta">
+                          <span className="action-kind">
+                            {actionKindLabel[action.kind]}
+                          </span>
                           <span className="action-status">
                             {actionStatusLabel[action.status]}
                           </span>
@@ -159,6 +170,8 @@ export function StoryPane({
                     const step = storyStep.step
                     const location = step.source ?? step.callSite
                     const selected = step.id === selectedStepId
+                    const inferredLinks =
+                      step.links?.filter((link) => link.provenance === 'inferred') ?? []
                     return (
                       <li key={step.id}>
                         <button
@@ -182,6 +195,17 @@ export function StoryPane({
                               <span className="kind-label">
                                 {stepKindLabel[step.kind]}
                               </span>
+                              {inferredLinks.length > 0 ? (
+                                <span
+                                  className="link-label"
+                                  title={inferredLinks
+                                    .map((link) => link.reason)
+                                    .filter(Boolean)
+                                    .join('; ')}
+                                >
+                                  inferred link
+                                </span>
+                              ) : null}
                               <span>{formatDuration(step.durationMs)}</span>
                             </span>
                             <span className="step-title">{storyStep.title}</span>

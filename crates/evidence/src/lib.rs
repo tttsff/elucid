@@ -35,16 +35,17 @@ pub enum EvidenceError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::normalize::mask_sql_literals;
     use async_trait::async_trait;
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
     use engine_code::{ProjectFiles, load_project};
     use engine_domain::{
-        Action, ActionId, ActionKind, ActionStatus, Frame, SessionId, SourceRef, SourceResolution,
-        SpanId, Stage, Step, StepKind, StepStatus, TraceId,
+        Action, ActionId, ActionKind, ActionSource, ActionStatus, Frame, LinkProvenance, SessionId,
+        SourceRef, SourceResolution, SpanId, Stage, Step, StepKind, StepStatus, TraceId,
     };
     use engine_store::Store;
-    use serde_json::json;
+    use serde_json::{Value, json};
     use std::collections::HashMap;
     use std::fs;
     use std::io::{Read, Write};
@@ -1503,5 +1504,810 @@ mod tests {
                 other => panic!("unexpected resolved event: {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn normalize_otlp_preserves_links_agent_frames_raw_and_masks_sql() {
+        let (_dir, projects) = project(&[
+            (
+                "src/OrderService.java",
+                "class OrderService { void loadOrder() {} }\n",
+            ),
+            (
+                "src/OrderController.java",
+                "class OrderController { void get() {} }\n",
+            ),
+        ]);
+        let trace = "0123456789abcdef0123456789abcdef";
+        let span_id = "1111111111111111";
+        let db_span = "2222222222222222";
+        let link_trace = "abcdef0123456789abcdef0123456789";
+        let link_span = "3333333333333333";
+        let frames = json!([
+            {
+                "function": "get",
+                "file": "src/OrderController.java",
+                "line": 40,
+                "column": 5,
+                "module": "orders",
+                "isApplication": true
+            },
+            {
+                "function": "invoke",
+                "file": "java/lang/reflect/Method.java",
+                "line": 1,
+                "column": 1,
+                "module": "java.base",
+                "isApplication": false
+            }
+        ])
+        .to_string();
+        let value = json!({
+            "resourceSpans": [{
+                "resource": {
+                    "attributes": [
+                        {"key": "service.name", "value": {"stringValue": "orders"}},
+                        {"key": "process.pid", "value": {"intValue": "4242"}},
+                        {"key": "telemetry.sdk.language", "value": {"stringValue": "java"}},
+                        {"key": "engine.adapter.id", "value": {"stringValue": "jvm"}},
+                        {"key": "engine.adapter.version", "value": {"stringValue": "0.1.0"}},
+                        {"key": "engine.agent.id", "value": {"stringValue": "engine-jvm"}},
+                        {"key": "engine.agent.version", "value": {"stringValue": "0.1.0"}}
+                    ]
+                },
+                "scopeSpans": [{
+                    "spans": [
+                        {
+                            "traceId": trace,
+                            "spanId": span_id,
+                            "name": "OrderService.loadOrder",
+                            "kind": 1,
+                            "startTimeUnixNano": "1700000000000000000",
+                            "endTimeUnixNano": "1700000000005000000",
+                            "attributes": [
+                                {"key": "engine.span.kind", "value": {"stringValue": "method"}},
+                                {"key": "code.filepath", "value": {"stringValue": "src/OrderService.java"}},
+                                {"key": "code.lineno", "value": {"intValue": "12"}},
+                                {"key": "code.function", "value": {"stringValue": "loadOrder"}},
+                                {"key": "engine.frames", "value": {"stringValue": frames}}
+                            ],
+                            "status": {"code": 2, "message": "boom"},
+                            "links": [{
+                                "traceId": link_trace,
+                                "spanId": link_span,
+                                "attributes": [
+                                    {"key": "engine.link.reason", "value": {"stringValue": "callback"}}
+                                ]
+                            }],
+                            "events": [{
+                                "name": "exception",
+                                "attributes": [
+                                    {"key": "exception.message", "value": {"stringValue": "boom"}}
+                                ]
+                            }]
+                        },
+                        {
+                            "traceId": trace,
+                            "spanId": db_span,
+                            "parentSpanId": span_id,
+                            "name": "SELECT orders",
+                            "kind": 1,
+                            "startTimeUnixNano": "1700000000001000000",
+                            "endTimeUnixNano": "1700000000002000000",
+                            "attributes": [
+                                {"key": "db.system", "value": {"stringValue": "postgresql"}},
+                                {"key": "db.statement", "value": {"stringValue": "SELECT * FROM orders WHERE id = 42 AND name = 'Ada'"}}
+                            ],
+                            "status": {"code": 1}
+                        }
+                    ]
+                }]
+            }]
+        });
+        let steps = normalize_otlp_trace(&value, &projects).unwrap();
+        assert_eq!(steps.len(), 2);
+        let method = steps
+            .iter()
+            .find(|step| step.kind == StepKind::Method)
+            .unwrap();
+        assert_eq!(method.stage, Stage::Backend);
+        assert_eq!(method.service.as_deref(), Some("orders"));
+        assert_eq!(method.language.as_deref(), Some("java"));
+        assert_eq!(method.process_id.as_deref(), Some("4242"));
+        let source = method.source.as_ref().unwrap();
+        assert_eq!(source.path, "src/OrderService.java");
+        assert_eq!(source.start_line, 12);
+        assert_eq!(source.symbol.as_deref(), Some("loadOrder"));
+        assert_eq!(source.resolution, SourceResolution::Direct);
+        let adapter = method.adapter.as_ref().unwrap();
+        assert_eq!(adapter.adapter_id, "jvm");
+        assert_eq!(adapter.version, "0.1.0");
+        assert_eq!(adapter.agent_id.as_deref(), Some("engine-jvm"));
+        assert_eq!(method.frames.len(), 2);
+        assert_eq!(method.frames[0].module.as_deref(), Some("orders"));
+        assert_eq!(method.frames[1].module.as_deref(), Some("java.base"));
+        assert!(!method.frames[1].is_application);
+        let call_site = method.call_site.as_ref().unwrap();
+        assert_eq!(call_site.path, "src/OrderController.java");
+        assert_eq!(call_site.start_line, 40);
+        assert_eq!(method.links.len(), 1);
+        assert_eq!(method.links[0].provenance, LinkProvenance::Related);
+        assert_eq!(method.links[0].reason.as_deref(), Some("callback"));
+        assert_eq!(
+            method.links[0].trace_id,
+            TraceId::parse(link_trace).unwrap()
+        );
+        assert_eq!(method.status, StepStatus::Error);
+        assert_eq!(method.error.as_deref(), Some("boom"));
+        let raw = method.raw_evidence.as_ref().unwrap();
+        assert_eq!(raw.source, "otlp");
+        assert_eq!(raw.payload["name"], "OrderService.loadOrder");
+
+        let db = steps
+            .iter()
+            .find(|step| step.kind == StepKind::DbQuery)
+            .unwrap();
+        assert_eq!(db.stage, Stage::Data);
+        assert_eq!(
+            db.attributes["db.statement"],
+            "SELECT * FROM orders WHERE id = ? AND name = ?"
+        );
+        let raw_db = db.raw_evidence.as_ref().unwrap();
+        let raw_statement = raw_db.payload["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|attribute| attribute["key"] == "db.statement")
+            .unwrap()["value"]["stringValue"]
+            .as_str()
+            .unwrap();
+        assert_eq!(
+            raw_statement,
+            "SELECT * FROM orders WHERE id = ? AND name = ?"
+        );
+    }
+
+    #[test]
+    fn normalize_otlp_classifies_runtime_kinds_and_handles_external_hosts() {
+        let (_dir, projects) =
+            project(&[("server.mjs", "export function start() { return true; }\n")]);
+        let trace = "0123456789abcdef0123456789abcdef";
+        let start = "1700000000000000000";
+        let end = "1700000000001000000";
+        let span = |id: &str, name: &str, kind: i32, attributes: Value| {
+            json!({
+                "traceId": trace,
+                "spanId": id,
+                "name": name,
+                "kind": kind,
+                "startTimeUnixNano": start,
+                "endTimeUnixNano": end,
+                "attributes": attributes,
+                "status": {"code": 1}
+            })
+        };
+        let value = json!({
+            "resourceSpans": [{
+                "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "svc"}}]},
+                "scopeSpans": [{
+                    "spans": [
+                        span("1111111111111111", "GET ext", 3, json!([
+                            {"key": "http.request.method", "value": {"stringValue": "GET"}},
+                            {"key": "server.address", "value": {"stringValue": "api.example.com"}}
+                        ])),
+                        span("2222222222222222", "GET local", 3, json!([
+                            {"key": "http.request.method", "value": {"stringValue": "GET"}},
+                            {"key": "server.address", "value": {"stringValue": "127.0.0.1"}}
+                        ])),
+                        span("3333333333333333", "GET cache", 1, json!([
+                            {"key": "cache.system", "value": {"stringValue": "redis"}}
+                        ])),
+                        span("4444444444444444", "publish", 1, json!([
+                            {"key": "messaging.system", "value": {"stringValue": "kafka"}},
+                            {"key": "messaging.operation", "value": {"stringValue": "publish"}}
+                        ])),
+                        span("5555555555555555", "receive", 1, json!([
+                            {"key": "messaging.system", "value": {"stringValue": "kafka"}},
+                            {"key": "messaging.operation", "value": {"stringValue": "receive"}}
+                        ])),
+                        span("6666666666666666", "PutObject", 3, json!([
+                            {"key": "cloud.provider", "value": {"stringValue": "aws"}},
+                            {"key": "cloud.region", "value": {"stringValue": "eu-north-1"}}
+                        ])),
+                        span("7777777777777777", "Order exported", 1, json!([
+                            {"key": "engine.span.kind", "value": {"stringValue": "log"}}
+                        ])),
+                        span("8888888888888888", "GET /api", 2, json!([
+                            {"key": "http.request.method", "value": {"stringValue": "GET"}},
+                            {"key": "url.path", "value": {"stringValue": "/api"}}
+                        ]))
+                    ]
+                }]
+            }]
+        });
+        let steps = normalize_otlp_trace(&value, &projects).unwrap();
+        let by_name = |name: &str| {
+            steps
+                .iter()
+                .find(|step| step.name == name)
+                .unwrap_or_else(|| panic!("missing step {name}"))
+        };
+        assert_eq!(
+            (by_name("GET ext").kind, by_name("GET ext").stage),
+            (StepKind::HttpClient, Stage::External)
+        );
+        assert_eq!(
+            (by_name("GET local").kind, by_name("GET local").stage),
+            (StepKind::HttpClient, Stage::Network)
+        );
+        assert_eq!(
+            (by_name("GET cache").kind, by_name("GET cache").stage),
+            (StepKind::Cache, Stage::Data)
+        );
+        assert_eq!(
+            (by_name("publish").kind, by_name("publish").stage),
+            (StepKind::QueuePublish, Stage::External)
+        );
+        assert_eq!(
+            (by_name("receive").kind, by_name("receive").stage),
+            (StepKind::QueueConsume, Stage::External)
+        );
+        assert_eq!(
+            (by_name("PutObject").kind, by_name("PutObject").stage),
+            (StepKind::CloudCall, Stage::Cloud)
+        );
+        assert_eq!(
+            (
+                by_name("Order exported").kind,
+                by_name("Order exported").stage
+            ),
+            (StepKind::Log, Stage::Unknown)
+        );
+        assert_eq!(
+            (by_name("GET /api").kind, by_name("GET /api").stage),
+            (StepKind::HttpServer, Stage::Backend)
+        );
+    }
+
+    #[test]
+    fn normalize_otlp_bounds_raw_evidence() {
+        let (_dir, projects) =
+            project(&[("server.mjs", "export function start() { return true; }\n")]);
+        let value = json!({
+            "resourceSpans": [{
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": "0123456789abcdef0123456789abcdef",
+                        "spanId": "1111111111111111",
+                        "name": "big",
+                        "kind": 1,
+                        "startTimeUnixNano": "1700000000000000000",
+                        "endTimeUnixNano": "1700000000001000000",
+                        "attributes": [
+                            {"key": "note", "value": {"stringValue": "x".repeat(80_000)}}
+                        ],
+                        "status": {"code": 1}
+                    }]
+                }]
+            }]
+        });
+        let steps = normalize_otlp_trace(&value, &projects).unwrap();
+        let raw = steps[0].raw_evidence.as_ref().unwrap();
+        assert!(raw.truncated);
+        assert!(raw.serialized_len() <= engine_domain::RAW_EVIDENCE_MAX_BYTES);
+    }
+
+    #[test]
+    fn sql_literal_masking_is_deterministic_and_keeps_identifiers_and_parameters() {
+        assert_eq!(
+            mask_sql_literals(
+                "SELECT * FROM orders WHERE id = 42 AND name = 'Ada' AND x IN (1, 2.5) AND y = $1"
+            ),
+            "SELECT * FROM orders WHERE id = ? AND name = ? AND x IN (?, ?) AND y = $1"
+        );
+        assert_eq!(
+            mask_sql_literals("SELECT \"col2\" FROM t2 WHERE t2.id = -7"),
+            "SELECT \"col2\" FROM t2 WHERE t2.id = -?"
+        );
+        assert_eq!(
+            mask_sql_literals("SELECT 'it''s' AS value"),
+            "SELECT ? AS value"
+        );
+    }
+
+    fn server_root(
+        trace: &str,
+        span: &str,
+        started_at_ms: i64,
+        duration_ms: u64,
+        attributes: Value,
+    ) -> Step {
+        let trace = TraceId::parse(trace).unwrap();
+        let mut step = sample_step(
+            &trace,
+            None,
+            span,
+            None,
+            started_at_ms,
+            StepKind::HttpServer,
+            Stage::Backend,
+            "GET /api/orders/1",
+        );
+        step.started_at_ms = started_at_ms;
+        step.duration_ms = duration_ms;
+        step.attributes = attributes;
+        step.status = StepStatus::Ok;
+        step.service = Some("orders".into());
+        step
+    }
+
+    fn browser_client(
+        assembler: &ActionAssembler,
+        trace: &TraceId,
+        parent: &SpanId,
+        span: &str,
+        started_at_ms: i64,
+        duration_ms: u64,
+    ) {
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::Step {
+                trace_id: trace.clone(),
+                span_id: SpanId::parse(span).unwrap(),
+                parent_span_id: Some(parent.clone()),
+                kind: StepKind::HttpClient,
+                name: "GET /api/orders/1".into(),
+                started_at_ms,
+                duration_ms,
+                status: StepStatus::Ok,
+                error: None,
+                attributes: json!({
+                    "http.request.method": "GET",
+                    "url.full": "http://127.0.0.1:8787/api/orders/1",
+                    "engine.trace.injected": false
+                }),
+                stack: empty_stack(),
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn otlp_server_root_becomes_an_inbound_action() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let trace = "0123456789abcdef0123456789abcdef";
+        let root = server_root(
+            trace,
+            "1111111111111111",
+            1_000,
+            10,
+            json!({
+                "http.request.method": "GET",
+                "url.path": "/api/orders/1"
+            }),
+        );
+        assembler.handle_otlp_steps(vec![root.clone()]).unwrap();
+
+        let action_id = store
+            .find_action_by_trace(&root.trace_id)
+            .unwrap()
+            .expect("root should create an action");
+        let action = store.get_action(&action_id).unwrap().unwrap();
+        assert_eq!(action.kind, ActionKind::InboundRequest);
+        assert_eq!(action.label, "GET /api/orders/1");
+        assert_eq!(action.status, ActionStatus::Completed);
+        assert_eq!(action.started_at_ms, 1_000);
+        assert_eq!(action.ended_at_ms, Some(1_010));
+        assert_eq!(action.duration_ms, Some(10));
+        assert_eq!(
+            action.root_provenance.as_ref().unwrap().source,
+            ActionSource::Otlp
+        );
+        let steps = store.steps_for_action(&action.id).unwrap();
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].action_id, Some(action_id));
+
+        let other = server_root(
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "2222222222222222",
+            2_000,
+            5,
+            json!({"job": "nightly"}),
+        );
+        let mut other = other;
+        other.kind = StepKind::Other;
+        other.stage = Stage::Unknown;
+        other.name = "nightly rollup".into();
+        assembler.handle_otlp_steps(vec![other.clone()]).unwrap();
+        let background_id = store
+            .find_action_by_trace(&other.trace_id)
+            .unwrap()
+            .unwrap();
+        let background = store.get_action(&background_id).unwrap().unwrap();
+        assert_eq!(background.kind, ActionKind::Background);
+        assert_eq!(background.label, "nightly rollup");
+        assert_eq!(background.status, ActionStatus::Completed);
+        assert_eq!(
+            background.root_provenance.as_ref().unwrap().source,
+            ActionSource::Otlp
+        );
+        assert_eq!(store.list_actions().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn otlp_root_first_then_browser_root_merges_without_duplicate() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let trace = TraceId::parse("0123456789abcdef0123456789abcdef").unwrap();
+        let root = server_root(
+            "0123456789abcdef0123456789abcdef",
+            "1111111111111111",
+            1_010,
+            10,
+            json!({"http.request.method": "GET", "url.path": "/api/orders/1"}),
+        );
+        assembler.handle_otlp_steps(vec![root]).unwrap();
+        let inbound_id = store.find_action_by_trace(&trace).unwrap().unwrap();
+        assert_eq!(
+            store.get_action(&inbound_id).unwrap().unwrap().kind,
+            ActionKind::InboundRequest
+        );
+
+        let ui_root = SpanId::parse("2222222222222222").unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: trace.clone(),
+                root_span_id: ui_root.clone(),
+                label: "Click \"Load order\"".into(),
+                trigger: Some("button#load-order".into()),
+                timestamp_ms: 1_000,
+                stack: mapped_stack(),
+            })
+            .unwrap();
+        let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
+        assert_eq!(action_id, inbound_id);
+        assert_eq!(store.list_actions().unwrap().len(), 1);
+        let action = store.get_action(&action_id).unwrap().unwrap();
+        assert_eq!(action.kind, ActionKind::Ui);
+        assert_eq!(action.label, "Click \"Load order\"");
+        assert_eq!(action.status, ActionStatus::Running);
+        assert_eq!(action.ended_at_ms, None);
+        assert_eq!(action.duration_ms, None);
+        assert_eq!(action.started_at_ms, 1_000);
+        assert_eq!(
+            action.root_provenance.as_ref().unwrap().source,
+            ActionSource::Browser
+        );
+        let steps = store.steps_for_action(&action_id).unwrap();
+        assert_eq!(steps.len(), 2);
+        assert!(
+            steps
+                .iter()
+                .any(|step| step.id == ui_root && step.kind == StepKind::UiEvent)
+        );
+        assert!(steps.iter().any(|step| step.kind == StepKind::HttpServer));
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionEnded {
+                trace_id: trace,
+                root_span_id: ui_root,
+                timestamp_ms: 1_080,
+                status: ActionStatus::Completed,
+            })
+            .unwrap();
+        assert_eq!(
+            store.get_action(&action_id).unwrap().unwrap().status,
+            ActionStatus::Completed
+        );
+    }
+
+    #[test]
+    fn duplicate_otlp_root_delivery_keeps_one_action_and_step() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let root = server_root(
+            "0123456789abcdef0123456789abcdef",
+            "1111111111111111",
+            1_000,
+            10,
+            json!({"http.request.method": "GET", "url.path": "/api/orders/1"}),
+        );
+        assembler.handle_otlp_steps(vec![root.clone()]).unwrap();
+        assembler.handle_otlp_steps(vec![root.clone()]).unwrap();
+        let action_id = store.find_action_by_trace(&root.trace_id).unwrap().unwrap();
+        assert_eq!(store.list_actions().unwrap().len(), 1);
+        assert_eq!(store.steps_for_action(&action_id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn browser_action_can_group_steps_from_another_trace_with_the_same_root() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let trace_one = TraceId::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        let trace_two = TraceId::parse("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: trace_one.clone(),
+                root_span_id: root.clone(),
+                label: "Click".into(),
+                trigger: None,
+                timestamp_ms: 1_000,
+                stack: empty_stack(),
+            })
+            .unwrap();
+        browser_client(&assembler, &trace_two, &root, "2222222222222222", 1_010, 15);
+        let action_id = store.find_action_by_trace(&trace_one).unwrap().unwrap();
+        assert_eq!(
+            store.find_action_by_trace(&trace_two).unwrap(),
+            Some(action_id.clone())
+        );
+        let action = store.get_action(&action_id).unwrap().unwrap();
+        assert_eq!(
+            action.root_trace_ids,
+            vec![trace_one.clone(), trace_two.clone()]
+        );
+        let steps = store.steps_for_action(&action_id).unwrap();
+        assert_eq!(steps.len(), 2);
+        assert!(
+            steps
+                .iter()
+                .any(|step| step.kind == StepKind::HttpClient && step.trace_id == trace_two)
+        );
+    }
+
+    #[test]
+    fn browser_client_without_backend_is_unlinked_and_does_not_invent_a_server() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let trace = TraceId::parse("0123456789abcdef0123456789abcdef").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: trace.clone(),
+                root_span_id: root.clone(),
+                label: "Click".into(),
+                trigger: None,
+                timestamp_ms: 1_000,
+                stack: empty_stack(),
+            })
+            .unwrap();
+        browser_client(&assembler, &trace, &root, "2222222222222222", 1_010, 20);
+        let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
+        let steps = store.steps_for_action(&action_id).unwrap();
+        assert_eq!(steps.len(), 2);
+        assert!(steps.iter().all(|step| step.kind != StepKind::HttpServer));
+        let client = steps
+            .iter()
+            .find(|step| step.kind == StepKind::HttpClient)
+            .unwrap();
+        assert!(client.links.is_empty());
+    }
+
+    #[test]
+    fn unique_otlp_match_creates_an_inferred_link_without_attaching_the_server() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let browser_trace = TraceId::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        let server_trace = TraceId::parse("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: browser_trace.clone(),
+                root_span_id: root.clone(),
+                label: "Click".into(),
+                trigger: None,
+                timestamp_ms: 1_000,
+                stack: empty_stack(),
+            })
+            .unwrap();
+        browser_client(
+            &assembler,
+            &browser_trace,
+            &root,
+            "2222222222222222",
+            1_010,
+            20,
+        );
+        let server = server_root(
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "3333333333333333",
+            1_015,
+            10,
+            json!({"http.request.method": "GET", "url.path": "/api/orders/1"}),
+        );
+        assembler.handle_otlp_steps(vec![server.clone()]).unwrap();
+
+        let browser_action_id = store.find_action_by_trace(&browser_trace).unwrap().unwrap();
+        let server_action_id = store.find_action_by_trace(&server_trace).unwrap().unwrap();
+        assert_ne!(browser_action_id, server_action_id);
+        let browser_steps = store.steps_for_action(&browser_action_id).unwrap();
+        let client = browser_steps
+            .iter()
+            .find(|step| step.kind == StepKind::HttpClient)
+            .unwrap();
+        assert_eq!(client.links.len(), 1);
+        let link = &client.links[0];
+        assert_eq!(link.provenance, LinkProvenance::Inferred);
+        assert_eq!(link.trace_id, server_trace);
+        assert_eq!(link.span_id, server.id);
+        assert_eq!(link.confidence, Some(0.6));
+        assert!(
+            link.reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("unique OTLP HTTP server"))
+        );
+        let server_steps = store.steps_for_action(&server_action_id).unwrap();
+        assert_eq!(server_steps.len(), 1);
+        assert_eq!(server_steps[0].id, server.id);
+        assert_eq!(
+            store.get_action(&server_action_id).unwrap().unwrap().kind,
+            ActionKind::InboundRequest
+        );
+    }
+
+    #[test]
+    fn ambiguous_otlp_matches_create_no_inferred_link() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let browser_trace = TraceId::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: browser_trace.clone(),
+                root_span_id: root.clone(),
+                label: "Click".into(),
+                trigger: None,
+                timestamp_ms: 1_000,
+                stack: empty_stack(),
+            })
+            .unwrap();
+        browser_client(
+            &assembler,
+            &browser_trace,
+            &root,
+            "2222222222222222",
+            1_010,
+            20,
+        );
+        let attributes = json!({"http.request.method": "GET", "url.path": "/api/orders/1"});
+        assembler
+            .handle_otlp_steps(vec![
+                server_root(
+                    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "3333333333333333",
+                    1_015,
+                    10,
+                    attributes.clone(),
+                ),
+                server_root(
+                    "cccccccccccccccccccccccccccccccc",
+                    "4444444444444444",
+                    1_018,
+                    10,
+                    attributes,
+                ),
+            ])
+            .unwrap();
+        let browser_action_id = store.find_action_by_trace(&browser_trace).unwrap().unwrap();
+        let browser_steps = store.steps_for_action(&browser_action_id).unwrap();
+        let client = browser_steps
+            .iter()
+            .find(|step| step.kind == StepKind::HttpClient)
+            .unwrap();
+        assert!(client.links.is_empty());
+    }
+
+    #[test]
+    fn same_trace_backend_prevents_inferred_linking() {
+        let (_dir, store) = new_store();
+        let assembler = ActionAssembler::new(Arc::clone(&store), SessionId::generate());
+        let trace = TraceId::parse("0123456789abcdef0123456789abcdef").unwrap();
+        let root = SpanId::parse("1111111111111111").unwrap();
+        assembler
+            .handle_browser_event(ResolvedBrowserEvent::ActionStarted {
+                trace_id: trace.clone(),
+                root_span_id: root.clone(),
+                label: "Click".into(),
+                trigger: None,
+                timestamp_ms: 1_000,
+                stack: empty_stack(),
+            })
+            .unwrap();
+        browser_client(&assembler, &trace, &root, "2222222222222222", 1_010, 20);
+        let mut server = sample_step(
+            &trace,
+            None,
+            "3333333333333333",
+            Some("2222222222222222"),
+            1_015,
+            StepKind::HttpServer,
+            Stage::Backend,
+            "GET /api/orders/1",
+        );
+        server.attributes = json!({"http.request.method": "GET", "url.path": "/api/orders/1"});
+        assembler.handle_otlp_steps(vec![server]).unwrap();
+        let action_id = store.find_action_by_trace(&trace).unwrap().unwrap();
+        let steps = store.steps_for_action(&action_id).unwrap();
+        let client = steps
+            .iter()
+            .find(|step| step.kind == StepKind::HttpClient)
+            .unwrap();
+        assert!(client.links.is_empty());
+    }
+
+    #[test]
+    fn story_titles_and_depths_inbound_http_method_db_and_external() {
+        let trace = TraceId::parse("0123456789abcdef0123456789abcdef").unwrap();
+        let action = Action {
+            id: ActionId::generate(),
+            session_id: SessionId::generate(),
+            kind: ActionKind::InboundRequest,
+            label: "GET /api/orders/1".into(),
+            trigger: None,
+            root_trace_ids: vec![trace.clone()],
+            started_at_ms: 1_000,
+            ended_at_ms: Some(1_100),
+            duration_ms: Some(100),
+            status: ActionStatus::Completed,
+            source_refs: Vec::new(),
+            root_provenance: None,
+        };
+        let server = sample_step(
+            &trace,
+            Some(action.id.clone()),
+            "1111111111111111",
+            None,
+            1_000,
+            StepKind::HttpServer,
+            Stage::Backend,
+            "GET /api/orders/1",
+        );
+        let method = sample_step(
+            &trace,
+            Some(action.id.clone()),
+            "2222222222222222",
+            Some("1111111111111111"),
+            1_010,
+            StepKind::Method,
+            Stage::Backend,
+            "OrderController.get",
+        );
+        let db = sample_step(
+            &trace,
+            Some(action.id.clone()),
+            "3333333333333333",
+            Some("2222222222222222"),
+            1_020,
+            StepKind::DbQuery,
+            Stage::Data,
+            "SELECT orders",
+        );
+        let external = sample_step(
+            &trace,
+            Some(action.id.clone()),
+            "4444444444444444",
+            Some("2222222222222222"),
+            1_030,
+            StepKind::HttpClient,
+            Stage::External,
+            "GET https://api.example.com/rates",
+        );
+        let story = build_story(
+            &action,
+            &[external.clone(), db.clone(), method.clone(), server.clone()],
+        );
+        let summary: Vec<(&str, u32)> = story
+            .steps
+            .iter()
+            .map(|step| (step.title.as_str(), step.depth))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("GET /api/orders/1", 0),
+                ("OrderController.get", 1),
+                ("SELECT orders", 2),
+                ("GET https://api.example.com/rates", 2),
+            ]
+        );
     }
 }

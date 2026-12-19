@@ -554,6 +554,123 @@ impl Store {
         }
     }
 
+    pub fn find_action_by_span(&self, span_id: &SpanId) -> Result<Option<ActionId>, StoreError> {
+        let conn = self.lock()?;
+        let mut statement = conn.prepare(
+            "SELECT action_id FROM steps WHERE span_id = ?1 AND action_id IS NOT NULL LIMIT 1",
+        )?;
+        let mut rows = statement.query(params![&span_id.0])?;
+        match rows.next()? {
+            Some(row) => {
+                let action_id: String = row.get(0)?;
+                Ok(Some(ActionId::parse(&action_id)?))
+            }
+            None => Ok(None),
+        }
+    }
+
+    pub fn merge_action_ui(
+        &self,
+        action_id: &ActionId,
+        label: &str,
+        trigger: Option<&str>,
+        started_at_ms: i64,
+        source_refs: &[SourceRef],
+        root_provenance: &ActionProvenance,
+    ) -> Result<(), StoreError> {
+        let kind = enum_text(&ActionKind::Ui)?;
+        let status = enum_text(&ActionStatus::Running)?;
+        let source_refs = serde_json::to_string(source_refs)?;
+        let root_provenance = serde_json::to_string(root_provenance)?;
+        let conn = self.lock()?;
+        let changed = conn.execute(
+            "UPDATE actions SET
+                kind = ?1, label = ?2, trigger_text = ?3, started_at_ms = ?4,
+                ended_at_ms = NULL, duration_ms = NULL, status = ?5, source_refs = ?6,
+                root_provenance = ?7
+             WHERE id = ?8",
+            params![
+                &kind,
+                label,
+                trigger,
+                started_at_ms,
+                &status,
+                &source_refs,
+                &root_provenance,
+                &action_id.0,
+            ],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::ActionNotFound(action_id.0.clone()));
+        }
+        Ok(())
+    }
+
+    pub fn add_action_trace(
+        &self,
+        action_id: &ActionId,
+        trace_id: &TraceId,
+    ) -> Result<bool, StoreError> {
+        let mut action = self
+            .get_action(action_id)?
+            .ok_or_else(|| StoreError::ActionNotFound(action_id.0.clone()))?;
+        if action
+            .root_trace_ids
+            .iter()
+            .any(|existing| existing == trace_id)
+        {
+            return Ok(false);
+        }
+        action.root_trace_ids.push(trace_id.clone());
+        let root_trace_ids = serde_json::to_string(&action.root_trace_ids)?;
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE actions SET root_trace_ids = ?1 WHERE id = ?2",
+            params![&root_trace_ids, &action_id.0],
+        )?;
+        tx.execute(
+            "INSERT INTO action_traces (action_id, trace_id) VALUES (?1, ?2)",
+            params![&action_id.0, &trace_id.0],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn trace_has_backend_step(&self, trace_id: &TraceId) -> Result<bool, StoreError> {
+        let conn = self.lock()?;
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM steps WHERE trace_id = ?1 AND kind IN (
+                'http_server', 'method', 'db_query', 'cache', 'queue_publish', 'queue_consume',
+                'cloud_call', 'process', 'log', 'error', 'other'
+            )",
+            params![&trace_id.0],
+            |row| row.get(0),
+        )?;
+        Ok(count > 0)
+    }
+
+    pub fn steps_for_session_kind(
+        &self,
+        session_id: &SessionId,
+        kind: StepKind,
+    ) -> Result<Vec<Step>, StoreError> {
+        let kind = enum_text(&kind)?;
+        let conn = self.lock()?;
+        let sql = format!(
+            "SELECT {STEP_COLUMNS} FROM steps
+             WHERE action_id IN (SELECT id FROM actions WHERE session_id = ?1) AND kind = ?2
+             ORDER BY started_at_ms ASC, span_id ASC"
+        );
+        let mut statement = conn.prepare(&sql)?;
+        let mut rows = statement.query(params![&session_id.0, &kind])?;
+        let mut steps = Vec::new();
+        while let Some(row) = rows.next()? {
+            steps.push(step_from_row(row)?);
+        }
+        Ok(steps)
+    }
+
     pub fn insert_step(&self, step: &Step) -> Result<(), StoreError> {
         let kind = enum_text(&step.kind)?;
         let stage = enum_text(&step.stage)?;
@@ -1594,6 +1711,80 @@ mod tests {
             .unwrap();
         assert_eq!(actions, 1);
         assert_eq!(version_four, 0);
+    }
+
+    #[test]
+    fn correlation_helpers_merge_ui_add_traces_and_lookup_steps() {
+        let dir = tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let trace = trace_id('d');
+        let mut action = sample_action(
+            action_id("01ARZ3NDEKTSV4RRFFQ69G5FAZ"),
+            1_000,
+            vec![trace.clone()],
+        );
+        action.kind = ActionKind::InboundRequest;
+        action.status = ActionStatus::Completed;
+        action.ended_at_ms = Some(1_100);
+        action.duration_ms = Some(100);
+        action.root_provenance = Some(ActionProvenance {
+            source: ActionSource::Otlp,
+            adapter: None,
+        });
+        store.insert_action(&action).unwrap();
+        let step = sample_step(
+            trace.clone(),
+            Some(action.id.clone()),
+            span_id("7777777777777777"),
+            1_010,
+        );
+        store.insert_step(&step).unwrap();
+
+        assert_eq!(
+            store
+                .find_action_by_span(&span_id("7777777777777777"))
+                .unwrap(),
+            Some(action.id.clone())
+        );
+        assert!(store.trace_has_backend_step(&trace).unwrap());
+        let servers = store
+            .steps_for_session_kind(&action.session_id, StepKind::HttpServer)
+            .unwrap();
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].id, step.id);
+
+        let second_trace = trace_id('e');
+        assert!(store.add_action_trace(&action.id, &second_trace).unwrap());
+        assert!(!store.add_action_trace(&action.id, &second_trace).unwrap());
+        assert_eq!(
+            store.find_action_by_trace(&second_trace).unwrap(),
+            Some(action.id.clone())
+        );
+        store
+            .merge_action_ui(
+                &action.id,
+                "Click",
+                Some("button"),
+                900,
+                &[],
+                &ActionProvenance {
+                    source: ActionSource::Browser,
+                    adapter: None,
+                },
+            )
+            .unwrap();
+        let merged = store.get_action(&action.id).unwrap().unwrap();
+        assert_eq!(merged.kind, ActionKind::Ui);
+        assert_eq!(merged.label, "Click");
+        assert_eq!(merged.status, ActionStatus::Running);
+        assert_eq!(merged.ended_at_ms, None);
+        assert_eq!(merged.duration_ms, None);
+        assert_eq!(merged.started_at_ms, 900);
+        assert_eq!(
+            merged.root_provenance.as_ref().unwrap().source,
+            ActionSource::Browser
+        );
+        assert_eq!(merged.root_trace_ids, vec![trace, second_trace]);
     }
 
     #[test]

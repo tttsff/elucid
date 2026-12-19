@@ -593,6 +593,22 @@
   color: #98a5b8;
 }
 
+.link-label {
+  color: #f0c36a;
+  border: 1px solid rgba(240, 195, 106, 0.28);
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 0.52rem;
+  letter-spacing: 0.06em;
+}
+
+.action-kind {
+  color: #91a0b4;
+  font-size: 0.54rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .step-title {
   color: #eef3f9;
   font-size: 0.8rem;
