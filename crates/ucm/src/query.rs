@@ -72,7 +72,8 @@ pub fn enclosing_node<'a>(graph: &'a UcmGraph, file: &str, line: u32) -> Option<
         .nodes
         .iter()
         .filter(|node| {
-            node.file == file
+            is_symbol(node)
+                && node.file == file
                 && node.start_line <= line
                 && line <= node.end_line.max(node.start_line)
         })
