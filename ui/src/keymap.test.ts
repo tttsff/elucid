@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+import {
+  STANDARD_KEYMAP,
+  bindingMatches,
+  normalizeKeyEvent,
+  assignBinding,
+  findCommandForKey,
+  isEditableTarget,
+} from './keymap'
+
+describe('keymap', () => {
+  it('normalizes macOS and Linux modifiers and symbols', () => {
+    expect(
+      normalizeKeyEvent(
+        new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }),
+        false,
+      ),
+    ).toBe('Mod+K')
+    expect(
+      normalizeKeyEvent(
+        new KeyboardEvent('keydown', { key: 'k', metaKey: true }),
+        true,
+      ),
+    ).toBe('Mod+K')
+    expect(
+      normalizeKeyEvent(
+        new KeyboardEvent('keydown', { key: '?', shiftKey: true }),
+        false,
+      ),
+    ).toBe('?')
+    expect(
+      normalizeKeyEvent(new KeyboardEvent('keydown', { key: ' ' }), false),
+    ).toBe('Space')
+  })
+
+  it('matches the leader and standard bindings and can be remapped', () => {
+    const map = { ...STANDARD_KEYMAP }
+    expect(bindingMatches(map['search.open'], 'Mod+K')).toBe(true)
+    expect(bindingMatches(map['search.open'], 'f')).toBe(true)
+    expect(findCommandForKey(map, 'f')).toBe('search.open')
+    expect(bindingMatches(map['ai.open'], 'a')).toBe(true)
+    const next = assignBinding(map, 'search.open', 'Mod+Shift+F')
+    expect(next['search.open']).toBe('Mod+Shift+F')
+    expect(findCommandForKey(next, 'Mod+Shift+F')).toBe('search.open')
+    expect(bindingMatches(next['search.open'], 'f')).toBe(false)
+  })
+
+  it('treats form fields and contenteditable as Insert mode', () => {
+    const input = document.createElement('input')
+    const div = document.createElement('div')
+    div.setAttribute('contenteditable', 'true')
+    expect(isEditableTarget(input)).toBe(true)
+    expect(isEditableTarget(div)).toBe(true)
+    expect(isEditableTarget(document.createElement('button'))).toBe(false)
+    expect(isEditableTarget(null)).toBe(false)
+  })
+})

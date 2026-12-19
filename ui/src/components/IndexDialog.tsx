@@ -332,6 +332,7 @@ export function IndexDialog({
   return (
     <Dialog.Root open={open} onOpenChange={handleOpenChange}>
       <Dialog.Trigger
+        id="index-trigger"
         className="index-trigger"
         disabled={!projectOpen}
         aria-busy={state === 'running'}

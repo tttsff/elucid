@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { Search as SearchIcon, Sparkles, Waypoints } from 'lucide-react'
+import {
+  Command as CommandIcon,
+  Contrast,
+  Moon,
+  Search as SearchIcon,
+  Sparkles,
+  Sun,
+  Waypoints,
+} from 'lucide-react'
 import { AiSheet } from './components/AiSheet'
+import { CommandPalette, type AppCommand } from './components/CommandPalette'
 import { CapabilityBadge } from './components/CapabilityBadge'
 import { CodePane, type CodeTab } from './components/CodePane'
 import { IndexDialog } from './components/IndexDialog'
+import { KeymapDialog } from './components/KeymapDialog'
 import { PreviewPane } from './components/PreviewPane'
 import { RunPlanScreen } from './components/RunPlanScreen'
 import { SessionPanel } from './components/SessionPanel'
@@ -33,6 +43,17 @@ import {
   startPlan,
   stopSession,
 } from './api'
+import {
+  assignBinding,
+  findCommandForKey,
+  isEditableTarget,
+  isMacPlatform,
+  loadKeymap,
+  normalizeKeyEvent,
+  resetKeymap,
+  type Keymap,
+} from './keymap'
+import { applyTheme, cycleTheme, loadTheme, themeLabel, type Theme } from './theme'
 import type {
   Action,
   AiTarget,
@@ -86,6 +107,17 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [aiTarget, setAiTarget] = useState<AiTarget | null>(null)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [keymapOpen, setKeymapOpen] = useState(false)
+  const [keymap, setKeymap] = useState<Keymap>(() => loadKeymap())
+  const [capturingCommand, setCapturingCommand] = useState<string | null>(null)
+  const [theme, setTheme] = useState<Theme>(() => loadTheme())
+  const [insertMode, setInsertMode] = useState(() =>
+    typeof document === 'undefined' ? false : isEditableTarget(document.activeElement),
+  )
+  const leader = useRef({ pending: false, timer: undefined as number | undefined })
+  const captureLeader = useRef(false)
+  const commandsRef = useRef<AppCommand[]>([])
   const [startupError, setStartupError] = useState<string | null>(null)
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null)
   const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null)
@@ -378,34 +410,21 @@ export default function App() {
     }
   }, [session?.sessionId, activeNodeId])
 
+
   useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault()
-        setSearchOpen(true)
-        return
-      }
-      if (
-        event.key === '/' &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.altKey
-      ) {
-        const target = event.target
-        const editing =
-          target instanceof HTMLElement &&
-          (target.isContentEditable ||
-            target.tagName === 'INPUT' ||
-            target.tagName === 'TEXTAREA' ||
-            target.tagName === 'SELECT')
-        if (!editing) {
-          event.preventDefault()
-          setSearchOpen(true)
-        }
-      }
+    applyTheme(theme)
+  }, [theme])
+
+  useEffect(() => {
+    function update() {
+      setInsertMode(isEditableTarget(document.activeElement))
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    document.addEventListener('focusin', update)
+    document.addEventListener('focusout', update)
+    return () => {
+      document.removeEventListener('focusin', update)
+      document.removeEventListener('focusout', update)
+    }
   }, [])
 
   const currentStory =
@@ -731,6 +750,193 @@ export default function App() {
     setCodeTab('code')
   }
 
+  const commands: AppCommand[] = [
+    {
+      id: 'palette.open',
+      label: 'Open command palette',
+      shortcut: keymap['palette.open'] ?? 'Mod+Shift+P',
+      run: () => setPaletteOpen(true),
+    },
+    {
+      id: 'search.open',
+      label: 'Search the project',
+      shortcut: keymap['search.open'] ?? 'Mod+K',
+      run: () => setSearchOpen(true),
+    },
+    {
+      id: 'ai.open',
+      label: 'Open AI explanation',
+      shortcut: keymap['ai.open'] ?? '',
+      run: () => {
+        setAiTarget(null)
+        setAiOpen(true)
+      },
+    },
+    {
+      id: 'help.open',
+      label: 'Keyboard shortcuts',
+      shortcut: keymap['help.open'] ?? '?',
+      run: () => setKeymapOpen(true),
+    },
+    {
+      id: 'theme.cycle',
+      label: 'Cycle theme',
+      detail: `Current: ${themeLabel(theme)}`,
+      shortcut: keymap['theme.cycle'] ?? '',
+      run: () => setTheme(cycleTheme(theme)),
+    },
+    {
+      id: 'project.focus',
+      label: 'Focus the project path',
+      shortcut: keymap['project.focus'] ?? '',
+      run: () => document.getElementById('project-path')?.focus(),
+    },
+    {
+      id: 'project.open',
+      label: 'Open the typed project path',
+      shortcut: keymap['project.open'] ?? '',
+      run: () => void handleOpenProject(),
+      disabled: !projectPath.trim() || busy !== null || session !== null,
+    },
+    {
+      id: 'session.start',
+      label: 'Start the manual run',
+      shortcut: keymap['session.start'] ?? '',
+      run: () => void handleStart(),
+      disabled: busy !== null || session !== null,
+    },
+    {
+      id: 'plan.confirm',
+      label: 'Confirm the detected plan',
+      shortcut: keymap['plan.confirm'] ?? '',
+      run: () => void handleConfirmPlan(),
+      disabled: busy !== null || runPlanView?.detected == null,
+    },
+    {
+      id: 'plan.start',
+      label: 'Start the confirmed plan',
+      shortcut: keymap['plan.start'] ?? '',
+      run: () => void handleStartPlan(),
+      disabled: busy !== null || session !== null || runPlanView?.saved == null,
+    },
+    {
+      id: 'session.stop',
+      label: 'Stop the current session',
+      shortcut: keymap['session.stop'] ?? '',
+      run: () => void handleStop(),
+      disabled: session === null,
+    },
+    {
+      id: 'preview.open',
+      label: 'Open the preview in a browser',
+      shortcut: keymap['preview.open'] ?? '',
+      run: () => void handleOpenPreview(),
+      disabled: session === null,
+    },
+    {
+      id: 'values.toggle',
+      label: session?.valuesMode ? 'Turn captured values off' : 'Turn captured values on',
+      shortcut: keymap['values.toggle'] ?? '',
+      run: () => void handleToggleValues(!(session?.valuesMode ?? false)),
+      disabled: session === null || busy !== null,
+    },
+    {
+      id: 'index.open',
+      label: 'Open the index report',
+      shortcut: keymap['index.open'] ?? '',
+      run: () => document.getElementById('index-trigger')?.click(),
+      disabled: summary === null,
+    },
+  ]
+
+  useEffect(() => {
+    const mac = isMacPlatform()
+    function clearLeader() {
+      leader.current.pending = false
+      if (leader.current.timer !== undefined) {
+        window.clearTimeout(leader.current.timer)
+        leader.current.timer = undefined
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (capturingCommand) {
+        if (event.key === 'Escape') {
+          captureLeader.current = false
+          setCapturingCommand(null)
+          event.preventDefault()
+          return
+        }
+        if (event.key === 'Meta' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Shift') {
+          return
+        }
+        if (captureLeader.current) {
+          const pressed = normalizeKeyEvent(event, mac)
+          captureLeader.current = false
+          setKeymap((current) => assignBinding(current, capturingCommand, `Space ${pressed}`))
+          setCapturingCommand(null)
+          event.preventDefault()
+          return
+        }
+        if (event.key === ' ' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+          captureLeader.current = true
+          event.preventDefault()
+          return
+        }
+        const pressed = normalizeKeyEvent(event, mac)
+        setKeymap((current) => assignBinding(current, capturingCommand, pressed))
+        setCapturingCommand(null)
+        event.preventDefault()
+        return
+      }
+      const modified = event.metaKey || event.ctrlKey || event.altKey
+      if (isEditableTarget(event.target) && !modified) return
+      if (paletteOpen || keymapOpen || aiOpen || searchOpen) return
+      if (leader.current.pending) {
+        const pressed = normalizeKeyEvent(event, mac)
+        clearLeader()
+        if (pressed === 'Escape') {
+          event.preventDefault()
+          return
+        }
+        const id = findCommandForKey(keymap, pressed)
+        const command = commandsRef.current.find(
+          (item) => item.id === id && !item.disabled,
+        )
+        if (command) {
+          event.preventDefault()
+          command.run()
+        }
+        return
+      }
+      if (event.key === ' ' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        leader.current.pending = true
+        leader.current.timer = window.setTimeout(() => {
+          leader.current.pending = false
+        }, 1600)
+        event.preventDefault()
+        return
+      }
+      const pressed = normalizeKeyEvent(event, mac)
+      const id = findCommandForKey(keymap, pressed)
+      const command = commandsRef.current.find(
+        (item) => item.id === id && !item.disabled,
+      )
+      if (command) {
+        event.preventDefault()
+        command.run()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      clearLeader()
+    }
+  }, [aiOpen, capturingCommand, keymap, keymapOpen, paletteOpen, searchOpen])
+
+  useEffect(() => {
+    commandsRef.current = commands
+  })
+
   const formBusyAction =
     busy === 'open' || busy === 'start' || busy === 'stop' ? busy : null
   const stopDisabled = busy !== null && busy !== 'terminal'
@@ -806,6 +1012,33 @@ export default function App() {
           >
             <Sparkles size={14} aria-hidden="true" />
             <span>AI</span>
+          </button>
+          <button
+            type="button"
+            className="search-trigger"
+            onClick={() => setTheme(cycleTheme(theme))}
+            aria-label={`Cycle theme (current: ${themeLabel(theme)})`}
+            title={`Theme: ${themeLabel(theme)} · click to cycle`}
+          >
+            {theme === 'dark' ? (
+              <Moon size={14} aria-hidden="true" />
+            ) : theme === 'light' ? (
+              <Sun size={14} aria-hidden="true" />
+            ) : (
+              <Contrast size={14} aria-hidden="true" />
+            )}
+            <span>{themeLabel(theme)}</span>
+          </button>
+          <button
+            type="button"
+            className="search-trigger"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Open command palette"
+            title="Command palette"
+            aria-keyshortcuts="Control+Shift+P Meta+Shift+P"
+          >
+            <CommandIcon size={14} aria-hidden="true" />
+            <span>Commands</span>
           </button>
           <CapabilityBadge capabilities={capabilities} error={capabilitiesError} />
           <IndexDialog
@@ -967,6 +1200,61 @@ export default function App() {
             .catch((error) => setCapabilitiesError(errorMessage(error)))
         }}
       />
+      <footer className="statusbar" aria-label="Status bar">
+        <span className={`status-mode${insertMode ? ' is-insert' : ''}`}>
+          {insertMode ? 'INSERT' : 'NAVIGATE'}
+        </span>
+        <span className="statusbar-item">
+          {summary?.root ?? 'No project open'}
+        </span>
+        <span className="statusbar-item">{session ? 'Session live' : 'No session'}</span>
+        <span className="statusbar-spacer" />
+        <span className="statusbar-hint">
+          <kbd>{keymap['help.open'] ?? '?'}</kbd> Help
+        </span>
+        <span className="statusbar-hint">
+          <kbd>{keymap['search.open'] ?? 'Mod+K'}</kbd> Search
+        </span>
+        <span className="statusbar-hint">
+          <kbd>{keymap['ai.open'] ?? ''}</kbd> AI
+        </span>
+        <span className="statusbar-hint">{themeLabel(theme)}</span>
+      </footer>
+      {paletteOpen ? (
+        <CommandPalette
+          open
+          onOpenChange={setPaletteOpen}
+          commands={commands}
+          keymap={keymap}
+        />
+      ) : null}
+      {keymapOpen ? (
+        <KeymapDialog
+          open
+          onOpenChange={(open) => {
+            setKeymapOpen(open)
+            if (!open) {
+              setCapturingCommand(null)
+              captureLeader.current = false
+            }
+          }}
+          keymap={keymap}
+          capturingId={capturingCommand}
+          onStartCapture={(id) => {
+            setCapturingCommand(id)
+            captureLeader.current = false
+          }}
+          onCancelCapture={() => {
+            setCapturingCommand(null)
+            captureLeader.current = false
+          }}
+          onReset={() => {
+            setKeymap(resetKeymap())
+            setCapturingCommand(null)
+            captureLeader.current = false
+          }}
+        />
+      ) : null}
     </div>
   )
 }

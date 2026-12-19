@@ -227,6 +227,7 @@ const previewSession: SessionInfo = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  window.localStorage.clear()
   mockOpenProject.mockResolvedValue({
     root: '/repo',
     files: 0,
@@ -918,5 +919,62 @@ describe('startup, run plan and terminal integration', () => {
     )
     expect(await screen.findByText('terminal-ok')).toBeInTheDocument()
     expect(screen.getByText(/Exit 0/)).toBeInTheDocument()
+  })
+})
+
+describe('keyboard-first commands', () => {
+  it('opens the command palette and cycles the theme from it', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    expect(
+      await screen.findByRole('dialog', { name: 'Command palette' }),
+    ).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Command search'), 'cycle theme')
+    await user.keyboard('{Enter}')
+    expect(
+      await screen.findByRole('button', {
+        name: /Cycle theme \(current: Light\)/,
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('opens the shortcut map with ? and rebinds a chord', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(document.body)
+    await user.keyboard('?')
+    expect(
+      await screen.findByRole('dialog', { name: 'Keyboard shortcuts' }),
+    ).toBeInTheDocument()
+    const rebind = screen.getAllByRole('button', { name: 'Rebind' })[0]
+    await user.click(rebind)
+    expect(screen.getByRole('status')).toHaveTextContent(/Press the new chord/)
+    await user.keyboard('{Control>}{Shift>}f{/Shift}{/Control}')
+    expect(screen.getByText('Mod+Shift+F')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Reset to Standard/ }))
+    expect(screen.getAllByText('Mod+Shift+P').length).toBeGreaterThan(0)
+  })
+
+  it('opens search with the Space leader and pauses bare keys in Insert mode', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(document.body)
+    await user.keyboard(' f')
+    expect(
+      await screen.findByRole('dialog', { name: 'Search project' }),
+    ).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: 'Search project' }),
+      ).not.toBeInTheDocument()
+    })
+    const pathInput = screen.getByLabelText('Project path')
+    await user.click(pathInput)
+    await user.keyboard(' f')
+    expect(
+      screen.queryByRole('dialog', { name: 'Search project' }),
+    ).not.toBeInTheDocument()
   })
 })

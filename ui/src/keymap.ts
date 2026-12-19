@@ -1,0 +1,133 @@
+export type Keymap = Record<string, string>
+
+const STORAGE_KEY = 'engine.keymap.v1'
+
+export const LEADER = 'Space'
+
+export const STANDARD_KEYMAP: Keymap = {
+  'palette.open': 'Mod+Shift+P',
+  'search.open': 'Mod+K, /, Space f',
+  'ai.open': 'Space a',
+  'help.open': '?',
+  'theme.cycle': 'Space t',
+  'values.toggle': 'Space v',
+  'session.stop': 'Space s',
+  'session.start': 'Space r',
+  'preview.open': 'Space o',
+  'project.focus': 'Space p',
+  'index.open': 'Space i',
+}
+
+export const COMMAND_LABELS: Record<string, string> = {
+  'palette.open': 'Open command palette',
+  'search.open': 'Search the project',
+  'ai.open': 'Open AI explanation',
+  'help.open': 'Show keyboard shortcuts',
+  'theme.cycle': 'Cycle theme',
+  'values.toggle': 'Toggle captured values',
+  'session.stop': 'Stop the current session',
+  'session.start': 'Start the manual run',
+  'plan.start': 'Start the confirmed plan',
+  'plan.confirm': 'Confirm the detected plan',
+  'project.open': 'Open the typed project path',
+  'preview.open': 'Open the preview in a browser',
+  'project.focus': 'Focus the project path',
+  'index.open': 'Open the index report',
+}
+
+export function isMacPlatform(): boolean {
+  return /Mac|iPhone|iPad|iPod/.test(navigator.platform)
+}
+
+export function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (
+    target.isContentEditable ||
+    target.getAttribute('contenteditable') === 'true' ||
+    target.getAttribute('contenteditable') === ''
+  ) {
+    return true
+  }
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+}
+
+export function normalizeKeyEvent(event: KeyboardEvent, mac: boolean): string {
+  const parts = []
+  const modifier = mac ? event.metaKey : event.ctrlKey
+  if (modifier) parts.push('Mod')
+  if (event.altKey) parts.push('Alt')
+  const key = event.key
+  const isLetter = key.length === 1 && /[a-z]/i.test(key)
+  const isSymbol = key.length === 1 && !isLetter
+  if (event.shiftKey && !isSymbol) parts.push('Shift')
+  let name = key
+  if (key === ' ') name = 'Space'
+  else if (key.length === 1) name = key === '?' ? '?' : key.toUpperCase()
+  parts.push(name)
+  return parts.join('+')
+}
+
+export function bindingMatches(binding: string, pressed: string): boolean {
+  const wanted = pressed.toLowerCase()
+  return binding
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .some(
+      (item) =>
+        item === wanted || item === `${LEADER.toLowerCase()} ${wanted}`,
+    )
+}
+
+export function bindingUsesLeader(binding: string): boolean {
+  return binding
+    .split(',')
+    .map((item) => item.trim())
+    .some((item) => item.startsWith(`${LEADER} `))
+}
+
+export function loadKeymap(): Keymap {
+  const standard = { ...STANDARD_KEYMAP }
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return standard
+    const stored = JSON.parse(raw) as unknown
+    if (!stored || typeof stored !== 'object') return standard
+    for (const [id, binding] of Object.entries(stored as Record<string, unknown>)) {
+      if (typeof binding === 'string' && id in COMMAND_LABELS) {
+        standard[id] = binding
+      }
+    }
+  } catch {
+    // A corrupt or unavailable keymap falls back to the Standard preset.
+  }
+  return standard
+}
+
+export function saveKeymap(keymap: Keymap): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(keymap))
+  } catch {
+    // Remapping remains usable for this session when storage is unavailable.
+  }
+}
+
+export function resetKeymap(): Keymap {
+  const standard = { ...STANDARD_KEYMAP }
+  saveKeymap(standard)
+  return standard
+}
+
+export function assignBinding(keymap: Keymap, id: string, binding: string): Keymap {
+  const next = { ...keymap }
+  if (binding.trim()) next[id] = binding.trim()
+  saveKeymap(next)
+  return next
+}
+
+export function findCommandForKey(keymap: Keymap, pressed: string): string | null {
+  for (const [id, binding] of Object.entries(keymap)) {
+    if (bindingMatches(binding, pressed)) return id
+  }
+  return null
+}
