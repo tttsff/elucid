@@ -17,6 +17,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
+mod run;
 mod search;
 pub use search::{LexicalHit, SearchCoverage};
 
@@ -28,6 +29,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (3, include_str!("migrations/0003_project_index_meta.sql")),
     (4, include_str!("migrations/0004_language_servers.sql")),
     (5, include_str!("migrations/0005_search.sql")),
+    (6, include_str!("migrations/0006_run_plans.sql")),
 ];
 
 #[derive(Debug, Error)]
@@ -1372,7 +1374,8 @@ mod tests {
                  DROP TABLE search_settings;
                  DROP TABLE project_index_meta;
                  DROP TABLE language_servers;
-                 DELETE FROM schema_migrations WHERE version IN (3, 4, 5);",
+                 DROP TABLE IF EXISTS run_plans;
+                 DELETE FROM schema_migrations WHERE version IN (3, 4, 5, 6);",
             )
             .unwrap();
         }
@@ -1427,7 +1430,8 @@ mod tests {
                  DROP TABLE search_settings;
                  DROP TABLE project_index_meta;
                  DROP TABLE language_servers;
-                 DELETE FROM schema_migrations WHERE version IN (3, 4, 5);",
+                 DROP TABLE IF EXISTS run_plans;
+                 DELETE FROM schema_migrations WHERE version IN (3, 4, 5, 6);",
             )
             .unwrap();
         }
@@ -1442,7 +1446,7 @@ mod tests {
             .filter(|path| {
                 path.file_name().is_some_and(|name| {
                     name.to_string_lossy()
-                        .starts_with("engine.db.pre-migration-v2-to-v5-")
+                        .starts_with("engine.db.pre-migration-v2-to-v6-")
                 })
             })
             .collect();

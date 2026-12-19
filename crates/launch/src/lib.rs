@@ -1,9 +1,17 @@
 #[cfg(not(unix))]
 compile_error!("engine-launch currently supports Unix targets only (Linux and macOS)");
 
+pub mod detect;
+pub mod plan;
 mod session_record;
 mod supervisor;
 
+pub use detect::{DetectionInput, DetectionOutcome, detect_run_plans};
+pub use plan::{
+    NodeKind, Ownership, PlanError, PlanEvidence, PlanSource, PortSpec, PrepStep, PreviewSpec,
+    RUN_PLAN_SCHEMA_VERSION, ReadinessCheck, RunCommand, RunNode, RunPlan, plan_fingerprint,
+    validate_plan,
+};
 pub use supervisor::{
     CleanupReport, LaunchError, ProcessSpec, RunningProcess, cleanup_stale_sessions, start_process,
 };

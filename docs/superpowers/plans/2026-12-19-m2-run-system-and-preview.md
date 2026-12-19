@@ -86,6 +86,8 @@ fixtures/web-generic/            # arbitrary web fixture: input, navigation, Web
 
 **Steps:** write tests → run focused tests red → implement model/validation/fingerprint → detection sources → migration/store → run tests green → `cargo fmt`/clippy on changed crates → commit `feat: model, detect and persist run plans`.
 
+**Task 1 result (2026-12-19):** Implemented `RunPlan`/`RunNode`/ports/readiness/prep/evidence/source/ownership/timestamps, DAG validation (cycles, unknown dependencies, preview/readiness port checks, non-empty commands), executable-only SHA-256 confirmation fingerprint, generic detection for package scripts (all run-script candidates, evidence-based README/Dockerfile/framework ports, install/build prep), Compose/make/README candidates with Docker/ambiguity warnings, migration 0006 with `run_plans` and round-trip/backup store APIs. Updated prior migration tests to simulate true pre-version databases (including version 6 cleanup and v6 backup paths). Launch plan/detect tests (7), store tests (migration/backup included) and clippy on the changed crates pass. Commit `feat: model, detect and persist run plans`.
+
 ## Task 2: Multi-node supervisor, readiness, logs, crash/restart and Compose ownership
 
 **Files:**
