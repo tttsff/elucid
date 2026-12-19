@@ -64,6 +64,10 @@ pub fn is_sensitive_key(key: &str) -> bool {
         "credential",
         "privatekey",
         "sessionid",
+        "session",
+        "csrf",
+        "accesskey",
+        "passphrase",
     ]
     .iter()
     .any(|needle| compact.contains(needle))
