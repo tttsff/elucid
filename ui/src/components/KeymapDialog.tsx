@@ -20,6 +20,9 @@ export type KeymapDialogProps = {
 const order = [
   'palette.open',
   'search.open',
+  'search.mode.hybrid',
+  'search.mode.literal',
+  'search.mode.regex',
   'ai.open',
   'ai.explain.action',
   'ai.explain.step',

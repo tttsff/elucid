@@ -108,6 +108,7 @@ export default function App() {
   const [summary, setSummary] = useState<ProjectSummary | null>(null)
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [searchMode, setSearchMode] = useState<'hybrid' | 'literal' | 'regex'>('hybrid')
   const [aiOpen, setAiOpen] = useState(false)
   const [aiTarget, setAiTarget] = useState<AiTarget | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -769,6 +770,33 @@ export default function App() {
       run: () => setSearchOpen(true),
     },
     {
+      id: 'search.mode.hybrid',
+      label: 'Search with hybrid ranking',
+      shortcut: keymap['search.mode.hybrid'] ?? '',
+      run: () => {
+        setSearchMode('hybrid')
+        setSearchOpen(true)
+      },
+    },
+    {
+      id: 'search.mode.literal',
+      label: 'Search literally',
+      shortcut: keymap['search.mode.literal'] ?? '',
+      run: () => {
+        setSearchMode('literal')
+        setSearchOpen(true)
+      },
+    },
+    {
+      id: 'search.mode.regex',
+      label: 'Search with a regular expression',
+      shortcut: keymap['search.mode.regex'] ?? '',
+      run: () => {
+        setSearchMode('regex')
+        setSearchOpen(true)
+      },
+    },
+    {
       id: 'ai.open',
       label: 'Open AI explanation',
       shortcut: keymap['ai.open'] ?? '',
@@ -1260,6 +1288,8 @@ export default function App() {
         onOpenChange={setSearchOpen}
         projectOpen={summary !== null}
         indexRevision={indexStatus?.indexedAtMs ?? null}
+        mode={searchMode}
+        onModeChange={setSearchMode}
         onOpenSource={handleOpenStructureSource}
         onExplainSearch={(query) => {
           setAiTarget({ kind: 'search', query })

@@ -27,6 +27,9 @@ export const STANDARD_KEYMAP: Keymap = {
 export const COMMAND_LABELS: Record<string, string> = {
   'palette.open': 'Open command palette',
   'search.open': 'Search the project',
+  'search.mode.hybrid': 'Search with hybrid ranking',
+  'search.mode.literal': 'Search literally',
+  'search.mode.regex': 'Search with a regular expression',
   'ai.open': 'Open AI explanation',
   'ai.explain.action': 'Explain the selected action',
   'ai.explain.step': 'Explain the selected step',

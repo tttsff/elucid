@@ -38,6 +38,8 @@ export type SearchOverlayProps = {
   indexRevision: number | null
   onOpenSource: (path: string, line: number) => void
   onExplainSearch?: (query: string) => void
+  mode?: SearchMode
+  onModeChange?: (mode: SearchMode) => void
 }
 
 const POLL_MS = 500
@@ -93,6 +95,8 @@ export function SearchOverlay({
   indexRevision,
   onOpenSource,
   onExplainSearch,
+  mode: controlledMode,
+  onModeChange,
 }: SearchOverlayProps) {
   const baseId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -102,7 +106,12 @@ export function SearchOverlay({
   const lastIndexRevision = useRef(indexRevision)
 
   const [query, setQuery] = useState('')
-  const [mode, setMode] = useState<SearchMode>('hybrid')
+  const [internalMode, setInternalMode] = useState<SearchMode>('hybrid')
+  const mode = controlledMode ?? internalMode
+  const setMode = (next: SearchMode) => {
+    if (onModeChange) onModeChange(next)
+    else setInternalMode(next)
+  }
   const [response, setResponse] = useState<SearchResponse | null>(null)
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
