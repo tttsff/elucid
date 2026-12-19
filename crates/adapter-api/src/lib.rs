@@ -272,17 +272,21 @@ impl AdapterRegistry {
     pub fn map(&self, step: &mut Step, context: &MapContext<'_>) -> MapOutcome {
         let mut outcome = MapOutcome::default();
         for adapter in &self.runtime {
+            let mut candidate = step.clone();
             if let Ok(result) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                adapter.map(step, context)
+                adapter.map(&mut candidate, context)
             })) {
+                *step = candidate;
                 outcome.changed |= result.changed;
                 outcome.inferred |= result.inferred;
             }
         }
         for adapter in &self.browser {
+            let mut candidate = step.clone();
             if let Ok(result) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                adapter.map(step, context)
+                adapter.map(&mut candidate, context)
             })) {
+                *step = candidate;
                 outcome.changed |= result.changed;
                 outcome.inferred |= result.inferred;
             }
