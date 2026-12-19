@@ -2013,9 +2013,9 @@ mod tests {
         let action = store.get_action(&action_id).unwrap().unwrap();
         assert_eq!(action.kind, ActionKind::Ui);
         assert_eq!(action.label, "Click \"Load order\"");
-        assert_eq!(action.status, ActionStatus::Running);
-        assert_eq!(action.ended_at_ms, None);
-        assert_eq!(action.duration_ms, None);
+        assert_eq!(action.status, ActionStatus::Completed);
+        assert!(action.ended_at_ms.is_some());
+        assert!(action.duration_ms.is_some());
         assert_eq!(action.started_at_ms, 1_000);
         assert_eq!(
             action.root_provenance.as_ref().unwrap().source,

@@ -195,6 +195,7 @@ fn span_to_step(
             error = error.or_else(|| {
                 exception_attributes
                     .get("exception.message")
+                    .or_else(|| exception_attributes.get("exception.type"))
                     .and_then(Value::as_str)
                     .map(str::to_owned)
             });
@@ -485,11 +486,16 @@ fn extract_frames(attributes: &Value, projects: &ProjectFiles) -> Vec<Frame> {
             if file.is_empty() {
                 return None;
             }
-            let relative = projects
+            // Never persist an unresolved absolute host path (e.g. one injected by
+            // a malicious span) as frame evidence; relative library paths may remain.
+            let relative = match projects
                 .find_exact(&file)
                 .or_else(|| projects.match_source_path(&file))
-                .map(|file| file.relative_path.clone())
-                .unwrap_or(file);
+            {
+                Some(file) => file.relative_path.clone(),
+                None if std::path::Path::new(&file).is_absolute() => return None,
+                None => file,
+            };
             Some(Frame {
                 function: object
                     .get("function")
