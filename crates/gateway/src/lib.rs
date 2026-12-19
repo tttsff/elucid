@@ -180,6 +180,7 @@ pub async fn start_gateway(
         tx: tx.clone(),
         allowed_hosts: Arc::clone(&ingest_hosts),
         allowed_origins: Arc::clone(&preview_origins),
+        last_hello: Arc::new(std::sync::Mutex::new(None)),
     };
     let preview_target = Arc::new(std::sync::RwLock::new(target_origin));
     let recorder_injection = Arc::new(std::sync::Mutex::new(None));
@@ -1270,6 +1271,18 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(accepted.status().as_u16(), 200);
+        assert_eq!(
+            client
+                .post(&url)
+                .bearer_auth(INGEST_TOKEN)
+                .json(&hello)
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16(),
+            429
+        );
         let message = tokio::time::timeout(Duration::from_secs(1), rx.recv())
             .await
             .unwrap()

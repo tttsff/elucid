@@ -9,7 +9,8 @@ use opentelemetry_proto::tonic::collector::trace::v1::{
     ExportTraceServiceRequest, ExportTraceServiceResponse,
 };
 use prost::Message;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 const MAX_INGEST_BODY_BYTES: usize = 8 * 1024 * 1024;
@@ -20,6 +21,7 @@ pub(crate) struct IngestState {
     pub(crate) tx: mpsc::Sender<GatewayMessage>,
     pub(crate) allowed_hosts: Arc<Vec<String>>,
     pub(crate) allowed_origins: Arc<Vec<String>>,
+    pub(crate) last_hello: Arc<Mutex<Option<Instant>>>,
 }
 
 pub(crate) fn router(state: IngestState) -> Router {
@@ -120,6 +122,16 @@ async fn receive_agent_hello(
             StatusCode::BAD_REQUEST,
             "unsupported agent protocol version",
         );
+    }
+    {
+        let mut last_hello = state
+            .last_hello
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if last_hello.is_some_and(|previous| previous.elapsed() < Duration::from_millis(100)) {
+            return text(StatusCode::TOO_MANY_REQUESTS, "agent hello is rate limited");
+        }
+        *last_hello = Some(Instant::now());
     }
     if state
         .tx
