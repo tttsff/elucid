@@ -93,7 +93,6 @@ enum ReadFailure {
     Binary,
     HashChanged,
     EncodingChanged,
-    DecodeErrors,
 }
 
 impl fmt::Display for ReadFailure {
@@ -115,7 +114,6 @@ impl fmt::Display for ReadFailure {
             Self::Binary => write!(formatter, "file is binary at read time"),
             Self::HashChanged => write!(formatter, "content hash changed since scan"),
             Self::EncodingChanged => write!(formatter, "text encoding changed since scan"),
-            Self::DecodeErrors => write!(formatter, "decoded text contains replacement errors"),
         }
     }
 }
@@ -166,9 +164,6 @@ fn read_validated_source_detailed(
     let decoded = decode_text(&bytes);
     if decoded.encoding != encoding {
         return Err(ReadFailure::EncodingChanged);
-    }
-    if decoded.had_errors {
-        return Err(ReadFailure::DecodeErrors);
     }
     Ok(ValidatedSource {
         source: IndexedSource {
