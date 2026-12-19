@@ -7,7 +7,7 @@ mod tokens;
 pub use chunk::{CHUNK_MAX_CHARS, CHUNK_OVERLAP_CHARS, SearchChunk, SearchFile, build_chunks};
 pub use embedder::{
     EMBEDDING_DIMENSION, Embedder, EmbeddingInput, EmbeddingModelInfo, HashingEmbedder,
-    PROMPT_VERSION, QUERY_PREFIX,
+    PROMPT_VERSION, QUERY_PREFIX, VectorRecord,
 };
 pub use tokens::{
     DEFAULT_SEARCH_LIMIT, DOCUMENT_PREFIX_VERSION, MAX_SEARCH_LIMIT, SearchError, code_tokens,

@@ -6,6 +6,7 @@ use engine_domain::{
 };
 use engine_languages::ProviderInfo;
 use engine_languages::lsp::LspServerSetting;
+use engine_search::SearchChunk;
 use engine_ucm::{UcmEdge, UcmGraph, UcmNode};
 use rusqlite::{Connection, Row, params};
 use serde::Serialize;
@@ -16,6 +17,9 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
+mod search;
+pub use search::{LexicalHit, SearchCoverage};
+
 const ACTION_COLUMNS: &str = "id, session_id, kind, label, trigger_text, root_trace_ids, started_at_ms, ended_at_ms, duration_ms, status, source_refs";
 const STEP_COLUMNS: &str = "trace_id, span_id, action_id, parent_span_id, kind, stage, name, service, status, error, started_at_ms, duration_ms, attributes, source, source_resolution, call_site, frames";
 const MIGRATIONS: &[(i64, &str)] = &[
@@ -23,6 +27,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (2, include_str!("migrations/0002_project_index.sql")),
     (3, include_str!("migrations/0003_project_index_meta.sql")),
     (4, include_str!("migrations/0004_language_servers.sql")),
+    (5, include_str!("migrations/0005_search.sql")),
 ];
 
 #[derive(Debug, Error)]
@@ -232,6 +237,24 @@ impl Store {
         index: &ProjectFiles,
         indexed_at_ms: i64,
     ) -> Result<(), StoreError> {
+        self.save_project_index_internal(index, None, indexed_at_ms)
+    }
+
+    pub fn save_project_index_with_search(
+        &self,
+        index: &ProjectFiles,
+        chunks: &[SearchChunk],
+        indexed_at_ms: i64,
+    ) -> Result<(), StoreError> {
+        self.save_project_index_internal(index, Some(chunks), indexed_at_ms)
+    }
+
+    fn save_project_index_internal(
+        &self,
+        index: &ProjectFiles,
+        chunks: Option<&[SearchChunk]>,
+        indexed_at_ms: i64,
+    ) -> Result<(), StoreError> {
         let project_root = path_text(&index.root);
         let mut conn = self.lock()?;
         let tx = conn.transaction()?;
@@ -339,6 +362,9 @@ impl Store {
                 count_i64(index.errors.len(), "errors")?,
             ],
         )?;
+        if let Some(chunks) = chunks {
+            search::replace_search_chunks(&tx, &project_root, chunks)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1254,6 +1280,27 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
+        let version_five: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 5",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let search_chunks: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'search_chunks'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let search_fts: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'search_chunks_fts'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
         let language_servers: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'language_servers'",
@@ -1264,6 +1311,9 @@ mod tests {
         assert_eq!(version_two, 1);
         assert_eq!(version_three, 1);
         assert_eq!(version_four, 1);
+        assert_eq!(version_five, 1);
+        assert_eq!(search_chunks, 1);
+        assert_eq!(search_fts, 1);
         assert_eq!(projects, 1);
         assert_eq!(meta, 1);
         assert_eq!(language_servers, 1);
@@ -1313,9 +1363,16 @@ mod tests {
         {
             let conn = Connection::open(data.join("engine.db")).unwrap();
             conn.execute_batch(
-                "DROP TABLE project_index_meta;
+                "DROP TRIGGER IF EXISTS search_chunks_ai;
+                 DROP TRIGGER IF EXISTS search_chunks_ad;
+                 DROP TRIGGER IF EXISTS search_chunks_au;
+                 DROP TABLE search_chunks_fts;
+                 DROP TABLE search_chunks;
+                 DROP TABLE search_vectors;
+                 DROP TABLE search_settings;
+                 DROP TABLE project_index_meta;
                  DROP TABLE language_servers;
-                 DELETE FROM schema_migrations WHERE version IN (3, 4);",
+                 DELETE FROM schema_migrations WHERE version IN (3, 4, 5);",
             )
             .unwrap();
         }
@@ -1361,9 +1418,16 @@ mod tests {
         {
             let conn = Connection::open(data.join("engine.db")).unwrap();
             conn.execute_batch(
-                "DROP TABLE project_index_meta;
+                "DROP TRIGGER IF EXISTS search_chunks_ai;
+                 DROP TRIGGER IF EXISTS search_chunks_ad;
+                 DROP TRIGGER IF EXISTS search_chunks_au;
+                 DROP TABLE search_chunks_fts;
+                 DROP TABLE search_chunks;
+                 DROP TABLE search_vectors;
+                 DROP TABLE search_settings;
+                 DROP TABLE project_index_meta;
                  DROP TABLE language_servers;
-                 DELETE FROM schema_migrations WHERE version IN (3, 4);",
+                 DELETE FROM schema_migrations WHERE version IN (3, 4, 5);",
             )
             .unwrap();
         }
@@ -1378,7 +1442,7 @@ mod tests {
             .filter(|path| {
                 path.file_name().is_some_and(|name| {
                     name.to_string_lossy()
-                        .starts_with("engine.db.pre-migration-v2-to-v4-")
+                        .starts_with("engine.db.pre-migration-v2-to-v5-")
                 })
             })
             .collect();

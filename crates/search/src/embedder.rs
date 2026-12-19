@@ -17,6 +17,15 @@ pub struct EmbeddingModelInfo {
     pub license: String,
 }
 
+/// A stored vector plus the chunk content hash it was produced for. The hash
+/// prevents a vector for an older content revision being used after a rebuild.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VectorRecord {
+    pub chunk_id: String,
+    pub vector: Vec<f32>,
+    pub content_hash: String,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct EmbeddingInput<'a> {
     pub title: &'a str,
