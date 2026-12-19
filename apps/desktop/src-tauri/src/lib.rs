@@ -18,6 +18,15 @@ pub fn run() -> tauri::Result<()> {
             commands::list_actions,
             commands::get_story,
             commands::read_source,
+            commands::index_status,
+            commands::index_report,
+            commands::rebuild_index,
+            commands::cancel_index,
+            commands::delete_index,
+            commands::set_include_excluded,
+            commands::structure_overview,
+            commands::file_outline,
+            commands::symbol_context,
             commands::open_external,
         ])
         .on_window_event(handle_window_event)

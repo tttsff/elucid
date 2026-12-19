@@ -1,4 +1,7 @@
-use engine::{Engine, ManualStart, ProjectSummary, SessionInfo, SourceContent};
+use engine::{
+    Engine, IndexReport, IndexStatus, ManualStart, ProjectSummary, SessionInfo, SourceContent,
+    StructureOverview, SymbolContext, UcmNode,
+};
 use engine_domain::{Action, ActionId, Story};
 use std::io;
 use std::path::Path;
@@ -72,6 +75,57 @@ pub async fn read_source(engine: State<'_, Engine>, path: String) -> Result<Sour
 }
 
 #[tauri::command]
+pub fn index_status(engine: State<'_, Engine>) -> IndexStatus {
+    index_status_core(engine.inner())
+}
+
+#[tauri::command]
+pub async fn index_report(engine: State<'_, Engine>) -> Result<IndexReport, String> {
+    index_report_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn rebuild_index(engine: State<'_, Engine>) -> Result<(), String> {
+    rebuild_index_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn cancel_index(engine: State<'_, Engine>) -> Result<(), String> {
+    cancel_index_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn delete_index(engine: State<'_, Engine>) -> Result<(), String> {
+    delete_index_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn set_include_excluded(
+    engine: State<'_, Engine>,
+    include_excluded: bool,
+) -> Result<(), String> {
+    set_include_excluded_core(engine.inner(), include_excluded).await
+}
+
+#[tauri::command]
+pub async fn structure_overview(engine: State<'_, Engine>) -> Result<StructureOverview, String> {
+    structure_overview_core(engine.inner()).await
+}
+
+#[tauri::command]
+pub async fn file_outline(engine: State<'_, Engine>, path: String) -> Result<Vec<UcmNode>, String> {
+    file_outline_core(engine.inner(), path).await
+}
+
+#[tauri::command]
+pub async fn symbol_context(
+    engine: State<'_, Engine>,
+    node_id: String,
+) -> Result<SymbolContext, String> {
+    symbol_context_core(engine.inner(), node_id).await
+}
+
+#[tauri::command]
 pub fn open_external(url: String) -> Result<(), String> {
     open_preview_url_with(&url, |url| open::that_detached(url))
 }
@@ -109,6 +163,66 @@ fn get_story_core(engine: &Engine, action_id: String) -> Result<Option<Story>, S
 async fn read_source_core(engine: &Engine, path: String) -> Result<SourceContent, String> {
     engine
         .read_source(&path)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+fn index_status_core(engine: &Engine) -> IndexStatus {
+    engine.index_status()
+}
+
+async fn index_report_core(engine: &Engine) -> Result<IndexReport, String> {
+    engine
+        .index_report()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn rebuild_index_core(engine: &Engine) -> Result<(), String> {
+    engine
+        .rebuild_index()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn cancel_index_core(engine: &Engine) -> Result<(), String> {
+    engine
+        .cancel_index()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn delete_index_core(engine: &Engine) -> Result<(), String> {
+    engine
+        .delete_index()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn set_include_excluded_core(engine: &Engine, include_excluded: bool) -> Result<(), String> {
+    engine
+        .set_include_excluded(include_excluded)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn structure_overview_core(engine: &Engine) -> Result<StructureOverview, String> {
+    engine
+        .structure_overview()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn file_outline_core(engine: &Engine, path: String) -> Result<Vec<UcmNode>, String> {
+    engine
+        .file_outline(&path)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn symbol_context_core(engine: &Engine, node_id: String) -> Result<SymbolContext, String> {
+    engine
+        .symbol_context(&node_id)
         .await
         .map_err(|error| error.to_string())
 }
@@ -224,9 +338,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn command_core_index_and_structure_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        fs::create_dir_all(root.join("web/src")).unwrap();
+        fs::write(
+            root.join("web/src/App.tsx"),
+            "export function App() { return <button>Load order</button>; }\n",
+        )
+        .unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+
+        let summary = open_project_core(&engine, root.to_string_lossy().into_owned())
+            .await
+            .unwrap();
+        assert_eq!(summary.files, 0);
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert_eq!(status.files, 1);
+        assert_eq!(index_status_core(&engine).state, IndexRunState::Ready);
+
+        let report = index_report_core(&engine).await.unwrap();
+        assert_eq!(report.files.len(), 1);
+        assert!(
+            report
+                .providers
+                .iter()
+                .any(|provider| provider.id == "tree-sitter")
+        );
+        let overview = structure_overview_core(&engine).await.unwrap();
+        assert_eq!(overview.files.len(), 1);
+        assert!(overview.total_symbols > 0);
+        let outline = file_outline_core(&engine, "web/src/App.tsx".into())
+            .await
+            .unwrap();
+        let app = outline
+            .iter()
+            .find(|node| node.name == "App")
+            .expect("App outline node");
+        let context = symbol_context_core(&engine, app.id.0.clone())
+            .await
+            .unwrap();
+        assert_eq!(context.node.name, "App");
+
+        set_include_excluded_core(&engine, true).await.unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        assert!(status.include_excluded);
+        rebuild_index_core(&engine).await.unwrap();
+        let status = wait_for_index(&engine).await;
+        assert_eq!(status.state, IndexRunState::Ready);
+        cancel_index_core(&engine).await.unwrap();
+        delete_index_core(&engine).await.unwrap();
+        let status = index_status_core(&engine);
+        assert_eq!(status.state, IndexRunState::Idle);
+        assert_eq!(status.files, 0);
+        assert!(index_report_core(&engine).await.unwrap().files.is_empty());
+        let empty = structure_overview_core(&engine).await.unwrap();
+        assert!(empty.files.is_empty());
+        assert_eq!(empty.total_symbols, 0);
+    }
+
+    #[tokio::test]
     async fn command_core_reports_engine_errors_as_strings() {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new(&dir.path().join("data")).unwrap();
+        assert_eq!(index_status_core(&engine).state, IndexRunState::Idle);
+        assert!(index_report_core(&engine).await.is_err());
+        assert!(structure_overview_core(&engine).await.is_err());
+        assert!(file_outline_core(&engine, "x".into()).await.is_err());
 
         let start = start_manual_core(
             &engine,

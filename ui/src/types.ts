@@ -113,3 +113,190 @@ export type SourceContent = {
   path: string
   content: string
 }
+
+export type FileState =
+  | 'parsed'
+  | 'indexed_text'
+  | 'catalogued'
+  | 'excluded'
+  | 'error'
+
+export type FileReasonCode =
+  | 'binary'
+  | 'media'
+  | 'archive'
+  | 'oversized'
+  | 'unsupported'
+  | 'vcs_ignore'
+  | 'vendor'
+  | 'user_exclusion'
+  | 'read_error'
+  | 'decode_error'
+  | 'parse_error'
+
+export type FileReason = {
+  code: FileReasonCode
+  detail: string | null
+}
+
+export type ProjectFileInfo = {
+  relativePath: string
+  language: string | null
+  state: FileState
+  reason: FileReason | null
+  size: number
+  fileHash: string | null
+  encoding: string | null
+}
+
+export type ScanError = {
+  path: string | null
+  message: string
+}
+
+export type ProviderCapabilities = {
+  structure: boolean
+  symbols: boolean
+  references: boolean
+  calls: boolean
+  types: boolean
+  docs: boolean
+}
+
+export type UcmOrigin = 'grammar' | 'lsp' | 'text' | 'enrichment'
+
+export type UcmConfidence = 'resolved' | 'syntactic' | 'heuristic'
+
+export type ProviderStatus = {
+  id: string
+  version: string
+  origin: UcmOrigin
+  languages: string[]
+  capabilities: ProviderCapabilities
+  nodes: number
+  edges: number
+}
+
+export type IndexRunState = 'idle' | 'running' | 'ready' | 'cancelled' | 'error'
+
+export type IndexStage =
+  | 'discovering'
+  | 'extracting'
+  | 'resolving'
+  | 'persisting'
+
+export type IndexStatus = {
+  root: string | null
+  state: IndexRunState
+  stage: IndexStage | null
+  completed: number
+  total: number
+  files: number
+  ucmNodes: number
+  ucmEdges: number
+  indexedAtMs: number | null
+  startedAtMs: number | null
+  finishedAtMs: number | null
+  error: string | null
+  watcherError: string | null
+  includeExcluded: boolean
+}
+
+export type IndexReport = {
+  root: string
+  indexedAtMs: number | null
+  includeExcluded: boolean
+  files: ProjectFileInfo[]
+  errors: ScanError[]
+  providers: ProviderStatus[]
+  ucmNodes: number
+  ucmEdges: number
+}
+
+export type UcmNodeKind =
+  | 'file'
+  | 'module'
+  | 'namespace'
+  | 'type'
+  | 'function'
+  | 'method'
+  | 'field'
+  | 'doc_section'
+  | 'config_entity'
+  | 'other'
+
+export type UcmEdgeKind =
+  | 'contains'
+  | 'defines'
+  | 'imports'
+  | 'references'
+  | 'calls'
+  | 'extends'
+  | 'implements'
+  | 'documents'
+  | 'config_reference'
+  | 'other'
+
+export type UcmNode = {
+  id: string
+  kind: UcmNodeKind
+  name: string
+  qualifiedName: string | null
+  file: string
+  startLine: number
+  startColumn: number
+  endLine: number
+  endColumn: number
+  language: string
+  origin: UcmOrigin
+  confidence: UcmConfidence
+  attributes: Record<string, unknown>
+}
+
+export type UcmEdge = {
+  from: string
+  to: string
+  kind: UcmEdgeKind
+  origin: UcmOrigin
+  confidence: UcmConfidence
+  attributes: Record<string, unknown>
+}
+
+export type RelatedNode = {
+  node: UcmNode
+  edge: UcmEdge | null
+}
+
+export type ArchitectureGroup = {
+  key: string
+  language: string | null
+  nodes: number
+  files: number
+}
+
+export type StructureFile = {
+  path: string
+  language: string | null
+  state: FileState
+  symbols: number
+}
+
+export type StructureOverview = {
+  root: string
+  architecture: ArchitectureGroup[]
+  files: StructureFile[]
+  totalSymbols: number
+}
+
+export type SymbolContext = {
+  node: UcmNode
+  definitions: UcmNode[]
+  references: RelatedNode[]
+  callers: RelatedNode[]
+  callees: RelatedNode[]
+  imports: RelatedNode[]
+  types: RelatedNode[]
+  dependencies: RelatedNode[]
+  dependents: RelatedNode[]
+  impact: UcmNode[]
+}

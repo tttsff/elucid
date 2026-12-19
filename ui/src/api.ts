@@ -1,11 +1,16 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
   Action,
+  IndexReport,
+  IndexStatus,
   ManualStart,
   ProjectSummary,
   SessionInfo,
   SourceContent,
   Story,
+  StructureOverview,
+  SymbolContext,
+  UcmNode,
 } from './types'
 
 export function openProject(path: string): Promise<ProjectSummary> {
@@ -34,4 +39,40 @@ export function readSource(path: string): Promise<SourceContent> {
 
 export function openExternal(url: string): Promise<void> {
   return invoke<void>('open_external', { url })
+}
+
+export function getIndexStatus(): Promise<IndexStatus> {
+  return invoke<IndexStatus>('index_status')
+}
+
+export function getIndexReport(): Promise<IndexReport> {
+  return invoke<IndexReport>('index_report')
+}
+
+export function rebuildIndex(): Promise<void> {
+  return invoke<void>('rebuild_index')
+}
+
+export function cancelIndex(): Promise<void> {
+  return invoke<void>('cancel_index')
+}
+
+export function deleteIndex(): Promise<void> {
+  return invoke<void>('delete_index')
+}
+
+export function setIncludeExcluded(includeExcluded: boolean): Promise<void> {
+  return invoke<void>('set_include_excluded', { includeExcluded })
+}
+
+export function getStructureOverview(): Promise<StructureOverview> {
+  return invoke<StructureOverview>('structure_overview')
+}
+
+export function getFileOutline(path: string): Promise<UcmNode[]> {
+  return invoke<UcmNode[]>('file_outline', { path })
+}
+
+export function getSymbolContext(nodeId: string): Promise<SymbolContext> {
+  return invoke<SymbolContext>('symbol_context', { nodeId })
 }
