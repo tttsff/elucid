@@ -9,6 +9,7 @@ members = [
     "crates/gateway",
     "crates/languages",
     "crates/lsp-test-server",
+    "crates/search",
     "crates/launch",
     "crates/store",
     "crates/ucm",
