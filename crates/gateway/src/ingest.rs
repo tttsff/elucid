@@ -105,6 +105,9 @@ async fn receive_agent_hello(
     if let Some(response) = reject_unauthenticated(&headers, &state) {
         return response;
     }
+    if body.len() > 16 * 1024 {
+        return text(StatusCode::PAYLOAD_TOO_LARGE, "agent hello is too large");
+    }
     let hello = match serde_json::from_slice::<AgentHello>(body.as_ref()) {
         Ok(hello) => hello,
         Err(_) => return text(StatusCode::BAD_REQUEST, "invalid agent hello"),

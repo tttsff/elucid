@@ -473,6 +473,7 @@ impl SupervisedSession {
     fn process_spec(&self, index: usize) -> ProcessSpec {
         let node = &self.nodes[index];
         let mut env = node.node.env.clone();
+        filter_plan_loader_env(&mut env);
         env.extend(self.extra_env.clone());
         for port in &node.node.ports {
             if !port.env.is_empty()
@@ -492,6 +493,7 @@ impl SupervisedSession {
     fn node_env(&self, index: usize) -> BTreeMap<String, String> {
         let node = &self.nodes[index];
         let mut env = node.node.env.clone();
+        filter_plan_loader_env(&mut env);
         env.extend(self.extra_env.clone());
         for port in &node.node.ports {
             if !port.env.is_empty()
@@ -668,12 +670,46 @@ fn allocate_port(preferred: u16) -> Result<u16, LaunchError> {
 }
 
 fn resolve_cwd(project_root: &Path, cwd: &str) -> PathBuf {
+    let root = project_root
+        .canonicalize()
+        .unwrap_or_else(|_| project_root.to_path_buf());
     let path = Path::new(cwd);
-    if path.is_absolute() {
+    let candidate = if path.is_absolute() {
         path.to_path_buf()
     } else {
-        project_root.join(path)
+        root.join(path)
+    };
+    let may_escape = path.is_absolute()
+        || path
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir));
+    if may_escape {
+        return candidate
+            .canonicalize()
+            .ok()
+            .filter(|resolved| resolved.starts_with(&root))
+            .unwrap_or_else(|| root.clone());
     }
+    match candidate.canonicalize() {
+        Ok(resolved) if !resolved.starts_with(&root) => root,
+        _ => candidate,
+    }
+}
+
+fn filter_plan_loader_env(env: &mut BTreeMap<String, String>) {
+    const BLOCKED: [&str; 6] = [
+        "LD_PRELOAD",
+        "LD_AUDIT",
+        "DYLD_INSERT_LIBRARIES",
+        "DYLD_LIBRARY_PATH",
+        "DYLD_FRAMEWORK_PATH",
+        "DYLD_FALLBACK_LIBRARY_PATH",
+    ];
+    env.retain(|key, _| {
+        !BLOCKED
+            .iter()
+            .any(|blocked| key.eq_ignore_ascii_case(blocked))
+    });
 }
 
 fn bounded_output(
