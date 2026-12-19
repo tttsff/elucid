@@ -94,6 +94,33 @@ impl ModelFiles {
         }
     }
 
+    /// Adopt an existing managed cache after a restart without touching the
+    /// network. A missing cache stays `Missing`; an incomplete/corrupt cache is
+    /// reported as `Failed` with an actionable error and can be retried.
+    /// Externally selected directories are never replaced here.
+    pub fn adopt_cache(&self) {
+        let _operation = self
+            .operation
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        {
+            let state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if state.state != ModelAssetState::Missing || !matches!(state.source, Source::Cache) {
+                return;
+            }
+        }
+        if !self.cache_dir.exists() {
+            return;
+        }
+        match verify_model_files(&self.cache_dir, self.manifest) {
+            Ok(()) => self.mark_ready(&self.cache_dir, &Source::Cache, false),
+            Err(error) => self.mark_failed(&error),
+        }
+    }
+
     pub fn ensure_ready(&self) -> Result<PathBuf, SearchError> {
         let _operation = self
             .operation

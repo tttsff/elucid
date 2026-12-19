@@ -23,8 +23,8 @@ pub use retrieval::{
     VectorIndex, exact_results, fuse_hybrid, resolve_mode,
 };
 pub use tokens::{
-    DEFAULT_SEARCH_LIMIT, DOCUMENT_PREFIX_VERSION, MAX_SEARCH_LIMIT, SearchError, code_tokens,
-    fts_query,
+    DEFAULT_SEARCH_LIMIT, DOCUMENT_PREFIX_VERSION, MAX_QUERY_CHARS, MAX_SEARCH_LIMIT, SearchError,
+    code_tokens, fts_query,
 };
 
 use serde::{Deserialize, Serialize};

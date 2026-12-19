@@ -389,6 +389,23 @@ fn status_reports_progress_and_serializes_as_camel_case() {
 }
 
 #[test]
+fn adopt_cache_reports_missing_failed_and_does_not_probe_the_network() {
+    let missing = tempdir().unwrap();
+    let files = ModelFiles::new(missing.path().join("absent"));
+    files.adopt_cache();
+    assert_eq!(files.status().state, ModelAssetState::Missing);
+
+    let cache = tempdir().unwrap();
+    let files = ModelFiles::new(cache.path().to_path_buf());
+    std::fs::write(cache.path().join("partial.bin"), b"not a model").unwrap();
+    files.adopt_cache();
+    let status = files.status();
+    assert_eq!(status.state, ModelAssetState::Failed);
+    assert!(status.error.is_some());
+    assert_eq!(status.bytes_downloaded, 0);
+}
+
+#[test]
 fn production_defaults_are_initialized_without_a_download_and_local_copy_verifies() {
     let cache = tempdir().unwrap();
     let files = ModelFiles::new(cache.path().to_path_buf());
@@ -402,9 +419,8 @@ fn production_defaults_are_initialized_without_a_download_and_local_copy_verifie
     assert!(status.directory.is_none());
     assert_eq!(status.model, embedding_model_info());
 
-    let local = Path::new("/home/elam/tmp/eg2/model");
-    if local.is_dir() {
-        verify_model_directory(local).unwrap();
+    if let Some(local) = std::env::var_os("ENGINE_EMBEDDING_MODEL_DIR") {
+        verify_model_directory(Path::new(&local)).unwrap();
     }
 }
 

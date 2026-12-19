@@ -290,6 +290,21 @@ fn resolve_mode_handles_quotes_regex_wrappers_and_rejects_empty_queries() {
 }
 
 #[test]
+fn oversized_queries_are_invalid_with_a_clear_message() {
+    let query = "a".repeat(engine_search::MAX_QUERY_CHARS + 1);
+    let error = resolve_mode(&query, SearchMode::Hybrid).unwrap_err();
+    assert!(matches!(error, SearchError::InvalidQuery(_)));
+    assert!(error.to_string().contains("longer than"));
+    assert!(
+        resolve_mode(
+            &"a".repeat(engine_search::MAX_QUERY_CHARS),
+            SearchMode::Literal
+        )
+        .is_ok()
+    );
+}
+
+#[test]
 fn literal_search_is_case_sensitive_and_finds_identifier_path_and_phrase() {
     let checkout = chunk_meta(
         "checkout",

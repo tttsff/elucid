@@ -23,8 +23,9 @@ pub struct ModelFile {
     pub sha256: &'static str,
 }
 
-/// Initial 0.1 candidate: the quantized ONNX artifact. Task 11 compares it to
-/// fp32 on the retrieval evaluation before the manifest is final.
+/// Selected 0.1 artifact: the quantized ONNX text model. The Task 11
+/// quantized-vs-fp32 retrieval evaluation passed all thresholds and kept the
+/// quantized build within the 0.02 NDCG margin; see crates/search/README.md.
 pub const MODEL_FILES: &[ModelFile] = &[
     ModelFile {
         path: "onnx/model_quantized.onnx",

@@ -110,6 +110,79 @@ fn exact_literal_regex_and_unknown_text_search_work_without_a_model() {
 }
 
 #[test]
+fn empty_and_whitespace_only_files_are_searchable_in_all_modes() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let (_dir, root, _data, engine) = setup();
+        write(&root, "web/src/empty.ts", "");
+        write(&root, "web/src/blank.ts", "  \n\n");
+        engine.open_project(&root).await.unwrap();
+        assert_eq!(wait_for_index(&engine).await.state, IndexRunState::Ready);
+
+        let empty = search(&engine, "empty.ts", SearchMode::Literal).await;
+        let empty_result = empty
+            .results
+            .iter()
+            .find(|result| result.path == "web/src/empty.ts")
+            .expect("empty file is searchable by path");
+        assert!(!empty_result.snippet.trim().is_empty());
+        assert!(empty_result.exact);
+
+        let blank = search(&engine, "blank.ts", SearchMode::Literal).await;
+        let blank_result = blank
+            .results
+            .iter()
+            .find(|result| result.path == "web/src/blank.ts")
+            .expect("whitespace-only file is searchable by path");
+        assert!(!blank_result.snippet.trim().is_empty());
+
+        let regex = search(&engine, r"empty\.ts$", SearchMode::Regex).await;
+        assert!(
+            regex
+                .results
+                .iter()
+                .any(|result| result.path == "web/src/empty.ts"),
+            "empty file is searchable by regex"
+        );
+
+        let hybrid = search(&engine, "blank.ts", SearchMode::Hybrid).await;
+        let hybrid_result = hybrid
+            .results
+            .iter()
+            .find(|result| result.path == "web/src/blank.ts")
+            .expect("empty file is searchable in hybrid fallback");
+        assert!(!hybrid_result.snippet.trim().is_empty());
+        assert!(!hybrid.warnings.is_empty());
+    });
+}
+
+#[test]
+fn oversized_queries_are_rejected_for_every_mode() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let (_dir, root, _data, engine) = setup();
+        engine.open_project(&root).await.unwrap();
+        assert_eq!(wait_for_index(&engine).await.state, IndexRunState::Ready);
+        let query = "a".repeat(engine_search::MAX_QUERY_CHARS + 1);
+        for mode in [SearchMode::Hybrid, SearchMode::Literal, SearchMode::Regex] {
+            let error = engine
+                .search(SearchRequest {
+                    query: query.clone(),
+                    mode,
+                    limit: None,
+                })
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(error, EngineError::Search(_)),
+                "mode {mode:?} returned {error:?}"
+            );
+            assert!(error.to_string().contains("longer than"));
+        }
+    });
+}
+
+#[test]
 fn no_model_hybrid_is_lexical_with_an_honest_warning() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {

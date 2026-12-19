@@ -40,6 +40,7 @@ export type SearchOverlayProps = {
 }
 
 const POLL_MS = 500
+const MAX_QUERY_CHARS = 4096
 
 const MODES: Array<{ value: SearchMode; label: string }> = [
   { value: 'hybrid', label: 'Hybrid' },
@@ -96,6 +97,7 @@ export function SearchOverlay({
   const statusSequence = useRef(0)
   const appliedStatus = useRef(0)
   const searchSequence = useRef(0)
+  const lastIndexRevision = useRef(indexRevision)
 
   const [query, setQuery] = useState('')
   const [mode, setMode] = useState<SearchMode>('hybrid')
@@ -115,6 +117,24 @@ export function SearchOverlay({
   const results = response?.results ?? []
   const activeResult = activeIndex === null ? null : (results[activeIndex] ?? null)
   const listboxId = `${baseId}-results`
+
+  useEffect(() => {
+    if (lastIndexRevision.current === indexRevision) return
+    lastIndexRevision.current = indexRevision
+    searchSequence.current += 1
+    setSearching(false)
+    setSearchError(null)
+    setResponse(null)
+    setHasSearched(false)
+    setActiveIndex(null)
+  }, [indexRevision])
+
+  useEffect(() => {
+    if (!open || activeIndex === null) return
+    document
+      .getElementById(`${baseId}-result-${activeIndex}`)
+      ?.scrollIntoView?.({ block: 'nearest' })
+  }, [activeIndex, baseId, open])
 
   useEffect(() => {
     if (!open) return
@@ -193,6 +213,10 @@ export function SearchOverlay({
   function handleOpenChange(next: boolean) {
     if (!next) {
       searchSequence.current += 1
+      setSearching(false)
+      setSearchError(null)
+      setResponse(null)
+      setHasSearched(false)
       setActiveIndex(null)
       setActionError(null)
     }
@@ -318,6 +342,7 @@ export function SearchOverlay({
                     }
                     autoComplete="off"
                     spellCheck={false}
+                    maxLength={MAX_QUERY_CHARS}
                     disabled={!projectOpen}
                   />
                   <Button
@@ -401,8 +426,14 @@ export function SearchOverlay({
               {!searching && response && results.length > 0 ? (
                 <div className="search-results-region">
                   <p className="search-count" role="status">
-                    {results.length} of {response.total} results ·{' '}
-                    {response.semanticUsed ? 'hybrid ranking' : 'lexical ranking'}
+                    {results.length} {results.length === 1 ? 'result' : 'results'} ·{' '}
+                    {response.effectiveMode === 'literal'
+                      ? 'literal search'
+                      : response.effectiveMode === 'regex'
+                        ? 'regex search'
+                        : response.semanticUsed
+                          ? 'hybrid ranking'
+                          : 'lexical ranking'}
                   </p>
                   <ul
                     id={listboxId}

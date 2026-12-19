@@ -203,6 +203,7 @@ impl Engine {
         {
             eprintln!("engine: persisted search model directory {directory} is invalid: {error}");
         }
+        files.adopt_cache();
         let search = Arc::new(SearchRuntime::new_gemma(files));
         Self::from_store(data_dir, store, search)
     }

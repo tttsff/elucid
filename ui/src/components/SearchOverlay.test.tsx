@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -165,6 +166,33 @@ function renderOverlay(props: Partial<{
   return { ...view, onOpenChange, onOpenSource }
 }
 
+function ControlledOverlay({
+  onOpenChange,
+  onOpenSource,
+}: {
+  onOpenChange: (open: boolean) => void
+  onOpenSource: (path: string, line: number) => void
+}) {
+  const [open, setOpen] = useState(true)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Reopen search
+      </button>
+      <SearchOverlay
+        open={open}
+        onOpenChange={(next) => {
+          onOpenChange(next)
+          setOpen(next)
+        }}
+        projectOpen
+        indexRevision={100}
+        onOpenSource={onOpenSource}
+      />
+    </>
+  )
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   mockGetSearchStatus.mockResolvedValue(makeStatus())
@@ -179,6 +207,7 @@ describe('SearchOverlay', () => {
     renderOverlay()
     const dialog = await screen.findByRole('dialog', { name: 'Search project' })
     const input = within(dialog).getByRole('searchbox', { name: 'Search query' })
+    expect(input).toHaveAttribute('maxlength', '4096')
     await waitFor(() => expect(input).toHaveFocus())
 
     const literal = within(dialog).getByRole('button', { name: 'Literal' })
@@ -339,6 +368,84 @@ describe('SearchOverlay', () => {
       oldSearch.resolve({ ...response, query: 'old', results: [oldResult], total: 1 })
     })
     expect(within(dialog).queryByRole('option', { name: /web\/src\/old\.ts/ })).toBeNull()
+  })
+
+  it('clears pending search state on close and invalidates results on index revisions', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    const onOpenSource = vi.fn()
+    render(
+      <ControlledOverlay
+        onOpenChange={onOpenChange}
+        onOpenSource={onOpenSource}
+      />,
+    )
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    const input = within(dialog).getByRole('searchbox', { name: 'Search query' })
+    const pending = deferred<SearchResponse>()
+    mockSearchProject.mockReturnValueOnce(pending.promise)
+    await user.type(input, 'cart{Enter}')
+    expect(
+      within(dialog).getByText('Searching the committed index…'),
+    ).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: 'Search project' }),
+      ).not.toBeInTheDocument()
+    })
+    await user.click(screen.getByRole('button', { name: 'Reopen search' }))
+    const reopened = await screen.findByRole('dialog', { name: 'Search project' })
+    expect(
+      within(reopened).queryByText('Searching the committed index…'),
+    ).not.toBeInTheDocument()
+    await act(async () => {
+      pending.resolve(response)
+    })
+    expect(within(reopened).queryByRole('option')).not.toBeInTheDocument()
+
+    const second = renderOverlay()
+    const nextDialog = await screen.findByRole('dialog', { name: 'Search project' })
+    const nextInput = within(nextDialog).getByRole('searchbox', {
+      name: 'Search query',
+    })
+    await user.type(nextInput, 'cart{Enter}')
+    await within(nextDialog).findByRole('option', { name: /web\/src\/cart\.ts:7/ })
+    second.rerender(
+      <SearchOverlay
+        open
+        onOpenChange={second.onOpenChange}
+        projectOpen
+        indexRevision={101}
+        onOpenSource={second.onOpenSource}
+      />,
+    )
+    expect(within(nextDialog).queryByRole('option')).not.toBeInTheDocument()
+    second.unmount()
+  })
+
+  it('labels the effective mode truthfully and scrolls the keyboard selection into view', async () => {
+    const user = userEvent.setup()
+    const scroll = vi.fn()
+    const original = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = scroll
+    try {
+      mockSearchProject.mockResolvedValue({
+        ...response,
+        requestedMode: 'literal',
+        effectiveMode: 'literal',
+        semanticUsed: false,
+      })
+      renderOverlay()
+      const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+      const input = within(dialog).getByRole('searchbox', { name: 'Search query' })
+      await user.type(input, 'checkoutCart{Enter}')
+      expect(await within(dialog).findByText(/1 result · literal search/)).toBeInTheDocument()
+      await user.keyboard('{ArrowDown}')
+      expect(scroll).toHaveBeenCalled()
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original
+    }
   })
 
   it('disables search without a project and closes through Escape', async () => {

@@ -3,12 +3,15 @@ use thiserror::Error;
 
 pub const DEFAULT_SEARCH_LIMIT: usize = 12;
 pub const MAX_SEARCH_LIMIT: usize = 50;
+/// Upper bound for a user query in characters. Bounds tokenization, literal
+/// matching and the response payload; larger input is a clear InvalidQuery.
+pub const MAX_QUERY_CHARS: usize = 4096;
 /// Version tag for the document-title text layout used by the model prompt.
 pub const DOCUMENT_PREFIX_VERSION: &str = "title-text-v1";
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SearchError {
-    #[error("search query is empty")]
+    #[error("{0}")]
     InvalidQuery(String),
     #[error("invalid regular expression: {0}")]
     InvalidRegex(String),
@@ -23,24 +26,36 @@ pub enum SearchError {
 /// BM25. Alphanumeric Unicode is preserved for Swedish and other languages.
 pub fn code_tokens(text: &str) -> Vec<String> {
     let mut tokens = Vec::new();
+    visit_code_tokens(text, |token| {
+        tokens.push(token);
+        true
+    });
+    tokens
+}
+
+/// Tokenize until the visitor returns false. Used by FTS query construction so
+/// a long query stops at the term cap instead of tokenizing all input first.
+fn visit_code_tokens(text: &str, mut visit: impl FnMut(String) -> bool) {
     let mut raw = String::new();
     for character in text.chars() {
         if character.is_alphanumeric() || character == '_' || character == '-' {
             raw.push(character);
-        } else {
-            flush(&mut raw, &mut tokens);
+        } else if !flush(&mut raw, &mut visit) {
+            return;
         }
     }
-    flush(&mut raw, &mut tokens);
-    tokens
+    let _ = flush(&mut raw, &mut visit);
 }
 
-fn flush(raw: &mut String, tokens: &mut Vec<String>) {
+fn flush(raw: &mut String, visit: &mut impl FnMut(String) -> bool) -> bool {
     if raw.is_empty() {
-        return;
+        return true;
     }
     let full = raw.to_lowercase();
-    tokens.push(full.clone());
+    if !visit(full.clone()) {
+        raw.clear();
+        return false;
+    }
     let mut parts = Vec::new();
     for segment in raw.split(['_', '-']) {
         if segment.is_empty() {
@@ -49,11 +64,13 @@ fn flush(raw: &mut String, tokens: &mut Vec<String>) {
         split_camel(segment, &mut parts);
     }
     for part in parts {
-        if part != full {
-            tokens.push(part);
+        if part != full && !visit(part) {
+            raw.clear();
+            return false;
         }
     }
     raw.clear();
+    true
 }
 
 fn split_camel(segment: &str, parts: &mut Vec<String>) {
@@ -103,15 +120,13 @@ pub fn fts_query(query: &str) -> Option<String> {
     ];
     let mut seen = HashSet::new();
     let mut terms = Vec::new();
-    for token in code_tokens(query) {
+    visit_code_tokens(query, |token| {
         if STOP_WORDS.contains(&token.as_str()) || !seen.insert(token.clone()) {
-            continue;
+            return true;
         }
         terms.push(format!("\"{}\"", token.replace('"', "\"\"")));
-        if terms.len() == 32 {
-            break;
-        }
-    }
+        terms.len() < 32
+    });
     if terms.is_empty() {
         None
     } else {

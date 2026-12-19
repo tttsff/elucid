@@ -5,19 +5,19 @@
 The module split is:
 
 - `tokens.rs` — code-aware tokenization for camelCase, snake_case, paths, extensions and Unicode, plus BM25/FTS5 query construction and Swedish/English stop words.
-- `chunk.rs` — `SearchChunk`/`SearchFile` and deterministic `build_chunks` from UCM units and uncovered file gaps, bounded to 4000 characters with 400-character overlap.
+- `chunk.rs` — `SearchChunk`/`SearchFile` and deterministic `build_chunks` from UCM units and uncovered file gaps; source-body pieces are capped at 4000 characters with 400-character overlap.
 - `retrieval.rs` — resolve modes, weighted reciprocal-rank fusion, grouping, semantic/exact vector interfaces, literal and regex search, and the disabled-by-default reranker boundary.
 - `gemma/` — asset manifest/verification, HTTPS acquisition, local-directory validation, ONNX Runtime/tokenizer loading, prompts, MRL truncation and normalization.
 
 ## Chunking
 
-Each file is chunked from its committed UCM graph. Parsed symbols become function/class/method/type units; unresolved import/module placeholders are excluded; lines not covered by any UCM unit become `file`-gap chunks. A symbol chunk carries stable context (path, language, kind, symbol, signature, documentation, imports, callers, callees, references and types) followed by the original source body. The body is what snippets use; the full document is what BM25 and embeddings see. This keeps top-level code, SQL, Markdown and unknown files searchable while giving code units their structural neighbourhood for multi-hop questions.
+Each file is chunked from its committed UCM graph. Parsed symbols become function/class/method/type units; unresolved import/module placeholders are excluded; lines not covered by any UCM unit become `file`-gap chunks. A symbol chunk carries stable context (path, language, kind, symbol, signature, documentation, imports, callers, callees, references and types) followed by the original source body. The 4000-character cap applies to the source body; the structural header adds bounded context, and the runtime tokenizer truncates at 8192 tokens. The body is what snippets use; the full document is what BM25 and embeddings see. This keeps top-level code, SQL, Markdown and unknown files searchable while giving code units their structural neighbourhood for multi-hop questions. Empty and whitespace-only files still produce a file chunk; when a path/document match has no source body, retrieval returns a non-empty synthetic snippet rather than discarding the file.
 
 ## Lexical search and modes
 
 Search chunks are persisted with SQLite migration `0005` (`search_chunks`, FTS5 `search_chunks_fts`, `search_vectors`, `search_settings`). FTS5 uses the code-aware `tokens` projection plus paths and document context. BM25 and literal/regex search work without the model, an LSP server or an adapter.
 
-`resolve_mode` treats a quoted hybrid query as literal, `/.../` as regex and strips a matching wrapper in an explicit mode. Literal search is case-sensitive over paths and documents, reports a source snippet and marks results `exact: true`. Regex search validates through `regex` with bounded size/DFA limits. Both group duplicate symbol chunks and deduplicate identical ranges. `literal` and `regex` never use the model.
+`resolve_mode` treats a quoted hybrid query as literal, `/.../` as regex and strips a matching wrapper in an explicit mode. Queries are limited to 4096 characters; a longer query is an explicit `InvalidQuery` before tokenization or matching, and FTS query construction stops tokenizing at its 32-term cap. Literal search is case-sensitive over paths and documents, reports a source snippet and marks results `exact: true`. Regex search validates through `regex` with bounded size/DFA limits. Both group duplicate symbol chunks and deduplicate identical ranges. `literal` and `regex` never use the model.
 
 ## Embeddings, model and vectors
 
@@ -31,20 +31,20 @@ The official Google checkpoint is `google/embeddinggemma-2` at `f9972ac22e696a10
 | `onnx/model_quantized.onnx_data` | 313724928 | `278a7ff1248c3618e4bd11a607fc54f7bdc7778854230f3956d3f86bd9db4f3b` |
 | `tokenizer.json` | 32170510 | `4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4` |
 
-Total: 346390603 bytes. The manifest is `gemma/manifest.rs`; `verify_model_directory` checks every file's length and SHA-256 before any runtime or tokenizer load. Model acquisition (managed cache directory or an explicit user-selected local directory) uses HTTPS-only redirects, `.part` downloads, size/SHA verification, atomic rename and a second verification. A missing, corrupt, partial or failed model degrades to BM25/literal/regex with status and retry/local-directory actions; it never triggers an automatic retry loop or a silent model update.
+Total: 346390603 bytes. The manifest is `gemma/manifest.rs`; `verify_model_directory` checks every file's length and SHA-256 before any runtime or tokenizer load. Model acquisition (managed cache directory or an explicit user-selected local directory) uses HTTPS-only redirects, `.part` downloads, size/SHA verification, atomic rename and a second verification. On Engine construction a previously verified managed cache is adopted without any download or network probe, so a downloaded model survives app restarts; an incomplete/corrupt cache is reported as failed with retry, and an externally selected directory is never replaced. A missing, corrupt, partial or failed model degrades to BM25/literal/regex with status and retry/local-directory actions; it never triggers an automatic retry loop or a silent model update.
 
 ### fp32 comparison and artifact choice
 
-The same evaluation also ran against the pinned fp32 text artifact from the same conversion revision: `onnx/model.onnx` (421421 bytes, `bc47de15f81208a5c99e5ab10f746d5e33b51ea228b7dc0bef9c133a94f1c1c3`) and `onnx/model.onnx_data` (1084170240 bytes, `9fd452bfc6916e5a92f080f8dada35598ca4512b21c65897d4c5974d5f9630a2`), plus the same tokenizer. The fp32 files total 1.116 GiB versus 346 MiB for quantized.
+The same evaluation also ran against the pinned fp32 text artifact from the same conversion revision: `onnx/model.onnx` (421421 bytes, `bc47de15f81208a5c99e5ab10f746d5e33b51ea228b7dc0bef9c133a94f1c1c3`) and `onnx/model.onnx_data` (1084170240 bytes, `9fd452bfc6916e5a92f080f8dada35598ca4512b21c65897d4c5974d5f9630a2`), plus the same tokenizer. The fp32 files total 1,116,762,171 bytes (1.117 GB) versus 346,390,603 bytes (346 MB) for quantized.
 
 Release-build evaluation on the owned fixture:
 
 | Artifact | Hybrid NDCG@10 | BM25 NDCG@10 | Hybrid p95 | BM25 p95 | Query-embedding p95 | Cold load |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| quantized (selected) | 0.8981 | 0.5057 | 79 ms | 7 ms | 69.4 ms | 966 ms |
-| fp32 | 0.8960 | 0.5057 | 32 ms | 7 ms | 25.9 ms | 1511 ms |
+| quantized (selected) | 0.8981 | 0.5057 | 78 ms | 8 ms | 62.4 ms | 990 ms |
+| fp32 | 0.8960 | 0.5057 | 32 ms | 7 ms | 26.0 ms | 1523 ms |
 
-Both pass the fixed thresholds: every natural-language/multi-hop primary result in the top 3, NDCG@10 ≥ 0.80, hybrid not below BM25-only, exact/literal/regex top 1, short keywords non-empty in the top 5, unknown-format content searchable, and warm p95 targets (BM25 ≤ 150 ms, hybrid ≤ 500 ms). The quantized NDCG is within 0.02 of fp32 (in this run slightly higher), so the plan's selection rule keeps quantized. The fp32 model is materially faster warm but is 3.2× larger and slower to cold-load; the quantized artifact remains the 0.1 default. The fp32 comparison was run with the manifest and runtime file temporarily switched to `onnx/model.onnx` and then reverted.
+Both pass the fixed thresholds: every natural-language/multi-hop primary result in the top 3, NDCG@10 ≥ 0.80, hybrid not below BM25-only, exact/literal/regex top 1, short keywords non-empty in the top 5, unknown-format content searchable, and warm p95 targets (BM25 ≤ 150 ms, hybrid ≤ 500 ms). The hybrid p95 includes all 14 hybrid-mode cases (natural language, multi-hop and short keywords); the query-embedding p95 is measured separately over the 10 natural-language/multi-hop queries, and the BM25 p95 covers all 27 cases. The cold load is excluded from the warm p95. The quantized NDCG is within 0.02 of fp32 (in this run slightly higher), so the plan's selection rule keeps quantized. The fp32 model is materially faster warm but is 3.2× larger and slower to cold-load; the quantized artifact remains the 0.1 default. The fp32 comparison was run with the manifest and runtime file temporarily switched to `onnx/model.onnx` and then reverted.
 
 ### Ranking beyond raw RRF
 
@@ -57,6 +57,10 @@ M1D started with equal RRF weights. The evaluation showed that common Swedish qu
 - has no reranker enabled — `PassThroughReranker` exists only as the evaluation-gated boundary.
 
 The primary check and NDCG expected-unit accounting use path plus optional symbol, count an expectation at most once, and let its best-ranked result carry the grade. The regression tests cover the weights, zero-score lexical filtering, long-query boost scaling and exact modes.
+
+## Review outcome
+
+M1D's single final whole-branch review (fresh-context reviewer `m1d-review`, range `8dc715f..40111fb`) found four Important issues, all fixed and verified before M2: managed-cache adoption after restart, searchability of empty/whitespace-only files, a bounded query limit, and opt-in gating of every real-model inference test. Review-driven minor fixes include overlay close/index-revision state, truthful result labels, keyboard scroll, all-hybrid p95 measurement, documentation links/units and the extra edge tests. The full record, accepted non-blocking limitations and no-second-review confirmation are in the plan. No second whole-branch review was run after the fixes.
 
 ## Evaluation
 

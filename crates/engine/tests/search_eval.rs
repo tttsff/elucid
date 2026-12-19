@@ -455,10 +455,7 @@ async fn search_eval_real_model_meets_quality_and_latency_thresholds() {
 
     let mut hybrid_latencies = Vec::new();
     for _ in 0..3 {
-        for case in cases
-            .iter()
-            .filter(|case| matches!(case.kind.as_str(), "natural_language" | "multi_hop"))
-        {
+        for case in cases.iter().filter(|case| mode(case) == SearchMode::Hybrid) {
             let response = engine
                 .search(SearchRequest {
                     query: case.query.clone(),

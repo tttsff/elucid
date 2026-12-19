@@ -1,4 +1,4 @@
-use crate::tokens::{SearchError, code_tokens};
+use crate::tokens::{MAX_QUERY_CHARS, SearchError, code_tokens};
 use crate::{SearchChunk, SearchMode, SearchResult, VectorRecord};
 use regex::RegexBuilder;
 use std::collections::{HashMap, HashSet};
@@ -96,6 +96,11 @@ pub fn resolve_mode(
     if trimmed.is_empty() {
         return Err(SearchError::InvalidQuery("search query is empty".into()));
     }
+    if trimmed.chars().count() > MAX_QUERY_CHARS {
+        return Err(SearchError::InvalidQuery(format!(
+            "search query is longer than {MAX_QUERY_CHARS} characters"
+        )));
+    }
     let quoted = strip_wrapper(trimmed, '"', '"');
     let slashed = strip_wrapper(trimmed, '/', '/');
     let mut effective = requested;
@@ -158,7 +163,7 @@ pub fn fuse_hybrid(
         if candidate.score <= 0.0 {
             continue;
         }
-        if candidate.chunk.body.trim().is_empty() || !seen.insert(candidate.chunk.id.clone()) {
+        if !seen.insert(candidate.chunk.id.clone()) {
             continue;
         }
         let entry = merged
@@ -176,7 +181,7 @@ pub fn fuse_hybrid(
     }
     let mut seen = HashSet::new();
     for (index, candidate) in semantic.iter().enumerate() {
-        if candidate.chunk.body.trim().is_empty() || !seen.insert(candidate.chunk.id.clone()) {
+        if !seen.insert(candidate.chunk.id.clone()) {
             continue;
         }
         let entry = merged
@@ -196,7 +201,14 @@ pub fn fuse_hybrid(
         .into_values()
         .map(|entry| SearchResult {
             score: (entry.rrf + query_boost(query, &entry.chunk) as f64) as f32,
-            snippet: hybrid_snippet(&entry.chunk.body, query),
+            snippet: {
+                let snippet = hybrid_snippet(&entry.chunk.body, query);
+                if snippet.trim().is_empty() {
+                    empty_body_snippet(&entry.chunk)
+                } else {
+                    snippet
+                }
+            },
             chunk_id: entry.chunk.id,
             path: entry.chunk.path,
             language: entry.chunk.language,
@@ -258,9 +270,6 @@ pub fn exact_results(
     };
     let mut results = Vec::new();
     for chunk in chunks {
-        if chunk.body.trim().is_empty() {
-            continue;
-        }
         let (matches, snippet) = if let Some(regex) = &regex {
             let matches =
                 regex.find_iter(&chunk.path).count() + regex.find_iter(&chunk.document).count();
@@ -284,6 +293,11 @@ pub fn exact_results(
                 .map(|start| snippet_window(&chunk.body, start, start + normalized.len()))
                 .unwrap_or_else(|| snippet_start(&chunk.body));
             (matches, found)
+        };
+        let snippet = if snippet.trim().is_empty() {
+            empty_body_snippet(chunk)
+        } else {
+            snippet
         };
         let score = 1.0 + (matches.min(5) as f32) * 0.01 + query_boost(&normalized, chunk);
         results.push(SearchResult {
@@ -409,6 +423,10 @@ fn query_boost(query: &str, chunk: &SearchChunk) -> f32 {
         boost += 0.02;
     }
     boost
+}
+
+fn empty_body_snippet(chunk: &SearchChunk) -> String {
+    format!("{} (no source body)", chunk.path)
 }
 
 fn hybrid_snippet(body: &str, query: &str) -> String {

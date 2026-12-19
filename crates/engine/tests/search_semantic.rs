@@ -463,11 +463,17 @@ async fn project_switch_does_not_store_old_project_vectors_and_delete_clears() {
 
 #[tokio::test]
 async fn use_search_model_directory_persists_and_loads_the_real_model() {
-    let local = Path::new("/home/elam/tmp/eg2/model");
-    if !local.is_dir() {
-        eprintln!("skipping local model directory test: {local:?} is absent");
+    let Some(local) = std::env::var_os("ENGINE_EMBEDDING_MODEL_DIR") else {
+        eprintln!(
+            "skipping local model directory test: set ENGINE_EMBEDDING_MODEL_DIR to a verified model directory"
+        );
         return;
-    }
+    };
+    let local = PathBuf::from(local);
+    assert!(
+        local.is_dir(),
+        "ENGINE_EMBEDDING_MODEL_DIR is not a directory: {local:?}"
+    );
     let dir = tempdir().unwrap();
     let root = dir.path().join("project");
     let data = dir.path().join("data");
@@ -482,14 +488,14 @@ async fn use_search_model_directory_persists_and_loads_the_real_model() {
     assert!(matches!(error, EngineError::Search(_)), "{error:?}");
     assert!(engine.search_model_dir().is_none());
 
-    let status = engine.use_search_model_directory(local).await.unwrap();
+    let status = engine.use_search_model_directory(&local).await.unwrap();
     assert_eq!(status.model.state, ModelAssetState::Ready);
     assert_eq!(status.model.model.id, "google/embeddinggemma-2");
-    assert_eq!(engine.search_model_dir(), Some(local.to_path_buf()));
+    assert_eq!(engine.search_model_dir(), Some(local.clone()));
     drop(engine);
 
     let engine = Engine::new(&data).unwrap();
-    assert_eq!(engine.search_model_dir(), Some(local.to_path_buf()));
+    assert_eq!(engine.search_model_dir(), Some(local.clone()));
     engine.open_project(&root).await.unwrap();
     assert_eq!(wait_for_index(&engine).await.state, IndexRunState::Ready);
     let status = engine.prepare_search_model().await.unwrap();
