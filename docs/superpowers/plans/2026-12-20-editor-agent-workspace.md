@@ -131,18 +131,33 @@ the Engine identity for compatibility.
     check and screenshots are in the
     [source-fallback record](../../research/2026-12-20-story-source-fallback.md).
 
+20. **Elucid/Story-source-fallback package** — `89b347d` builds the latest
+    deb, rpm, AppImage, pacman source and locally built Arch package in
+    `target/post-0.1-bundle/2026-12-20-89b347d/`. The clean-installed `.deb`
+    showed the Elucid window/top bar and the source fallback on a copy of the
+    user's data (`Load "/"` → `src/app/page.tsx:35`, `Click "Öppna menyn"` →
+    `src/components/MobileNav.tsx:18`); all four desktop entries display Elucid;
+    the AppImage and extracted RPM payload reached Elucid first runs. The Arch
+    package was built and inspected, not clean-installed. Embedded notices match
+    the repository at the source commit; the aggregate SBOM is unchanged. Rust
+    fmt/test/clippy and UI 42 files / 271 tests pass. The record is in the
+    [Elucid/Story-source-fallback build notes](../../release/2026-12-20-elucid-story-fallback-build.md).
+
 ## Remaining priorities
 
 ### P0 — Package the new workspace (Linux complete; external checks remain)
 
-The final Linux packaging, SBOM/notices validation, clean-install and
-clean-install UI checks are recorded in the
-[final branch build notes](../../release/2026-12-20-engine-0.1-final-build.md)
-(see Done items 9-11 and 17). The final `.deb` clean-install verified workspace
-pane collapse/zen, the packaged API workspace, Quick Open and OpenAPI docs; the
+The latest package is the [89b347d build](../../release/2026-12-20-elucid-story-fallback-build.md)
+(Done item 20): its installed `.deb` verified the Elucid window/top bar and the
+Story source fallback on a copy of the user's data; all four desktop entries
+display Elucid; the AppImage and extracted RPM payload reached Elucid first
+runs. The comprehensive packaged focus/API/QuickOpen/OpenAPI checks remain the
+[3f8407e final branch build notes](../../release/2026-12-20-engine-0.1-final-build.md)
+(see Done items 9-11 and 17). That `.deb` clean-install verified workspace pane
+collapse/zen, the packaged API workspace, Quick Open and OpenAPI docs; the
 earlier `27b25f2` clean-install remains the evidence for the folder picker,
 Explorer operations, light-theme find and packaged agent restore. Voice, web and
-Preview focus remain host-live-checked. The final AppImage and RPM payload
+Preview focus remain host-live-checked. The 3f8407e AppImage and RPM payloads
 reached clean first runs; a local Arch package was built and inspected.
 Remaining external items:
 - Decide whether a new release version is approved; the build currently keeps

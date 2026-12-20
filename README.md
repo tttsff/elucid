@@ -20,15 +20,15 @@ The app now has the AI explanation layer, command palette/keymap/remapping, them
 
 Beyond the delivered 0.1 baseline, branch `build/engine-0.1` contains the
 editor/agent workspace as a local, tested and packaged extension. The original
-0.1 packages do not contain this work; the final separate Linux build of the
-branch is recorded in the [final branch build notes](docs/release/2026-12-20-engine-0.1-final-build.md),
-with the earlier editor/agent package in the
-[post-baseline build notes](docs/release/2026-12-20-editor-agent-build.md).
-The branch now also contains workspace focus/onboarding/source-navigation,
-opt-in Obscura web access, native agent voice, a native API workspace with
-OpenAPI docs/import and Quick Open after that build. The final local package of
-those increments is at `target/post-0.1-bundle/2026-12-20-3f8407e/` and is
-recorded in the [final branch build notes](docs/release/2026-12-20-engine-0.1-final-build.md).
+0.1 packages do not contain this work; the [post-baseline editor/agent
+package](docs/release/2026-12-20-editor-agent-build.md) and the [earlier final
+branch package](docs/release/2026-12-20-engine-0.1-final-build.md) remain the
+earlier records. The branch now also contains workspace
+focus/onboarding/source-navigation, opt-in Obscura web access, native agent
+voice, a native API workspace with OpenAPI docs/import, Quick Open, the Story
+source fallback and Elucid visible branding. The latest local package is at
+`target/post-0.1-bundle/2026-12-20-89b347d/` and is recorded in the
+[Elucid/Story-source-fallback build notes](docs/release/2026-12-20-elucid-story-fallback-build.md).
 
 - **Project selection.** **Open project** opens the native OS folder chooser;
   the selected path is shown before **Start** opens the project. Manual path
@@ -86,6 +86,11 @@ recorded in the [final branch build notes](docs/release/2026-12-20-engine-0.1-fi
   ignores `aria-hidden` decoration. Existing stored actions are repaired;
   runtime source maps and adapter mappings still win; ambiguous or generic
   labels stay unknown. See the [source-fallback record](docs/research/2026-12-20-story-source-fallback.md).
+- **Visible brand.** The top bar, window title, HTML title, onboarding, dialogs,
+  product docs and all four Linux desktop-entry display names use Elucid.
+  Package and binary names, app identifier, `.engine/` data, desktop-entry
+  filenames, AppImage file name and historical records retain Engine. See the
+  naming note above and the [latest build notes](docs/release/2026-12-20-elucid-story-fallback-build.md).
 - **Agent web access.** Off by default. When enabled, Engine runs the
   user-selected local Obscura binary as a turn-local MCP stdio child with a
   temporary profile, private-network/file blocking, no stealth identity or
@@ -351,7 +356,9 @@ Linux release artifacts must be built in the target distro/toolchain environment
 
 These local bundles are unsigned. The current artifacts target glibc 2.39 or newer; the `.deb` and `.rpm` declare `ca-certificates` and `xdg-utils` as well as the GTK/WebKitGTK stack. Build release packages on a supported distro baseline: a binary built only on a newer rolling host can require a newer glibc than the target provides. Baseline artifact hashes, installation commands and the repeated package-manager clean-install lifecycle are in the [release notes](docs/release/2026-12-19-engine-0.1.md) and [clean-install audit](docs/release/clean-install-audit.md). The artifacts in `target/release/bundle` are the baseline 2026-12-20 package build from post-review source through `0fcdcec`, with refreshed SBOMs.
 
-The final branch build through `3f8407e` keeps the 0.1.0 package version and is in `target/post-0.1-bundle/2026-12-20-3f8407e/` (deb, rpm, AppImage, pacman source and locally built Arch package). Its `.deb` passed a clean-install check of the package's focus/API/QuickOpen/OpenAPI paths: workspace pane collapse/zen, packaged API workspace request/approval/response, Mod+P Quick Open and editor focus, and read-only OpenAPI docs rendering; the AppImage and extracted RPM payload reached clean first runs. Voice recording and Obscura web remain covered by their host live checks rather than repeated in this clean install. The generated Arch package was built and inspected. The final Rust graph has 700 components, the production UI graph 310 (including RapiDoc), the JVM extension 19, the OTel agent 64 and the aggregate 1,097. This build supersedes `27b25f2` for these increments. See the [final build notes](docs/release/2026-12-20-engine-0.1-final-build.md).
+The latest branch build through `89b347d` keeps the 0.1.0 package version and is in `target/post-0.1-bundle/2026-12-20-89b347d/` (deb, rpm, AppImage, pacman source and locally built Arch package). It adds the Story source fallback and the Elucid visible brand. The clean-installed `.deb` verified the Elucid window title and top bar and the fallback on a copy of the user's data: `Load "/"` opened `src/app/page.tsx:35` and `Click "Öppna menyn"` opened `src/components/MobileNav.tsx:18`; the AppImage and extracted RPM payload reached Elucid first runs. All four desktop entries display Elucid while the package and binary names, app identifier, `.engine/` data, desktop-entry filenames and AppImage file name remain Engine. The Arch package was built and inspected, not clean-installed. The `.deb` did not repeat the earlier focus/API/QuickOpen/OpenAPI UI sequence; the `3f8407e` clean install remains that evidence. The Rust graph has 700 components, the production UI graph 310 (including RapiDoc), the JVM extension 19, the OTel agent 64 and the aggregate 1,097. See the [latest build notes](docs/release/2026-12-20-elucid-story-fallback-build.md).
+
+The previous final branch build through `3f8407e` keeps the 0.1.0 package version and is in `target/post-0.1-bundle/2026-12-20-3f8407e/` (deb, rpm, AppImage, pacman source and locally built Arch package). Its `.deb` passed a clean-install check of the package's focus/API/QuickOpen/OpenAPI paths: workspace pane collapse/zen, packaged API workspace request/approval/response, Mod+P Quick Open and editor focus, and read-only OpenAPI docs rendering; the AppImage and extracted RPM payload reached clean first runs. Voice recording and Obscura web remain covered by their host live checks rather than repeated in this clean install. The generated Arch package was built and inspected. The final Rust graph has 700 components, the production UI graph 310 (including RapiDoc), the JVM extension 19, the OTel agent 64 and the aggregate 1,097. This build supersedes `27b25f2` for these increments. See the [final build notes](docs/release/2026-12-20-engine-0.1-final-build.md).
 
 The previous post-baseline editor/agent build through `27b25f2` keeps the 0.1.0 package version and remains in `target/post-0.1-bundle/2026-12-20-27b25f2/` (deb, rpm, AppImage and pacman source). Its `.deb` passed a clean-install check of the empty first run, the native **Open project** folder picker and **Start**, Explorer folder create/rename/delete, light-theme CodeMirror find, and packaged agent write/approval/session-wide restore; the final AppImage and RPM payload binaries launched with clean first runs, and all final packaged launches closed with exit code 0. It supersedes the `b92d0a8` review-fix build (retained at `target/post-0.1-bundle/2026-12-20-b92d0a8/`, with its [build notes archived](docs/release/2026-12-20-editor-agent-build-b92d0a8.md)) and the `5744cf0` build (retained at `target/post-0.1-bundle/2026-12-20-5744cf0/`). SBOMs and notices were refreshed for CodeMirror, xterm.js, `portable-pty`, `similar`, the native folder dialog and the final dependency graph: Rust 617, production UI 309 and aggregate 1,013 components. See the [27b25f2 build notes](docs/release/2026-12-20-editor-agent-build.md), the [final live-window check](docs/research/2026-12-20-editor-agent-final-live-check.md), the [agent-integration decisions](docs/research/2026-12-20-agent-integration-decisions.md) and the complete [range review](docs/research/2026-12-20-post-0.1-range-review.md).
 

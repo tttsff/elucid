@@ -329,34 +329,38 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   Mod+P integration test and a real-window debug check.
 - Story source fallback: Engine integration tests for Next App/Pages routes and
   literal/ambiguous/generic click labels, a jsdom recorder-label test and a
-  debug live check on the user's Next project; the final package carries the
-  same fallback.
+  debug live check on the user's Next project; the final package's clean-install
+  `.deb` also carries the same fallback.
 - Voice: Engine/cpal WAV and resampling tests, HTTP request-shape tests,
   settings/consent integration tests, and UI tests for settings, recording,
   transcript review and read-aloud. A real-window virtual-microphone/scripted-
   endpoint check is recorded in the [agent voice record](../../research/2026-12-20-agent-voice.md);
   a physical microphone and real speech model were not available here.
 - Tauri: command names and channel wiring; real-window debug checks cover the
-  end-to-end path. Packaging and clean-install checks for the final artifact
-  are recorded in the [final branch build notes](../../release/2026-12-20-engine-0.1-final-build.md);
+  end-to-end path. Packaging and clean-install checks are recorded in the
+  [Elucid/source-fallback build notes](../../release/2026-12-20-elucid-story-fallback-build.md)
+  and the earlier [final branch build notes](../../release/2026-12-20-engine-0.1-final-build.md);
   the later focus and Obscura web checks are in their own live-check records.
 - Real model evaluation is separate from scripted-provider integration tests;
   no real-model quality claim is made from the scripted checks.
 
 ## Open items
 
-- The final branch Linux packages are in
-  `target/post-0.1-bundle/2026-12-20-3f8407e/` and recorded in the
-  [final branch build notes](../../release/2026-12-20-engine-0.1-final-build.md);
-  the earlier `27b25f2` packages, its
+- The latest branch Linux packages are in
+  `target/post-0.1-bundle/2026-12-20-89b347d/` and recorded in the
+  [Elucid/source-fallback build notes](../../release/2026-12-20-elucid-story-fallback-build.md).
+  They add the Elucid visible brand and Story source fallback; the
+  clean-installed `.deb` verified those with a copy of the user's data, and all
+  four desktop entries display Elucid. The earlier `3f8407e` packages and
+  [final branch build notes](../../release/2026-12-20-engine-0.1-final-build.md)
+  remain the comprehensive clean-install evidence for pane collapse/zen, API,
+  Quick Open and OpenAPI; the earlier `27b25f2` packages, its
   [build notes](../../release/2026-12-20-editor-agent-build.md) and the
   [earlier live-window check](../../research/2026-12-20-editor-agent-final-live-check.md)
-  are preserved. The final package records its own clean-install and packaged
-  pane-collapse/zen, API, QuickOpen and OpenAPI checks; voice and web remain
-  host-live-checked. Native PipeWire is not compiled and the packaged voice
-  backends are PulseAudio and ALSA. macOS packaging, other-distro
-  clean-install checks, signing/notarization and distribution credentials
-  remain external decisions.
+  are preserved. Voice and web remain host-live-checked. Native PipeWire is not
+  compiled and the packaged voice backends are PulseAudio and ALSA. macOS
+  packaging, other-distro clean-install checks, signing/notarization and
+  distribution credentials remain external decisions.
 - The whole-app range review for `0fcdcec..bba4b71` is complete. Its low
   backend items and the pre-existing cross-process port race were closed in
   follow-up commits; see the [range review](../../research/2026-12-20-post-0.1-range-review.md).

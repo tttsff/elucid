@@ -100,6 +100,37 @@ project. The window title is `Elucid`.
    window title was also checked directly with `xdotool getwindowname` and
    reported `Elucid`.
 
+## Packaged clean-install check
+
+The final package built from `89b347d` was installed in the clean Ubuntu
+24.04.5 root filesystem after removing the previous `engine` package and its
+application data. The installed desktop entry is
+`/usr/share/applications/Engine.desktop` with `Name=Elucid`,
+`Exec=engine-desktop` and `StartupWMClass=engine-desktop`; the window title was
+Elucid.
+
+The installed `.deb` was then launched against a copy of the user's Engine data
+and the `neelconsulting` project bind-mounted read-only at the same path. It
+indexed the project and showed the same fallback:
+
+- `Load "/"` opened `src/app/page.tsx:35`, labelled **SOURCE: INFERRED** with the
+  Startsida UCM node. See
+  [the packaged source view](screenshots/2026-12-20-elucid-packaged-story-source.png).
+- `Click "Öppna menyn"` opened `src/components/MobileNav.tsx:18`. See
+  [the packaged click source](screenshots/2026-12-20-elucid-packaged-click-source.png).
+- The no-project view showed the Elucid onboarding. The final AppImage and the
+  extracted RPM payload each reached the same Elucid first run with a fresh data
+  directory; see
+  [the packaged first run](screenshots/2026-12-20-elucid-packaged-appimage-first-run.png).
+
+The package's embedded notices and aggregate SBOM were checked in the `.deb`,
+RPM, AppImage and pacman source and match the repository at the build source
+commit. The generated Arch package was built locally and inspected; it reports
+`Name=Elucid` and `StartupWMClass=engine-desktop`. The clean install was
+therefore a `.deb` clean install plus AppImage/RPM payload smoke runs, not an
+Arch clean install. The package details are in the
+[Elucid/Story-source-fallback build notes](../../release/2026-12-20-elucid-story-fallback-build.md).
+
 ## Boundaries
 
 - A data-driven link label such as `Tjänster` is not a literal in the component
