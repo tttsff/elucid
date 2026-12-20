@@ -1050,7 +1050,7 @@ export function AgentPanel({
             ) : running ? (
               <div className="agent-working" role="status">
                 <LoaderCircle className="spin" size={13} aria-hidden="true" />
-                Agent is working…
+                <span className="agent-working-label">Agent is working…</span>
               </div>
             ) : null}
             {fileChanges.length > 0 ? (
