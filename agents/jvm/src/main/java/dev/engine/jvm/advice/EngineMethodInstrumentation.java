@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 /** Bounded application-method span creation. Every failure is swallowed. */
 public final class EngineMethodInstrumentation {
@@ -31,6 +32,20 @@ public final class EngineMethodInstrumentation {
     }
 
     public static EngineMethodState enter(Class<?> type, Method method) {
+        return enterWithTracer(type, method, EngineMethodInstrumentation::tracer);
+    }
+
+    static EngineMethodState enterWithTracer(
+        Class<?> type,
+        Method method,
+        Supplier<Tracer> tracerSupplier
+    ) {
+        boolean methodReserved = false;
+        boolean spanReserved = false;
+        boolean depthReserved = false;
+        String key = null;
+        Span span = null;
+        Scope scope = null;
         try {
             if (type == null || method == null) {
                 return null;
@@ -39,11 +54,13 @@ public final class EngineMethodInstrumentation {
             if (depth >= CONFIG.maxDepth()) {
                 return null;
             }
-            String key = type.getName() + "#" + method.getName();
+            key = type.getName() + "#" + method.getName();
             if (METHODS.add(key)) {
+                methodReserved = true;
                 if (METHOD_COUNT.incrementAndGet() > CONFIG.maxMethods()) {
                     METHODS.remove(key);
                     METHOD_COUNT.decrementAndGet();
+                    methodReserved = false;
                     return null;
                 }
             }
@@ -52,16 +69,51 @@ public final class EngineMethodInstrumentation {
                 SPANS.decrementAndGet();
                 return null;
             }
-            Span span = tracer().spanBuilder(spanName(type, method)).startSpan();
+            spanReserved = true;
+            span = tracerSupplier.get().spanBuilder(spanName(type, method)).startSpan();
             StackTraceElement[] stack = new Throwable().getStackTrace();
             int methodFrame = findMethodFrame(stack, type.getName(), method.getName());
             applyAttributes(span, type, method, stack, methodFrame);
-            Scope scope = span.makeCurrent();
+            scope = span.makeCurrent();
             DEPTH.set(depth + 1);
+            depthReserved = true;
             return new EngineMethodState(span, scope);
         } catch (Throwable ignored) {
+            if (depthReserved) {
+                int depth = Math.max(0, DEPTH.get() - 1);
+                DEPTH.set(depth);
+            }
+            if (scope != null) {
+                try {
+                    scope.close();
+                } catch (Throwable ignoredScope) {
+                    // Instrumentation cleanup must never affect application behavior.
+                }
+            }
+            if (span != null) {
+                try {
+                    span.end();
+                } catch (Throwable ignoredSpan) {
+                    // Instrumentation cleanup must never affect application behavior.
+                }
+            }
+            if (spanReserved) {
+                SPANS.decrementAndGet();
+            }
+            if (methodReserved && key != null) {
+                METHODS.remove(key);
+                METHOD_COUNT.decrementAndGet();
+            }
             return null;
         }
+    }
+
+    static long spanReservationsForTest() {
+        return SPANS.get();
+    }
+
+    static int methodReservationsForTest() {
+        return METHOD_COUNT.get();
     }
 
     public static void exit(EngineMethodState state, Throwable thrown) {
