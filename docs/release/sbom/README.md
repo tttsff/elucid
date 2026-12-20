@@ -4,9 +4,9 @@ These are source-level release SBOMs generated for Engine 0.1. The aggregate fil
 
 | File | Scope | Generator |
 | --- | --- | --- |
-| `engine-0.1.cdx.json` | Aggregate `Engine` 0.1.0 with four nested BOMs | CycloneDX CLI 0.33.1 hierarchical merge |
-| `engine-0.1-rust.cdx.json` | Rust workspace/desktop dependency graph (601 components) | cargo-cyclonedx 0.5.10 + `scripts/normalize-rust-sbom.py` |
-| `engine-0.1-ui.cdx.json` | Production npm dependencies of `ui` (269 components) | `npm sbom` |
+| `engine-0.1.cdx.json` | Aggregate `Engine` 0.1.0 with four nested BOMs (1,006 components recursively) | CycloneDX CLI 0.33.1 hierarchical merge |
+| `engine-0.1-rust.cdx.json` | Rust workspace/desktop dependency graph (611 components) | cargo-cyclonedx 0.5.10 + `scripts/normalize-rust-sbom.py` |
+| `engine-0.1-ui.cdx.json` | Production npm dependencies of `ui` (308 components) | `npm sbom` |
 | `engine-0.1-jvm-extension.cdx.json` | `engine-jvm-agent` with provided compile dependencies (19 components) | cyclonedx-maven-plugin 2.9.3 |
 | `engine-0.1-otel-javaagent.cdx.json` | Bundled OpenTelemetry Java agent 2.34.0 and 64 shaded dependencies | `scripts/generate-otel-agent-sbom.py` |
 
@@ -22,7 +22,7 @@ These are source-level release SBOMs generated for Engine 0.1. The aggregate fil
 
 ## Regeneration
 
-The files were generated on 2026-12-20 and the Rust and aggregate BOMs were regenerated for the current package build after `engine-adapters` switched its direct dependencies to tree-sitter; the component counts remain 601 for the Rust BOM and 957 recursively across the aggregate. In outline:
+The files were generated on 2026-12-20. The Rust, UI and aggregate BOMs were regenerated for the post-baseline editor/agent package build: the Rust graph adds `portable-pty` and `similar` (611 components), and the production UI graph adds CodeMirror, xterm.js and their packages (308 components). The aggregate now has 1,006 components recursively (611 + 308 + 19 JVM extension + 64 OTel agent + 4 nested root components). In outline:
 
 ```sh
 # Rust (cargo-cyclonedx 0.5.10)
@@ -37,7 +37,7 @@ python3 scripts/normalize-rust-sbom.py \
 
 # UI (npm)
 (cd ui && npm sbom --package-lock-only --omit=dev --sbom-format cyclonedx \
-  --sbom-type application > ../../docs/release/sbom/engine-0.1-ui.cdx.json)
+  --sbom-type application > ../docs/release/sbom/engine-0.1-ui.cdx.json)
 
 # JVM extension (Maven + cyclonedx-maven-plugin 2.9.3)
 mvn -q -f agents/jvm/pom.xml \

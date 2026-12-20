@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:c593e145-ac52-488d-ba00-57cef47a3a4d",
+  "serialNumber": "urn:uuid:d58589ac-0017-487a-81fc-07721690b740",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-20T11:05:53Z",
+    "timestamp": "2026-12-20T14:10:29Z",
     "tools": [
       {
         "vendor": "npm",
@@ -3806,6 +3806,42 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#downcast-rs@1.2.1",
+          "authors": [
+            {
+              "name": "Ashish Myles",
+              "email": "marcianx@gmail.com"
+            },
+            {
+              "name": "Runji Wang",
+              "email": "wangrunji0408@163.com"
+            }
+          ],
+          "name": "downcast-rs",
+          "version": "1.2.1",
+          "description": "Trait object downcasting support using only safe Rust. It supports type parameters, associated types, and type constraints. ",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/downcast-rs@1.2.1",
+          "externalReferences": [
+            {
+              "url": "https://github.com/marcianx/downcast-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dpi@0.1.2",
           "name": "dpi",
           "version": "0.1.2",
@@ -4417,6 +4453,41 @@
           "externalReferences": [
             {
               "url": "https://github.com/Diggsey/rust-field-offset",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#filedescriptor@0.8.3",
+          "authors": [
+            {
+              "name": "Wez Furlong"
+            }
+          ],
+          "name": "filedescriptor",
+          "version": "0.8.3",
+          "description": "More ergonomic wrappers around RawFd and RawHandle",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "e40758ed24c9b2eeb76c35fb0aebc66c626084edd827e07e1552279814c6682d"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/filedescriptor@0.8.3",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/filedescriptor",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/wezterm/wezterm",
               "type": "vcs"
             }
           ]
@@ -7863,6 +7934,42 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#lazy_static@1.5.1",
+          "authors": [
+            {
+              "name": "Marvin L\u00F6bel",
+              "email": "loebel.marvin@gmail.com"
+            }
+          ],
+          "name": "lazy_static",
+          "version": "1.5.1",
+          "description": "A macro for declaring lazily evaluated statics in Rust.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/lazy_static@1.5.1",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/lazy_static",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/rust-lang-nursery/lazy-static.rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libappindicator-sys@0.10.0",
           "name": "libappindicator-sys",
           "version": "0.10.0",
@@ -9071,6 +9178,37 @@
             },
             {
               "url": "https://github.com/mbrubeck/rust-debug-unreachable",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nix@0.28.0",
+          "authors": [
+            {
+              "name": "The nix-rust Project Developers"
+            }
+          ],
+          "name": "nix",
+          "version": "0.28.0",
+          "description": "Rust friendly bindings to *nix APIs",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "ab2156c4fce2f8df6c499cc1c763e4394b7482525bf2a9701c9d79d215f519e4"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/nix@0.28.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/nix-rust/nix",
               "type": "vcs"
             }
           ]
@@ -11080,6 +11218,41 @@
           "externalReferences": [
             {
               "url": "https://github.com/taiki-e/portable-atomic",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#portable-pty@0.9.0",
+          "authors": [
+            {
+              "name": "Wez Furlong"
+            }
+          ],
+          "name": "portable-pty",
+          "version": "0.9.0",
+          "description": "Cross platform pty interface",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "b4a596a2b3d2752d94f51fac2d4a96737b8705dddd311a32b9af47211f08671e"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/portable-pty@0.9.0",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/portable-pty",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/wezterm/wezterm",
               "type": "vcs"
             }
           ]
@@ -13754,6 +13927,36 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serial2@0.2.41",
+          "name": "serial2",
+          "version": "0.2.41",
+          "description": "Cross platform serial ports",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "900b0c1a23bdcf0d1e202621b1306c6e1dffa723b372b161376ffaeeb49d2db5"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "BSD-2-Clause OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/serial2@0.2.41",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/serial2",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/de-vri-es/serial2-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serialize-to-javascript-impl@0.1.2",
           "authors": [
             {
@@ -13927,6 +14130,70 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#shared_library@0.1.9",
+          "authors": [
+            {
+              "name": "Pierre Krieger",
+              "email": "pierre.krieger1708@gmail.com"
+            }
+          ],
+          "name": "shared_library",
+          "version": "0.1.9",
+          "description": "Easily bind to and load shared libraries",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "5a9e7e0f2bfae24d8a5b5a66c5b257a83c7412304311512a0c054cd5e619da11"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/shared_library@0.1.9",
+          "externalReferences": [
+            {
+              "url": "https://github.com/tomaka/shared_library/",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#shell-words@1.1.1",
+          "authors": [
+            {
+              "name": "Tomasz Mi\u0105sko",
+              "email": "tomasz.miasko@gmail.com"
+            }
+          ],
+          "name": "shell-words",
+          "version": "1.1.1",
+          "description": "Process command line according to parsing rules of UNIX shell",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "dc6fe69c597f9c37bfeeeeeb33da3530379845f10be461a66d16d03eca2ded77"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/shell-words@1.1.1",
+          "externalReferences": [
+            {
+              "url": "https://github.com/tmiasko/shell-words",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#simd-adler32@0.3.10",
           "authors": [
             {
@@ -14029,6 +14296,46 @@
             },
             {
               "url": "https://github.com/rusticstuff/simdutf8",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#similar@3.3.0",
+          "authors": [
+            {
+              "name": "Armin Ronacher",
+              "email": "armin.ronacher@active-4.com"
+            },
+            {
+              "name": "Pierre-\u00C9tienne Meunier",
+              "email": "pe@pijul.org"
+            },
+            {
+              "name": "Brandon Williams",
+              "email": "bwilliams.eng@gmail.com"
+            }
+          ],
+          "name": "similar",
+          "version": "3.3.0",
+          "description": "A diff library for Rust",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "2bfe70f49889649adf3570fc2c89c7c8a858f05539d5b5befe3707c66483f24e"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/similar@3.3.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/mitsuhiko/similar",
               "type": "vcs"
             }
           ]
@@ -19864,6 +20171,42 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#winreg@0.10.1",
+          "authors": [
+            {
+              "name": "Igor Shaula",
+              "email": "gentoo90@gmail.com"
+            }
+          ],
+          "name": "winreg",
+          "version": "0.10.1",
+          "description": "Rust bindings to MS Windows Registry API",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "80d0f4e272c85def139476380b12f9ac60926689dd2e01d4923222f40580869d"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/winreg@0.10.1",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/winreg",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/gentoo90/winreg-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#wit-bindgen@0.57.1",
           "authors": [
             {
@@ -21343,6 +21686,519 @@
         },
         {
           "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/autocomplete@6.20.4",
+          "name": "@codemirror/autocomplete",
+          "version": "6.20.4",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "c85f1184e7f6497960d34faab6ea732e1ae095c6aceb56e8a9a38d88d71b3c879b1c2a49a1ca6a4c103a772aed52b40ee3b86ac9375ea1bff75e7622953ed369"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/autocomplete@6.20.4",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/autocomplete/-/autocomplete-6.20.4.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/commands@6.11.2",
+          "name": "@codemirror/commands",
+          "version": "6.11.2",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "35b1fa43d966717bdff6ce7f98c248c0bd878e5d8d11db0dfdd0e57b31a768539080d679f5d4fb9dd2947f6d7f3c88c969c0ff4e2d887e2e13b0190ee961efb2"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/commands@6.11.2",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/commands/-/commands-6.11.2.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/lang-css@6.3.1",
+          "name": "@codemirror/lang-css",
+          "version": "6.3.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "92be5fc011a21ad9b3ea5d0b48921b9e8f50ae27cd314bac8af1db9c0d47e839aacb81d916d7b75002028b1d55b8aa3494c3ca42bdaba81fb40642a2fd2dc48e"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/lang-css@6.3.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/lang-css/-/lang-css-6.3.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/lang-go@6.0.1",
+          "name": "@codemirror/lang-go",
+          "version": "6.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "edf36f6f237296fa82a615bd1c3e961674697038ebf8a5d7fc582a5f2e47e594b4782e5e743963ba49bfc8d8189304ec829d9bbac768779d00393232e898a47e"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/lang-go@6.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/lang-go/-/lang-go-6.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/lang-html@6.4.12",
+          "name": "@codemirror/lang-html",
+          "version": "6.4.12",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a70d91796294a9291bbe1efa4404f8358c62a2046ef8f5a4476ba40303bdb8e82b9bcba2a64ce3b4a2ad369c9e010c073aac44792bc05d9eafaf701fc81f72ff"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/lang-html@6.4.12",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/lang-html/-/lang-html-6.4.12.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/lang-java@6.0.3",
+          "name": "@codemirror/lang-java",
+          "version": "6.0.3",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "ffefd8d77db2d5aab6a7fbb4f43773abb1380eb2775caa69120aa896d939998c6aed89d5124a831000bfeb6b4fa164a2be832252491b562ed1c1d9f0bc23b01a"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/lang-java@6.0.3",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/lang-java/-/lang-java-6.0.3.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/lang-javascript@6.2.5",
+          "name": "@codemirror/lang-javascript",
+          "version": "6.2.5",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "cc3e1ee664bee7486d4bb17e4d88c13ec8881466a77d5aa0e07c94cfa58d16292038f7f60602a5c7e4d079d235c3a9ff22a4415416c15a618574b07feeec4ee0"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/lang-javascript@6.2.5",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/lang-javascript/-/lang-javascript-6.2.5.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/lang-json@6.0.2",
+          "name": "@codemirror/lang-json",
+          "version": "6.0.2",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "c763ad3be02fc041eb130474172c8fb5f0d48a5a06deb9d54d2655d56f14b5e68b2fcfcc6a341df03a6f51bd985730befd3d7c6920efd07f66bbec70d044ada1"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/lang-json@6.0.2",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/lang-json/-/lang-json-6.0.2.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/lang-markdown@6.5.3",
+          "name": "@codemirror/lang-markdown",
+          "version": "6.5.3",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "80d7c5622e634ba264583e642d6ddc5c1de0dae31879cf70ce362eacc2c31de0743f63e973f41ef14b43bfb1014790733d06e4696dffe74fbba8bb52fffd4fab"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/lang-markdown@6.5.3",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/lang-markdown/-/lang-markdown-6.5.3.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/lang-python@6.2.1",
+          "name": "@codemirror/lang-python",
+          "version": "6.2.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2118c2f11501867f66191f72c1e70d841e75c9e3d608682f1df63595637f32ba7770ab87af48ac0ca89afbd1e7be18963673296c6856ae486e58e734f5ec51cb"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/lang-python@6.2.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/lang-python/-/lang-python-6.2.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/lang-rust@6.0.2",
+          "name": "@codemirror/lang-rust",
+          "version": "6.0.2",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1196868c251e82d894ee448cbce7c466968245ea3011fdf2362758bbbfaf7ee1939bda30e26b610296ab639862b09a8e1e6268c151f7529bbe7899548e2eaaa8"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/lang-rust@6.0.2",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/lang-rust/-/lang-rust-6.0.2.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/lang-sql@6.10.0",
+          "name": "@codemirror/lang-sql",
+          "version": "6.10.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e9ac8f90477fc91c345ca071e6e0224e84a01840a8fc66363682481d7208421d445702ee2a853c04ffea2b4a87e4d2d701bb4944bb93ef7871ecff57df888ee3"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/lang-sql@6.10.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/lang-sql/-/lang-sql-6.10.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/lang-yaml@6.1.4",
+          "name": "@codemirror/lang-yaml",
+          "version": "6.1.4",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "25b02962a322bc86ba6703fc902aaa014ef44157a166aca96dff30a6c7458751a93e311d243e78a659ddb87a5de1282c4ddad6a13a36c497424b506913ac81c7"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/lang-yaml@6.1.4",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/lang-yaml/-/lang-yaml-6.1.4.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/language@6.13.1",
+          "name": "@codemirror/language",
+          "version": "6.13.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "cdfbd4dabdd3cb29502cc8ffb5efb90a7434ad2a998bc075a130816d091a81c2d6e1773a8a669beaa37ea44261b2e34e2da26a891c815e9f548560350e156f0f"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/language@6.13.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/language/-/language-6.13.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/lint@6.9.8",
+          "name": "@codemirror/lint",
+          "version": "6.9.8",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a8dbed704ef7c54b68fc3d51bed812448e00d4783c7a4c65bed6698c7a5da62b0b067872bbcd8450424c1206b1923b90080f2faa7af294435628eb040c238773"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/lint@6.9.8",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/lint/-/lint-6.9.8.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/search@6.7.3",
+          "name": "@codemirror/search",
+          "version": "6.7.3",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a43ddb38d314873920e3e713a64de6921dd402f7896d9e5f86a3e546162c3fb9a004f106872cbef1a52fcbb36082c73c32564c912d52286cc2ee214687862453"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/search@6.7.3",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/search/-/search-6.7.3.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/state@6.7.6",
+          "name": "@codemirror/state",
+          "version": "6.7.6",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "900cfe027711b4ab8892779dc53d5bab85f05efe14a3085b9075359b23ebb556ff8d9b48996b95e415f3bf9bcaea2de46000ac76266240a15043932aede956f3"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/state@6.7.6",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/state/-/state-6.7.6.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/streamparser@6.0.0",
+          "name": "@codemirror/streamparser",
+          "version": "6.0.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "25314f17ac6b7e3b749a77c63e0cdc2e2330626bc8c8d6a88b3a7c058ceff0513c2ab4fa181183675f74aedb7e3bb5a47b7806fcc147ca263d60635e8a6a1fe3"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/streamparser@6.0.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/streamparser/-/streamparser-6.0.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@codemirror/view@6.44.3",
+          "name": "@codemirror/view",
+          "version": "6.44.3",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "98f85b22370a3bb64cf3b7b04969e94336ad260b5e0cff4c43c48552d9f4ae5b978823cfa2dd7c0aed4f36572b83e0a4b74fb5b8ed8bd3fd87a930b479ba22fa"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40codemirror/view@6.44.3",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@codemirror/view/-/view-6.44.3.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "ui@0.1.0:@dotenvx/dotenvx@1.75.1",
           "name": "@dotenvx/dotenvx",
           "version": "1.75.1",
@@ -21904,6 +22760,384 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.9.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/common@1.5.7",
+          "name": "@lezer/common",
+          "version": "1.5.7",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "dfedcf37e33fdf14a3ae5433f3fc013ce97e258189f86dfb66ccc77e7869845c23e35a8f50fc6ccf858489cdd9c95a4bdb7ad7d6a79f686ab3d2503b8c652ac2"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/common@1.5.7",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/common/-/common-1.5.7.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/css@1.3.9",
+          "name": "@lezer/css",
+          "version": "1.3.9",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "666ce0bd338174958622c63f22d01f37b516f0357cd36a191be8de1ba139d3c4b0133cf9621b806a3a6da563c80af232a98003dbe56331d392e341a01a4c8439"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/css@1.3.9",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/css/-/css-1.3.9.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/go@1.0.3",
+          "name": "@lezer/go",
+          "version": "1.0.3",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "ec0c842677ebb84f96135a2a9d4ec49906a2f62d488dc7637d9a42ddd5f7a63275379a0b1ba92aa7bc24da986c76ddd344598b3e5f7b99d617abe0c6625d8856"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/go@1.0.3",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/go/-/go-1.0.3.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/highlight@1.2.5",
+          "name": "@lezer/highlight",
+          "version": "1.2.5",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3b518c54a82d7f962ca45691ce99aa91580cb489361c6f6e3006c7eb074021d361dd35730ac721ffe7118beea5dbffd418329ee8d07d056ddcbee4797b3310d3"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/highlight@1.2.5",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/highlight/-/highlight-1.2.5.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/html@1.3.14",
+          "name": "@lezer/html",
+          "version": "1.3.14",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "797f5cc2d2e0b78abe0be33420b9c07fcdcf5a4a05e0e5a28e493bb099a69c7846fe164d2a2e021d2d45b24db1aef2f72e4a5a06890db8aedac30c8bfc773a90"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/html@1.3.14",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/html/-/html-1.3.14.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/java@1.2.4",
+          "name": "@lezer/java",
+          "version": "1.2.4",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "7f3ab582da605101bab3e5714d47b1ac63f226a082db3145df8f0fe8db2f507da9d7a201ed5a59025978cd1a18ce3411d4f69ff87650c18c5872cef53dd8f76e"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/java@1.2.4",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/java/-/java-1.2.4.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/javascript@1.5.8",
+          "name": "@lezer/javascript",
+          "version": "1.5.8",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "89496b72634f40d238a0af9ae1d42cbacc222eb5dc52a5c7da55ae552c5a46c2f25a4402fec95adaa2b04107a210bfe53034f018d8a7414430442bc48e488ef0"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/javascript@1.5.8",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/javascript/-/javascript-1.5.8.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/json@1.0.3",
+          "name": "@lezer/json",
+          "version": "1.0.3",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "04ff4acdd17d637e4f0e9bf4e2bd157924ca0dea31e6f56bdde7c4ede05bc77af8b37a0d2dfba77217a36618c0ae67a27811fe9d53a9808881269100bfc8a5a9"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/json@1.0.3",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/json/-/json-1.0.3.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/lr@1.4.14",
+          "name": "@lezer/lr",
+          "version": "1.4.14",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "7f5441278d58adca415d9672436f53e3b985d1088c964c8fce601f8de8ea048978a5bb6c17695731573123a291e098c3bd3e099f7265d8a9501023fbe0bf2bdd"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/lr@1.4.14",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/lr/-/lr-1.4.14.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/markdown@1.8.3",
+          "name": "@lezer/markdown",
+          "version": "1.8.3",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "ac8e4137a2295a68a0b543f0bd6bc5724f3f9e9b4c87262c8442829f2a689ccbbc07e94196dd5df6b31bc079b87a34bec1dd5fc1de8fee18005998ab7d9d6562"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/markdown@1.8.3",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/markdown/-/markdown-1.8.3.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/python@1.1.22",
+          "name": "@lezer/python",
+          "version": "1.1.22",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "196ae79191362801cf21cb8c5e25a562ca91f32323ff535bdb3402780e0aa5d9905a824b3e75c054744bdac6652550ac8047e002ec9017f9f685598fca7ef313"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/python@1.1.22",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/python/-/python-1.1.22.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/rust@1.0.3",
+          "name": "@lezer/rust",
+          "version": "1.0.3",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5f112b3a367343bc89b756a0513e1fbbda90bc4499dda720a31a4f68f4cf3a2531f9db828da540b59185220a61907c65374e5d8dd54020ecbfc08b5284c123a9"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/rust@1.0.3",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/rust/-/rust-1.0.3.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@lezer/yaml@1.1.0",
+          "name": "@lezer/yaml",
+          "version": "1.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0506043e64ffd9a389339989d1dc03986a77dc2c906fd5c1004877f3dcd29ecbceff85a03f1d4718dab3e59c0ff2162465a0cd7fbe7b5f21c88c07f6814bb8f7"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40lezer/yaml@1.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@lezer/yaml/-/yaml-1.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@marijn/find-cluster-break@1.0.4",
+          "name": "@marijn/find-cluster-break",
+          "version": "1.0.4",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5b2d15efe4865239c5f7f4e488cd612950cf8fb8ca5ddb8f35ba0c56d1d303c77248c5115aa7e0fc967d1364aaf09812266925ee4ed07bd14b78c4ab4ab69699"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40marijn/find-cluster-break@1.0.4",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@marijn/find-cluster-break/-/find-cluster-break-1.0.4.tgz",
               "type": "distribution"
             }
           ]
@@ -22556,6 +23790,60 @@
         },
         {
           "type": "library",
+          "bom-ref": "ui@0.1.0:@xterm/addon-fit@0.11.0",
+          "name": "@xterm/addon-fit",
+          "version": "0.11.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "8d87204fac6d558867860c61dd08180e79cd3184dc7fc1256f1c45cd7d08668faf69b42a48f0230b7735c09aca079135f55c107a2f3d40289964ff3a0c23c5ee"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40xterm/addon-fit@0.11.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@xterm/addon-fit/-/addon-fit-0.11.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:@xterm/xterm@6.0.0",
+          "name": "@xterm/xterm",
+          "version": "6.0.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "4d0c037501adc300edfb67202832e7d0845a4b162ed6d4948e029aad20e450cd193624915c5a63c44b2f73f66073992ae68989f95d1af3f908336583dec30e62"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40xterm/xterm@6.0.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@xterm/xterm/-/xterm-6.0.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "ui@0.1.0:ajv@8.20.0",
           "name": "ajv",
           "version": "8.20.0",
@@ -23150,6 +24438,33 @@
         },
         {
           "type": "library",
+          "bom-ref": "ui@0.1.0:codemirror@6.0.2",
+          "name": "codemirror",
+          "version": "6.0.2",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "561c9d1e8b4d5b9c355062b4423f7a0704a4fd9a9ba7d59b9f22b65bf79532fe10c85e3520d446a6352114963bfee0cdbae752737ddafcf2abe220ea45dbaf1f"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/codemirror@6.0.2",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/codemirror/-/codemirror-6.0.2.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "ui@0.1.0:comma-separated-tokens@2.0.3",
           "name": "comma-separated-tokens",
           "version": "2.0.3",
@@ -23279,6 +24594,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/convert-source-map/-/convert-source-map-2.0.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:crelt@1.0.7",
+          "name": "crelt",
+          "version": "1.0.7",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "68ae816d67e17f853fc0270b1ca3c997fc5ae95915b2d45a3f2c16b4c286c2e38b73fc194f2418ba8c60bd99cdb01befeca83761305061804282072f890733b8"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/crelt@1.0.7",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/crelt/-/crelt-1.0.7.tgz",
               "type": "distribution"
             }
           ]
@@ -27011,6 +28353,33 @@
         },
         {
           "type": "library",
+          "bom-ref": "ui@0.1.0:style-mod@4.1.5",
+          "name": "style-mod",
+          "version": "4.1.5",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "590da594265af6c65290903e68ec298390e47db01714a1a1fffb773114c17abb85892042f865d499b073af0ddb5f26e809601bb425bd2270df06c5eb443feb02"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/style-mod@4.1.5",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/style-mod/-/style-mod-4.1.5.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "ui@0.1.0:systeminformation@5.33.36",
           "name": "systeminformation",
           "version": "5.33.36",
@@ -27624,6 +28993,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/vfile-message/-/vfile-message-4.0.4.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "ui@0.1.0:w3c-keyname@2.2.8",
+          "name": "w3c-keyname",
+          "version": "2.2.8",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "769a2306136c08d37b4fcd939bb936e80e86f4c2f7364843b27c3d9ff7a8c52465541078084b4843f29308b2361707f76ad6925d1858164422dd29671703ef3d"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/w3c-keyname@2.2.8",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/w3c-keyname/-/w3c-keyname-2.2.8.tgz",
               "type": "distribution"
             }
           ]
@@ -30068,9 +31464,11 @@
         "engine-desktop@0.1.0:pkg:cargo/engine-store@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-ucm@0.1.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#keyring@3.6.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#portable-pty@0.9.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sha2@0.11.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#similar@3.3.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#thiserror@2.0.21",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tokio@1.54.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#url@2.5.9",
@@ -30876,6 +32274,9 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#downcast-rs@1.2.1"
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dpi@0.1.2",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230"
@@ -30963,6 +32364,14 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#field-offset@0.3.7",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#memoffset@0.9.1"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#filedescriptor@0.8.3",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#thiserror@1.0.69",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#winapi@0.3.9"
       ]
     },
     {
@@ -31741,6 +33150,9 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#lazy_static@1.5.1"
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libappindicator-sys@0.10.0",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#gtk-sys@0.19.0",
@@ -31939,6 +33351,14 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#new_debug_unreachable@1.0.6"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nix@0.28.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nix@0.32.0",
@@ -32391,6 +33811,24 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#portable-atomic@1.15.0"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#portable-pty@0.9.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#anyhow@1.0.105",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@1.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#downcast-rs@1.2.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#filedescriptor@0.8.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#lazy_static@1.5.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#log@0.4.35",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nix@0.28.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serial2@0.2.41",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#shared_library@0.1.9",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#shell-words@1.1.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#winapi@0.3.9",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#winreg@0.10.1"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#potential_utf@0.1.6",
@@ -32980,6 +34418,14 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serial2@0.2.41",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.61.2"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serialize-to-javascript-impl@0.1.2",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107",
@@ -33018,6 +34464,16 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#shared_library@0.1.9",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#lazy_static@1.5.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#shell-words@1.1.1"
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#simd-adler32@0.3.10"
     },
     {
@@ -33028,6 +34484,12 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#simdutf8@0.1.5"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#similar@3.3.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bstr@1.14.0"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#siphasher@1.0.5"
@@ -34329,6 +35791,12 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#winreg@0.10.1",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#winapi@0.3.9"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#wit-bindgen@0.57.1"
     },
     {
@@ -34482,11 +35950,32 @@
       "ref": "ui@0.1.0:engine-ui@0.1.0",
       "dependsOn": [
         "ui@0.1.0:@base-ui/react@1.10.0",
+        "ui@0.1.0:@codemirror/autocomplete@6.20.4",
+        "ui@0.1.0:@codemirror/commands@6.11.2",
+        "ui@0.1.0:@codemirror/lang-css@6.3.1",
+        "ui@0.1.0:@codemirror/lang-go@6.0.1",
+        "ui@0.1.0:@codemirror/lang-html@6.4.12",
+        "ui@0.1.0:@codemirror/lang-java@6.0.3",
+        "ui@0.1.0:@codemirror/lang-javascript@6.2.5",
+        "ui@0.1.0:@codemirror/lang-json@6.0.2",
+        "ui@0.1.0:@codemirror/lang-markdown@6.5.3",
+        "ui@0.1.0:@codemirror/lang-python@6.2.1",
+        "ui@0.1.0:@codemirror/lang-rust@6.0.2",
+        "ui@0.1.0:@codemirror/lang-sql@6.10.0",
+        "ui@0.1.0:@codemirror/lang-yaml@6.1.4",
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@codemirror/search@6.7.3",
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@codemirror/view@6.44.3",
         "ui@0.1.0:@fontsource-variable/geist@5.3.1",
         "ui@0.1.0:@fontsource-variable/geist-mono@5.3.1",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
         "ui@0.1.0:@tauri-apps/api@2.13.0",
+        "ui@0.1.0:@xterm/addon-fit@0.11.0",
+        "ui@0.1.0:@xterm/xterm@6.0.0",
         "ui@0.1.0:class-variance-authority@0.7.1",
         "ui@0.1.0:cn@0.5.2",
+        "ui@0.1.0:codemirror@6.0.2",
         "ui@0.1.0:lucide-react@1.94.0",
         "ui@0.1.0:shadcn@4.24.1",
         "ui@0.1.0:shiki@4.6.1",
@@ -34712,6 +36201,182 @@
       ]
     },
     {
+      "ref": "ui@0.1.0:@codemirror/autocomplete@6.20.4",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@codemirror/view@6.44.3",
+        "ui@0.1.0:@lezer/common@1.5.7"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/commands@6.11.2",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@codemirror/view@6.44.3",
+        "ui@0.1.0:@lezer/common@1.5.7"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/lang-css@6.3.1",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/autocomplete@6.20.4",
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/css@1.3.9"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/lang-go@6.0.1",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/autocomplete@6.20.4",
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/go@1.0.3"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/lang-html@6.4.12",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/autocomplete@6.20.4",
+        "ui@0.1.0:@codemirror/lang-css@6.3.1",
+        "ui@0.1.0:@codemirror/lang-javascript@6.2.5",
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@codemirror/view@6.44.3",
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/css@1.3.9",
+        "ui@0.1.0:@lezer/html@1.3.14"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/lang-java@6.0.3",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@lezer/java@1.2.4"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/lang-javascript@6.2.5",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/autocomplete@6.20.4",
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@codemirror/lint@6.9.8",
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@codemirror/view@6.44.3",
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/javascript@1.5.8"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/lang-json@6.0.2",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@lezer/json@1.0.3"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/lang-markdown@6.5.3",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/autocomplete@6.20.4",
+        "ui@0.1.0:@codemirror/lang-html@6.4.12",
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@codemirror/view@6.44.3",
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/markdown@1.8.3"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/lang-python@6.2.1",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/autocomplete@6.20.4",
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/python@1.1.22"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/lang-rust@6.0.2",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@lezer/rust@1.0.3"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/lang-sql@6.10.0",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/autocomplete@6.20.4",
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
+        "ui@0.1.0:@lezer/lr@1.4.14"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/lang-yaml@6.1.4",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/autocomplete@6.20.4",
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
+        "ui@0.1.0:@lezer/lr@1.4.14",
+        "ui@0.1.0:@lezer/yaml@1.1.0"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/language@6.13.1",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@codemirror/streamparser@6.0.0",
+        "ui@0.1.0:@codemirror/view@6.44.3",
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
+        "ui@0.1.0:@lezer/lr@1.4.14",
+        "ui@0.1.0:style-mod@4.1.5"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/lint@6.9.8",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@codemirror/view@6.44.3",
+        "ui@0.1.0:crelt@1.0.7"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/search@6.7.3",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@codemirror/view@6.44.3",
+        "ui@0.1.0:crelt@1.0.7"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/state@6.7.6",
+      "dependsOn": [
+        "ui@0.1.0:@marijn/find-cluster-break@1.0.4"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/streamparser@6.0.0"
+    },
+    {
+      "ref": "ui@0.1.0:@codemirror/view@6.44.3",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:crelt@1.0.7",
+        "ui@0.1.0:style-mod@4.1.5",
+        "ui@0.1.0:w3c-keyname@2.2.8"
+      ]
+    },
+    {
       "ref": "ui@0.1.0:@dotenvx/dotenvx@1.75.1",
       "dependsOn": [
         "ui@0.1.0:@dotenvx/primitives@0.8.0",
@@ -34821,6 +36486,103 @@
     },
     {
       "ref": "ui@0.1.0:@isaacs/nonrecursive-glob-match@1.1.9"
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/common@1.5.7"
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/css@1.3.9",
+      "dependsOn": [
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
+        "ui@0.1.0:@lezer/lr@1.4.14"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/go@1.0.3",
+      "dependsOn": [
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
+        "ui@0.1.0:@lezer/lr@1.4.14"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/highlight@1.2.5",
+      "dependsOn": [
+        "ui@0.1.0:@lezer/common@1.5.7"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/html@1.3.14",
+      "dependsOn": [
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
+        "ui@0.1.0:@lezer/lr@1.4.14"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/java@1.2.4",
+      "dependsOn": [
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
+        "ui@0.1.0:@lezer/lr@1.4.14"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/javascript@1.5.8",
+      "dependsOn": [
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
+        "ui@0.1.0:@lezer/lr@1.4.14"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/json@1.0.3",
+      "dependsOn": [
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
+        "ui@0.1.0:@lezer/lr@1.4.14"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/lr@1.4.14",
+      "dependsOn": [
+        "ui@0.1.0:@lezer/common@1.5.7"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/markdown@1.8.3",
+      "dependsOn": [
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/python@1.1.22",
+      "dependsOn": [
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
+        "ui@0.1.0:@lezer/lr@1.4.14"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/rust@1.0.3",
+      "dependsOn": [
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
+        "ui@0.1.0:@lezer/lr@1.4.14"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@lezer/yaml@1.1.0",
+      "dependsOn": [
+        "ui@0.1.0:@lezer/common@1.5.7",
+        "ui@0.1.0:@lezer/highlight@1.2.5",
+        "ui@0.1.0:@lezer/lr@1.4.14"
+      ]
+    },
+    {
+      "ref": "ui@0.1.0:@marijn/find-cluster-break@1.0.4"
     },
     {
       "ref": "ui@0.1.0:@modelcontextprotocol/core@2.6.0",
@@ -34975,6 +36737,12 @@
       "ref": "ui@0.1.0:@ungap/structured-clone@1.4.0"
     },
     {
+      "ref": "ui@0.1.0:@xterm/addon-fit@0.11.0"
+    },
+    {
+      "ref": "ui@0.1.0:@xterm/xterm@6.0.0"
+    },
+    {
       "ref": "ui@0.1.0:ajv@8.20.0",
       "dependsOn": [
         "ui@0.1.0:fast-deep-equal@3.1.3",
@@ -35075,6 +36843,18 @@
       "ref": "ui@0.1.0:code-block-writer@13.0.3"
     },
     {
+      "ref": "ui@0.1.0:codemirror@6.0.2",
+      "dependsOn": [
+        "ui@0.1.0:@codemirror/autocomplete@6.20.4",
+        "ui@0.1.0:@codemirror/commands@6.11.2",
+        "ui@0.1.0:@codemirror/language@6.13.1",
+        "ui@0.1.0:@codemirror/lint@6.9.8",
+        "ui@0.1.0:@codemirror/search@6.7.3",
+        "ui@0.1.0:@codemirror/state@6.7.6",
+        "ui@0.1.0:@codemirror/view@6.44.3"
+      ]
+    },
+    {
       "ref": "ui@0.1.0:comma-separated-tokens@2.0.3"
     },
     {
@@ -35100,6 +36880,9 @@
     },
     {
       "ref": "ui@0.1.0:convert-source-map@2.0.0"
+    },
+    {
+      "ref": "ui@0.1.0:crelt@1.0.7"
     },
     {
       "ref": "ui@0.1.0:cross-spawn@7.1.2",
@@ -35792,6 +37575,9 @@
       "ref": "ui@0.1.0:strip-final-newline@4.0.0"
     },
     {
+      "ref": "ui@0.1.0:style-mod@4.1.5"
+    },
+    {
       "ref": "ui@0.1.0:systeminformation@5.33.36"
     },
     {
@@ -35901,6 +37687,9 @@
         "ui@0.1.0:@types/unist@3.0.3",
         "ui@0.1.0:unist-util-stringify-position@4.0.0"
       ]
+    },
+    {
+      "ref": "ui@0.1.0:w3c-keyname@2.2.8"
     },
     {
       "ref": "ui@0.1.0:which@4.0.0",
