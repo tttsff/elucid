@@ -1,6 +1,6 @@
 # Elucid
 
-Elucid is the visible product name for the Engine 0.1 codebase. The repository, Rust crates, package and binary names (`engine-bin`, `engine-desktop`), app identifier (`dev.engine.desktop`), project workspace folder (`.engine/`), AppImage embedded desktop entry and historical records retain Engine for compatibility; the package version remains 0.1.0. The window title, in-app brand and the deb/rpm/pacman desktop-entry display name use Elucid.
+Elucid is the visible product name for the Engine 0.1 codebase. The repository, Rust crates, package and binary names (`engine-bin`, `engine-desktop`), app identifier (`dev.engine.desktop`), project workspace folder (`.engine/`), desktop-entry filenames and historical records retain Engine for compatibility; the package version remains 0.1.0. The window title, in-app brand and all four Linux desktop-entry display names (deb, rpm, AppImage, pacman) use Elucid.
 
 Elucid is a local-first desktop tool for seeing what actually happens when you use a project: from a UI event through the network and backend code to data, side by side with the source. The engine core is Rust. The visible interface is a TypeScript UI inside a Tauri desktop app. The longer-term design adds framework-independent code understanding, search, runtime adapters and AI explanations.
 

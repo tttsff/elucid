@@ -1,6 +1,6 @@
 # Elucid (Engine 0.1 codebase) — third-party notices and SBOM
 
-Elucid is the visible product name for the Engine 0.1 codebase. Engine 0.1 Linux release bundles and the macOS CI bundles are built from this repository. This notice was refreshed for the final post-0.1 Elucid-visible-brand build with the Story source fallback and the web, voice, API/OpenAPI and Quick Open features. The package, binary, app identifier, `.engine/` workspace data and AppImage embedded desktop entry retain the Engine identity; the deb/rpm/pacman desktop-entry display name uses Elucid. The package version remains 0.1.0. The codebase has not been published as a package, and the project owner has not selected its own licence.
+Elucid is the visible product name for the Engine 0.1 codebase. Engine 0.1 Linux release bundles and the macOS CI bundles are built from this repository. This notice was refreshed for the final post-0.1 Elucid-visible-brand build with the Story source fallback and the web, voice, API/OpenAPI and Quick Open features. The package, binary, app identifier, `.engine/` workspace data, desktop-entry filenames and AppImage file name retain the Engine identity; the deb, rpm, AppImage and pacman desktop-entry display names use Elucid. The package version remains 0.1.0. The codebase has not been published as a package, and the project owner has not selected its own licence.
 
 ## Engine workspace licence
 

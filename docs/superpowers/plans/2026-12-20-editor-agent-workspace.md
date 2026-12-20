@@ -7,10 +7,11 @@ creating a new branch or worktree.
 **Design:** [post-0.1 editor and agent design](../specs/2026-12-20-editor-agent-workspace-design.md).
 This plan is prioritized and testable. Status is updated as work lands.
 The visible product name for this build is Elucid. The window title, in-app
-brand and the deb/rpm/pacman desktop-entry display name use Elucid; the
-codebase, package (`engine-bin`), binary (`engine-desktop`), app identifier
-(`dev.engine.desktop`), `.engine/` workspace data, AppImage embedded desktop
-entry and historical records retain the Engine identity for compatibility.
+brand and all four Linux desktop-entry display names (deb, rpm, AppImage,
+pacman) use Elucid; the codebase, package (`engine-bin`), binary
+(`engine-desktop`), app identifier (`dev.engine.desktop`), `.engine/` workspace
+data, desktop-entry filenames, AppImage file name and historical records retain
+the Engine identity for compatibility.
 
 ## Done
 
@@ -114,9 +115,20 @@ entry and historical records retain the Engine identity for compatibility.
     stories without runtime frames: Next.js App/Pages routes map to page
     components, unique literal click labels map to component chunks, and
     recorder labels use the nearest interactive control while ignoring
-    `aria-hidden` decoration. Runtime source maps/adapters still win; generic
-    and ambiguous labels stay unknown. Tests and the live check on the user's
-    Next project are in the
+    `aria-hidden` decoration; `48b41b4` fixes static/required-catch-all route
+    precedence. Runtime source maps/adapters still win; generic and ambiguous
+    labels stay unknown. Tests and the live check on the user's Next project
+    are in the
+    [source-fallback record](../../research/2026-12-20-story-source-fallback.md).
+19. **Elucid visible brand** — `9138850` uses Elucid in the top bar, window and
+    HTML titles, onboarding, dialogs, product docs, prompts and user-visible
+    errors. All four Linux desktop-entry display names (deb, rpm, AppImage,
+    pacman) use Elucid. The package and binary names, app identifier, `.engine/`
+    data, desktop-entry filenames, AppImage file name and historical records
+    remain Engine; the package version stays 0.1.0. Brand/config tests pass,
+    the debug window title and in-app first run were verified, and the full
+    Rust fmt/test/clippy and UI 42 files / 271 tests pass. The fallback live
+    check and screenshots are in the
     [source-fallback record](../../research/2026-12-20-story-source-fallback.md).
 
 ## Remaining priorities

@@ -8,11 +8,11 @@ approved release specification for a new version. The final agent-integration
 decisions are in the
 [agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md).
 The visible product name for this build is Elucid. The window title, in-app
-brand and the deb/rpm/pacman desktop-entry display name use Elucid; the
-codebase, Rust crates, package (`engine-bin`), binary (`engine-desktop`), app
-identifier (`dev.engine.desktop`), `.engine/` workspace folder, AppImage
-embedded desktop entry and package version keep the Engine identity for
-compatibility.
+brand and all four Linux desktop-entry display names (deb, rpm, AppImage,
+pacman) use Elucid; the codebase, Rust crates, package (`engine-bin`), binary
+(`engine-desktop`), app identifier (`dev.engine.desktop`), `.engine/` workspace
+folder, desktop-entry filenames, AppImage file name and package version keep
+the Engine identity for compatibility.
 
 ## Goals
 
