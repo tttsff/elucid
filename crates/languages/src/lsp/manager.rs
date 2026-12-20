@@ -1109,7 +1109,11 @@ fn node_at_location<'a>(
 ) -> Option<&'a UcmNode> {
     let relative = relative_from_uri(root, &location.uri)?;
     let source = files_by_path.get(relative.as_str())?;
-    let line = location.range.start.line + 1;
+    let point = lsp_position_to_ucm(source.text, location.range.start).ok();
+    let line = point
+        .map(|(line, _)| line)
+        .unwrap_or(location.range.start.line + 1);
+    let column = point.map(|(_, column)| column);
     let token = word_at_lsp(source.text, location.range.start);
     let mut named = Vec::new();
     let mut any = Vec::new();
@@ -1121,16 +1125,36 @@ fn node_at_location<'a>(
         {
             continue;
         }
+        let contains = column.is_some_and(|column| {
+            (node.start_line, node.start_column) <= (line, column)
+                && (line, column) <= (node.end_line, node.end_column)
+        });
         if token.as_deref() == Some(node.name.as_str()) {
-            named.push(node);
+            named.push((node, contains));
         } else {
-            any.push(node);
+            any.push((node, contains));
         }
     }
-    named
+    pick_node(named, column).or_else(|| pick_node(any, column))
+}
+
+fn pick_node(candidates: Vec<(&UcmNode, bool)>, column: Option<u32>) -> Option<&UcmNode> {
+    candidates
         .into_iter()
-        .min_by(|left, right| left.id.cmp(&right.id))
-        .or_else(|| any.into_iter().min_by(|left, right| left.id.cmp(&right.id)))
+        .min_by(|left, right| {
+            (!left.1)
+                .cmp(&(!right.1))
+                .then_with(|| match column {
+                    Some(column) => left
+                        .0
+                        .start_column
+                        .abs_diff(column)
+                        .cmp(&right.0.start_column.abs_diff(column)),
+                    None => std::cmp::Ordering::Equal,
+                })
+                .then_with(|| left.0.id.cmp(&right.0.id))
+        })
+        .map(|(node, _)| node)
 }
 
 fn node_for_call_item<'a>(
@@ -1386,5 +1410,45 @@ mod tests {
         let sites = grammar_reference_sites(&ucm.nodes, &files, &ucm, dir.path());
         assert_eq!(sites.len(), 1);
         assert_eq!(sites.values().next().unwrap().joins.len(), 2);
+    }
+
+    #[test]
+    fn node_at_location_disambiguates_same_line_same_name_nodes_by_position() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::create_dir_all(root.join("web/src")).unwrap();
+        let text = "export function duplicate() {} export function duplicate() {}\n";
+        fs::write(root.join("web/src/same.ts"), text).unwrap();
+        let file = LspSourceFile {
+            relative_path: "web/src/same.ts",
+            language: "typescript",
+            text,
+            file_hash: "same-hash",
+        };
+        let files = BTreeMap::from([("web/src/same.ts", &file)]);
+        let node = |id: &str, start_column: u32, end_column: u32| UcmNode {
+            id: UcmNodeId(id.into()),
+            kind: UcmNodeKind::Function,
+            name: "duplicate".into(),
+            qualified_name: Some("duplicate".into()),
+            file: "web/src/same.ts".into(),
+            start_line: 1,
+            start_column,
+            end_line: 1,
+            end_column,
+            language: "typescript".into(),
+            origin: UcmOrigin::Grammar,
+            confidence: UcmConfidence::Syntactic,
+            attributes: BTreeMap::new(),
+        };
+        let nodes = vec![node("ucm:a", 17, 26), node("ucm:b", 48, 57)];
+        let position = ucm_position_to_lsp(text, 1, 48).unwrap();
+        let location = Location {
+            uri: file_uri(&root, "web/src/same.ts").unwrap(),
+            range: lsp_types::Range::new(position, position),
+        };
+        let target =
+            node_at_location(&nodes, &files, &root, &location, |_| true).expect("target node");
+        assert_eq!(target.id.0, "ucm:b");
     }
 }
