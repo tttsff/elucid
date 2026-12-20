@@ -1183,10 +1183,11 @@ dependencies = [
  "engine-domain",
  "engine-launch",
  "engine-ucm",
- "regex",
  "roxmltree",
  "serde_json",
  "tempfile",
+ "tree-sitter",
+ "tree-sitter-java",
 ]
 
 [[package]]

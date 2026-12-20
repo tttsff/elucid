@@ -5,11 +5,10 @@ use engine_adapter_api::{
 };
 use engine_domain::{Step, StepKind};
 use engine_launch::{PlanEvidence, RunNode, RunPlan};
-use regex::Regex;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
-use std::sync::OnceLock;
+use tree_sitter::{Node, Parser};
 
 const ADAPTER_ID: &str = "spring-boot";
 const ADAPTER_VERSION: &str = "0.1.0";
@@ -65,14 +64,6 @@ fn set_attribute(step: &mut Step, key: &str, value: impl Into<String>) -> bool {
     true
 }
 
-fn annotation_regex() -> &'static Regex {
-    static REGEX: OnceLock<Regex> = OnceLock::new();
-    REGEX.get_or_init(|| {
-        Regex::new(r#"@(RestController|Controller|Service|Repository|Component|RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping)\b(?:\s*\(([^)]*)\))?"#)
-            .expect("spring annotation regex is valid")
-    })
-}
-
 fn quoted_path(arguments: Option<&str>) -> Option<String> {
     let arguments = arguments?;
     let start = arguments.find('"')?;
@@ -88,6 +79,97 @@ struct SpringSource {
     method_route: Option<String>,
 }
 
+fn is_annotation(kind: &str) -> bool {
+    matches!(kind, "annotation" | "marker_annotation")
+}
+
+fn annotations<'a>(node: Node<'a>) -> Vec<Node<'a>> {
+    let mut found = Vec::new();
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        if is_annotation(child.kind()) {
+            found.push(child);
+        } else if child.kind() == "modifiers" {
+            let mut inner = child.walk();
+            for item in child.named_children(&mut inner) {
+                if is_annotation(item.kind()) {
+                    found.push(item);
+                }
+            }
+        }
+    }
+    found
+}
+
+fn annotation_parts<'a>(node: Node<'_>, text: &'a str) -> Option<(&'a str, Option<String>)> {
+    let name_node = node.child_by_field_name("name")?;
+    let name = name_node.utf8_text(text.as_bytes()).ok()?.trim();
+    let name = name.rsplit('.').next().unwrap_or(name);
+    let route = node
+        .child_by_field_name("arguments")
+        .and_then(|arguments| arguments.utf8_text(text.as_bytes()).ok())
+        .and_then(|arguments| quoted_path(Some(arguments)));
+    Some((name, route))
+}
+
+fn find_class<'a>(node: Node<'a>, text: &str, simple: &str) -> Option<Node<'a>> {
+    if node.kind() == "class_declaration"
+        && node
+            .child_by_field_name("name")
+            .and_then(|name| name.utf8_text(text.as_bytes()).ok())
+            == Some(simple)
+    {
+        return Some(node);
+    }
+    let mut cursor = node.walk();
+    for child in node.named_children(&mut cursor) {
+        if let Some(found) = find_class(child, text, simple) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn find_method<'a>(
+    class: Node<'a>,
+    text: &str,
+    method_name: &str,
+    source_line: Option<u32>,
+) -> Option<Node<'a>> {
+    let body = class.child_by_field_name("body")?;
+    let mut candidates = Vec::new();
+    let mut cursor = body.walk();
+    for child in body.named_children(&mut cursor) {
+        if child.kind() != "method_declaration" {
+            continue;
+        }
+        let name = child
+            .child_by_field_name("name")
+            .and_then(|name| name.utf8_text(text.as_bytes()).ok());
+        if name == Some(method_name) {
+            candidates.push(child);
+        }
+    }
+    match candidates.as_slice() {
+        [] => None,
+        [only] => Some(*only),
+        _ => {
+            let source_line = source_line.filter(|line| *line > 0)?;
+            let mut matching = candidates.into_iter().filter(|method| {
+                let start = method.start_position().row as u32 + 1;
+                let end = method.end_position().row as u32 + 1;
+                source_line >= start && source_line <= end
+            });
+            let first = matching.next()?;
+            if matching.next().is_some() {
+                None
+            } else {
+                Some(first)
+            }
+        }
+    }
+}
+
 fn spring_source(step: &Step, context: &MapContext<'_>) -> Option<SpringSource> {
     let namespace = attribute(step, "code.namespace")?;
     let method_name = attribute(step, "code.function")?;
@@ -99,33 +181,32 @@ fn spring_source(step: &Step, context: &MapContext<'_>) -> Option<SpringSource> 
             attribute(step, "code.filepath").and_then(|path| context.files.match_source_path(path))
         })?;
     let text = fs::read_to_string(context.root.join(&file.relative_path)).ok()?;
+    let language: tree_sitter::Language = tree_sitter_java::LANGUAGE.into();
+    let mut parser = Parser::new();
+    parser.set_language(&language).ok()?;
+    let tree = parser.parse(&text, None)?;
     let simple = namespace.rsplit('.').next().unwrap_or(namespace);
-    let class_index = text.find(&format!("class {simple}"))?;
+    let class = find_class(tree.root_node(), &text, simple)?;
     let mut result = SpringSource::default();
-    let class_part = &text[..class_index];
-    for capture in annotation_regex().captures_iter(class_part) {
-        let name = capture
-            .get(1)
-            .map(|value| value.as_str())
-            .unwrap_or_default();
+    for annotation in annotations(class) {
+        let Some((name, route)) = annotation_parts(annotation, &text) else {
+            continue;
+        };
         match name {
             "RestController" | "Controller" => result.component = Some("controller".to_owned()),
             "Service" => result.component = Some("service".to_owned()),
             "Repository" => result.component = Some("repository".to_owned()),
             "Component" => result.component = Some("component".to_owned()),
-            "RequestMapping" => {
-                result.class_route = quoted_path(capture.get(2).map(|value| value.as_str()));
-            }
+            "RequestMapping" => result.class_route = route,
             _ => {}
         }
     }
-    let method_index = find_method(&text, method_name, class_index + 1)?;
-    let method_part = &text[class_index..method_index];
-    for capture in annotation_regex().captures_iter(method_part) {
-        let name = capture
-            .get(1)
-            .map(|value| value.as_str())
-            .unwrap_or_default();
+    let source_line = step.source.as_ref().map(|source| source.start_line);
+    let method = find_method(class, &text, method_name, source_line)?;
+    for annotation in annotations(method) {
+        let Some((name, route)) = annotation_parts(annotation, &text) else {
+            continue;
+        };
         if matches!(
             name,
             "RequestMapping"
@@ -135,15 +216,10 @@ fn spring_source(step: &Step, context: &MapContext<'_>) -> Option<SpringSource> 
                 | "DeleteMapping"
                 | "PatchMapping"
         ) {
-            result.method_route = quoted_path(capture.get(2).map(|value| value.as_str()));
+            result.method_route = route;
         }
     }
     Some(result)
-}
-
-fn find_method(text: &str, method: &str, from: usize) -> Option<usize> {
-    let needle = format!("{method}(");
-    text[from..].find(&needle).map(|index| from + index)
 }
 
 fn join_route(class: Option<&str>, method: Option<&str>) -> Option<String> {
@@ -427,6 +503,83 @@ public class OrderController {
         );
         let outcome = adapter.map(&mut unrelated, &context);
         assert!(!outcome.changed);
+    }
+
+    #[test]
+    fn ignores_commented_annotations_and_string_literals_before_the_real_method() {
+        let dir = project();
+        fs::write(
+            dir.path()
+                .join("src/main/java/com/example/OrderController.java"),
+            r#"@RestController
+@RequestMapping("/api/orders")
+// @Service
+public class OrderController {
+    private final String marker = "find(";
+    private final int preload = load("find(");
+    // @DeleteMapping("/comment")
+    @PostMapping("/create")
+    public String find(String id) { return id; }
+}
+"#,
+        )
+        .unwrap();
+        let files = load_project(dir.path()).unwrap();
+        let adapter = SpringBootAdapter::new();
+        let context = MapContext {
+            root: dir.path(),
+            files: &files,
+        };
+        let mut controller = step(
+            StepKind::Method,
+            json!({
+                "code.namespace": "com.example.OrderController",
+                "code.function": "find",
+                "engine.span.kind": "method"
+            }),
+        );
+        let outcome = adapter.map(&mut controller, &context);
+        assert!(outcome.changed);
+        assert_eq!(controller.attributes["spring.component"], "controller");
+        assert_eq!(controller.attributes["spring.route"], "/api/orders/create");
+    }
+
+    #[test]
+    fn chooses_the_overload_at_the_observed_source_line() {
+        let dir = project();
+        fs::write(
+            dir.path()
+                .join("src/main/java/com/example/OrderController.java"),
+            r#"@RestController
+@RequestMapping("/api/orders")
+public class OrderController {
+    @GetMapping("/by-id")
+    public String find(int id) { return "by-id"; }
+
+    @PostMapping("/create")
+    public String find(String id) { return id; }
+}
+"#,
+        )
+        .unwrap();
+        let files = load_project(dir.path()).unwrap();
+        let adapter = SpringBootAdapter::new();
+        let context = MapContext {
+            root: dir.path(),
+            files: &files,
+        };
+        let mut controller = step(
+            StepKind::Method,
+            json!({
+                "code.namespace": "com.example.OrderController",
+                "code.function": "find",
+                "engine.span.kind": "method"
+            }),
+        );
+        controller.source.as_mut().unwrap().start_line = 8;
+        let outcome = adapter.map(&mut controller, &context);
+        assert!(outcome.changed);
+        assert_eq!(controller.attributes["spring.route"], "/api/orders/create");
     }
 
     #[test]
