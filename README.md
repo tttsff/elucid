@@ -35,7 +35,10 @@ The current research and review records are the
 the [Agent Zero Lite and REA memo](docs/research/2026-12-20-agent-zero-lite-and-rea.md)
 and the [post-0.1 code review](docs/research/2026-12-20-post-0.1-code-review.md). The
 [motion research](docs/research/2026-12-20-motion-inspiration.md) records the X
-animation-list sources and the CSS-native motion decisions.
+animation-list sources and the CSS-native motion decisions. The synchronized
+design and prioritized remaining work are in the
+[post-0.1 editor/agent design](docs/superpowers/specs/2026-12-20-editor-agent-workspace-design.md)
+and [workspace plan](docs/superpowers/plans/2026-12-20-editor-agent-workspace.md).
 The current working decisions are: keep the native Engine agent and approval
 model as the foundation; treat a0lite as an optional ACP backend; and preserve
 the evidence-first UCM/Story/Preview loop while adding the editor, PTY terminal,

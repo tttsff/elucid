@@ -1,0 +1,165 @@
+# Engine editor and agent workspace — post-0.1 design
+
+Date: 2026-12-20. Status: implemented design record for the post-0.1 work on
+branch `build/engine-0.1`; it extends, and does not replace, the approved
+[Universal Engine design](2026-12-19-universal-engine-design.md). It is not an
+approved release specification for a new version.
+
+## Goals
+
+Add an in-app developer workspace while preserving the existing
+evidence-first UCM, Story, Preview, search, run-session, AI and history
+features:
+
+- edit project text files in a real multi-file editor;
+- create, rename and delete files through the same guarded backend;
+- run a real project-root shell in an integrated PTY terminal;
+- run a native, approval-gated agent over the active project with durable
+  sessions, tool calls, file snapshots, restore and command execution;
+- keep the first-run state empty and unrelated to development fixtures;
+- give state changes restrained, accessible motion; and
+- keep the work testable, reviewable and eventually packageable without
+  bundling secrets or unsafe ambient authority.
+
+## Architecture
+
+```
+React/TypeScript UI (ui/)
+  CodePane tabs: Code | Structure | Editor | Agent
+  AgentPanel, EditorPane, CodeEditor, InteractiveTerminal
+        │ Tauri commands + channels
+        ▼
+engine-desktop (apps/desktop/src-tauri)
+        │
+        ▼
+Engine (crates/engine)
+  safe file API ── Store (SQLite, schema 12) ── AgentRuntime
+  PTY manager      run plans / sessions / evidence     │
+  index/search     AI providers                         ▼
+        │                                  native agent tool loop
+        ▼
+engine-launch process supervision, portable-pty, preview gateway
+```
+
+### Editor and files
+
+- `read_file`/`write_file` accept project-relative UTF-8 text only, resolve
+  inside the canonical project root, reject protected VCS and Engine-data
+  locations, and cap files at 2 MiB. Overwrites require the hash of the version
+  being replaced.
+- `delete_file` and `rename_file` use the same path and hash checks. Rename
+  requires an unoccupied destination; parent directories must already exist.
+  Final symlink paths are refused for delete/rename so a link cannot cause its
+  target to be removed or moved.
+- The explorer is driven by the indexed editable files; the watcher refreshes
+  it after local edits. Editor buffers are keyed by path and hold the saved
+  content and file hash separately from the live content. Closing a dirty tab
+  requires a confirmed discard. Create, rename and delete are disabled while
+  the active file has unsaved changes.
+- CodeMirror 6 and each language grammar load lazily. Other editor tabs and
+  language grammars are split from the initial bundle. The editor remains
+  plain-text editable for unsupported languages.
+- New files are created empty and opened immediately; rename and delete update
+  the filesystem and the UI, and the watcher reconciles the explorer.
+
+### Terminal
+
+- One PTY per project, opened from the Explorer and backed by project-root
+  commands through `portable-pty`; xterm.js is lazy-loaded with the drawer.
+- Input, resize and output flow over a Tauri channel. The shell is closed when
+  the drawer closes, the project changes or the app exits.
+- Terminal commands are separate from the agent's captured `run_command` tool:
+  the terminal is interactive and unapproved; the agent command tool runs with
+  explicit approval, a process group, a 120 s timeout and bounded output.
+
+### Native agent
+
+- Sessions belong to the active project and persist their mode, messages and
+  file changes. One agent turn runs at a time in an Engine; switching project
+  cancels the turn.
+- Ask and Plan are read-only. Build reads automatically and requires one
+  approval per write or command. Every approved write records before/after
+  content and hashes; restoring a record requires the current file to match the
+  after-state and writes a new `restore` record.
+- Tool protocol: an assistant answer ends with a fenced `engine-tool` JSON
+  block containing `tool` and `arguments`. The engine executes one tool per
+  assistant reply and sends the result back as a user-role tool message. The
+  protocol is provider-neutral but is not native provider tool calling; real
+  model reliability must be tested separately.
+- Tools: `read_file`, `list_files`, `search_project`, `write_file`,
+  `run_command`. The command tool uses `program` plus `args`, never a shell
+  string, and runs in the project root with a captured process group.
+- Remote providers require explicit per-message consent. Anthropic and Gemini
+  profiles require a saved key. Provider keys and environment state are never
+  handed to the agent process; the agent calls the Engine's existing provider
+  runtime directly. A local provider needs no key.
+- File-change restore is per record. It cannot roll back external effects of
+  commands.
+
+### Agent Zero Lite decision
+
+The [A0 Lite and REA research](../../research/2026-12-20-agent-zero-lite-and-rea.md)
+found that a0lite's ACP mode has no permission prompts, no structured diffs or
+MCP surface, requires Python 3.12+ and a POSIX host, and would need a
+credential-isolating broker and OS sandbox to be safe inside the desktop app.
+The post-0.1 implementation therefore takes the **local-equivalent route**: the
+native Engine agent is the in-app agent. A0 Lite remains an optional ACP backend
+and a separate packaging/compatibility project, not the security foundation.
+REA and MCP are likewise optional external tool providers through a future MCP
+client.
+
+### Motion
+
+Motion is CSS-native: shared timing and spring tokens, transform/opacity
+entrances, icon feedback, a sliding active-tab indicator, a pending-approval
+pulse and a working shimmer. No animation library or new runtime dependency is
+included. The motion contract is guarded by tests and the explicit
+`prefers-reduced-motion` rules; the existing global duration override remains.
+See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
+
+## Security and privacy boundaries
+
+- Project file operations are confined to the active canonical project root.
+  Protected VCS/Engine-data locations and boundary escapes are rejected.
+- Agent writes and commands require explicit Build approval; Ask/Plan cannot
+  mutate. Cancellation and project switching stop the active turn.
+- Agent command output is bounded; provider responses and command logs are not
+  treated as trusted instructions outside the tool loop.
+- Remote model use requires per-message consent. Provider credentials stay in
+  the Engine provider runtime.
+- A local command approved by the user runs with the user's OS authority; it
+  is not OS-sandboxed. This, unknown-project command execution and a0lite's
+  unsandboxed terminal are explicit trust decisions.
+- Evidence, search and AI data remain scoped to the active project; released
+  0.1 behavior and migrations are preserved.
+- Diagnostics, retention and provider state are not populated on a fresh
+  install except by explicit user action.
+
+## Verification strategy
+
+- Rust: unit and integration tests for file safety, hashes, restore conflict,
+  modes, approvals, denial/cancellation, command execution, legacy plan
+  upgrade, duplicate port validation, PTY lifecycle and store migration.
+- UI: component tests for the editor, terminal drawer, agent panel, approvals,
+  restore, motion contract and accessibility. Axe checks disable only
+  color-contrast and synthetic-region rules, and some components are checked
+  standalone.
+- Tauri: command names and channel wiring; real-window debug checks cover the
+  end-to-end path. Packaging and clean-install checks must be repeated for the
+  final artifact.
+- Real model evaluation is separate from scripted-provider integration tests;
+  no real-model quality claim is made from the scripted checks.
+
+## Open items
+
+- A new package containing the post-baseline features has not been built or
+  clean-install-tested; the 0.1 artifacts remain the old baseline.
+- A0 Lite ACP integration, MCP/REA tool providers and native provider tool
+  calling are optional follow-ups.
+- The cross-process port probe/release race remains open; duplicate preferred
+  ports within a plan are now rejected.
+- In-editor find, folder create/rename/delete, drag-and-drop and session-wide
+  restore are not implemented.
+- A whole-app review has not yet been completed beyond the recorded findings.
+- Engine's own licence, AUR publication, macOS signing and distribution
+  credentials remain external decisions.
