@@ -1,6 +1,6 @@
 use crate::GatewayMessage;
 use crate::ingest::authorized_bearer_value;
-use http::{Request, Response, StatusCode};
+use http::{Request, Response};
 use opentelemetry_proto::tonic::collector::trace::v1::{
     ExportTraceServiceRequest, ExportTraceServiceResponse,
     trace_service_server::{TraceService, TraceServiceServer},
