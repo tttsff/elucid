@@ -48,4 +48,4 @@ The release SBOMs are in [sbom](sbom/README.md):
 - Engine's own licence, `LICENSE`/`NOTICE` and the public AUR source URL are not decided.
 - Full licence texts for every Rust and npm dependency are not collected into one bundle; their SPDX identifiers and versions are recorded in the notices and SBOM, and the original packages contain their licence files. The agent's embedded licence files and report are included.
 - Java dependency vulnerability scanning and signed SBOM attestations have not been produced.
-- Linux packages were built locally; package-manager clean installs, the AUR publication and macOS `.app`/`.dmg` signing/notarization remain unverified or external.
+- The final Linux packages were built locally in Ubuntu 24.04.5; the final `.deb` passed a package-manager clean install and lifecycle in that distribution, and the final AppImage/RPM payloads were smoke-launched. AUR publication, packaged Fedora/Arch clean installs and macOS `.app`/`.dmg` signing/notarization remain unverified or external.
