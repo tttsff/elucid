@@ -89,6 +89,7 @@ struct FakeRuntime {
     id: &'static str,
     panic_detect: bool,
     panic_capabilities: bool,
+    args: &'static [&'static str],
 }
 
 impl RuntimeAdapter for FakeRuntime {
@@ -130,7 +131,7 @@ impl RuntimeAdapter for FakeRuntime {
         }
         Ok(Instrumentation {
             env: BTreeMap::from([("ADAPTER".to_owned(), self.id.to_owned())]),
-            args: Vec::new(),
+            args: self.args.iter().map(|arg| (*arg).to_owned()).collect(),
             agents: Vec::new(),
             capabilities: vec![RuntimeCapability {
                 adapter_id: self.id.to_owned(),
@@ -171,6 +172,7 @@ impl FakeRuntime {
             id,
             panic_detect: false,
             panic_capabilities: false,
+            args: &[],
         }
     }
 }
@@ -262,6 +264,7 @@ fn registry_isolates_panics_into_capability_and_skips_broken_plans() {
         id: "broken",
         panic_detect: true,
         panic_capabilities: true,
+        args: &[],
     }));
     registry.register_runtime(Arc::new(FakeRuntime::new("working")));
 
@@ -280,6 +283,118 @@ fn registry_isolates_panics_into_capability_and_skips_broken_plans() {
             .reason
             .as_deref()
             .is_some_and(|reason| reason.contains("panicked"))
+    );
+}
+
+#[test]
+fn registry_reports_conflicting_env_and_duplicate_args_from_later_adapters() {
+    let dir = tempdir().unwrap();
+    let mut registry = AdapterRegistry::new();
+    registry.register_runtime(Arc::new(FakeRuntime {
+        id: "first",
+        panic_detect: false,
+        panic_capabilities: false,
+        args: &["-javaagent:same.jar"],
+    }));
+    registry.register_runtime(Arc::new(FakeRuntime {
+        id: "second",
+        panic_detect: false,
+        panic_capabilities: false,
+        args: &["-javaagent:same.jar"],
+    }));
+    let mut plan = candidate("ignore");
+    let context = InstrumentContext {
+        project_root: dir.path(),
+        session_id: &SessionId::generate(),
+        gateway: GatewayEndpoints {
+            otlp_http_endpoint: "http://127.0.0.1:1/v1/traces".to_owned(),
+            otlp_grpc_endpoint: "http://127.0.0.1:2".to_owned(),
+            ingest_token: "token".to_owned(),
+            agent_endpoint: "http://127.0.0.1:1/v1/agent/hello".to_owned(),
+        },
+    };
+    let report = registry.instrument(&mut plan, &context);
+    assert!(report.applied);
+    assert_eq!(
+        plan.nodes[0].env.get("ADAPTER").map(String::as_str),
+        Some("first")
+    );
+    assert_eq!(
+        plan.nodes[0]
+            .command
+            .args
+            .iter()
+            .filter(|arg| arg.as_str() == "-javaagent:same.jar")
+            .count(),
+        1
+    );
+    assert!(
+        report
+            .errors
+            .iter()
+            .any(|error| error.contains("second") && error.contains("ADAPTER")),
+        "missing env conflict in {:?}",
+        report.errors
+    );
+    assert!(
+        report
+            .errors
+            .iter()
+            .any(|error| { error.contains("second") && error.contains("-javaagent:same.jar") }),
+        "missing duplicate-argument error in {:?}",
+        report.errors
+    );
+}
+
+#[test]
+fn registry_keeps_explicit_plan_env_and_args_over_adapter_values() {
+    let dir = tempdir().unwrap();
+    let mut registry = AdapterRegistry::new();
+    registry.register_runtime(Arc::new(FakeRuntime {
+        id: "jvm",
+        panic_detect: false,
+        panic_capabilities: false,
+        args: &["-javaagent:same.jar"],
+    }));
+    let mut plan = candidate("ignore");
+    plan.nodes[0]
+        .env
+        .insert("ADAPTER".to_owned(), "explicit".to_owned());
+    plan.nodes[0]
+        .command
+        .args
+        .push("-javaagent:same.jar".to_owned());
+    let context = InstrumentContext {
+        project_root: dir.path(),
+        session_id: &SessionId::generate(),
+        gateway: GatewayEndpoints {
+            otlp_http_endpoint: "http://127.0.0.1:1/v1/traces".to_owned(),
+            otlp_grpc_endpoint: "http://127.0.0.1:2".to_owned(),
+            ingest_token: "token".to_owned(),
+            agent_endpoint: "http://127.0.0.1:1/v1/agent/hello".to_owned(),
+        },
+    };
+    let report = registry.instrument(&mut plan, &context);
+    assert_eq!(
+        plan.nodes[0].env.get("ADAPTER").map(String::as_str),
+        Some("explicit")
+    );
+    assert_eq!(
+        plan.nodes[0]
+            .command
+            .args
+            .iter()
+            .filter(|arg| arg.as_str() == "-javaagent:same.jar")
+            .count(),
+        1
+    );
+    assert!(!report.applied);
+    assert!(report.errors.iter().any(|error| error.contains("ADAPTER")));
+    assert!(
+        report
+            .errors
+            .iter()
+            .any(|error| error.contains("-javaagent:same.jar"))
     );
 }
 

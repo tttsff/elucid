@@ -247,14 +247,32 @@ impl AdapterRegistry {
                     adapter.instrument(node, context)
                 })) {
                     Ok(Ok(instrumentation)) => {
-                        if !instrumentation.env.is_empty()
-                            || !instrumentation.args.is_empty()
-                            || !instrumentation.agents.is_empty()
-                        {
+                        let mut applied = !instrumentation.agents.is_empty();
+                        for (key, value) in instrumentation.env {
+                            match node.env.get(&key) {
+                                Some(existing) if existing == &value => applied = true,
+                                Some(_) => report.errors.push(format!(
+                                    "{id}: env key {key} conflicts with an existing value; keeping the existing value"
+                                )),
+                                None => {
+                                    node.env.insert(key, value);
+                                    applied = true;
+                                }
+                            }
+                        }
+                        for arg in instrumentation.args {
+                            if node.command.args.contains(&arg) {
+                                report.errors.push(format!(
+                                    "{id}: argument {arg} is already present; skipping the duplicate"
+                                ));
+                            } else {
+                                node.command.args.push(arg);
+                                applied = true;
+                            }
+                        }
+                        if applied {
                             report.applied = true;
                         }
-                        node.env.extend(instrumentation.env);
-                        node.command.args.extend(instrumentation.args);
                         report.agents.extend(instrumentation.agents);
                         report.capabilities.extend(instrumentation.capabilities);
                     }
