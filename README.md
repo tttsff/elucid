@@ -20,8 +20,9 @@ Beyond the delivered 0.1 baseline, this branch is adding an in-app editor and
 agent workspace. The first increment is in the source tree: a safe read/write
 file backend (`read_file`/`write_file`, commit `13161f6`) and an editable code
 workspace with a file explorer, CodeMirror editor, multi-file tabs and
-hash-guarded saves (commit `684aa37`). It is not included in the existing 0.1
-packages.
+hash-guarded saves (commit `684aa37`). Commit `c19ec25` adds a real interactive
+PTY terminal in the Editor workspace, backed by `portable-pty` and rendered
+with xterm.js. None of this is included in the existing 0.1 packages.
 
 The current research and review records are the
 [agent-harness research](docs/research/2026-12-20-agent-harness-research.md),
@@ -30,7 +31,9 @@ and the [post-0.1 code review](docs/research/2026-12-20-post-0.1-code-review.md)
 The current working decisions are: keep the native Engine agent and approval
 model as the foundation; treat a0lite as an optional ACP backend; and preserve
 the evidence-first UCM/Story/Preview loop while adding the editor, PTY terminal,
-agent panel and reviewable changes.
+agent panel and reviewable changes. The live debug-window check for the editor
+and terminal is recorded in the
+[editor and PTY terminal manual check](docs/research/2026-12-20-editor-terminal-manual-check.md).
 
 ## Workspace layout
 

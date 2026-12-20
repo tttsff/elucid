@@ -20,7 +20,7 @@ npm run dev
 
 The UI calls these Tauri commands through `src/api.ts`:
 
-`open_project`, `start_manual`, `stop_session`, `list_actions`, `get_story`, `read_source`, `open_external`, `index_status`, `index_report`, `rebuild_index`, `cancel_index`, `delete_index`, `set_include_excluded`, `language_servers`, `set_language_server`, `structure_overview`, `file_outline`, `symbol_context`, `search`, `search_status`, `prepare_search_model`, `use_search_model_directory`, `get_run_plan`, `save_run_plan`, `confirm_run_plan`, `start_plan`, `session_status`, `restart_node`, `capabilities`, `session_logs`, `run_terminal_command`, `startup_status`, `read_file`, `write_file`.
+`open_project`, `start_manual`, `stop_session`, `list_actions`, `get_story`, `read_source`, `open_external`, `index_status`, `index_report`, `rebuild_index`, `cancel_index`, `delete_index`, `set_include_excluded`, `language_servers`, `set_language_server`, `structure_overview`, `file_outline`, `symbol_context`, `search`, `search_status`, `prepare_search_model`, `use_search_model_directory`, `get_run_plan`, `save_run_plan`, `confirm_run_plan`, `start_plan`, `session_status`, `restart_node`, `capabilities`, `session_logs`, `run_terminal_command`, `startup_status`, `read_file`, `write_file`, `open_terminal`, `write_terminal`, `resize_terminal`, `close_terminal`.
 
 Requests and responses use the camelCase/snake_case shapes in `src/types.ts`. During browser-only development the Tauri invoke bridge is absent, so the UI will report command errors; use the desktop shell for a real session.
 
@@ -44,6 +44,14 @@ This is still a development UI, not the complete 0.1 product. M2 is complete and
 - The Code/Story/UCM drift behavior is unchanged; source drift warns while raw evidence remains inspectable.
 
 ## Post-0.1 editor additions (in progress)
+
+- The Editor workspace also has an interactive **Terminal** drawer, toggled from
+  the Explorer header. It starts a real project-root PTY shell without needing a
+  running session, streams output through a Tauri channel, forwards input and
+  resize events back, and closes its shell on drawer close, project switch or
+  app exit. The renderer is xterm.js, lazy-loaded with the drawer; the core and
+  xterm.js chunk are separate from the initial UI bundle. See the
+  [editor and PTY terminal manual check](../docs/research/2026-12-20-editor-terminal-manual-check.md).
 
 - The **Editor** tab in the Code workspace provides a collapsible file explorer built from the indexed editable text files, multi-file tabs with dirty markers, guarded close prompts, and save with the hash of the version that was read. The read-only Code and Structure tabs remain available for evidence and UCM navigation.
 - The editor uses CodeMirror 6. The editor core and each language grammar are loaded on demand, so the main UI bundle does not carry the editor. Dark, light and high-contrast themes use semantic syntax tokens; unsupported languages remain plain-text editable.
