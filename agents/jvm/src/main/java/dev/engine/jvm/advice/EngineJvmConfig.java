@@ -165,8 +165,16 @@ public final class EngineJvmConfig {
             && !className.startsWith("com.sun.");
     }
 
-    private static boolean matches(String className, String prefix) {
-        return className.startsWith(prefix);
+    static boolean matches(String className, String prefix) {
+        if (className == null || prefix == null || prefix.isEmpty()) {
+            return false;
+        }
+        if (prefix.endsWith(".")) {
+            return className.startsWith(prefix);
+        }
+        return className.equals(prefix)
+            || className.startsWith(prefix + ".")
+            || className.startsWith(prefix + "$");
     }
 
     /** Resolve the source path for a class frame using the configured source root. */
