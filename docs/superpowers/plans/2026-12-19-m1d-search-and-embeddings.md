@@ -342,7 +342,7 @@ The prompt contract is the model card's code-search pair: query `task: code retr
 - The gated test checks natural-language/multi-hop primaries in the top 3, exact/literal/regex top 1, short keywords in the top 5, unknown content searchable, hybrid NDCG ≥ 0.80 and not below BM25, model-less BM25 lexical results, no stale/mixed project results after opening another project, and warm p95 targets. The gated run needs `ENGINE_EMBEDDING_MODEL_DIR`; the model-less baseline always runs.
 - Final gate: workspace Rust formatting, clippy, tests and desktop check; UI tests/lint/build; the gated quantized and fp32 runs; and the fixture browser e2e. Results are recorded below.
 - Final gate results: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (including fixture browser e2e, M1B/M1C suites, search suites, store/search and desktop commands) and `cargo check -p engine-desktop` passed. UI: 60 Vitest tests, zero lint warnings/errors and production build passed. Standalone fixture e2e: `ok`. Gated quantized evaluation passed all quality/latency assertions; the temporary fp32 manifest comparison also passed and was reverted. The model-less BM25 baseline passes in the workspace suite; all real-model tests now require `ENGINE_EMBEDDING_MODEL_DIR` and skip cleanly without it.
-- The single final whole-branch review found four Important findings, all fixed and verified below; M1D is complete and no M1D/M1B/M1C gaps are silently omitted. No 0.1 completion is claimed here.
+- The single final whole-branch review found four Important findings, all fixed and verified below; M1D is complete and no M1D/M1B/M1C gaps are silently omitted. At the M1D milestone, 0.1 completion was not claimed.
 
 ## Final Review Gate
 

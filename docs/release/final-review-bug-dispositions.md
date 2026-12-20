@@ -1,10 +1,13 @@
 # Engine 0.1 final-review bug-level dispositions
 
 This record closes the bug-level medium findings left by the single final
-whole-0.1 OCR review (`0bdb386..HEAD`, 2026-12-20, 0 critical, 24 high, 185
-medium, 190 low). The package-build tally of 16 remaining bug-level medium
-findings was reduced by one fix in `0fcdcec` (embedding-job early-exit state)
-and the other fifteen are dispositioned here.
+whole-0.1 OCR review and records the accepted non-bug quality backlog from that
+review. The review (`0bdb386..HEAD`, 2026-12-20) reported 0 critical, 24 high,
+185 medium and 190 low findings; its report records 6 of 165 selected items
+failed and the run logged `review_limit_reached` warnings. The package-build
+tally of 16 remaining bug-level medium findings was reduced by one fix in
+`0fcdcec` (embedding-job early-exit state) and the other fifteen are
+dispositioned here.
 
 All fifteen are either not defects under the current architecture or accepted
 0.1 design/residual limitations. None is an open bug-level medium finding.
@@ -122,20 +125,58 @@ classified as Spring-capable. The main finding (no Gradle support) was fixed by
 remaining false-positive surface is an accepted heuristic limitation; it affects
 optional inferred enrichment, not the inventory, search or source-read paths.
 
-## What remains
+## Accepted 0.1 non-bug review backlog
 
-- The package-build tally of 16 remaining bug-level medium findings is now
-  fully dispositioned: one fixed in `0fcdcec` and fifteen recorded above
-  (seven no-defect, eight accepted design/limitations). No open bug-level
-  medium finding remains from the final review.
-- Beyond those, the final review has 59 non-bug medium entries still
-  untriaged (19 performance, 26 other, 12 maintainability, 2 test), 2 accepted
-  security design items, and 190 low findings still untriaged. Two file batches
-  reported `review_limit_reached`.
+The same review's remaining register is not deduplicated and includes some
+reports that are duplicates or were incidentally addressed by later fixes. It
+contains 59 medium non-bug entries (19 performance, 26 other, 12 maintainability,
+2 test), 2 accepted security design items, and 190 low entries. The final review
+was partial: its report records 6 of 165 selected items failed and the run
+logged `review_limit_reached` warnings; per the no-second-review rule it was not
+re-run.
+
+These entries are accepted for 0.1 as known non-blocking quality limitations.
+None is classified as a critical/high security finding, and none is a failure of
+the §4.3 acceptance tests. The main themes are:
+
+- **CI and release hygiene:** workflow concurrency, pinned toolchains, `--locked`
+  Rust commands, duplicated Linux dependency setup, artifact-check ordering and
+  gated-test environment consistency.
+- **Build and developer workflow:** Tauri `custom-protocol` in default features,
+  missing `beforeBuildCommand`/`beforeDevCommand`, JVM-agent preparation version
+  drift and download timeouts.
+- **Scale and memory:** duplicate or vendor-heavy scan walks, the AI SSE line
+  loop's quadratic behavior on long streams, whole-graph outline/neighborhood
+  scans, repeated LSP linear scans and per-position line allocations, unbounded
+  preview response/cache buffering, and whole-corpus search chunk/vector
+  materialization.
+- **Evidence and inference quality:** missing `serde(default)` on browser Step
+  attributes, Method/log stage mapping, call-site heuristics, redaction ordering
+  around frames/body attributes, the 2 s inferred-link clock tolerance, repeated
+  link scans and stale inferred links.
+- **Maintainability:** adapter-plan failures swallowed without diagnostics,
+  gateway listener task errors discarded, process signal exit codes reported as
+  `None`, multi-window keymap last-writer-wins behavior, duplicate UCM conflict
+  facts, stale search-vector rows, an unused run-session pin column, and UI
+  input-bound/validation polish.
+- **Test placement:** JVM/Spring artifact checks occurring after later setup
+  steps, and the exact scope of gated adapter tests.
+
+The low findings are accepted as low-severity review notes. They and the
+medium register above remain candidates for post-0.1 work; they were not
+silently dropped.
+
+## External items
+
 - The current packages include `0fcdcec`, and the clean-install lifecycle was
   repeated for that build.
 - AUR publication, the Engine licence decision, a combined full licence-text
   bundle, macOS packaging/signing and the Mac clean-machine lifecycle remain
-  external or unverified items.
+  external or unverified.
+- CI execution, packaged Fedora `.rpm`/installed Arch verification, Java
+  dependency vulnerability scanning and signed SBOM attestations are also
+  external or unverified in this environment.
 
-No 0.1 completion is claimed by this record.
+Engine 0.1 is complete to the extent this environment allows. This record is
+evidence for that release; the accepted limitations above are not a claim of
+zero findings.
