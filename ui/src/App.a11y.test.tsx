@@ -27,9 +27,9 @@ vi.mock('./api', () => ({
 
 describe('full App accessibility', () => {
   it('has no axe violations on the first-run shell', async () => {
-    const { container } = render(<App />)
+    render(<App />)
     expect(await screen.findByText('Open a project to begin')).toBeInTheDocument()
-    const results = await axe.run(container, {
+    const results = await axe.run(document.body, {
       rules: {
         'color-contrast': { enabled: false },
         region: { enabled: false },

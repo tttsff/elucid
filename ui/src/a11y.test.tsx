@@ -3,12 +3,27 @@ import axe from 'axe-core'
 import { describe, expect, it, vi } from 'vitest'
 import { AiSheet } from './components/AiSheet'
 import { CommandPalette } from './components/CommandPalette'
+import { DataDialog } from './components/DataDialog'
 import { DesignDialog } from './components/DesignDialog'
 import { KeymapDialog } from './components/KeymapDialog'
 import { STANDARD_KEYMAP } from './keymap'
 import type { AiPreview, AiProvider } from './types'
 
 vi.mock('./api', () => ({
+  deleteAllEvidence: vi.fn(),
+  getDiagnostics: vi.fn().mockResolvedValue({ appVersion: '0.1.0' }),
+  getEvidenceUsage: vi.fn().mockResolvedValue({
+    actions: 1,
+    steps: 2,
+    payloads: 0,
+    payloadBytes: 0,
+    answers: 0,
+    evidenceBytes: 0,
+    databaseBytes: 0,
+  }),
+  getRetentionPolicy: vi.fn().mockResolvedValue({ days: 30, maxBytes: 2 * 1024 ** 3 }),
+  pruneEvidence: vi.fn(),
+  setRetentionPolicy: vi.fn(),
   getAiProviders: vi.fn().mockResolvedValue([]),
   getAiHistory: vi.fn().mockResolvedValue([]),
   aiPreview: vi.fn(),
@@ -25,8 +40,10 @@ vi.mock('./api', () => ({
   cancelAi: vi.fn(),
 }))
 
-async function expectNoViolations(container: HTMLElement) {
-  const results = await axe.run(container, {
+async function expectNoViolations() {
+  // Dialog portals render under document.body, outside the RTL render container.
+  // Audit the whole body so the dialog content is actually in scope.
+  const results = await axe.run(document.body, {
     rules: {
       // jsdom has no layout/paint engine, so colour contrast cannot be computed here.
       'color-contrast': { enabled: false },
@@ -45,15 +62,21 @@ async function expectNoViolations(container: HTMLElement) {
 
 describe('accessibility audit', () => {
   it('finds no axe violations in the design gallery', async () => {
-    const { container } = render(
+    render(
       <DesignDialog open onOpenChange={() => undefined} theme="dark" onCycleTheme={() => undefined} />,
     )
     await screen.findByText('Design & components')
-    await expectNoViolations(container)
+    await expectNoViolations()
+  })
+
+  it('finds no axe violations in the data and diagnostics dialog', async () => {
+    render(<DataDialog open onOpenChange={() => undefined} />)
+    await screen.findByText('Retention')
+    await expectNoViolations()
   })
 
   it('finds no axe violations in the command palette', async () => {
-    const { container } = render(
+    render(
       <CommandPalette
         open
         onOpenChange={() => undefined}
@@ -64,11 +87,11 @@ describe('accessibility audit', () => {
       />,
     )
     await screen.findByText('Search the project')
-    await expectNoViolations(container)
+    await expectNoViolations()
   })
 
   it('finds no axe violations in the keymap help', async () => {
-    const { container } = render(
+    render(
       <KeymapDialog
         open
         onOpenChange={() => undefined}
@@ -80,7 +103,7 @@ describe('accessibility audit', () => {
       />,
     )
     await screen.findByText('Keyboard shortcuts')
-    await expectNoViolations(container)
+    await expectNoViolations()
   })
 
   it('finds no axe violations in the AI sheet', async () => {
@@ -111,7 +134,7 @@ describe('accessibility audit', () => {
     const api = await import('./api')
     vi.mocked(api.getAiProviders).mockResolvedValue([provider])
     vi.mocked(api.aiPreview).mockResolvedValue(preview)
-    const { container } = render(
+    render(
       <AiSheet
         open
         onOpenChange={() => undefined}
@@ -122,6 +145,6 @@ describe('accessibility audit', () => {
       />,
     )
     await screen.findByText('File: src/lib.rs')
-    await expectNoViolations(container)
+    await expectNoViolations()
   })
 })

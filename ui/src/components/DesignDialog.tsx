@@ -48,7 +48,7 @@ export function DesignDialog({
           <div className="data-scroll">
             <section className="data-card">
               <div className="ai-section-head">
-                <h4>Theme</h4>
+                <h3>Theme</h3>
                 <button type="button" className="ai-small-button" onClick={onCycleTheme}>
                   {theme === 'dark' ? (
                     <Moon size={13} aria-hidden="true" />
@@ -70,7 +70,7 @@ export function DesignDialog({
               </div>
             </section>
             <section className="data-card">
-              <h4>Typography &amp; spacing</h4>
+              <h3>Typography &amp; spacing</h3>
               <p className="design-type-sans">Geist Variable · interface and prose</p>
               <p className="design-type-mono">Geist Mono Variable · code, tokens, IDs</p>
               <p className="ai-muted">
@@ -79,7 +79,7 @@ export function DesignDialog({
               </p>
             </section>
             <section className="data-card">
-              <h4>Buttons</h4>
+              <h3>Buttons</h3>
               <div className="ai-row">
                 <button type="button" className="ai-primary-button">
                   Primary action
@@ -96,7 +96,7 @@ export function DesignDialog({
               </div>
             </section>
             <section className="data-card">
-              <h4>Fields &amp; status</h4>
+              <h3>Fields &amp; status</h3>
               <label className="ai-field">
                 <span>Input label</span>
                 <input placeholder="Placeholder value" />
@@ -115,7 +115,7 @@ export function DesignDialog({
               </div>
             </section>
             <section className="data-card">
-              <h4>Surfaces</h4>
+              <h3>Surfaces</h3>
               <p className="ai-muted">
                 Dialogs use a dimmed backdrop, a focus-trapped popup, a title, a description, a
                 close control and a visible close path. Empty states explain what to do next;

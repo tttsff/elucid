@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
+import axe from 'axe-core'
 import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -341,6 +342,23 @@ describe('SearchOverlay', () => {
     view.unmount()
     await new Promise((resolve) => setTimeout(resolve, 650))
     expect(mockGetSearchStatus.mock.calls.length).toBe(calls)
+  })
+
+  it('has no axe violations in the search overlay', async () => {
+    renderOverlay()
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    await within(dialog).findByText('EmbeddingGemma 2')
+    const results = await axe.run(document.body, {
+      rules: {
+        'color-contrast': { enabled: false },
+        region: { enabled: false },
+      },
+    })
+    expect(
+      results.violations.map(
+        (violation) => `${violation.id}: ${violation.help} (${violation.nodes.length} node(s)) ${violation.nodes.slice(0, 2).map((node) => node.html).join(' | ')}`,
+      ),
+    ).toEqual([])
   })
 
   it('suppresses an older search response when a newer search completes first', async () => {

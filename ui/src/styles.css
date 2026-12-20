@@ -5439,13 +5439,13 @@
   background: rgba(255, 255, 255, 0.02);
 }
 
-.data-card h4 {
+.data-card h3 {
   margin: 0 0 8px;
   font-size: 0.72rem;
   font-weight: 650;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  color: #aab6c9;
+  color: var(--ink-body);
 }
 
 .data-usage {
@@ -5499,7 +5499,7 @@
 }
 
 .welcome-hint {
-  color: #6f7d91;
+  color: var(--ink-muted);
   font-size: 0.65rem;
 }
 
@@ -5578,7 +5578,7 @@
 
 .design-code-sample {
   background: #070a0f;
-  color: #c8d3e4;
+  color: var(--ink-body);
   font-family: var(--font-mono);
   text-align: left;
 }

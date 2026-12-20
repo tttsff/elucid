@@ -188,7 +188,7 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
             {policy && usage ? (
               <div className="data-grid">
                 <section className="data-card">
-                  <h4>Retention</h4>
+                  <h3>Retention</h3>
                   <div className="ai-field-grid">
                     <label className="ai-field">
                       <span>Days</span>
@@ -227,7 +227,7 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
                   </div>
                 </section>
                 <section className="data-card">
-                  <h4>Current local data</h4>
+                  <h3>Current local data</h3>
                   <dl className="data-usage">
                     <div>
                       <dt>Actions / steps</dt>
@@ -305,7 +305,7 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
             {diagnostics ? (
               <section className="data-card">
                 <div className="ai-section-head">
-                  <h4>Diagnostics</h4>
+                  <h3>Diagnostics</h3>
                   <button
                     type="button"
                     className="ai-small-button"

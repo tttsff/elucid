@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
+import axe from 'axe-core'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -197,6 +198,23 @@ describe('IndexDialog', () => {
 
     rerender(<IndexDialog status={null} projectOpen={false} />)
     expect(screen.getByRole('button', { name: 'Index' })).toBeDisabled()
+  })
+
+  it('has no axe violations in the index report dialog', async () => {
+    renderDialog()
+    const { dialog } = await openDialog()
+    await within(dialog).findByRole('region', { name: 'File counts' })
+    const results = await axe.run(document.body, {
+      rules: {
+        'color-contrast': { enabled: false },
+        region: { enabled: false },
+      },
+    })
+    expect(
+      results.violations.map(
+        (violation) => `${violation.id}: ${violation.help} (${violation.nodes.length} node(s))`,
+      ),
+    ).toEqual([])
   })
 
   it('loads the report and shows counts, providers, diagnostics and files', async () => {

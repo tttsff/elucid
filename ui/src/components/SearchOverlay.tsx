@@ -345,7 +345,7 @@ export function SearchOverlay({
                     onKeyDown={handleQueryKeyDown}
                     placeholder="Ask a question, paste an identifier, or wrap a regex in /.../"
                     aria-label="Search query"
-                    aria-controls={listboxId}
+                    aria-controls={results.length > 0 ? listboxId : undefined}
                     aria-activedescendant={
                       activeIndex === null
                         ? undefined
