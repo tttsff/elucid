@@ -1,12 +1,12 @@
 use engine::{
-    AgentApprovalDecision, AgentMode, AgentSendRequest, AgentSessionCreateRequest,
-    AgentSessionDetail, AgentSessionView, AgentStreamEvent, AiExplainRequest, AiPreview,
-    AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent, Capabilities, Engine,
-    FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
-    ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
-    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SourceContent, StructureOverview,
-    SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
-    TerminalResult, UcmNode,
+    AgentApprovalDecision, AgentFileChangeView, AgentMode, AgentSendRequest,
+    AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView, AgentStreamEvent,
+    AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
+    Capabilities, Engine, FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus,
+    LanguageServerUpdate, ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan,
+    RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
+    SourceContent, StructureOverview, SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo,
+    TerminalOpenRequest, TerminalResult, UcmNode,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -1307,6 +1307,17 @@ pub async fn agent_send(
         .map_err(|error| error.to_string());
     let _ = forward.await;
     result
+}
+
+#[tauri::command]
+pub async fn agent_restore_file_change(
+    engine: State<'_, Engine>,
+    change_id: String,
+) -> Result<AgentFileChangeView, String> {
+    engine
+        .agent_restore_file_change(&change_id)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

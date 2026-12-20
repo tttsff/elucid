@@ -2,6 +2,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import type {
   Action,
   AgentApprovalDecision,
+  AgentFileChangeView,
   AgentMode,
   AgentSendRequest,
   AgentSessionDetail,
@@ -356,4 +357,13 @@ export function approveAgentTool(
 
 export function cancelAgent(): Promise<void> {
   return invoke<void>('agent_cancel')
+}
+
+
+export function restoreAgentFileChange(
+  changeId: string,
+): Promise<AgentFileChangeView> {
+  return invoke<AgentFileChangeView>('agent_restore_file_change', {
+    changeId,
+  })
 }

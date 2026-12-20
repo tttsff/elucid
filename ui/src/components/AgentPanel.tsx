@@ -9,6 +9,7 @@ import {
   LoaderCircle,
   Monitor,
   Plus,
+  RotateCcw,
   Search,
   Send,
   Settings2,
@@ -22,6 +23,7 @@ import {
   cancelAgent,
   createAgentSession,
   deleteAgentSession,
+  restoreAgentFileChange,
   getAgentSession,
   getAgentSessions,
   getAiProviders,
@@ -367,6 +369,8 @@ export function AgentPanel({
   const [providersLoaded, setProvidersLoaded] = useState(false)
   const [providerError, setProviderError] = useState<string | null>(null)
   const [loadedDetailId, setLoadedDetailId] = useState<string | null>(null)
+  const [detailRevision, setDetailRevision] = useState(0)
+  const [restoreBusyId, setRestoreBusyId] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [prompt, setPrompt] = useState('')
@@ -479,7 +483,7 @@ export function AgentPanel({
     return () => {
       if (detailRequestRef.current === request) detailRequestRef.current += 1
     }
-  }, [active, selectedId, running])
+  }, [active, selectedId, running, detailRevision])
 
   useEffect(() => {
     const end = messagesEndRef.current
@@ -679,6 +683,23 @@ export function AgentPanel({
       setError(errorMessage(reason))
     } finally {
       setApprovalBusy(false)
+    }
+  }
+
+  async function restoreChange(changeId: string) {
+    if (running || restoreBusyId) return
+    setRestoreBusyId(changeId)
+    setError(null)
+    setNotice(null)
+    try {
+      const restored = await restoreAgentFileChange(changeId)
+      setNotice(`Restored ${restored.path}.`)
+      setDetailRevision((current) => current + 1)
+      setSessionListRevision((current) => current + 1)
+    } catch (reason: unknown) {
+      setError(errorMessage(reason))
+    } finally {
+      setRestoreBusyId(null)
     }
   }
 
@@ -1040,14 +1061,49 @@ export function AgentPanel({
                   session
                 </summary>
                 <ul>
-                  {fileChanges.map((change) => (
-                    <li key={change.id}>
-                      <span className={`agent-change-action is-${change.action}`}>
-                        {change.action === 'create' ? 'Created' : 'Changed'}
-                      </span>{' '}
-                      <code>{change.path}</code>
-                    </li>
-                  ))}
+                  {fileChanges.map((change, index) => {
+                    const action =
+                      change.action === 'create'
+                        ? 'Created'
+                        : change.action === 'restore'
+                          ? change.afterHash === null
+                            ? 'Restored (removed)'
+                            : 'Restored'
+                          : 'Changed'
+                    return (
+                      <li key={change.id} className="agent-change-row">
+                        <span>
+                          <span
+                            className={`agent-change-action is-${change.action}`}
+                          >
+                            {action}
+                          </span>{' '}
+                          <code>{change.path}</code>
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="agent-restore-button"
+                          disabled={running || deleting || restoreBusyId !== null}
+                          aria-label={`Restore ${change.path} (change ${index + 1})`}
+                          title="Restore the file to the version before this change"
+                          onClick={() => void restoreChange(change.id)}
+                        >
+                          {restoreBusyId === change.id ? (
+                            <LoaderCircle
+                              className="spin"
+                              size={12}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <RotateCcw size={12} aria-hidden="true" />
+                          )}
+                          Restore
+                        </Button>
+                      </li>
+                    )
+                  })}
                 </ul>
               </details>
             ) : null}

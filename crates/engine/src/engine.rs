@@ -2492,6 +2492,44 @@ impl Engine {
             file_hash: file_content_hash(content_bytes),
         })
     }
+
+    /// Delete a text file from the active project after checking that it is
+    /// still the version the caller expects. The path protection rules are the
+    /// same as for reads and writes.
+    pub async fn delete_file(
+        &self,
+        relative_path: &str,
+        expected_hash: &str,
+    ) -> Result<(), EngineError> {
+        if expected_hash.is_empty() {
+            return Err(EngineError::FileExpectedHashRequired(
+                relative_path.to_owned(),
+            ));
+        }
+        let state = self.inner.state.lock().await;
+        let project = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        let root = project.files.root.canonicalize()?;
+        let data_dir = policy_data_dir(&self.inner);
+        let relative = normalize_edit_relative_path(relative_path)?;
+        let candidate = root.join(&relative);
+        let canonical = candidate
+            .canonicalize()
+            .map_err(|error| map_edit_io(error, relative_path))?;
+        ensure_editable_location(&canonical, &root, &data_dir, relative_path)?;
+        let metadata = std::fs::metadata(&canonical)?;
+        if metadata.is_dir() {
+            return Err(EngineError::FileNotText(relative_path.to_owned()));
+        }
+        let current = std::fs::read(&canonical)?;
+        if current.len() as u64 > MAX_EDITABLE_FILE_BYTES {
+            return Err(EngineError::FileTooLarge(relative_path.to_owned()));
+        }
+        if !file_content_hash(&current).eq_ignore_ascii_case(expected_hash) {
+            return Err(EngineError::FileChanged(relative_path.to_owned()));
+        }
+        std::fs::remove_file(&canonical)?;
+        Ok(())
+    }
 }
 
 fn normalize_edit_relative_path(raw: &str) -> Result<PathBuf, EngineError> {

@@ -1914,3 +1914,90 @@ impl Engine {
         Ok(())
     }
 }
+
+impl Engine {
+    /// Restore one recorded file change. The current file must still be the
+    /// state that the change recorded; a newer external or agent edit blocks
+    /// the restore instead of being overwritten.
+    pub async fn agent_restore_file_change(
+        &self,
+        change_id: &str,
+    ) -> Result<AgentFileChangeView, EngineError> {
+        if self.agent_runtime().active_session().is_some() {
+            return Err(EngineError::Agent(
+                "stop the running agent before restoring a checkpoint".to_owned(),
+            ));
+        }
+        let root = self.agent_project().await?;
+        let store = self.agent_store();
+        let change = store
+            .agent_file_change(change_id)?
+            .ok_or_else(|| EngineError::Agent(format!("file change not found: {change_id}")))?;
+        let session = store.agent_session(&change.session_id)?.ok_or_else(|| {
+            EngineError::Agent("the session for this change no longer exists".to_owned())
+        })?;
+        if session.project_root != root.to_string_lossy().into_owned() {
+            return Err(EngineError::Agent(
+                "the file change belongs to another project".to_owned(),
+            ));
+        }
+        let current = match self.read_file(&change.path).await {
+            Ok(source) => Some(source),
+            Err(EngineError::FileNotFound(_)) => None,
+            Err(error) => return Err(error),
+        };
+        match &change.after_hash {
+            Some(hash) => {
+                let Some(current) = &current else {
+                    return Err(EngineError::FileChanged(change.path));
+                };
+                if !current.file_hash.eq_ignore_ascii_case(hash) {
+                    return Err(EngineError::FileChanged(change.path));
+                }
+            }
+            None => {
+                if current.is_some() {
+                    return Err(EngineError::FileChanged(change.path));
+                }
+            }
+        }
+        let (after_hash, after_content, restored_path) = match change.before_content.clone() {
+            Some(content) => {
+                let saved = self
+                    .write_file(FileWriteRequest {
+                        path: change.path.clone(),
+                        content: content.clone(),
+                        expected_hash: current.as_ref().map(|source| source.file_hash.clone()),
+                        create: current.is_none(),
+                    })
+                    .await?;
+                (Some(saved.file_hash), Some(content), saved.path)
+            }
+            None => {
+                let Some(current) = &current else {
+                    return Err(EngineError::Agent(
+                        "the file is already in the requested state".to_owned(),
+                    ));
+                };
+                self.delete_file(&change.path, &current.file_hash).await?;
+                (None, None, current.path.clone())
+            }
+        };
+        let now = now_ms();
+        let record = AgentFileChangeRecord {
+            id: Uuid::new_v4().to_string(),
+            session_id: change.session_id.clone(),
+            tool_call_id: format!("restore:{}", change.id),
+            path: restored_path,
+            action: "restore".to_owned(),
+            before_hash: current.as_ref().map(|source| source.file_hash.clone()),
+            after_hash,
+            before_content: current.map(|source| source.content),
+            after_content,
+            created_at_ms: now,
+        };
+        store.insert_agent_file_change(&record)?;
+        let _ = store.touch_agent_session(&session.id, now);
+        Ok(file_change_view(record))
+    }
+}

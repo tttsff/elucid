@@ -3723,6 +3723,25 @@
   line-height: 1.4;
 }
 
+.agent-change-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.agent-change-row > span {
+  min-width: 0;
+}
+
+.agent-restore-button {
+  flex: 0 0 auto;
+}
+
+.agent-change-action.is-restore {
+  color: var(--ink-warning);
+}
+
 .agent-change-action {
   color: var(--ink-muted);
   font-family: var(--font-mono);

@@ -832,6 +832,32 @@ impl Store {
         Ok(())
     }
 
+    pub fn agent_file_change(&self, id: &str) -> Result<Option<AgentFileChangeRecord>, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn
+            .query_row(
+                "SELECT id, session_id, tool_call_id, path, action, before_hash, after_hash,
+                        before_content, after_content, created_at_ms
+                 FROM agent_file_changes WHERE id = ?1",
+                params![id],
+                |row| {
+                    Ok(AgentFileChangeRecord {
+                        id: row.get(0)?,
+                        session_id: row.get(1)?,
+                        tool_call_id: row.get(2)?,
+                        path: row.get(3)?,
+                        action: row.get(4)?,
+                        before_hash: row.get(5)?,
+                        after_hash: row.get(6)?,
+                        before_content: row.get(7)?,
+                        after_content: row.get(8)?,
+                        created_at_ms: row.get(9)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
     pub fn agent_file_changes(
         &self,
         session_id: &str,
@@ -3303,7 +3329,15 @@ mod tests {
             created_at_ms: 30,
         };
         store.insert_agent_file_change(&change).unwrap();
-        assert_eq!(store.agent_file_changes("session-1").unwrap(), vec![change]);
+        assert_eq!(
+            store.agent_file_changes("session-1").unwrap(),
+            vec![change.clone()]
+        );
+        assert_eq!(
+            store.agent_file_change("change-1").unwrap(),
+            Some(change.clone())
+        );
+        assert!(store.agent_file_change("missing").unwrap().is_none());
 
         assert!(store.delete_agent_session("session-1").unwrap());
         assert!(!store.delete_agent_session("session-1").unwrap());

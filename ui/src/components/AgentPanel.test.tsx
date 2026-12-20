@@ -10,6 +10,7 @@ import {
   getAgentSession,
   getAgentSessions,
   getAiProviders,
+  restoreAgentFileChange,
   sendAgentMessage,
   setAgentMode,
 } from '../api'
@@ -31,6 +32,7 @@ vi.mock('../api', () => ({
   getAgentSession: vi.fn(),
   getAgentSessions: vi.fn(),
   getAiProviders: vi.fn(),
+  restoreAgentFileChange: vi.fn(),
   sendAgentMessage: vi.fn(),
   setAgentMode: vi.fn(),
 }))
@@ -42,6 +44,7 @@ const mockDeleteAgentSession = vi.mocked(deleteAgentSession)
 const mockGetAgentSession = vi.mocked(getAgentSession)
 const mockGetAgentSessions = vi.mocked(getAgentSessions)
 const mockGetAiProviders = vi.mocked(getAiProviders)
+const mockRestoreAgentFileChange = vi.mocked(restoreAgentFileChange)
 const mockSendAgentMessage = vi.mocked(sendAgentMessage)
 const mockSetAgentMode = vi.mocked(setAgentMode)
 
@@ -176,6 +179,22 @@ function installBackend(initialSessions: AgentSessionView[] = []) {
   })
   mockApproveAgentTool.mockResolvedValue(undefined)
   mockCancelAgent.mockResolvedValue(undefined)
+  mockRestoreAgentFileChange.mockImplementation(async (changeId: string) => {
+    const all = [...fileChanges.values()].flat()
+    const found = all.find((item) => item.id === changeId)
+    if (!found) throw new Error('change not found')
+    const restored: AgentFileChangeView = {
+      ...found,
+      id: `restore-${++sequence}`,
+      action: 'restore',
+      beforeHash: found.afterHash,
+      afterHash: found.beforeHash,
+    }
+    const list = fileChanges.get(found.sessionId) ?? []
+    list.push(restored)
+    fileChanges.set(found.sessionId, list)
+    return restored
+  })
   mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
     await reply(request, onEvent)
   })
@@ -387,6 +406,28 @@ describe('AgentPanel', () => {
       },
     })
     expect(results.violations).toEqual([])
+  })
+
+  it('restores a recorded file change and reloads the session history', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    addMessage('session-1', 'user', 'Change the file.')
+    addMessage('session-1', 'assistant', 'Updated src/app.ts.')
+    const change = addChange('session-1', 'src/app.ts')
+    renderPanel()
+    await screen.findByText('Updated src/app.ts.')
+
+    await user.click(screen.getByText(/1 file change in this session/))
+    await user.click(
+      screen.getByRole('button', { name: /^Restore src\/app\.ts/ }),
+    )
+    await waitFor(() =>
+      expect(mockRestoreAgentFileChange).toHaveBeenCalledWith(change.id),
+    )
+    expect(
+      await screen.findByText(/2 file changes in this session/),
+    ).toBeInTheDocument()
+    expect(await screen.findByText('Restored src/app.ts.')).toBeInTheDocument()
   })
 
   it('offers AI settings when no provider is configured', async () => {

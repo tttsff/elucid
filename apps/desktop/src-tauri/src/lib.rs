@@ -46,6 +46,7 @@ pub fn run() -> tauri::Result<()> {
             commands::agent_delete_session,
             commands::agent_send,
             commands::agent_approve,
+            commands::agent_restore_file_change,
             commands::agent_cancel,
             commands::open_terminal,
             commands::write_terminal,
