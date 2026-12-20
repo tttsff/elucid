@@ -43,6 +43,27 @@ describe('TerminalPane', () => {
     expect(screen.getByText(/action-terminal/)).toBeInTheDocument()
   })
 
+  it('preserves quoted arguments with spaces', async () => {
+    const user = userEvent.setup()
+    const onRun = vi.fn()
+    render(
+      <TerminalPane
+        session={sessionFixture()}
+        busy={false}
+        error={null}
+        result={null}
+        onRun={onRun}
+      />,
+    )
+    await user.type(screen.getByLabelText('Program'), 'node')
+    await user.type(screen.getByLabelText('Arguments'), `--message="hello world"`)
+    await user.click(screen.getByRole('button', { name: 'Run command' }))
+    expect(onRun).toHaveBeenCalledWith({
+      program: 'node',
+      args: ['--message=hello world'],
+    })
+  })
+
   it('is disabled without a running session and renders errors', () => {
     render(
       <TerminalPane

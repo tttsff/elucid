@@ -117,6 +117,44 @@ describe('RunPlanScreen', () => {
     await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1))
   })
 
+  it('round-trips quoted arguments with spaces in the plan editor', async () => {
+    const user = userEvent.setup()
+    const plan = planFixture()
+    plan.nodes[0]!.command.args = ['run', '--greeting=hello world']
+    const view = runPlanViewFixture({
+      saved: plan,
+      changed: false,
+      confirmationRequired: false,
+      diff: [],
+    })
+    const onSave = vi
+      .fn()
+      .mockResolvedValue(runPlanViewFixture({ saved: plan, confirmationRequired: false }))
+    render(
+      <RunPlanScreen
+        view={view}
+        session={null}
+        busy={false}
+        error={null}
+        onSave={onSave}
+        onConfirm={vi.fn()}
+        onStart={vi.fn()}
+        onStop={vi.fn()}
+      />,
+    )
+
+    const argsInput = screen.getByLabelText('Arguments')
+    expect(argsInput).toHaveValue("run '--greeting=hello world'")
+    await user.clear(argsInput)
+    await user.type(argsInput, "run '--greeting=two words'")
+    await user.click(screen.getByRole('button', { name: 'Save plan' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    expect(onSave.mock.calls[0]![0].nodes[0].command.args).toEqual([
+      'run',
+      '--greeting=two words',
+    ])
+  })
+
   it('shows a launch error with its log tail', () => {
     render(
       <RunPlanScreen

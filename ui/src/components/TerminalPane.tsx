@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Play, Square } from 'lucide-react'
 import type { SessionInfo, TerminalCommand, TerminalResult } from '../types'
+import { parseArgs } from '../args'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
@@ -29,7 +30,7 @@ export function TerminalPane({
   function submit() {
     const value = program.trim()
     if (!value || !session || busy) return
-    onRun({ program: value, args: args.trim().length === 0 ? [] : args.trim().split(/\s+/) })
+    onRun({ program: value, args: parseArgs(args) })
   }
 
   return (

@@ -14,6 +14,7 @@ import { CommandPalette, type AppCommand } from './components/CommandPalette'
 import { DataDialog } from './components/DataDialog'
 import { DesignDialog } from './components/DesignDialog'
 import { CapabilityBadge } from './components/CapabilityBadge'
+import { parseArgs } from './args'
 import { CodePane, type CodeTab } from './components/CodePane'
 import { IndexDialog } from './components/IndexDialog'
 import { KeymapDialog } from './components/KeymapDialog'
@@ -559,7 +560,7 @@ export default function App() {
     try {
       const next = await startManual({
         program: programValue,
-        args: args.trim().length === 0 ? [] : args.trim().split(/\s+/),
+        args: parseArgs(args),
         port: portValue,
       })
       setSession(next)

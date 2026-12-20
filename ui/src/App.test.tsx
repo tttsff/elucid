@@ -746,6 +746,30 @@ describe('embedded preview', () => {
     expect(mockOpenExternal).not.toHaveBeenCalled()
   })
 
+  it('passes quoted manual arguments as one argv entry', async () => {
+    const user = userEvent.setup()
+    mockStartManual.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
+    )
+    const args = screen.getByLabelText('Arguments')
+    await user.clear(args)
+    await user.type(args, `server.mjs --greeting="hello world"`)
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+
+    await waitFor(() => expect(mockStartManual).toHaveBeenCalledTimes(1))
+    expect(mockStartManual).toHaveBeenCalledWith({
+      program: 'node',
+      args: ['server.mjs', '--greeting=hello world'],
+      port: 8787,
+    })
+  })
+
   it('toggles values mode through the session command', async () => {
     const user = userEvent.setup()
     mockStartManual.mockResolvedValue(previewSession)

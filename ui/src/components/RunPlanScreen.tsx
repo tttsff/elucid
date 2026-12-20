@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { formatArgs, parseArgs } from '../args'
 import { Check, Play, Save, Square } from 'lucide-react'
 import type {
   PortSpec,
@@ -27,10 +28,6 @@ export type RunPlanScreenProps = {
 
 function clonePlan(plan: RunPlan): RunPlan {
   return JSON.parse(JSON.stringify(plan)) as RunPlan
-}
-
-function parseArgs(value: string): string[] {
-  return value.trim().length === 0 ? [] : value.trim().split(/\s+/)
 }
 
 function envToText(env: Record<string, string>): string {
@@ -64,8 +61,32 @@ function readinessLabel(check: ReadinessCheck): string {
   }
 }
 
+function ArgsInput({
+  id,
+  args,
+  onChange,
+}: {
+  id: string
+  args: string[]
+  onChange: (args: string[]) => void
+}) {
+  // Uncontrolled on purpose: keeping the user's raw quoting while they type
+  // avoids rewriting unfinished quotes between keystrokes. The screen itself
+  // remounts when the saved/detected plan changes, which resets the display
+  // from the formatted argument values.
+  return (
+    <Input
+      id={id}
+      defaultValue={formatArgs(args)}
+      onChange={(event) => onChange(parseArgs(event.target.value))}
+      autoComplete="off"
+      spellCheck={false}
+    />
+  )
+}
+
 function commandText(node: RunNode): string {
-  return [node.command.program, ...node.command.args].join(' ')
+  return formatArgs([node.command.program, ...node.command.args])
 }
 
 function sourceLabel(plan: RunPlan): string {
@@ -335,16 +356,14 @@ export function RunPlanScreen({
                           <label className="form-label" htmlFor={`node-args-${node.id}`}>
                             Arguments
                           </label>
-                          <Input
+                          <ArgsInput
                             id={`node-args-${node.id}`}
-                            value={node.command.args.join(' ')}
-                            onChange={(event) =>
+                            args={node.command.args}
+                            onChange={(nextArgs) =>
                               updateNode(index, (current) => {
-                                current.command.args = parseArgs(event.target.value)
+                                current.command.args = nextArgs
                               })
                             }
-                            autoComplete="off"
-                            spellCheck={false}
                           />
                         </div>
                       </div>
@@ -472,12 +491,12 @@ export function RunPlanScreen({
                           <label className="form-label" htmlFor={`prep-args-${index}`}>
                             Arguments
                           </label>
-                          <Input
+                          <ArgsInput
                             id={`prep-args-${index}`}
-                            value={prep.command.args.join(' ')}
-                            onChange={(event) =>
+                            args={prep.command.args}
+                            onChange={(nextArgs) =>
                               updatePrep(index, (current) => {
-                                current.command.args = parseArgs(event.target.value)
+                                current.command.args = nextArgs
                               })
                             }
                           />
