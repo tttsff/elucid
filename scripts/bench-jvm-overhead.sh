@@ -11,16 +11,39 @@ OTEL="$ROOT/agents/jvm/target/otel/opentelemetry-javaagent.jar"
 EXTENSION="$ROOT/agents/jvm/target/engine-jvm-agent.jar"
 JAR="$ROOT/fixtures/jvm-plain/target/jvm-plain-0.1.0.jar"
 REQUESTS="${ENGINE_JVM_BENCH_REQUESTS:-50}"
-if [ -z "$JAVA" ] || [ ! -f "$OTEL" ] || [ ! -f "$EXTENSION" ] || [ ! -f "$JAR" ]; then
-  echo "missing benchmark prerequisite: java=$JAVA otel=$OTEL extension=$EXTENSION jar=$JAR" >&2
+if ! [[ "$REQUESTS" =~ ^[0-9]+$ ]] || [ "$((10#$REQUESTS))" -lt 1 ]; then
+  echo "ENGINE_JVM_BENCH_REQUESTS must be a positive integer (got '$REQUESTS')" >&2
+  exit 2
+fi
+REQUESTS=$((10#$REQUESTS))
+
+BASE_PORT="${ENGINE_JVM_BENCH_PORT:-18180}"
+if ! [[ "$BASE_PORT" =~ ^[0-9]+$ ]] || [ "$((10#$BASE_PORT))" -lt 1 ] || [ "$((10#$BASE_PORT))" -gt 65532 ]; then
+  echo "ENGINE_JVM_BENCH_PORT must be an integer in 1..65532 (got '$BASE_PORT')" >&2
+  exit 2
+fi
+BASE_PORT=$((10#$BASE_PORT))
+
+if [ -z "$JAVA" ] || [ ! -f "$JAR" ]; then
+  echo "missing benchmark prerequisite: java=$JAVA jar=$JAR" >&2
   exit 1
+fi
+AGENT_AVAILABLE=1
+if [ ! -f "$OTEL" ] || [ ! -f "$EXTENSION" ]; then
+  AGENT_AVAILABLE=0
+  echo "warning: missing OTel agent or Engine extension; measuring baseline only" >&2
 fi
 
 measure() {
   local label="$1" port="$2" java_tool_options="$3"
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    exec 3>&-
+    echo "port $port is already in use; set ENGINE_JVM_BENCH_PORT or free it" >&2
+    exit 1
+  fi
   local log
   log="$(mktemp)"
-  local started ended ready
+  local started ended ready=0
   started="$(date +%s%N)"
   env -u JAVA_TOOL_OPTIONS PORT="$port" \
     OTEL_TRACES_EXPORTER=none OTEL_METRICS_EXPORTER=none OTEL_LOGS_EXPORTER=none \
@@ -29,7 +52,7 @@ measure() {
     "$JAVA" -jar "$JAR" >"$log" 2>&1 &
   local pid=$!
   for _ in $(seq 1 1000); do
-    if curl --silent --fail --max-time 1 "http://127.0.0.1:$port/health" >/dev/null; then
+    if [ "$(curl --silent --fail --max-time 1 "http://127.0.0.1:$port/health" 2>/dev/null)" = "ok" ]; then
       ready=1
       break
     fi
@@ -40,7 +63,7 @@ measure() {
     fi
     sleep 0.02
   done
-  if [ "${ready:-0}" != "1" ]; then
+  if [ "$ready" != "1" ]; then
     kill "$pid" 2>/dev/null || true
     echo "fixture did not become ready ($label):" >&2
     cat "$log" >&2
@@ -63,11 +86,12 @@ measure() {
   printf '%-28s startup_ms=%-5s orders_avg_us=%-6s\n' "$label" "$startup_ms" "$per_request_us"
 }
 
-BASE_PORT="${ENGINE_JVM_BENCH_PORT:-18180}"
 measure "baseline" "$BASE_PORT" ""
-measure "otel_agent" "$((BASE_PORT + 1))" \
-  "-javaagent:$OTEL"
-measure "otel_agent+extension" "$((BASE_PORT + 2))" \
-  "-javaagent:$OTEL -Dotel.javaagent.extensions=$EXTENSION -Dengine.jvm.include=dev.engine.fixture.plain -Dengine.jvm.sourceRoot=$ROOT/fixtures/jvm-plain/src/main/java"
-measure "extension+capped_depth" "$((BASE_PORT + 3))" \
-  "-javaagent:$OTEL -Dotel.javaagent.extensions=$EXTENSION -Dengine.jvm.include=dev.engine.fixture.plain -Dengine.jvm.sourceRoot=$ROOT/fixtures/jvm-plain/src/main/java -Dengine.jvm.maxDepth=2 -Dengine.jvm.maxMethods=200"
+if [ "$AGENT_AVAILABLE" = "1" ]; then
+  measure "otel_agent" "$((BASE_PORT + 1))" \
+    "-javaagent:$OTEL"
+  measure "otel_agent+extension" "$((BASE_PORT + 2))" \
+    "-javaagent:$OTEL -Dotel.javaagent.extensions=$EXTENSION -Dengine.jvm.include=dev.engine.fixture.plain -Dengine.jvm.sourceRoot=$ROOT/fixtures/jvm-plain/src/main/java"
+  measure "extension+capped_depth" "$((BASE_PORT + 3))" \
+    "-javaagent:$OTEL -Dotel.javaagent.extensions=$EXTENSION -Dengine.jvm.include=dev.engine.fixture.plain -Dengine.jvm.sourceRoot=$ROOT/fixtures/jvm-plain/src/main/java -Dengine.jvm.maxDepth=2 -Dengine.jvm.maxMethods=200"
+fi
