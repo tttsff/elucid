@@ -1,6 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { Check, Contrast, Moon, Palette, Sun, X } from 'lucide-react'
 import { themeLabel, type Theme } from '../theme'
+import { useDialogFocusReturn } from '../focusReturn'
 
 export type DesignDialogProps = {
   open: boolean
@@ -25,11 +26,17 @@ export function DesignDialog({
   theme,
   onCycleTheme,
 }: DesignDialogProps) {
+  const { popupRef, finalFocus } = useDialogFocusReturn()
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className="ai-backdrop" />
-        <Dialog.Popup className="palette data-dialog design-dialog" aria-label="Design and components">
+        <Dialog.Popup
+          ref={popupRef}
+          finalFocus={finalFocus}
+          className="palette data-dialog design-dialog"
+          aria-label="Design and components"
+        >
           <header className="keymap-head">
             <div>
               <Dialog.Title className="keymap-title">

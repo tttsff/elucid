@@ -15,6 +15,7 @@ import type {
   PruneReport,
   RetentionPolicy,
 } from '../types'
+import { useDialogFocusReturn } from '../focusReturn'
 
 export type DataDialogProps = {
   open: boolean
@@ -41,6 +42,7 @@ function errorText(error: unknown): string {
 }
 
 export function DataDialog({ open, onOpenChange }: DataDialogProps) {
+  const { popupRef, finalFocus } = useDialogFocusReturn()
   const [policy, setPolicy] = useState<RetentionPolicy | null>(null)
   const [days, setDays] = useState('30')
   const [maxGiB, setMaxGiB] = useState('2')
@@ -168,7 +170,12 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className="ai-backdrop" />
-        <Dialog.Popup className="palette data-dialog" aria-label="Data and diagnostics">
+        <Dialog.Popup
+          ref={popupRef}
+          finalFocus={finalFocus}
+          className="palette data-dialog"
+          aria-label="Data and diagnostics"
+        >
           <header className="keymap-head">
             <div>
               <Dialog.Title className="keymap-title">

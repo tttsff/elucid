@@ -389,6 +389,30 @@ describe('SearchOverlay', () => {
     expect(within(dialog).queryByRole('option', { name: /web\/src\/old\.ts/ })).toBeNull()
   })
 
+  it('restores focus to the control that opened it', async () => {
+    const user = userEvent.setup()
+    render(
+      <ControlledOverlay
+        onOpenChange={() => undefined}
+        onOpenSource={() => undefined}
+      />,
+    )
+    const first = await screen.findByRole('dialog', { name: 'Search project' })
+    await user.click(within(first).getByRole('button', { name: 'Close' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Search project' })).not.toBeInTheDocument(),
+    )
+    const trigger = screen.getByRole('button', { name: 'Reopen search' })
+    trigger.focus()
+    await user.click(trigger)
+    await screen.findByRole('dialog', { name: 'Search project' })
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Search project' })).not.toBeInTheDocument(),
+    )
+    expect(trigger).toHaveFocus()
+  })
+
   it('clears pending search state on close and invalidates results on index revisions', async () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()

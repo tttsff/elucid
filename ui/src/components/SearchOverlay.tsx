@@ -23,6 +23,7 @@ import {
   searchProject,
   useSearchModelDirectory as selectSearchModelDirectory,
 } from '../api'
+import { useDialogFocusReturn } from '../focusReturn'
 import type {
   ModelAssetState,
   SearchMode,
@@ -98,6 +99,7 @@ export function SearchOverlay({
   mode: controlledMode,
   onModeChange,
 }: SearchOverlayProps) {
+  const { popupRef, finalFocus } = useDialogFocusReturn()
   const baseId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const statusSequence = useRef(0)
@@ -304,6 +306,8 @@ export function SearchOverlay({
       <Dialog.Portal>
         <Dialog.Backdrop className="index-dialog-backdrop" />
         <Dialog.Popup
+          ref={popupRef}
+          finalFocus={finalFocus}
           className="index-dialog search-dialog"
           initialFocus={inputRef}
         >

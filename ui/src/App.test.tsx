@@ -1054,6 +1054,35 @@ describe('keyboard-first commands', () => {
     expect(window.localStorage.getItem('engine.theme.v1')).toBe('light')
   })
 
+  it('returns focus after closing the palette and a dialog opened from it', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const path = screen.getByLabelText('Project path')
+    path.focus()
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await screen.findByRole('dialog', { name: 'Command palette' })
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument(),
+    )
+    expect(path).toHaveFocus()
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await screen.findByRole('dialog', { name: 'Command palette' })
+    await user.type(screen.getByLabelText('Command search'), 'keyboard shortcuts')
+    await user.keyboard('{Enter}')
+    const shortcuts = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
+    await waitFor(() => expect(shortcuts.contains(document.activeElement)).toBe(true))
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Keyboard shortcuts' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(path).toHaveFocus()
+  })
+
   it('can reset the keymap from the palette while the shortcut dialog stays open', async () => {
     const user = userEvent.setup()
     render(<App />)

@@ -6,6 +6,7 @@ import {
   keymapConflicts,
   type Keymap,
 } from '../keymap'
+import { useDialogFocusReturn } from '../focusReturn'
 
 export type KeymapDialogProps = {
   open: boolean
@@ -53,12 +54,18 @@ export function KeymapDialog({
   onCancelCapture,
   onReset,
 }: KeymapDialogProps) {
+  const { popupRef, finalFocus } = useDialogFocusReturn()
   const conflicts = keymapConflicts(keymap)
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className="palette-backdrop" />
-        <Dialog.Popup className="palette keymap-dialog" aria-label="Keyboard shortcuts">
+        <Dialog.Popup
+          ref={popupRef}
+          finalFocus={finalFocus}
+          className="palette keymap-dialog"
+          aria-label="Keyboard shortcuts"
+        >
           <header className="keymap-head">
             <div>
               <Dialog.Title className="keymap-title">

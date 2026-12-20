@@ -1,6 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { Command, CornerDownLeft, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useDialogFocusReturn } from '../focusReturn'
 import type { Keymap } from '../keymap'
 
 export type AppCommand = {
@@ -25,6 +26,7 @@ export function CommandPalette({
   commands,
   keymap,
 }: CommandPaletteProps) {
+  const { popupRef, finalFocus } = useDialogFocusReturn()
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const filtered = useMemo(() => {
@@ -50,7 +52,12 @@ export function CommandPalette({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className="palette-backdrop" />
-        <Dialog.Popup className="palette" aria-label="Command palette">
+        <Dialog.Popup
+          ref={popupRef}
+          finalFocus={finalFocus}
+          className="palette"
+          aria-label="Command palette"
+        >
           <div className="palette-input-row">
             <Command size={15} aria-hidden="true" />
             <input

@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDialogFocusReturn } from '../focusReturn'
 import {
   aiPreview,
   cancelAi,
@@ -161,6 +162,7 @@ export function AiSheet({
   onProvidersChanged,
   side = false,
 }: AiSheetProps) {
+  const { popupRef, finalFocus } = useDialogFocusReturn()
   const [providers, setProviders] = useState<AiProvider[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showSettings, setShowSettings] = useState(false)
@@ -512,7 +514,11 @@ export function AiSheet({
     <Dialog.Root open={open} onOpenChange={onOpenChange} modal={!side}>
       <Dialog.Portal>
         {side ? null : <Dialog.Backdrop className="ai-backdrop" />}
-        <Dialog.Popup className={`ai-sheet${side ? ' is-side' : ''}`}>
+        <Dialog.Popup
+          ref={popupRef}
+          finalFocus={finalFocus}
+          className={`ai-sheet${side ? ' is-side' : ''}`}
+        >
           <header className="ai-sheet-head">
             <div>
               <Dialog.Title className="ai-sheet-title">
