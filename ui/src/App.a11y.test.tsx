@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { describe, expect, it, vi } from 'vitest'
@@ -126,6 +126,10 @@ describe('full App accessibility', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
     )
+    const sessionPanel = screen.getByRole('region', { name: 'Project and session' })
+    await user.type(within(sessionPanel).getByLabelText('Program'), 'node')
+    await user.type(within(sessionPanel).getByLabelText('Arguments'), 'server.mjs')
+    await user.type(within(sessionPanel).getByLabelText('Port'), '8787')
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await screen.findByTitle('Application preview')
     const results = await axe.run(document.body, {

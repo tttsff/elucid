@@ -105,9 +105,9 @@ function sortActions(actions: Action[]): Action[] {
 
 export default function App() {
   const [projectPath, setProjectPath] = useState('')
-  const [program, setProgram] = useState('node')
-  const [args, setArgs] = useState('server.mjs')
-  const [port, setPort] = useState('8787')
+  const [program, setProgram] = useState('')
+  const [args, setArgs] = useState('')
+  const [port, setPort] = useState('')
   const [summary, setSummary] = useState<ProjectSummary | null>(null)
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)

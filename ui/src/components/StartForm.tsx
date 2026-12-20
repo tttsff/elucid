@@ -140,7 +140,7 @@ export function StartForm({
               className="control-input"
               value={program}
               onChange={(event) => onProgramChange(event.target.value)}
-              placeholder="node"
+              placeholder="e.g. node"
               autoComplete="off"
               autoCapitalize="off"
               spellCheck={false}
@@ -155,7 +155,7 @@ export function StartForm({
               className="control-input"
               value={port}
               onChange={(event) => onPortChange(event.target.value)}
-              placeholder="8787"
+              placeholder="e.g. 8787"
               inputMode="numeric"
               autoComplete="off"
               spellCheck={false}
@@ -172,7 +172,7 @@ export function StartForm({
             className="control-input"
             value={args}
             onChange={(event) => onArgsChange(event.target.value)}
-            placeholder="server.mjs"
+            placeholder="e.g. server.mjs"
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}

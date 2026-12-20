@@ -394,6 +394,23 @@ function mockGetListActionsWithStory() {
   }))
 }
 
+
+async function fillManualSession(
+  user: ReturnType<typeof userEvent.setup>,
+  values: Partial<{ program: string; args: string; port: string }> = {},
+) {
+  const session = screen.getByRole('region', { name: 'Project and session' })
+  if (values.program) {
+    await user.type(within(session).getByLabelText('Program'), values.program)
+  }
+  if (values.args) {
+    await user.type(within(session).getByLabelText('Arguments'), values.args)
+  }
+  if (values.port) {
+    await user.type(within(session).getByLabelText('Port'), values.port)
+  }
+}
+
 describe('App index integration', () => {
   it('polls index status, updates the project summary and renders the index trigger', async () => {
     const user = userEvent.setup()
@@ -730,6 +747,30 @@ describe('App index integration', () => {
 
 })
 
+describe('clean first run', () => {
+  it('starts with empty manual session fields', () => {
+    render(<App />)
+
+    const session = screen.getByRole('region', { name: 'Project and session' })
+    expect(within(session).getByLabelText('Project path')).toHaveValue('')
+    expect(within(session).getByLabelText('Program')).toHaveValue('')
+    expect(within(session).getByLabelText('Arguments')).toHaveValue('')
+    expect(within(session).getByLabelText('Port')).toHaveValue('')
+    expect(within(session).getByLabelText('Program')).toHaveAttribute(
+      'placeholder',
+      'e.g. node',
+    )
+    expect(within(session).getByLabelText('Arguments')).toHaveAttribute(
+      'placeholder',
+      'e.g. server.mjs',
+    )
+    expect(within(session).getByLabelText('Port')).toHaveAttribute(
+      'placeholder',
+      'e.g. 8787',
+    )
+  })
+})
+
 describe('embedded preview', () => {
   it('opens the preview iframe after a manual session starts', async () => {
     const user = userEvent.setup()
@@ -743,6 +784,7 @@ describe('embedded preview', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
     )
+    await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
 
     await waitFor(() => expect(mockStartManual).toHaveBeenCalledTimes(1))
@@ -764,9 +806,11 @@ describe('embedded preview', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
     )
-    const args = screen.getByLabelText('Arguments')
-    await user.clear(args)
-    await user.type(args, `server.mjs --greeting="hello world"`)
+    await fillManualSession(user, {
+      program: 'node',
+      args: `server.mjs --greeting="hello world"`,
+      port: '8787',
+    })
     await user.click(screen.getByRole('button', { name: 'Start' }))
 
     await waitFor(() => expect(mockStartManual).toHaveBeenCalledTimes(1))
@@ -789,6 +833,7 @@ describe('embedded preview', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
     )
+    await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await user.click(await screen.findByRole('button', { name: 'Values off' }))
     expect(mockSetValuesMode).toHaveBeenCalledWith(true)
@@ -953,6 +998,7 @@ describe('startup, run plan and terminal integration', () => {
     await user.type(screen.getByLabelText('Project path'), '/repo')
     await user.click(screen.getByRole('button', { name: 'Open project' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+    await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await screen.findByTitle('Application preview')
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
@@ -978,6 +1024,7 @@ describe('startup, run plan and terminal integration', () => {
     await user.type(screen.getByLabelText('Project path'), '/repo')
     await user.click(screen.getByRole('button', { name: 'Open project' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+    await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await screen.findByTitle('Application preview')
     await user.click(screen.getByRole('tab', { name: 'Terminal' }))
@@ -1017,6 +1064,7 @@ describe('startup, run plan and terminal integration', () => {
     await user.type(screen.getByLabelText('Project path'), '/repo')
     await user.click(screen.getByRole('button', { name: 'Open project' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+    await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await screen.findByTitle('Application preview')
     await user.click(screen.getByRole('tab', { name: 'Terminal' }))
