@@ -20,7 +20,7 @@ npm run dev
 
 The UI calls these Tauri commands through `src/api.ts`:
 
-`open_project`, `start_manual`, `stop_session`, `list_actions`, `get_story`, `read_source`, `open_external`, `index_status`, `index_report`, `rebuild_index`, `cancel_index`, `delete_index`, `set_include_excluded`, `language_servers`, `set_language_server`, `structure_overview`, `file_outline`, `symbol_context`, `search`, `search_status`, `prepare_search_model`, `use_search_model_directory`, `get_run_plan`, `save_run_plan`, `confirm_run_plan`, `start_plan`, `session_status`, `restart_node`, `capabilities`, `session_logs`, `run_terminal_command`, `startup_status`.
+`open_project`, `start_manual`, `stop_session`, `list_actions`, `get_story`, `read_source`, `open_external`, `index_status`, `index_report`, `rebuild_index`, `cancel_index`, `delete_index`, `set_include_excluded`, `language_servers`, `set_language_server`, `structure_overview`, `file_outline`, `symbol_context`, `search`, `search_status`, `prepare_search_model`, `use_search_model_directory`, `get_run_plan`, `save_run_plan`, `confirm_run_plan`, `start_plan`, `session_status`, `restart_node`, `capabilities`, `session_logs`, `run_terminal_command`, `startup_status`, `read_file`, `write_file`.
 
 Requests and responses use the camelCase/snake_case shapes in `src/types.ts`. During browser-only development the Tauri invoke bridge is absent, so the UI will report command errors; use the desktop shell for a real session.
 
@@ -42,6 +42,14 @@ This is still a development UI, not the complete 0.1 product. M2 is complete and
 - The Story step detail shows React component/handler/stack labels for captured UI events, inferred handler source provenance, bounded raw evidence, values payload previews and library-frame collapse.
 - The Session panel toggles values capture off/on for the active session; the Story pane only shows redacted payloads stored by the Engine.
 - The Code/Story/UCM drift behavior is unchanged; source drift warns while raw evidence remains inspectable.
+
+## Post-0.1 editor additions (in progress)
+
+- The **Editor** tab in the Code workspace provides a collapsible file explorer built from the indexed editable text files, multi-file tabs with dirty markers, guarded close prompts, and save with the hash of the version that was read. The read-only Code and Structure tabs remain available for evidence and UCM navigation.
+- The editor uses CodeMirror 6. The editor core and each language grammar are loaded on demand, so the main UI bundle does not carry the editor. Dark, light and high-contrast themes use semantic syntax tokens; unsupported languages remain plain-text editable.
+- The file APIs (`read_file`, `write_file`) accept project-relative UTF-8 files only, reject traversal/symlink escapes and protected VCS or Engine-data locations, cap files at 2 MiB, and require an expected hash for overwrites. Create mode requires an existing parent directory.
+- `view.editor` (default `Space b`) opens the Editor tab. Visible Editor controls are also collected into the command palette through the screen-control path.
+- Packaged builds and the new-file/rename/delete affordances for the editor are not complete yet.
 
 ## M4 UI additions
 

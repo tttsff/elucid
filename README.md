@@ -14,6 +14,24 @@ Engine is a local-first desktop tool for seeing what actually happens when you u
 
 The app now has the AI explanation layer, command palette/keymap/remapping, themes and local retention/diagnostics. M5 (release packaging, installers, release docs and final 0.1 acceptance) is complete to the extent available; tray and automatic updates were not part of the approved 0.1 scope, and macOS signing/notarization is an external credential dependency. Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md), the [M1B index-lifecycle plan](docs/superpowers/plans/2026-12-19-m1b-index-lifecycle-and-structure.md), the [M1C optional-LSP plan](docs/superpowers/plans/2026-12-19-m1c-optional-lsp-provider.md), the [M1D search plan](docs/superpowers/plans/2026-12-19-m1d-search-and-embeddings.md), the [M2 run-system and preview plan](docs/superpowers/plans/2026-12-19-m2-run-system-and-preview.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs. Release status and limitations are in the [0.1 release notes](docs/release/2026-12-19-engine-0.1.md); the completed accessibility/layout and theme audit is in the [accessibility audit](docs/release/accessibility-audit.md); third-party notices, license reports and SBOMs are in [third-party notices](docs/release/third-party-notices.md).
 
+## Post-0.1 editor/agent work (in progress)
+
+Beyond the delivered 0.1 baseline, this branch is adding an in-app editor and
+agent workspace. The first increment is in the source tree: a safe read/write
+file backend (`read_file`/`write_file`, commit `13161f6`) and an editable code
+workspace with a file explorer, CodeMirror editor, multi-file tabs and
+hash-guarded saves (commit `684aa37`). It is not included in the existing 0.1
+packages.
+
+The current research and review records are the
+[agent-harness research](docs/research/2026-12-20-agent-harness-research.md),
+the [Agent Zero Lite and REA memo](docs/research/2026-12-20-agent-zero-lite-and-rea.md)
+and the [post-0.1 code review](docs/research/2026-12-20-post-0.1-code-review.md).
+The current working decisions are: keep the native Engine agent and approval
+model as the foundation; treat a0lite as an optional ACP backend; and preserve
+the evidence-first UCM/Story/Preview loop while adding the editor, PTY terminal,
+agent panel and reviewable changes.
+
 ## Workspace layout
 
 ```text
@@ -105,7 +123,7 @@ Current code-understanding and indexing boundaries are recorded so they do not b
 - Delete clears the persisted index and stops the watcher. Automatic refresh remains stopped until an explicit rebuild or reopening the project. Watcher startup failures are reported in Index status but do not block manual rebuild.
 - M1B persists one active project snapshot at a time; there is no cross-project navigation, index history, versioning or export.
 - Evidence that arrives before the first successful index commit is not retroactively relinked; later evidence uses the latest committed snapshot. The manual walkthrough waits for Index ready before starting a session.
-- The Code view is a read-only, line-numbered source viewer with target-line highlighting and Shiki 4.6.1 syntax highlighting for the languages Engine detects (TypeScript/TSX, JavaScript/JSX, Python, Java, YAML, HCL, JSON, TOML, Markdown, HTML, CSS, Bash, SQL, Rust and Go), lazily loaded with a plain-text fallback. The M1D search overlay opens results directly in the Code tab. Optional LSP and M1D chunks/embeddings are implemented, and the M2 embedded loopback preview and run system are complete.
+- The Code tab is a read-only, line-numbered source viewer with target-line highlighting and Shiki 4.6.1 syntax highlighting for the languages Engine detects (TypeScript/TSX, JavaScript/JSX, Python, Java, YAML, HCL, JSON, TOML, Markdown, HTML, CSS, Bash, SQL, Rust and Go), lazily loaded with a plain-text fallback. The M1D search overlay opens results directly in the Code tab. Optional LSP and M1D chunks/embeddings are implemented, and the M2 embedded loopback preview and run system are complete.
 
 ## Prerequisites
 
