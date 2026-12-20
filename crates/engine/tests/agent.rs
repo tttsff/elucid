@@ -500,6 +500,129 @@ async fn build_agent_runs_an_approved_command_and_returns_its_output() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn cancelling_while_an_approval_is_pending_stops_the_turn() {
+    let answers = vec![tool_answer(
+        "I need to update the file.",
+        "write_file",
+        json!({
+            "path": "src/app.js",
+            "content": "console.log('must not be written')\n"
+        }),
+    )];
+    let (root, engine, stub, session_id) = setup(AgentMode::Build, answers).await;
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let engine_for_send = engine.clone();
+    let session_for_send = session_id.clone();
+    let task = tokio::spawn(async move {
+        engine_for_send
+            .agent_send(
+                AgentSendRequest {
+                    session_id: session_for_send,
+                    prompt: "Change the file.".to_owned(),
+                    profile_id: None,
+                    consent_remote: false,
+                },
+                sender,
+            )
+            .await
+    });
+
+    loop {
+        let Some(event) = timeout(Duration::from_secs(20), receiver.recv())
+            .await
+            .expect("agent event timed out")
+        else {
+            panic!("agent stream ended before an approval request");
+        };
+        match event {
+            AgentStreamEvent::ApprovalRequested { .. } => break,
+            AgentStreamEvent::Error { message, .. } => {
+                panic!("agent failed before approval: {message}")
+            }
+            AgentStreamEvent::Done { .. } | AgentStreamEvent::Cancelled { .. } => {
+                panic!("agent finished before approval")
+            }
+            _ => {}
+        }
+    }
+
+    engine.agent_cancel();
+    let mut cancelled = false;
+    loop {
+        let Some(event) = timeout(Duration::from_secs(20), receiver.recv())
+            .await
+            .expect("agent cancel event timed out")
+        else {
+            break;
+        };
+        match event {
+            AgentStreamEvent::Cancelled { .. } => {
+                cancelled = true;
+                break;
+            }
+            AgentStreamEvent::Error { message, .. } => {
+                panic!("agent failed during cancellation: {message}")
+            }
+            _ => {}
+        }
+    }
+    assert!(cancelled, "the agent did not report cancellation");
+    task.await.unwrap().unwrap();
+
+    assert_eq!(
+        read(&root.path().join("project/src/app.js")).await,
+        "console.log('agent fixture')\n"
+    );
+    assert_eq!(stub.requests.lock().unwrap().len(), 1);
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    assert!(detail.file_changes.is_empty());
+    let tool_message = detail
+        .messages
+        .iter()
+        .find(|message| message.role == "tool")
+        .expect("cancelled tool result");
+    assert_eq!(tool_message.metadata["status"].as_str(), Some("cancelled"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_agent_use_requires_explicit_consent_before_persisting() {
+    let (_root, engine, _stub, session_id) = setup(AgentMode::Ask, Vec::new()).await;
+    engine
+        .ai_save_provider(AiProviderInput {
+            id: Some("agent-test".to_owned()),
+            name: "Remote test provider".to_owned(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: "https://example.invalid/v1".to_owned(),
+            model: "remote-test-model".to_owned(),
+            timeout_ms: 1000,
+            context_tokens: 32_000,
+            is_default: true,
+        })
+        .unwrap();
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let result = engine
+        .agent_send(
+            AgentSendRequest {
+                session_id: session_id.clone(),
+                prompt: "Check the project.".to_owned(),
+                profile_id: None,
+                consent_remote: false,
+            },
+            sender,
+        )
+        .await;
+    assert!(matches!(result, Err(EngineError::AiConsentRequired)));
+    assert!(
+        engine
+            .agent_session(&session_id)
+            .await
+            .unwrap()
+            .messages
+            .is_empty()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn agent_session_api_manages_mode_and_deletion() {
     let (_root, engine, _stub, session_id) = setup(AgentMode::Ask, Vec::new()).await;
     let sessions = engine.agent_sessions().await.unwrap();
