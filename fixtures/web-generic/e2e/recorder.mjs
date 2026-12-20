@@ -563,6 +563,72 @@ async function main() {
     throw new Error('same-origin XHR did not reach the backend with traceparent');
   }
 
+  // An XHR opened inside one Action but sent after that Action has ended must
+  // be attributed to the Action that sends it, never to the ended Action.
+  clear();
+  await page.evaluate(() => {
+    const open = document.createElement('button');
+    open.id = 'split-open';
+    open.textContent = 'Split open';
+    open.addEventListener('click', () => {
+      const xhr = new XMLHttpRequest();
+      window.__engineSplitXhr = xhr;
+      xhr.open('POST', '/api/customer');
+      xhr.setRequestHeader('content-type', 'application/json');
+    });
+    const send = document.createElement('button');
+    send.id = 'split-send';
+    send.textContent = 'Split send';
+    send.addEventListener('click', () => {
+      window.__engineSplitXhr.send(JSON.stringify({ name: 'split-send' }));
+    });
+    document.body.append(open, send);
+  });
+  await page.locator('#split-open').click();
+  const splitOpen = await waitFor(
+    () => startedFor('Click "Split open"'),
+    'split open action_started',
+  );
+  await waitFor(
+    () =>
+      events.some(
+        (event) =>
+          event.type === 'action_ended' &&
+          event.trace_id === splitOpen.trace_id,
+      ),
+    'split open action ended before send',
+  );
+  await page.locator('#split-send').click();
+  const splitSend = await waitFor(
+    () => startedFor('Click "Split send"'),
+    'split send action_started',
+  );
+  await waitFor(
+    () =>
+      stepsFor(splitSend.trace_id).some(
+        (step) =>
+          step.kind === 'http.client' &&
+          step.attributes &&
+          step.attributes['engine.xhr'] === true,
+      ),
+    'XHR sent in a later action attributed to that later action',
+  );
+  if (
+    stepsFor(splitOpen.trace_id).some(
+      (step) =>
+        step.kind === 'http.client' &&
+        step.attributes &&
+        step.attributes['engine.xhr'] === true,
+    )
+  ) {
+    throw new Error('XHR opened in an ended action was attributed to the ended action');
+  }
+  await page.evaluate(() => {
+    document.querySelector('#split-open')?.remove();
+    document.querySelector('#split-send')?.remove();
+    window.__engineSplitXhr = null;
+  });
+
   // Cross-origin fetches never receive traceparent.
   clear();
   await page.route('http://127.0.0.1:9/**', async (route) => {

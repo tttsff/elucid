@@ -1076,7 +1076,10 @@
       };
       proto.send = function engineXhrSend(body) {
         const info = this.__engineXhr;
-        const action = info && info.action ? info.action : activeAction;
+        // open() may happen while one Action is active and send() after that
+        // Action has ended. Do not attach the request to an ended Action.
+        const storedAction = info && info.action;
+        const action = storedAction && !storedAction.ended ? storedAction : activeAction;
         let frames = [];
         let spanId = null;
         let startedAtMs = 0;
