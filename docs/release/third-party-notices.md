@@ -17,6 +17,7 @@ Engine's source is not published in this repository snapshot; no final workspace
 | Spring Boot 4.2.1, Spring Web/JDBC/Actuator, H2 | `fixtures/web-spring` demonstration/test only | Apache-2.0 / MPL-2.0 / EPL-2.0 (H2 dual) |
 | Maven Wrapper 3.9.11 | builds/tests | Apache-2.0 |
 | React 19, Vite 8, TypeScript 7, Tailwind CSS 4, Base UI, lucide-react, Geist fonts | UI | MIT / Apache-2.0 / ISC / SIL-OFL-1.1 |
+| Shiki 4.6.1 with @shikijs packages, vscode-textmate and the Oniguruma WASM engine | Code-view syntax highlighting (lazy-loaded, bundled in desktop packages) | MIT (Shiki, vscode-textmate); BSD-2-Clause (Oniguruma) |
 | Vitest, Testing Library, oxlint, jsdom | UI tests | MIT / Apache-2.0 / ISC |
 | Playwright 1.66.1 + Chromium | gated fixture/onboarding tests only | Apache-2.0 (Playwright); Chromium licences |
 | `google/embeddinggemma-2` @ `f9972ac22e696a105c482202646979e33e4b5a1e` | optional semantic search base model (Apache-2.0) | Apache-2.0 |
