@@ -440,7 +440,8 @@ fn root_from_initialize(params: &Value) -> Option<PathBuf> {
         .and_then(|folder| folder.get("uri"))
         .and_then(Value::as_str)
         .or_else(|| params.get("rootUri").and_then(Value::as_str))?;
-    Url::parse(uri).ok()?.to_file_path().ok()
+    let path = Url::parse(uri).ok()?.to_file_path().ok()?;
+    Some(fs::canonicalize(&path).unwrap_or(path))
 }
 
 fn uri_to_path(uri: &str) -> Option<PathBuf> {
@@ -509,9 +510,58 @@ fn declaration_prefix(line: &str) -> Option<(&'static str, u32, bool)> {
 }
 
 fn find_block_end(lines: &[&str], start: usize) -> usize {
-    for (index, line) in lines.iter().enumerate().skip(start + 1) {
-        if line.trim() == "}" {
-            return index;
+    let mut depth = 0_i32;
+    let mut opened = false;
+    let mut in_block_comment = false;
+    for (index, line) in lines.iter().enumerate().skip(start) {
+        let bytes = line.as_bytes();
+        let mut quote = None;
+        let mut position = 0;
+        while position < bytes.len() {
+            let byte = bytes[position];
+            if in_block_comment {
+                if byte == b'*' && bytes.get(position + 1) == Some(&b'/') {
+                    in_block_comment = false;
+                    position += 2;
+                } else {
+                    position += 1;
+                }
+                continue;
+            }
+            if let Some(open) = quote {
+                if byte == b'\\' {
+                    position += 2;
+                    continue;
+                }
+                if byte == open {
+                    quote = None;
+                }
+                position += 1;
+                continue;
+            }
+            if byte == b'/' && bytes.get(position + 1) == Some(&b'/') {
+                break;
+            }
+            if byte == b'/' && bytes.get(position + 1) == Some(&b'*') {
+                in_block_comment = true;
+                position += 2;
+                continue;
+            }
+            if matches!(byte, b'"' | b'\'' | b'`') {
+                quote = Some(byte);
+                position += 1;
+                continue;
+            }
+            if byte == b'{' {
+                depth += 1;
+                opened = true;
+            } else if byte == b'}' && opened {
+                depth -= 1;
+                if depth == 0 {
+                    return index;
+                }
+            }
+            position += 1;
         }
     }
     lines.len().saturating_sub(1)
@@ -1050,4 +1100,59 @@ fn write_message(writer: &mut impl Write, message: &Value) -> Result<(), String>
     write!(writer, "Content-Length: {}\r\n\r\n", body.len()).map_err(|error| error.to_string())?;
     writer.write_all(&body).map_err(|error| error.to_string())?;
     writer.flush().map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_block_end_counts_nested_braces() {
+        let lines = [
+            "export function outer() {",
+            "  if (ready) {",
+            "    return 1;",
+            "  }",
+            "  return 0;",
+            "}",
+            "const after = true;",
+        ];
+        assert_eq!(find_block_end(&lines, 0), 5);
+    }
+
+    #[test]
+    fn find_block_end_ignores_comments_and_strings() {
+        let lines = [
+            "export function braces() {",
+            "  // } comment",
+            "  /* { block */",
+            "  return \"}\";",
+            "}",
+        ];
+        assert_eq!(find_block_end(&lines, 0), 4);
+    }
+
+    #[test]
+    fn root_from_initialize_prefers_workspace_folders() {
+        let first = PathBuf::from("/tmp/engine-first");
+        let second = PathBuf::from("/tmp/engine-second");
+        let params = json!({
+            "workspaceFolders": [{"uri": Url::from_file_path(&first).unwrap().to_string()}],
+            "rootUri": Url::from_file_path(&second).unwrap().to_string(),
+        });
+        assert_eq!(root_from_initialize(&params), Some(first));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn root_from_initialize_canonicalizes_symlinked_roots() {
+        let dir = tempfile::tempdir().unwrap();
+        let actual = dir.path().join("actual");
+        fs::create_dir_all(&actual).unwrap();
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&actual, &alias).unwrap();
+        let root_uri = Url::from_directory_path(&alias).unwrap().to_string();
+        let root = root_from_initialize(&json!({"rootUri": root_uri})).unwrap();
+        assert_eq!(root, fs::canonicalize(&actual).unwrap());
+    }
 }
