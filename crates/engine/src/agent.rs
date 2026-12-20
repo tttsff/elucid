@@ -171,26 +171,36 @@ pub(crate) struct AgentRuntime {
     cancel: Arc<AtomicBool>,
     session_id: StdMutex<Option<String>>,
     approvals: StdMutex<HashMap<String, oneshot::Sender<AgentApprovalDecision>>>,
+    lifecycle: StdMutex<()>,
 }
 
 impl AgentRuntime {
     pub(crate) fn try_begin(self: &Arc<Self>, session_id: &str) -> Option<AgentActiveGuard> {
-        self.active
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()?;
+        let _lifecycle = self
+            .lifecycle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if self.active.load(Ordering::SeqCst) {
+            return None;
+        }
         self.cancel.store(false, Ordering::SeqCst);
         *self
             .session_id
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(session_id.to_owned());
+        self.active.store(true, Ordering::SeqCst);
         Some(AgentActiveGuard {
             runtime: Arc::clone(self),
         })
     }
 
     pub(crate) fn cancel(&self) {
-        self.cancel.store(true, Ordering::SeqCst);
         let pending = {
+            let _lifecycle = self
+                .lifecycle
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            self.cancel.store(true, Ordering::SeqCst);
             let mut approvals = self
                 .approvals
                 .lock()
@@ -254,12 +264,16 @@ impl AgentRuntime {
     }
 
     fn finish_turn(&self) {
-        *self
-            .session_id
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-        self.active.store(false, Ordering::SeqCst);
         let pending = {
+            let _lifecycle = self
+                .lifecycle
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *self
+                .session_id
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            self.active.store(false, Ordering::SeqCst);
             let mut approvals = self
                 .approvals
                 .lock()
@@ -2096,6 +2110,19 @@ mod tests {
     }
 
     #[test]
+    fn a_new_turn_starts_with_a_clean_cancel_flag() {
+        let runtime = Arc::new(AgentRuntime::default());
+        runtime.cancel();
+        let guard = runtime
+            .try_begin("session-1")
+            .expect("a cancelled idle runtime must still accept a new turn");
+        assert!(!runtime.is_cancelled());
+        assert_eq!(runtime.active_session().as_deref(), Some("session-1"));
+        drop(guard);
+        assert!(runtime.active_session().is_none());
+    }
+
+    #[test]
     fn cancelled_runtime_refuses_new_approval_registration() {
         let runtime = AgentRuntime::default();
         runtime.cancel();
@@ -2113,6 +2140,19 @@ mod tests {
             receiver.blocking_recv().expect("cancel must resolve"),
             AgentApprovalDecision::Deny
         );
+    }
+
+    #[tokio::test]
+    async fn waiting_for_agent_idle_observes_the_active_turn() {
+        let dir = tempdir().unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+        let guard = engine
+            .agent_runtime()
+            .try_begin("session-1")
+            .expect("no other agent turn should be active");
+        assert!(!engine.wait_for_agent_idle(Duration::from_millis(10)).await);
+        drop(guard);
+        assert!(engine.wait_for_agent_idle(Duration::from_millis(10)).await);
     }
 
     #[tokio::test]
