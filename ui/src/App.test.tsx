@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { planFixture, runPlanViewFixture } from './test/fixtures'
+import { planFixture, runPlanViewFixture, sessionFixture, sessionNodeFixture } from './test/fixtures'
 import {
   confirmRunPlan,
   getCapabilities,
@@ -924,6 +924,34 @@ describe('startup, run plan and terminal integration', () => {
     await user.keyboard('{Enter}')
     await waitFor(() => expect(mockStartPlan).toHaveBeenCalledTimes(1))
     expect(await screen.findByTitle('Application preview')).toBeInTheDocument()
+  })
+
+  it('restarts a crashed session node from the command palette', async () => {
+    const user = userEvent.setup()
+    const crashed = sessionFixture({
+      nodes: [
+        sessionNodeFixture({
+          id: 'app',
+          label: 'App',
+          state: 'crashed',
+          error: 'server exited',
+          exitCode: 1,
+          restartable: true,
+        }),
+      ],
+    })
+    mockStartManual.mockResolvedValue(crashed)
+    mockGetSessionStatus.mockResolvedValue(crashed)
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await screen.findByTitle('Application preview')
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(screen.getByLabelText('Command search'), 'restart crashed')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(mockRestartSessionNode).toHaveBeenCalledWith('app'))
   })
 
   it('keeps Stop available while a terminal command is pending', async () => {

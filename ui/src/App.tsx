@@ -907,6 +907,17 @@ export default function App() {
       run: () => void handleStop(),
       disabled: session === null,
     },
+    ...(session?.nodes ?? [])
+      .filter((node) => node.state === 'crashed' && node.restartable)
+      .map((node) => ({
+        id: `session.restart.${node.id}`,
+        label: `Restart crashed node: ${node.label}`,
+        shortcut: '',
+        run: () => {
+          void handleRestartNode(node.id)
+        },
+        disabled: busy !== null,
+      })),
     {
       id: 'preview.open',
       label: 'Open the preview in a browser',
