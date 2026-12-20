@@ -28,6 +28,7 @@ import {
   getAgentSession,
   getAgentSessions,
   getAiProviders,
+  getWebStatus,
   sendAgentMessage,
   setAgentMode,
 } from '../api'
@@ -40,8 +41,10 @@ import type {
   AgentSessionView,
   AgentStreamEvent,
   AiProvider,
+  WebStatus,
 } from '../types'
 import { Button } from './ui/button'
+import { WebAccessDialog } from './WebAccessDialog'
 
 export type AgentPanelProps = {
   projectRoot: string | null
@@ -122,6 +125,14 @@ function toolLabel(name: string): string {
       return 'Write file'
     case 'run_command':
       return 'Run command'
+    case 'web_search':
+      return 'Search the web'
+    case 'web_open':
+      return 'Open web page'
+    case 'web_snapshot':
+      return 'Read web page'
+    case 'web_action':
+      return 'Web page action'
     default:
       return name
   }
@@ -139,6 +150,11 @@ function toolIcon(name: string) {
       return <FilePenLine size={13} aria-hidden="true" />
     case 'run_command':
       return <Terminal size={13} aria-hidden="true" />
+    case 'web_search':
+    case 'web_open':
+    case 'web_snapshot':
+    case 'web_action':
+      return <Globe2 size={13} aria-hidden="true" />
     default:
       return <Wrench size={13} aria-hidden="true" />
   }
@@ -188,6 +204,42 @@ function ApprovalDetails({ details }: { details: AgentApprovalDetails }) {
           {details.program}{' '}
           {details.args.map((argument) => JSON.stringify(argument)).join(' ')}
         </pre>
+      </div>
+    )
+  }
+  if (details.kind === 'webAction') {
+    const label =
+      details.action === 'click'
+        ? 'Click'
+        : details.action === 'fill'
+          ? 'Fill'
+          : details.action === 'select'
+            ? 'Select'
+            : details.action === 'check'
+              ? 'Check'
+              : details.action === 'uncheck'
+                ? 'Uncheck'
+                : 'Press key'
+    const target =
+      details.action === 'press' ? details.key : details.ref
+    return (
+      <div className="agent-approval-summary">
+        <p>
+          {label} <code>{target ?? 'unknown'}</code>{' '}
+          {details.url ? (
+            <>
+              on <code>{details.url}</code>
+            </>
+          ) : (
+            'on the current web page'
+          )}
+        </p>
+        {details.title ? (
+          <p className="agent-web-approval-page">{details.title}</p>
+        ) : null}
+        {details.value !== null ? (
+          <pre className="agent-command">{details.value}</pre>
+        ) : null}
       </div>
     )
   }
@@ -341,6 +393,15 @@ function MessageBubble({
   )
 }
 
+function webAccessLabel(status: WebStatus): string {
+  if (!status.enabled) {
+    return status.available ? 'Web access off · Obscura ready' : 'Web access off'
+  }
+  if (!status.available) return 'Web access enabled · Obscura unavailable'
+  if (status.searchEnabled) return 'Web access ready · search via Keenable'
+  return 'Web access ready · search off'
+}
+
 function modeDescription(mode: AgentMode): string {
   switch (mode) {
     case 'ask':
@@ -392,6 +453,9 @@ export function AgentPanel({
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [sessionListRevision, setSessionListRevision] = useState(0)
+  const [webStatus, setWebStatus] = useState<WebStatus | null>(null)
+  const [webStatusChecked, setWebStatusChecked] = useState(false)
+  const [webDialogOpen, setWebDialogOpen] = useState(false)
   const detailRequestRef = useRef(0)
   const listRequestRef = useRef(0)
   const modeRequestRef = useRef(0)
@@ -473,6 +537,24 @@ export function AgentPanel({
       cancelled = true
     }
   }, [active, providerRevision])
+
+  useEffect(() => {
+    if (!active || !projectRoot) return
+    let cancelled = false
+    void getWebStatus()
+      .then((next) => {
+        if (!cancelled) setWebStatus(next)
+      })
+      .catch(() => {
+        if (!cancelled) setWebStatus(null)
+      })
+      .finally(() => {
+        if (!cancelled) setWebStatusChecked(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [active, projectRoot])
 
   useEffect(() => {
     if (!active || !selectedId || running) return
@@ -947,6 +1029,38 @@ export function AgentPanel({
           </div>
         </div>
         <p className="agent-mode-help">{modeDescription(mode)}</p>
+        <div className="agent-web-row">
+          <span
+            className={`agent-web-status${
+              (webStatus?.enabled && !webStatus.available) ||
+              (!webStatus && webStatusChecked)
+                ? ' is-warning'
+                : ''
+            }`}
+          >
+            <Globe2 size={12} aria-hidden="true" />
+            {webStatus
+              ? webAccessLabel(webStatus)
+              : webStatusChecked
+                ? 'Agent web access: unavailable'
+                : 'Agent web access: checking…'}
+          </span>
+          <button
+            type="button"
+            className="agent-web-configure"
+            aria-label="Configure agent web access"
+            onClick={() => setWebDialogOpen(true)}
+          >
+            Configure
+          </button>
+        </div>
+        {webDialogOpen ? (
+          <WebAccessDialog
+            open
+            onOpenChange={setWebDialogOpen}
+            onStatusChange={setWebStatus}
+          />
+        ) : null}
         {deleteConfirm ? (
           <div className="agent-delete-confirm" role="alert">
             <span>Delete this session and its message history?</span>

@@ -1,6 +1,6 @@
 use engine::{
     AgentApprovalDecision, AgentMode, AgentSendRequest, AgentSessionCreateRequest,
-    AgentStreamEvent, AiProviderInput, Engine, EngineError,
+    AgentStreamEvent, AiProviderInput, Engine, EngineError, WebSettings,
 };
 use engine_ai::ProviderKind;
 use serde_json::{Value, json};
@@ -140,6 +140,87 @@ async fn setup(
         .await
         .unwrap();
     (root, engine, stub, session.id)
+}
+
+#[cfg(unix)]
+const FAKE_OBSCURA: &str = r#"#!/usr/bin/env node
+const fs = require('node:fs')
+const path = require('node:path')
+const readline = require('node:readline')
+
+if (process.argv.includes('--version')) {
+  process.stdout.write('obscura 0.2.9\n')
+  process.exit(0)
+}
+
+const logFile = path.join(__dirname, 'mcp-calls.log')
+const log = (entry) => fs.appendFileSync(logFile, JSON.stringify(entry) + '\n')
+const send = (message) => process.stdout.write(JSON.stringify(message) + '\n')
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
+rl.on('line', (line) => {
+  if (!line.trim()) return
+  let message
+  try { message = JSON.parse(line) } catch { return }
+  if (message.id === undefined || message.id === null) return
+  const reply = (result) => send({ jsonrpc: '2.0', id: message.id, result })
+  if (message.method === 'initialize') {
+    reply({
+      protocolVersion: '2024-11-05',
+      capabilities: { tools: {} },
+      serverInfo: { name: 'fake-obscura', version: '0.2.9' },
+    })
+    return
+  }
+  if (message.method === 'tools/list') {
+    reply({ tools: [] })
+    return
+  }
+  if (message.method !== 'tools/call') {
+    send({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'unknown method' } })
+    return
+  }
+  const name = message.params && message.params.name
+  const args = (message.params && message.params.arguments) || {}
+  log({ name, args, search: process.env.OBSCURA_WEB_SEARCH || null })
+  if (name === 'browser_navigate') {
+    reply({ content: [{ type: 'text', text: `Navigated to ${args.url} - "Fake example"` }] })
+  } else if (name === 'browser_snapshot') {
+    reply({ content: [{ type: 'text', text: 'URL: https://example.test/start\nTitle: Fake example\nref=e1-1 button "Continue" role=button\nhello from the fake web' }] })
+  } else if (name === 'browser_click') {
+    reply({ content: [{ type: 'text', text: `Clicked ${args.ref}` }] })
+  } else if (name === 'browser_fill_form') {
+    reply({ content: [{ type: 'text', text: 'Filled 1 field' }] })
+  } else if (name === 'browser_press_key') {
+    reply({ content: [{ type: 'text', text: `Pressed ${args.key}` }] })
+  } else if (name === 'web_search') {
+    reply({ content: [{ type: 'text', text: `Result for ${args.query} via ${process.env.OBSCURA_WEB_SEARCH || 'none'}` }] })
+  } else {
+    reply({ content: [{ type: 'text', text: `Unknown tool ${name}` }], isError: true })
+  }
+})
+"#;
+
+#[cfg(unix)]
+fn install_fake_obscura(root: &Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = root.join("fake-obscura.js");
+    std::fs::write(&script, FAKE_OBSCURA).unwrap();
+    let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&script, permissions).unwrap();
+    script
+}
+
+#[cfg(unix)]
+fn call_log(root: &Path) -> Vec<Value> {
+    let path = root.join("mcp-calls.log");
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .collect()
 }
 
 async fn drive_turn(
@@ -950,4 +1031,234 @@ async fn agent_session_api_manages_mode_and_deletion() {
     assert_eq!(updated.mode, AgentMode::Build);
     assert!(engine.agent_delete_session(&session_id).await.unwrap());
     assert!(engine.agent_sessions().await.unwrap().is_empty());
+}
+
+#[cfg(unix)]
+async fn enable_fake_obscura(
+    engine: &Engine,
+    root: &Path,
+    search_enabled: bool,
+) -> std::path::PathBuf {
+    let script = install_fake_obscura(root);
+    engine
+        .set_web_settings(WebSettings {
+            enabled: true,
+            search_enabled,
+            obscura_path: Some(script.to_string_lossy().into_owned()),
+        })
+        .await
+        .expect("fake Obscura should be accepted");
+    script
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_agent_opens_a_web_page_with_obscura_without_approval() {
+    let answers = vec![
+        tool_answer(
+            "Let me read that page.",
+            "web_open",
+            json!({"url": "https://example.test/"}),
+        ),
+        "The fake page says hello.".to_owned(),
+    ];
+    let (root, engine, stub, session_id) = setup(AgentMode::Ask, answers).await;
+    enable_fake_obscura(&engine, root.path(), false).await;
+
+    let (events, result) = drive_turn(&engine, &session_id, "Open example.test", None).await;
+    result.unwrap();
+
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::Done { .. })),
+        "{events:?}"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "reading a public page must not require approval"
+    );
+    let messages = engine.agent_session(&session_id).await.unwrap().messages;
+    let tool = messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("web_open"))
+        .expect("web_open tool result");
+    assert_eq!(
+        messages[1].metadata["toolCall"]["name"].as_str(),
+        Some("web_open")
+    );
+    assert_eq!(tool.metadata["status"].as_str(), Some("ok"));
+    assert!(tool.content.contains("Untrusted web page content"));
+    assert!(tool.content.contains("Fake example"));
+    assert!(tool.content.contains("hello from the fake web"));
+    assert_eq!(
+        tool.metadata["url"].as_str(),
+        Some("https://example.test/start")
+    );
+    assert_eq!(tool.metadata["source"].as_str(), Some("obscura"));
+
+    let calls = call_log(root.path());
+    assert!(
+        calls.iter().any(|call| call["name"] == "browser_navigate"),
+        "{calls:?}"
+    );
+    assert!(
+        calls.iter().any(|call| call["name"] == "browser_snapshot"),
+        "{calls:?}"
+    );
+
+    let requests = stub.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2, "{requests:?}");
+    let first = request_messages(&requests[..1]).remove(0);
+    assert!(first.contains("Web access is enabled"));
+    assert!(first.contains("- web_open:"));
+    assert!(!first.contains("- web_search:"));
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_agent_web_action_waits_for_approval_and_can_be_denied() {
+    let answers = vec![
+        tool_answer(
+            "I will open the page first.",
+            "web_open",
+            json!({"url": "https://example.test/"}),
+        ),
+        tool_answer(
+            "I will click Continue.",
+            "web_action",
+            json!({"action": "click", "ref": "e1-1"}),
+        ),
+        "The click was denied.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) = setup(AgentMode::Ask, answers).await;
+    enable_fake_obscura(&engine, root.path(), false).await;
+
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Click Continue",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+
+    assert!(events.iter().any(|event| matches!(
+        event,
+        AgentStreamEvent::ApprovalRequested { tool, details, .. }
+            if tool == "web_action"
+                && details["kind"] == "webAction"
+                && details["action"] == "click"
+                && details["ref"] == "e1-1"
+                && details["url"] == "https://example.test/start"
+    )));
+    let messages = engine.agent_session(&session_id).await.unwrap().messages;
+    let denied = messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("web_action"))
+        .expect("web_action tool result");
+    assert_eq!(denied.metadata["status"].as_str(), Some("denied"));
+    assert!(denied.content.contains("The page was not changed"));
+    let calls = call_log(root.path());
+    assert!(
+        calls.iter().any(|call| call["name"] == "browser_navigate"),
+        "{calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|call| call["name"] == "browser_click"),
+        "denied clicks must never reach Obscura: {calls:?}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_agent_web_action_runs_after_approval() {
+    let answers = vec![
+        tool_answer(
+            "I will open the page first.",
+            "web_open",
+            json!({"url": "https://example.test/"}),
+        ),
+        tool_answer(
+            "I will click Continue.",
+            "web_action",
+            json!({"action": "click", "ref": "e1-1"}),
+        ),
+        "The click was approved and sent.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) = setup(AgentMode::Ask, answers).await;
+    enable_fake_obscura(&engine, root.path(), false).await;
+
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Click Continue",
+        Some(AgentApprovalDecision::Approve),
+    )
+    .await;
+    result.unwrap();
+
+    assert!(events.iter().any(|event| matches!(
+        event,
+        AgentStreamEvent::ApprovalRequested { tool, .. } if tool == "web_action"
+    )));
+    let messages = engine.agent_session(&session_id).await.unwrap().messages;
+    let result_message = messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("web_action"))
+        .expect("web_action tool result");
+    assert_eq!(result_message.metadata["status"].as_str(), Some("ok"));
+    assert!(result_message.content.contains("Clicked e1-1"));
+    let calls = call_log(root.path());
+    assert!(
+        calls
+            .iter()
+            .any(|call| call["name"] == "browser_click" && call["args"]["ref"] == "e1-1"),
+        "{calls:?}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_agent_web_search_requires_the_search_setting_and_keeps_provider_enabled() {
+    let answers = vec![
+        tool_answer(
+            "I will search for the documentation.",
+            "web_search",
+            json!({"query": "engine obscura docs", "limit": 3}),
+        ),
+        "The search returned an Obscura result.".to_owned(),
+    ];
+    let (root, engine, stub, session_id) = setup(AgentMode::Ask, answers).await;
+    enable_fake_obscura(&engine, root.path(), true).await;
+
+    let (events, result) = drive_turn(&engine, &session_id, "Search the web", None).await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "web search is a read operation once enabled"
+    );
+    let messages = engine.agent_session(&session_id).await.unwrap().messages;
+    let tool = messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("web_search"))
+        .expect("web_search tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("ok"));
+    assert!(tool.content.contains("via keenable"));
+    let calls = call_log(root.path());
+    assert!(
+        calls
+            .iter()
+            .any(|call| { call["name"] == "web_search" && call["search"] == "keenable" }),
+        "{calls:?}"
+    );
+    let requests = stub.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2, "{requests:?}");
+    let first = request_messages(&requests[..1]).remove(0);
+    assert!(first.contains("- web_search:"));
+    assert!(first.contains("- web_action:"));
 }

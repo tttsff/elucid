@@ -9,6 +9,7 @@ mod retention;
 mod run;
 mod search;
 mod structure;
+mod web;
 
 pub use agent::{
     AgentApprovalDecision, AgentFileChangeView, AgentMessageView, AgentMode, AgentSendRequest,
@@ -45,6 +46,7 @@ pub use run::{
 };
 pub use search::{EmbeddingJobStatus, SearchStatus};
 pub use structure::{StructureFile, StructureOverview};
+pub use web::{WebSettings, WebStatus};
 
 #[cfg(test)]
 mod tests {

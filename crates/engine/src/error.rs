@@ -120,4 +120,6 @@ pub enum EngineError {
     AiNoKey,
     #[error("invalid retention policy: {0}")]
     InvalidRetention(String),
+    #[error("web access: {0}")]
+    Web(String),
 }

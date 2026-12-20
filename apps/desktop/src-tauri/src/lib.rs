@@ -98,6 +98,8 @@ pub fn run() -> tauri::Result<()> {
             commands::ai_history,
             commands::ai_delete_answer,
             commands::ai_clear_history,
+            commands::web_status,
+            commands::set_web_settings,
             commands::retention_policy,
             commands::set_retention_policy,
             commands::evidence_usage,

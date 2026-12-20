@@ -48,6 +48,8 @@ import type {
   StructureOverview,
   SymbolContext,
   UcmNode,
+  WebSettings,
+  WebStatus,
 } from './types'
 
 export function openProject(path: string): Promise<ProjectSummary> {
@@ -220,6 +222,14 @@ export function prepareSearchModel(): Promise<SearchStatus> {
 
 export function useSearchModelDirectory(path: string): Promise<SearchStatus> {
   return invoke<SearchStatus>('use_search_model_directory', { path })
+}
+
+export function getWebStatus(): Promise<WebStatus> {
+  return invoke<WebStatus>('web_status')
+}
+
+export function setWebSettings(settings: WebSettings): Promise<WebStatus> {
+  return invoke<WebStatus>('set_web_settings', { settings })
 }
 
 export function getAiProviders(): Promise<AiProvider[]> {

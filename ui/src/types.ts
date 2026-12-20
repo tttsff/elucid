@@ -922,6 +922,15 @@ export type AgentApprovalDetails =
       args: string[]
       cwd: string
     }
+  | {
+      kind: 'webAction'
+      action: 'click' | 'fill' | 'select' | 'check' | 'uncheck' | 'press'
+      ref: string | null
+      value: string | null
+      key: string | null
+      url: string | null
+      title: string | null
+    }
 
 export type AgentStreamEvent =
   | { type: 'delta'; text: string }
@@ -937,3 +946,20 @@ export type AgentStreamEvent =
   | { type: 'done'; sessionId: string }
   | { type: 'cancelled'; sessionId: string }
   | { type: 'error'; code: string; message: string }
+
+export type WebSettings = {
+  enabled: boolean
+  searchEnabled: boolean
+  obscuraPath: string | null
+}
+
+export type WebStatus = {
+  enabled: boolean
+  searchEnabled: boolean
+  obscuraPath: string | null
+  resolvedPath: string | null
+  version: string | null
+  available: boolean
+  error: string | null
+  searchProvider: string
+}

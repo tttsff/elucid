@@ -44,6 +44,8 @@ import {
   rebuildIndex,
   setIncludeExcluded,
   setLanguageServer,
+  getWebStatus,
+  setWebSettings,
 } from './api'
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -338,5 +340,29 @@ describe('run plan API', () => {
     expect(mockedInvoke).toHaveBeenCalledWith('start_plan')
     expect(mockedInvoke).toHaveBeenCalledWith('session_status')
     expect(mockedInvoke).toHaveBeenCalledWith('restart_node', { nodeId: 'api' })
+  })
+})
+
+
+describe('agent web access API', () => {
+  beforeEach(() => {
+    mockedInvoke.mockReset()
+  })
+
+  it('uses the web settings command names and camelCase settings', async () => {
+    await getWebStatus()
+    await setWebSettings({
+      enabled: true,
+      searchEnabled: false,
+      obscuraPath: '/usr/bin/obscura',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('web_status')
+    expect(mockedInvoke).toHaveBeenCalledWith('set_web_settings', {
+      settings: {
+        enabled: true,
+        searchEnabled: false,
+        obscuraPath: '/usr/bin/obscura',
+      },
+    })
   })
 })

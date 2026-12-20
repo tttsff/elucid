@@ -10,6 +10,7 @@ import {
   getAgentSession,
   getAgentSessions,
   getAiProviders,
+  getWebStatus,
   restoreAgentFileChange,
   restoreAgentSessionChanges,
   sendAgentMessage,
@@ -33,10 +34,12 @@ vi.mock('../api', () => ({
   getAgentSession: vi.fn(),
   getAgentSessions: vi.fn(),
   getAiProviders: vi.fn(),
+  getWebStatus: vi.fn(),
   restoreAgentFileChange: vi.fn(),
   restoreAgentSessionChanges: vi.fn(),
   sendAgentMessage: vi.fn(),
   setAgentMode: vi.fn(),
+  setWebSettings: vi.fn(),
 }))
 
 const mockApproveAgentTool = vi.mocked(approveAgentTool)
@@ -50,6 +53,7 @@ const mockRestoreAgentFileChange = vi.mocked(restoreAgentFileChange)
 const mockRestoreAgentSessionChanges = vi.mocked(restoreAgentSessionChanges)
 const mockSendAgentMessage = vi.mocked(sendAgentMessage)
 const mockSetAgentMode = vi.mocked(setAgentMode)
+const mockGetWebStatus = vi.mocked(getWebStatus)
 
 const localProvider: AiProvider = {
   id: 'local-provider',
@@ -242,6 +246,16 @@ async function waitForReady() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockGetWebStatus.mockResolvedValue({
+    enabled: false,
+    searchEnabled: false,
+    obscuraPath: null,
+    resolvedPath: null,
+    version: null,
+    available: true,
+    error: null,
+    searchProvider: 'Keenable via Obscura MCP',
+  })
   installBackend()
 })
 
@@ -423,6 +437,68 @@ describe('AgentPanel', () => {
     expect(screen.getByRole('button', { name: 'Build' })).toHaveAttribute(
       'aria-pressed',
       'false',
+    )
+  })
+
+  it('shows the page, target and value for a web action approval', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      const call = {
+        id: 'call-web',
+        name: 'web_action',
+        arguments: {
+          action: 'fill',
+          ref: 'e1-2',
+          value: 'person@example.com',
+        },
+        summary: 'Fill e1-2',
+      }
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'I will fill the form.',
+          { toolCall: call },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-web',
+        tool: 'web_action',
+        summary: 'Fill e1-2',
+        details: {
+          kind: 'webAction',
+          action: 'fill',
+          ref: 'e1-2',
+          value: 'person@example.com',
+          key: null,
+          url: 'https://example.com/signup',
+          title: 'Sign up',
+        },
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Fill the signup form')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    await screen.findByRole('button', {
+      name: 'Approve web_action',
+    })
+    expect(screen.getByText('https://example.com/signup')).toBeInTheDocument()
+    expect(screen.getByText('person@example.com')).toBeInTheDocument()
+    expect(screen.getByText('Sign up')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Deny web_action' }))
+    await waitFor(() =>
+      expect(mockApproveAgentTool).toHaveBeenCalledWith('call-web', 'deny'),
     )
   })
 
@@ -674,6 +750,20 @@ describe('AgentPanel', () => {
     ).toBeInTheDocument()
     expect(
       await screen.findByText(/4 file changes in this session/),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the agent web status and opens its settings dialog', async () => {
+    const user = userEvent.setup()
+    installBackend()
+    renderPanel()
+
+    expect(await screen.findByText('Web access off · Obscura ready')).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Configure agent web access' }),
+    )
+    expect(
+      await screen.findByRole('dialog', { name: 'Agent web access' }),
     ).toBeInTheDocument()
   })
 

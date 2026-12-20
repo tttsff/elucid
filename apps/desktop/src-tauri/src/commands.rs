@@ -6,7 +6,7 @@ use engine::{
     LanguageServerUpdate, ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan,
     RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
     SourceContent, StructureOverview, SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo,
-    TerminalOpenRequest, TerminalResult, UcmNode,
+    TerminalOpenRequest, TerminalResult, UcmNode, WebSettings, WebStatus,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -1518,6 +1518,22 @@ pub fn ai_delete_answer(engine: State<'_, Engine>, id: String) -> Result<bool, S
 #[tauri::command]
 pub fn ai_clear_history(engine: State<'_, Engine>) -> Result<usize, String> {
     engine.ai_clear_history().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn web_status(engine: State<'_, Engine>) -> Result<WebStatus, String> {
+    engine.web_status().await.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn set_web_settings(
+    engine: State<'_, Engine>,
+    settings: WebSettings,
+) -> Result<WebStatus, String> {
+    engine
+        .set_web_settings(settings)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
