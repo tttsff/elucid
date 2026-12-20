@@ -183,6 +183,7 @@ const searchResponse: SearchResponse = {
       qualifiedName: 'checkout',
       origin: 'grammar',
       confidence: 'syntactic',
+      fileHash: 'index-checkout-hash',
       startLine: 12,
       endLine: 18,
       title: 'web/src/checkout.tsx · checkout',
@@ -377,6 +378,7 @@ function mockGetListActionsWithStory() {
         language: 'tsx',
         state: 'parsed',
         symbols: 1,
+        fileHash: 'hash-web/src/App.tsx',
       },
     ],
   })
@@ -453,6 +455,7 @@ describe('App index integration', () => {
           language: 'tsx',
           state: 'parsed',
           symbols: 1,
+          fileHash: 'hash-app',
         },
       ],
     })
@@ -563,6 +566,7 @@ describe('App index integration', () => {
           language: 'tsx',
           state: 'parsed',
           symbols: 1,
+          fileHash: 'hash-web/src/checkout.tsx',
         },
       ],
     })
@@ -691,6 +695,7 @@ describe('App index integration', () => {
       expect(mockReadSource).toHaveBeenCalledWith('web/src/checkout.tsx')
     })
     expect(await screen.findByText('const checkout = true')).toBeInTheDocument()
+    expect(await screen.findByText('File changed since capture')).toBeInTheDocument()
   })
 
   it('opens search with Ctrl/Cmd+K and slash when focus is not in an editor', async () => {

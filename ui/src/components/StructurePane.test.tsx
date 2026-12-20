@@ -59,6 +59,7 @@ const app = makeNode({
   name: 'App',
   file: 'web/src/App.tsx',
   startLine: 1,
+  attributes: { 'file.hash': 'hash-app' },
 })
 const helper = makeNode({
   id: 'fn:helper',
@@ -67,6 +68,7 @@ const helper = makeNode({
   startLine: 5,
   origin: 'lsp',
   confidence: 'resolved',
+  attributes: { 'file.hash': 'hash-app' },
 })
 const run = makeNode({
   id: 'fn:run',
@@ -166,12 +168,14 @@ const overview: StructureOverview = {
       language: 'tsx',
       state: 'parsed',
       symbols: 2,
+      fileHash: 'hash-app',
     },
     {
       path: 'web/src/use.ts',
       language: 'typescript',
       state: 'parsed',
       symbols: 1,
+      fileHash: 'hash-use',
     },
   ],
 }
@@ -274,7 +278,7 @@ describe('StructurePane', () => {
     expect(within(outline).getByRole('button', { name: /function App/ })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Open source' }))
-    expect(onOpenCode).toHaveBeenCalledWith('web/src/App.tsx', null)
+    expect(onOpenCode).toHaveBeenCalledWith('web/src/App.tsx', null, 'hash-app')
   })
 
   it('renders symbol context groups with explicit provenance and no fabricated edges', async () => {
@@ -323,7 +327,7 @@ describe('StructurePane', () => {
     expect(within(external).getByLabelText('Confidence: heuristic')).toBeInTheDocument()
 
     await user.click(within(context).getByRole('button', { name: 'Open source' }))
-    expect(onOpenCode).toHaveBeenCalledWith('web/src/App.tsx', 1)
+    expect(onOpenCode).toHaveBeenCalledWith('web/src/App.tsx', 1, 'hash-app')
   })
 
   it('navigates to a related node in another file', async () => {

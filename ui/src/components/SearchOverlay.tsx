@@ -36,7 +36,7 @@ export type SearchOverlayProps = {
   onOpenChange: (open: boolean) => void
   projectOpen: boolean
   indexRevision: number | null
-  onOpenSource: (path: string, line: number) => void
+  onOpenSource: (path: string, line: number, fileHash?: string | null) => void
   onExplainSearch?: (query: string) => void
   mode?: SearchMode
   onModeChange?: (mode: SearchMode) => void
@@ -285,7 +285,7 @@ export function SearchOverlay({
   }
 
   function openResult(result: SearchResult) {
-    onOpenSource(result.path, result.startLine)
+    onOpenSource(result.path, result.startLine, result.fileHash)
     handleOpenChange(false)
   }
 

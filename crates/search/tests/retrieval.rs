@@ -507,6 +507,7 @@ fn reranker_interface_passes_results_through_in_0_1() {
         qualified_name: Some("a".into()),
         origin: Some("grammar".into()),
         confidence: Some("syntactic".into()),
+        file_hash: None,
         start_line: 1,
         end_line: 2,
         title: "src/a.ts · a".into(),

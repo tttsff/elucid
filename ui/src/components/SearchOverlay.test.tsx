@@ -79,6 +79,7 @@ const result: SearchResult = {
   qualifiedName: 'checkoutCart',
   origin: 'grammar',
   confidence: 'syntactic',
+  fileHash: 'index-cart-hash',
   startLine: 7,
   endLine: 9,
   title: 'web/src/cart.ts · checkoutCart',
@@ -172,7 +173,7 @@ function ControlledOverlay({
   onOpenSource,
 }: {
   onOpenChange: (open: boolean) => void
-  onOpenSource: (path: string, line: number) => void
+  onOpenSource: (path: string, line: number, fileHash?: string | null) => void
 }) {
   const [open, setOpen] = useState(true)
   return (
@@ -243,7 +244,7 @@ describe('SearchOverlay', () => {
       name: /web\/src\/cart\.ts:7/,
     })
     await user.click(option)
-    expect(first.onOpenSource).toHaveBeenCalledWith('web/src/cart.ts', 7)
+    expect(first.onOpenSource).toHaveBeenCalledWith('web/src/cart.ts', 7, 'index-cart-hash')
     expect(first.onOpenChange).toHaveBeenCalledWith(false)
     first.unmount()
 
@@ -257,7 +258,7 @@ describe('SearchOverlay', () => {
       name: /web\/src\/cart\.ts:7/,
     })
     await user.keyboard('{ArrowDown}{Enter}')
-    expect(second.onOpenSource).toHaveBeenCalledWith('web/src/cart.ts', 7)
+    expect(second.onOpenSource).toHaveBeenCalledWith('web/src/cart.ts', 7, 'index-cart-hash')
     expect(second.onOpenChange).toHaveBeenCalledWith(false)
     second.unmount()
   })

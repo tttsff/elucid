@@ -110,6 +110,33 @@ fn exact_literal_regex_and_unknown_text_search_work_without_a_model() {
 }
 
 #[test]
+fn search_results_carry_indexed_file_hashes() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let (_dir, root, _data, engine) = setup();
+        engine.open_project(&root).await.unwrap();
+        assert_eq!(wait_for_index(&engine).await.state, IndexRunState::Ready);
+
+        let overview = engine.structure_overview().await.unwrap();
+        let expected = overview
+            .files
+            .iter()
+            .find(|file| file.path == "web/src/cart.ts")
+            .and_then(|file| file.file_hash.clone())
+            .expect("indexed file hash");
+        assert_eq!(expected.len(), 64);
+
+        let response = search(&engine, "checkoutCart", SearchMode::Literal).await;
+        let result = response
+            .results
+            .iter()
+            .find(|result| result.path == "web/src/cart.ts")
+            .expect("literal result");
+        assert_eq!(result.file_hash.as_deref(), Some(expected.as_str()));
+    });
+}
+
+#[test]
 fn empty_and_whitespace_only_files_are_searchable_in_all_modes() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {

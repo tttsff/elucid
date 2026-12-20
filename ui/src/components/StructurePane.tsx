@@ -21,7 +21,7 @@ import type {
 export type StructurePaneProps = {
   projectRoot: string | null
   indexRevision: number | null
-  onOpenCode: (path: string, line: number | null) => void
+  onOpenCode: (path: string, line: number | null, fileHash?: string | null) => void
   focusNode?: { nodeId: string; file: string } | null
 }
 
@@ -73,6 +73,19 @@ function errorMessage(error: unknown): string {
 
 function isUnknownNodeMessage(message: string): boolean {
   return /UCM node is not present in the active index/i.test(message)
+}
+
+function nodeFileHash(node: UcmNode): string | null {
+  const hash = node.attributes['file.hash']
+  return typeof hash === 'string' && hash.length > 0 ? hash : null
+}
+
+function overviewFileHash(
+  overview: StructureOverview | null,
+  path: string | null,
+): string | null {
+  if (path === null) return null
+  return overview?.files.find((file) => file.path === path)?.fileHash ?? null
 }
 
 function edgeKindLabel(kind: UcmEdge['kind']): string {
@@ -608,7 +621,13 @@ export function StructurePane({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => onOpenCode(visibleSelectedFile ?? '', null)}
+                    onClick={() =>
+                      onOpenCode(
+                        visibleSelectedFile ?? '',
+                        null,
+                        overviewFileHash(overview, visibleSelectedFile),
+                      )
+                    }
                   >
                     <ArrowUpRight size={14} aria-hidden="true" />
                     Open source
@@ -669,7 +688,7 @@ export function StructurePane({
                       variant="outline"
                       size="sm"
                       onClick={() =>
-                        onOpenCode(context.node.file, context.node.startLine)
+                        onOpenCode(context.node.file, context.node.startLine, nodeFileHash(context.node))
                       }
                     >
                       <ArrowUpRight size={14} aria-hidden="true" />

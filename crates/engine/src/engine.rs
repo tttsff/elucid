@@ -1976,9 +1976,19 @@ impl Engine {
 
     pub async fn search(&self, request: SearchRequest) -> Result<SearchResponse, EngineError> {
         let started = Instant::now();
-        let (root, diagnostics) = {
+        let (root, diagnostics, file_hashes) = {
             let state = self.inner.state.lock().await;
             let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+            let file_hashes = active
+                .files
+                .files
+                .iter()
+                .filter_map(|file| {
+                    file.file_hash
+                        .as_ref()
+                        .map(|hash| (file.relative_path.clone(), hash.clone()))
+                })
+                .collect::<HashMap<_, _>>();
             (
                 active.files.root.clone(),
                 active
@@ -1988,6 +1998,7 @@ impl Engine {
                     .filter(|error| error.message.starts_with("search chunk"))
                     .map(|error| error.message.clone())
                     .collect::<Vec<_>>(),
+                file_hashes,
             )
         };
         let raw_query = request.query.trim().to_owned();
@@ -2004,7 +2015,7 @@ impl Engine {
         let search = Arc::clone(&self.inner.search);
         let mut response = tokio::task::spawn_blocking(move || {
             let mut warnings = Vec::new();
-            let (results, semantic_used) = match effective {
+            let (mut results, semantic_used) = match effective {
                 SearchMode::Hybrid => {
                     let lexical = match fts_query(&normalized) {
                         Some(query) => store
@@ -2092,6 +2103,9 @@ impl Engine {
                     (results, false)
                 }
             };
+            for result in &mut results {
+                result.file_hash = file_hashes.get(&result.path).cloned();
+            }
             warnings.extend(diagnostics);
             Ok::<_, EngineError>(SearchResponse {
                 query: raw_query.clone(),

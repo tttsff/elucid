@@ -90,6 +90,7 @@ fn search_dtos_serialize_with_camel_case_fields() {
         qualified_name: Some("checkoutCart".into()),
         origin: Some("grammar".into()),
         confidence: Some("syntactic".into()),
+        file_hash: None,
         start_line: 4,
         end_line: 9,
         title: "src/cart.ts · checkoutCart".into(),

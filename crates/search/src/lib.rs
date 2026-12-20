@@ -64,6 +64,7 @@ pub struct SearchResult {
     pub qualified_name: Option<String>,
     pub origin: Option<String>,
     pub confidence: Option<String>,
+    pub file_hash: Option<String>,
     pub start_line: u32,
     pub end_line: u32,
     pub title: String,

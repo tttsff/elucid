@@ -576,6 +576,7 @@ export type StructureFile = {
   language: string | null
   state: FileState
   symbols: number
+  fileHash: string | null
 }
 
 export type StructureOverview = {
@@ -615,6 +616,7 @@ export type SearchResult = {
   qualifiedName: string | null
   origin: string | null
   confidence: string | null
+  fileHash: string | null
   startLine: number
   endLine: number
   title: string

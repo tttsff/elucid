@@ -15,6 +15,7 @@ pub struct StructureFile {
     pub language: Option<String>,
     pub state: FileState,
     pub symbols: usize,
+    pub file_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +44,7 @@ pub(crate) fn build_structure_overview(files: &ProjectFiles) -> StructureOvervie
             language: file.language.clone(),
             state: file.state,
             symbols: outline(&files.ucm, &file.relative_path).len(),
+            file_hash: file.file_hash.clone(),
         })
         .collect::<Vec<_>>();
     rows.sort_by(|left, right| left.path.cmp(&right.path));
@@ -101,6 +103,7 @@ mod tests {
                 language: Some("tsx".to_owned()),
                 state: FileState::Parsed,
                 symbols: 2,
+                file_hash: Some("hash".to_owned()),
             }],
             total_symbols: 2,
         };
@@ -114,12 +117,13 @@ mod tests {
                 "missing architecture field {key}"
             );
         }
-        for key in ["path", "language", "state", "symbols"] {
+        for key in ["path", "language", "state", "symbols", "fileHash"] {
             assert!(
                 encoded["files"][0].get(key).is_some(),
                 "missing structure file field {key}"
             );
         }
         assert_eq!(encoded["files"][0]["state"], "parsed");
+        assert_eq!(encoded["files"][0]["fileHash"], "hash");
     }
 }

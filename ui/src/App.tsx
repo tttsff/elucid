@@ -749,7 +749,11 @@ export default function App() {
     setCodeTab('code')
   }
 
-  function handleOpenStructureSource(path: string, line: number | null) {
+  function handleOpenStructureSource(
+    path: string,
+    line: number | null,
+    fileHash: string | null = null,
+  ) {
     if (sourceError?.path === path) setSourceError(null)
     setStructureLocation({
       path,
@@ -761,7 +765,7 @@ export default function App() {
       language: null,
       resolution: 'unknown',
       resolvedBy: null,
-      fileHash: null,
+      fileHash,
       ucmNodeId: null,
     })
     setCodeTab('code')
