@@ -210,7 +210,8 @@ async fn story_fallback_maps_a_literal_click_label_to_its_component() {
 }
 
 #[tokio::test]
-async fn story_fallback_handles_root_route_groups_dynamic_and_catch_all_routes() {
+async fn story_fallback_handles_root_route_groups_dynamic_catch_all_and_optional_catch_all_routes()
+{
     let dir = tempdir().unwrap();
     let project = dir.path().join("project");
     for directory in [
@@ -218,6 +219,8 @@ async fn story_fallback_handles_root_route_groups_dynamic_and_catch_all_routes()
         "src/app/(marketing)/kontakt",
         "src/app/aktuellt/[slug]",
         "src/app/docs/[...rest]",
+        "src/app/nyheter",
+        "src/app/nyheter/[[...slug]]",
     ] {
         fs::create_dir_all(project.join(directory)).unwrap();
     }
@@ -227,6 +230,8 @@ async fn story_fallback_handles_root_route_groups_dynamic_and_catch_all_routes()
         "src/app/(marketing)/kontakt/page.tsx",
         "src/app/aktuellt/[slug]/page.tsx",
         "src/app/docs/[...rest]/page.tsx",
+        "src/app/nyheter/page.tsx",
+        "src/app/nyheter/[[...slug]]/page.tsx",
     ] {
         fs::write(
             project.join(file),
@@ -270,6 +275,20 @@ async fn story_fallback_handles_root_route_groups_dynamic_and_catch_all_routes()
             "/docs/a/b",
             "Load /docs/a/b",
             "src/app/docs/[...rest]/page.tsx",
+        ),
+        (
+            "01ARZ3NDEKTSV4RRFFQ69G5FAC",
+            "12121212121212121212121212121212",
+            "/nyheter/",
+            "Load /nyheter/",
+            "src/app/nyheter/page.tsx",
+        ),
+        (
+            "01ARZ3NDEKTSV4RRFFQ69G5FAD",
+            "34343434343434343434343434343434",
+            "/nyheter/a/b",
+            "Load /nyheter/a/b",
+            "src/app/nyheter/[[...slug]]/page.tsx",
         ),
     ];
     for (action_id, trace_id, path, step_name, expected) in cases {

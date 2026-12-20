@@ -90,30 +90,36 @@ impl NextRouteIndex {
             .flatten()
             .filter(|segment| !segment.is_empty())
             .collect();
-        let mut matches: Vec<(u32, u32, usize, &NextRoute)> = Vec::new();
+        let mut matches: Vec<(u32, u32, usize, usize, &NextRoute)> = Vec::new();
         for route in &self.routes {
             if !route_matches(&route.segments, &segments, 0) {
                 continue;
             }
-            let (static_count, dynamic_count, catch_all_count) = route_specificity(&route.segments);
+            let (static_count, dynamic_count, catch_all_count, required_catch_all_count) =
+                route_specificity(&route.segments);
             matches.push((
                 static_count,
                 dynamic_count,
-                route.segments.len() - catch_all_count,
+                catch_all_count,
+                required_catch_all_count,
                 route,
             ));
         }
         matches.sort_by(|left, right| {
-            (right.0, right.1, right.2)
-                .cmp(&(left.0, left.1, left.2))
-                .then_with(|| left.3.file.cmp(&right.3.file))
+            right
+                .0
+                .cmp(&left.0)
+                .then_with(|| right.1.cmp(&left.1))
+                .then_with(|| left.2.cmp(&right.2))
+                .then_with(|| right.3.cmp(&left.3))
+                .then_with(|| left.4.file.cmp(&right.4.file))
         });
-        let route = matches.first()?.3;
+        let route = matches.first()?.4;
         source_for_file(project, &route.file, RESOLVED_BY_NEXT_ROUTE)
     }
 }
 
-fn route_specificity(segments: &[RouteSegment]) -> (u32, u32, usize) {
+fn route_specificity(segments: &[RouteSegment]) -> (u32, u32, usize, usize) {
     let static_count = segments
         .iter()
         .filter(|segment| matches!(segment, RouteSegment::Static(_)))
@@ -131,7 +137,16 @@ fn route_specificity(segments: &[RouteSegment]) -> (u32, u32, usize) {
             )
         })
         .count();
-    (static_count, dynamic_count, catch_all_count)
+    let required_catch_all_count = segments
+        .iter()
+        .filter(|segment| matches!(segment, RouteSegment::CatchAll))
+        .count();
+    (
+        static_count,
+        dynamic_count,
+        catch_all_count,
+        required_catch_all_count,
+    )
 }
 
 fn route_matches(route: &[RouteSegment], path: &[&str], route_index: usize) -> bool {
@@ -144,7 +159,7 @@ fn route_matches(route: &[RouteSegment], path: &[&str], route_index: usize) -> b
                 && route_matches(route, path.get(1..).unwrap_or_default(), route_index + 1)
         }
         RouteSegment::Dynamic => {
-            path.first().is_some() && route_matches(route, &path[1..], route_index + 1)
+            !path.is_empty() && route_matches(route, &path[1..], route_index + 1)
         }
         RouteSegment::CatchAll => !path.is_empty(),
         RouteSegment::OptionalCatchAll => true,
