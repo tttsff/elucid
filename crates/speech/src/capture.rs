@@ -195,7 +195,6 @@ pub fn capture_backends() -> Vec<CaptureBackendInfo> {
     {
         for id in cpal::available_hosts() {
             let (value, label) = match id {
-                cpal::HostId::PipeWire => ("pipewire", "PipeWire"),
                 cpal::HostId::PulseAudio => ("pulseaudio", "PulseAudio"),
                 cpal::HostId::Alsa => ("alsa", "ALSA"),
             };
@@ -219,8 +218,6 @@ fn host_for(backend: Option<&str>) -> Result<cpal::Host, SpeechError> {
         .to_ascii_lowercase();
     match selected.as_str() {
         "auto" => Ok(cpal::default_host()),
-        #[cfg(target_os = "linux")]
-        "pipewire" => host_from_id(cpal::HostId::PipeWire),
         #[cfg(target_os = "linux")]
         "pulseaudio" => host_from_id(cpal::HostId::PulseAudio),
         #[cfg(target_os = "linux")]
@@ -362,5 +359,14 @@ mod tests {
             Err(SpeechError::InvalidSettings(_))
         ));
         assert_eq!(capture_backends()[0].id, "auto");
+        assert!(
+            capture_backends()
+                .iter()
+                .all(|backend| backend.id != "pipewire")
+        );
+        assert!(matches!(
+            host_for(Some("pipewire")),
+            Err(SpeechError::InvalidSettings(_))
+        ));
     }
 }

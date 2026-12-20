@@ -19,9 +19,12 @@
   name.
 - No global push-to-talk shortcut in this increment. The in-app Agent button
   and the command palette expose dictation.
-- An input backend selector (Automatic, and each available PipeWire, PulseAudio
-  or ALSA backend) was added after the live check found a monitor-capture
-  problem on the PipeWire path.
+- An input backend selector (Automatic, and each available PulseAudio or ALSA
+  backend) is offered. Native PipeWire was removed from the final packaged
+  feature set because its libspa-sys bindgen stage could not be built against
+  Ubuntu 24.04's PipeWire 1.0.5 headers; PipeWire desktops use the PulseAudio
+  compatibility server. The selector was added after the live check found a
+  monitor-capture problem on the development PipeWire host (recorded below).
 
 ## Implementation
 
@@ -29,8 +32,9 @@
 
 New crate [`crates/speech`](../../crates/speech), package `engine-speech`:
 
-- `src/capture.rs`: cpal 0.18.2 input capture with the `pipewire` and
-  `pulseaudio` features. The capture worker thread owns the cpal stream; the
+- `src/capture.rs`: cpal 0.18.2 input capture with the `pulseaudio` feature and
+  the default ALSA backend; native PipeWire is not compiled (see Packaging
+  update). The capture worker thread owns the cpal stream; the
   audio callback downmixes to mono and pushes bounded samples into a channel.
   The worker converts duration, stops at 60 seconds, and imposes no disk
   retention. Device enumeration and explicit backend selection are exposed.
@@ -130,9 +134,10 @@ shown when the selected session matches.
 - `pnpm exec tsc -b`: pass.
 - `pnpm lint`: 0 errors and the four pre-existing warnings in unrelated files;
   no new warnings.
-- `pnpm exec vitest run`: **252 passed** across 38 files. Voice coverage includes
-  the dialog, backend/device reload, recording and transcription, remote
-  consent, tab deactivation, read-aloud controls and `speakableText`.
+- `pnpm exec vitest run`: **252 passed** across 38 files at the voice increment;
+  the final branch gate is 41 files / 268 tests. Voice coverage includes the
+  dialog, backend/device reload, recording and transcription, remote consent,
+  tab deactivation, read-aloud controls and `speakableText`.
 
 The Rust transport tests use local test servers and verify the actual multipart
 and JSON request shapes, not just helper functions.
@@ -214,6 +219,20 @@ closed with xdotool after the checks. That warning is an X11/Xvfb harness
 artifact of the window teardown and did not occur during the voice operations;
 the packaged clean-install/real-window gate remains the release check.
 
+## Packaging update: native PipeWire removed
+
+The final Ubuntu 24.04 package build could not compile the native PipeWire
+branch of cpal: `libspa-sys`'s bindgen stage failed while parsing Ubuntu's
+PipeWire 1.0.5 headers, including with LLVM 18, LLVM 23 and explicit libclang
+resource paths. The host development build had compiled against the newer host
+PipeWire headers. To keep the voice feature packageable and honest, the final
+compiled feature set is cpal `pulseaudio` plus the default ALSA backend. On
+PipeWire desktops the PulseAudio compatibility server is the supported path,
+which is exactly the successful path in the live check below. The native
+PipeWire host is no longer offered by the packaged app; the development attempt
+is preserved in the live-check history because it explains the explicit backend
+selector. No libpipewire runtime dependency is shipped.
+
 ## Deliberate limits and external decisions
 
 - **No real microphone test on this host.** Capture was verified through a
@@ -238,7 +257,9 @@ the packaged clean-install/real-window gate remains the release check.
 - **TTS playout is local to the webview.** The native side returns bounded audio
   bytes; the webview owns play/stop. Interrupting a network fetch or an in-flight
   STT request after Stop is not supported; the request is one shot.
-- **Packaging follow-up.** New runtime/build dependencies (cpal, PipeWire,
-  PulseAudio, ALSA, hound, rubato and transitive crates) require refreshed
-  SBOM/notices and clean-install/package verification. That is part of the final
-  package increment, not this debug live check.
+- **Packaging and SBOM.** The final package, clean-install check, refreshed
+  SBOM/notices and dependency updates are recorded in the final post-baseline
+  build note. The native PipeWire feature removal is described above; ALSA and
+  D-Bus are the Linux native runtime dependencies for the shipped voice/keyring
+  features. `cpal`, PulseAudio (pure-Rust protocol client), ALSA, `hound` and
+  `rubato` are in the SBOM and notices.

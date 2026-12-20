@@ -178,10 +178,13 @@ engine-launch process supervision, portable-pty, preview gateway
   model/voice, `language`/`languages` dialect, backend/device). Optional bearer
   keys are environment-only (`ENGINE_SPEECH_API_KEY`,
   `ENGINE_TTS_API_KEY`), not stored in the database or exposed to the webview.
-  The input backend selector exposes each available PipeWire/PulseAudio/ALSA
-  backend; this was added after the live check found that the automatic PipeWire
-  host listed a virtual monitor but delivered a `DeviceNotAvailable` stream
-  error, while the PulseAudio host captured it.
+  The input backend selector exposes each available PulseAudio/ALSA backend;
+  native PipeWire was removed from the final packaged feature set because its
+  `libspa-sys` bindgen stage could not be built against Ubuntu 24.04's PipeWire
+  1.0.5 headers. PipeWire desktops use the PulseAudio compatibility server. The
+  selector was added after the live check found that the automatic development
+  PipeWire host listed a virtual monitor but delivered a `DeviceNotAvailable`
+  stream error, while the PulseAudio host captured it.
 - Remote STT requires a per-recording consent checkbox and remote TTS a
   per-message confirmation; the Engine enforces both before any request. Loopback
   endpoints bypass ambient proxies, redirects are not followed, and response
@@ -350,8 +353,10 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
 - Voice limitations are recorded in the
   [agent voice record](../../research/2026-12-20-agent-voice.md): physical
   microphone/real-model checks, OS-keychain storage for optional remote speech
-  keys, multiple speech profiles, streaming ASR/input level and global
-  push-to-talk remain follow-ups.
+  keys, multiple speech profiles, streaming ASR/input level, global
+  push-to-talk and native PipeWire packaging (the final package uses PulseAudio
+  and ALSA; PipeWire desktops use the PulseAudio compatibility server) remain
+  follow-ups or documented limits.
 - Drag-and-drop in the explorer is not implemented; cross-folder moves use the
   rename fields. It remains an optional future convenience, not part of the
   requested P1 acceptance.

@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-cpal = { version = "0.18.2", features = ["pipewire", "pulseaudio"] }
+cpal = { version = "0.18.2", features = ["pulseaudio"] }
 futures-util = "0.3"
 hound = "3.5.1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "rustls", "stream"] }

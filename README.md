@@ -92,8 +92,9 @@ prior `27b25f2` package.
   appended to the composer only by an explicit **Insert**; nothing is sent
   automatically. Remote STT/TTS requires per-use consent enforced in Rust,
   loopback endpoints bypass proxies and redirects are not followed. The
-  settings dialog exposes input backend/device selection, language-hint dialect
-  and local/remote warnings. No model is bundled and raw audio is never written
+  settings dialog exposes input backend/device selection (PulseAudio and ALSA;
+  PipeWire desktops use the PulseAudio compatibility server), language-hint
+  dialect and local/remote warnings. No model is bundled and raw audio is never written
   to disk. Optional bearer keys come from `ENGINE_SPEECH_API_KEY` and
   `ENGINE_TTS_API_KEY`; the webview cannot read them. The live check used a
   virtual PulseAudio-backed microphone and scripted speech endpoints, not a

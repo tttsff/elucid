@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:62da21fa-8b1d-4f2a-8429-4672826f13be",
+  "serialNumber": "urn:uuid:34842fcd-d286-4e9d-99db-34fc248b6c63",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-20T19:37:15Z",
+    "timestamp": "2026-12-20T19:45:56Z",
     "tools": [
       {
         "vendor": "npm",
@@ -2910,46 +2910,6 @@
             },
             {
               "url": "https://github.com/RustCrypto/formats",
-              "type": "vcs"
-            }
-          ]
-        },
-        {
-          "type": "library",
-          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cookie-factory@0.3.3",
-          "authors": [
-            {
-              "name": "Geoffroy Couprie",
-              "email": "geo.couprie@gmail.com"
-            },
-            {
-              "name": "Pierre Chifflier",
-              "email": "chifflier@wzdftpd.net"
-            }
-          ],
-          "name": "cookie-factory",
-          "version": "0.3.3",
-          "description": "nom inspired serialization library",
-          "scope": "required",
-          "hashes": [
-            {
-              "alg": "SHA-256",
-              "content": "9885fa71e26b8ab7855e2ec7cae6e9b380edff76cd052e07c683a0319d51b3a2"
-            }
-          ],
-          "licenses": [
-            {
-              "expression": "MIT"
-            }
-          ],
-          "purl": "pkg:cargo/cookie-factory@0.3.3",
-          "externalReferences": [
-            {
-              "url": "http://docs.rs/cookie-factory",
-              "type": "documentation"
-            },
-            {
-              "url": "https://github.com/rust-bakery/cookie-factory",
               "type": "vcs"
             }
           ]
@@ -9323,98 +9283,6 @@
         },
         {
           "type": "library",
-          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa-sys@0.10.1",
-          "authors": [
-            {
-              "name": "Tom Wagner",
-              "email": "tom.a.wagner@protonmail.com"
-            },
-            {
-              "name": "Guillaume Desmottes",
-              "email": "guillaume.desmottes@collabora.com"
-            }
-          ],
-          "name": "libspa-sys",
-          "version": "0.10.1",
-          "description": "Rust FFI bindings for libspa",
-          "scope": "required",
-          "hashes": [
-            {
-              "alg": "SHA-256",
-              "content": "3b6e17bdaf63ed0d5e4144022624032b41fd9733112e8c74ac26fc9bf1291924"
-            }
-          ],
-          "licenses": [
-            {
-              "expression": "MIT"
-            }
-          ],
-          "purl": "pkg:cargo/libspa-sys@0.10.1",
-          "externalReferences": [
-            {
-              "url": "https://pipewire.pages.freedesktop.org/pipewire-rs/libspa_sys/",
-              "type": "documentation"
-            },
-            {
-              "url": "https://pipewire.org",
-              "type": "website"
-            },
-            {
-              "url": "libspa-0.2",
-              "type": "other"
-            },
-            {
-              "url": "https://gitlab.freedesktop.org/pipewire/pipewire-rs",
-              "type": "vcs"
-            }
-          ]
-        },
-        {
-          "type": "library",
-          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa@0.10.1",
-          "authors": [
-            {
-              "name": "Tom Wagner",
-              "email": "tom.a.wagner@protonmail.com"
-            },
-            {
-              "name": "Guillaume Desmottes",
-              "email": "guillaume.desmottes@collabora.com"
-            }
-          ],
-          "name": "libspa",
-          "version": "0.10.1",
-          "description": "Rust bindings for libspa",
-          "scope": "required",
-          "hashes": [
-            {
-              "alg": "SHA-256",
-              "content": "882f7427e7989dcc9d388b7f05c4630390a1d7696f9ffa469cd4a7a48f0b4c40"
-            }
-          ],
-          "licenses": [
-            {
-              "expression": "MIT"
-            }
-          ],
-          "purl": "pkg:cargo/libspa@0.10.1",
-          "externalReferences": [
-            {
-              "url": "https://pipewire.pages.freedesktop.org/pipewire-rs/libspa/",
-              "type": "documentation"
-            },
-            {
-              "url": "https://pipewire.org",
-              "type": "website"
-            },
-            {
-              "url": "https://gitlab.freedesktop.org/pipewire/pipewire-rs",
-              "type": "vcs"
-            }
-          ]
-        },
-        {
-          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libsqlite3-sys@0.41.0",
           "authors": [
             {
@@ -10634,41 +10502,6 @@
             },
             {
               "url": "https://github.com/Geal/nom",
-              "type": "vcs"
-            }
-          ]
-        },
-        {
-          "type": "library",
-          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nom@8.0.0",
-          "authors": [
-            {
-              "name": "contact@geoffroycouprie.com"
-            }
-          ],
-          "name": "nom",
-          "version": "8.0.0",
-          "description": "A byte-oriented, zero-copy, parser combinators library",
-          "scope": "required",
-          "hashes": [
-            {
-              "alg": "SHA-256",
-              "content": "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405"
-            }
-          ],
-          "licenses": [
-            {
-              "expression": "MIT"
-            }
-          ],
-          "purl": "pkg:cargo/nom@8.0.0",
-          "externalReferences": [
-            {
-              "url": "https://docs.rs/nom",
-              "type": "documentation"
-            },
-            {
-              "url": "https://github.com/rust-bakery/nom",
               "type": "vcs"
             }
           ]
@@ -12787,98 +12620,6 @@
           "externalReferences": [
             {
               "url": "https://github.com/smol-rs/piper",
-              "type": "vcs"
-            }
-          ]
-        },
-        {
-          "type": "library",
-          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pipewire-sys@0.10.1",
-          "authors": [
-            {
-              "name": "Tom Wagner",
-              "email": "tom.a.wagner@protonmail.com"
-            },
-            {
-              "name": "Guillaume Desmottes",
-              "email": "guillaume.desmottes@collabora.com"
-            }
-          ],
-          "name": "pipewire-sys",
-          "version": "0.10.1",
-          "description": "Rust FFI bindings for PipeWire",
-          "scope": "required",
-          "hashes": [
-            {
-              "alg": "SHA-256",
-              "content": "9ce653f53e63e5b93853218092ee9a8906a5d082c92f3f1db26316955dd63ce0"
-            }
-          ],
-          "licenses": [
-            {
-              "expression": "MIT"
-            }
-          ],
-          "purl": "pkg:cargo/pipewire-sys@0.10.1",
-          "externalReferences": [
-            {
-              "url": "https://pipewire.pages.freedesktop.org/pipewire-rs/pipewire_sys/",
-              "type": "documentation"
-            },
-            {
-              "url": "https://pipewire.org",
-              "type": "website"
-            },
-            {
-              "url": "pipewire-0.3",
-              "type": "other"
-            },
-            {
-              "url": "https://gitlab.freedesktop.org/pipewire/pipewire-rs",
-              "type": "vcs"
-            }
-          ]
-        },
-        {
-          "type": "library",
-          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pipewire@0.10.1",
-          "authors": [
-            {
-              "name": "Tom Wagner",
-              "email": "tom.a.wagner@protonmail.com"
-            },
-            {
-              "name": "Guillaume Desmottes",
-              "email": "guillaume.desmottes@collabora.com"
-            }
-          ],
-          "name": "pipewire",
-          "version": "0.10.1",
-          "description": "Rust bindings for PipeWire",
-          "scope": "required",
-          "hashes": [
-            {
-              "alg": "SHA-256",
-              "content": "bde71084c4e25959d68f1ea54daa75e5ecdb338e5caf0b5510143b79baa32d5c"
-            }
-          ],
-          "licenses": [
-            {
-              "expression": "MIT"
-            }
-          ],
-          "purl": "pkg:cargo/pipewire@0.10.1",
-          "externalReferences": [
-            {
-              "url": "https://pipewire.pages.freedesktop.org/pipewire-rs/pipewire/",
-              "type": "documentation"
-            },
-            {
-              "url": "https://pipewire.org",
-              "type": "website"
-            },
-            {
-              "url": "https://gitlab.freedesktop.org/pipewire/pipewire-rs",
               "type": "vcs"
             }
           ]
@@ -35438,9 +35179,6 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#const-oid@0.10.3"
     },
     {
-      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cookie-factory@0.3.3"
-    },
-    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cookie@0.18.4",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#time@0.3.55"
@@ -35518,7 +35256,6 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-audio-types@0.3.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-foundation@0.3.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-foundation@0.3.2",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pipewire@0.10.1",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#portable-atomic@1.15.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pulseaudio@0.3.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#web-sys@0.3.107",
@@ -36797,20 +36534,6 @@
       ]
     },
     {
-      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa-sys@0.10.1"
-    },
-    {
-      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa@0.10.1",
-      "dependsOn": [
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cookie-factory@0.3.3",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa-sys@0.10.1",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nom@8.0.0",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustix@1.1.6"
-      ]
-    },
-    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libsqlite3-sys@0.41.0",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sqlite-wasm-rs@0.7.1"
@@ -37017,12 +36740,6 @@
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#memchr@2.8.4",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#minimal-lexical@0.2.1"
-      ]
-    },
-    {
-      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nom@8.0.0",
-      "dependsOn": [
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#memchr@2.8.4"
       ]
     },
     {
@@ -37516,23 +37233,6 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#atomic-waker@1.1.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#fastrand@2.5.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-io@0.3.34"
-      ]
-    },
-    {
-      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pipewire-sys@0.10.1",
-      "dependsOn": [
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa-sys@0.10.1"
-      ]
-    },
-    {
-      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pipewire@0.10.1",
-      "dependsOn": [
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa@0.10.1",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa-sys@0.10.1",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pipewire-sys@0.10.1",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustix@1.1.6"
       ]
     },
     {

@@ -14,6 +14,13 @@ this memo's proposed speech-profile table: this increment stores one STT and one
 TTS endpoint in `voice.settings.v1`, and reads optional remote API keys from
 `ENGINE_SPEECH_API_KEY` / `ENGINE_TTS_API_KEY` rather than an OS keychain.
 
+**Packaging update (2026-12-20):** the final packaged build does not compile
+cpal's native PipeWire backend. Its `libspa-sys` bindgen stage could not parse
+Ubuntu 24.04's PipeWire 1.0.5 headers in the package rootfs (multiple libclang
+versions were tried). The shipped voice backend set is PulseAudio plus ALSA;
+PipeWire desktops use their PulseAudio compatibility server. The recommendation
+below remains the research record, including the host development result.
+
 **Research date:** 2026-12-20. **Scope:** read-only research in Engine worktree
 `engine-0.1` at `c4249e0` ("docs: record final package build and clean-install
 evidence"). No Engine code was changed, no branch was switched, no model or
