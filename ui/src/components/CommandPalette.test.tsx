@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { CommandPalette } from './CommandPalette'
@@ -51,6 +51,29 @@ describe('CommandPalette', () => {
     await user.keyboard('{Enter}')
     expect(onOpenChange).toHaveBeenCalledWith(false)
     expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('traps Tab focus inside the palette', async () => {
+    const onOpenChange = vi.fn()
+    render(
+      <>
+        <button type="button">Outside control</button>
+        <CommandPalette
+          open
+          onOpenChange={onOpenChange}
+          commands={commands(() => undefined)}
+          keymap={keymap}
+        />
+      </>,
+    )
+    const user = userEvent.setup()
+    const input = screen.getByLabelText('Command search')
+    const dialog = screen.getByRole('dialog', { name: 'Command palette' })
+    await waitFor(() => expect(input).toHaveFocus())
+    for (let step = 0; step < 6; step += 1) {
+      await user.tab()
+      expect(dialog.contains(document.activeElement)).toBe(true)
+    }
   })
 
   it('moves with arrows and shows the standard shortcut for the selected command', async () => {
