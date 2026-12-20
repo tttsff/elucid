@@ -28,8 +28,10 @@ features:
 
 ```
 React/TypeScript UI (ui/)
+  Workspace regions: Local Control | Observed Story | Source & Editing
   CodePane tabs: Code | Structure | Editor | Agent
   AgentPanel, EditorPane, CodeEditor, InteractiveTerminal
+  WorkspaceOnboarding, PreviewFocusDialog, WebAccessDialog
         │ Tauri commands + channels
         ▼
 engine-desktop (apps/desktop/src-tauri)
@@ -40,9 +42,30 @@ Engine (crates/engine)
   PTY manager      run plans / sessions / evidence     │
   index/search     AI providers                         ▼
         │                                  native agent tool loop
-        ▼
+        ▼                                  optional turn-local Obscura MCP child
 engine-launch process supervision, portable-pty, preview gateway
 ```
+
+### Workspace focus and onboarding
+
+- The three workspace regions can each collapse into a 44px labelled strip;
+  the remaining flexible region takes the extra width. The last open region
+  cannot be collapsed. Collapsed components stay mounted so editor buffers and
+  agent state survive. Preferences are stored under `engine.workspace.layout.v1`.
+- Zen mode hides the top bar, status bar, Local Control and Observed Story via
+  CSS and `hidden`, leaving the code workspace full-size; Escape exits unless a
+  dialog or editable field owns the key. Entering zen opens a collapsed code
+  region if necessary.
+- Preview can expand into an in-app Base UI dialog that reuses the same preview
+  component and fills the dialog body with the iframe. Closing restores the
+  rail preview. This is in-app focus, not an OS fullscreen window.
+- Before a project is open, the central region is one designed onboarding card
+  with a folder-chooser call to action, the selected path, a Start hint and a
+  four-step explanation. Local Control shows only its Start form; empty
+  Story/Code/Preview shells are not rendered.
+- Story selection clears stale structure targets, switches to Code, falls back
+  to action-level `sourceRefs` when a step is unlocated, and auto-selects the
+  first located step when a story loads.
 
 ### Project selection and editor files
 
@@ -106,8 +129,19 @@ engine-launch process supervision, portable-pty, preview gateway
   protocol is provider-neutral but is not native provider tool calling; real
   model reliability must be tested separately.
 - Tools: `read_file`, `list_files`, `search_project`, `write_file`,
-  `run_command`. The command tool uses `program` plus `args`, never a shell
+  `run_command`, plus opt-in `web_search`, `web_open`, `web_snapshot` and
+  `web_action`. The command tool uses `program` plus `args`, never a shell
   string, and runs in the project root with a captured process group.
+- Web access is off by default under `agent.web.*` settings. Engine launches a
+  user-selected Obscura binary as a turn-local `mcp` stdio child with an
+  isolated temporary profile, no private-network allowance, no proxy/stealth
+  identity and only the fixed Obscura tools needed by the four wrappers.
+  `web_search` and page reads are automatic when enabled; every
+  `web_action` (click, fill, select, check, uncheck, press) requires approval
+  showing the page, title, target and value. Search uses Obscura's Keenable
+  provider with a separate opt-in and query-egress warning. The
+  [agent web record](../../research/2026-12-20-agent-web-obscura.md) records
+  tests, live checks and limits.
 - Remote providers require explicit per-message consent. Anthropic and Gemini
   profiles require a saved key. Provider keys and environment state are never
   handed to the agent process; the agent calls the Engine's existing provider
@@ -117,9 +151,11 @@ engine-launch process supervision, portable-pty, preview gateway
   before writing, refuses all paths on a conflict, is idempotent and records a
   restore entry for each changed path. Neither restore mode can roll back
   external effects of shell commands.
-- Native provider tool calling, an optional A0 Lite ACP backend, MCP and REA
-  are deliberately not included; see the
-  [agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md).
+- Native provider tool calling, an optional A0 Lite ACP backend, a general MCP
+  host and REA are deliberately not included. The narrow Obscura MCP subprocess
+  bridge described above is the only MCP surface; see the
+  [agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md)
+  and its web amendment.
 
 ### Agent Zero Lite decision
 
@@ -130,9 +166,10 @@ credential-isolating broker and OS sandbox to be safe inside the desktop app.
 The post-0.1 implementation therefore takes the **local-equivalent route**: the
 native Engine agent is the in-app agent. A0 Lite remains an optional ACP backend
 and a separate packaging/compatibility project, not the security foundation.
-REA and MCP are likewise optional external tool providers through a future MCP
-client. The final decisions, including the native tool-calling scope and future
-acceptance criteria, are recorded in the
+REA and general MCP servers remain optional external tool providers through a
+future general MCP client. Obscura is the documented narrow exception for agent
+web access. The final decisions, including the native tool-calling scope and
+future acceptance criteria, are recorded in the
 [agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md).
 
 ### Motion
@@ -152,6 +189,11 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   mutate. Cancellation and project switching stop the active turn.
 - Agent command output is bounded; provider responses and command logs are not
   treated as trusted instructions outside the tool loop.
+- Web page content, search snippets and browser tool output are untrusted data.
+  Engine exposes no page JavaScript evaluation, cookie/storage access, downloads
+  or generic MCP tool calls. Obscura runs with the user's OS authority (no OS
+  sandbox), so upstream's V8 isolation warning remains a documented residual
+  risk. Search queries leave the machine only after the separate search opt-in.
 - Remote model use requires per-message consent. Provider credentials stay in
   the Engine provider runtime.
 - A local command approved by the user runs with the user's OS authority; it
@@ -170,12 +212,13 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   execution, legacy plan upgrade, duplicate port validation, port reservation
   and retry, PTY lifetime/background cleanup and store migration.
 - UI: component tests for the editor, terminal drawer, agent panel, approvals,
-  restore, motion contract and accessibility. Axe checks disable only
-  color-contrast and synthetic-region rules, and some components are checked
-  standalone.
+  restore, workspace focus/onboarding, preview focus, web settings, motion
+  contract and accessibility. Axe checks disable only color-contrast and
+  synthetic-region rules, and some components are checked standalone.
 - Tauri: command names and channel wiring; real-window debug checks cover the
   end-to-end path. Packaging and clean-install checks for the final artifact
-  are recorded in the [post-baseline build notes](../../release/2026-12-20-editor-agent-build.md).
+  are recorded in the [post-baseline build notes](../../release/2026-12-20-editor-agent-build.md);
+  the later focus and Obscura web checks are in their own live-check records.
 - Real model evaluation is separate from scripted-provider integration tests;
   no real-model quality claim is made from the scripted checks.
 
@@ -191,10 +234,13 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
 - The whole-app range review for `0fcdcec..bba4b71` is complete. Its low
   backend items and the pre-existing cross-process port race were closed in
   follow-up commits; see the [range review](../../research/2026-12-20-post-0.1-range-review.md).
-- The native tool protocol, A0 Lite ACP, MCP and REA decisions are final for
-  this branch; the future acceptance criteria are in the
-  [agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md).
-  Real-model quality/native-tool evaluation remains unrun without credentials.
+- The native tool protocol, A0 Lite ACP, general MCP and REA decisions remain
+  final for this branch; the narrow Obscura MCP exception and its criteria are
+  recorded in the [agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md).
+  Real-model quality/native-tool and web-tool reliability remains unrun without
+  credentials. Obscura bundling, Keenable terms, OS sandboxing and a configurable
+  search provider remain external/open decisions recorded in the
+  [agent web record](../../research/2026-12-20-agent-web-obscura.md).
 - Drag-and-drop in the explorer is not implemented; cross-folder moves use the
   rename fields. It remains an optional future convenience, not part of the
   requested P1 acceptance.

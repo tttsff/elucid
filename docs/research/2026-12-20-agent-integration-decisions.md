@@ -14,8 +14,9 @@ the implementation and tests on `build/engine-0.1`.
 | --- | --- | --- |
 | Native provider tool calling | Keep the provider-neutral `engine-tool` text protocol; do not claim native tool calling | Provider transports and streaming are text-only today; adding tool-call messages and tool-result roles for OpenAI-compatible, Anthropic and Gemini requires contract changes and real-provider evaluation that this environment cannot perform |
 | Agent Zero Lite | Keep the native Engine agent as the in-app agent; no bundled or required a0lite ACP bridge | a0lite's ACP mode has no pre-execution approval, structured diffs, snapshots, MCP client or credential isolation; it adds a Python runtime and still needs Engine-owned security and restore layers |
-| MCP | No MCP client or server in this branch | A client needs per-server consent, transport and capability isolation, untrusted tool output handling and tests; the read-only MCP server remains a post-0.1 interface |
+| MCP | No general MCP host in this branch; one narrow Obscura subprocess bridge for opt-in agent web access (amended below) | The user explicitly requested Obscura browsing; read/search run automatically and page actions require approval. A general MCP host, arbitrary servers, remote MCP and an Engine MCP server remain out of scope |
 | REA | No REA dependency, auto-install or bundled commercial tooling | REA is high-risk opt-in tooling; it needs an MCP client, sandbox/permission design and user-installed third-party components with their own licences |
+| Bob | Not integrated | The [Obscura and Bob analysis](2026-12-20-obscura-bob-rea.md) found Bob is a 3D modeling/path-tracing CLI, not an editor component; the user chose to skip it |
 
 These are final decisions for the current branch, not claims that the features
 are impossible or undesirable. The acceptance criteria below define when a
@@ -101,9 +102,20 @@ claim is made for an ACP child.
 
 ## MCP and REA
 
+> **Amendment, 2026-12-20:** The user requested Obscura web access after this
+> decision. Engine now contains an allowlisted Obscura MCP stdio subprocess
+> client for that feature only; see the
+> [agent web access record](2026-12-20-agent-web-obscura.md). It is not a
+> general MCP host: each Engine tool maps to a fixed Obscura tool, page actions
+> require approval, the browser process is turn-local, and no arbitrary MCP
+> server can be registered. The general-MCP acceptance criteria below still
+> apply to any wider MCP integration.
+
 The current agent tools are Engine-owned (`read_file`, `list_files`,
-`search_project`, `write_file`, `run_command`) and run under the active project
-and approval rules. There is no MCP client or server, and no REA integration.
+`search_project`, `write_file`, `run_command`) plus the opt-in web tools
+(`web_search`, `web_open`, `web_snapshot`, `web_action`), all under the active
+project and approval rules. There is no general MCP host, remote MCP or REA
+integration.
 
 A future MCP client should make each server an explicit opt-in with a visible
 server identity, per-workspace consent, isolated configuration and secrets,

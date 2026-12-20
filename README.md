@@ -20,6 +20,10 @@ Beyond the delivered 0.1 baseline, branch `build/engine-0.1` contains the
 editor/agent workspace as a local, tested and packaged extension. The original
 0.1 packages do not contain this work; the final separate Linux build is
 recorded in the [post-baseline build notes](docs/release/2026-12-20-editor-agent-build.md).
+The branch now also contains workspace focus/onboarding/source-navigation and
+opt-in Obscura web access after that build. Those increments have debug and
+automated evidence, but the latest packaged artifact is still the prior
+`27b25f2` package.
 
 - **Project selection.** **Open project** opens the native OS folder chooser;
   the selected path is shown before **Start** opens the project. Manual path
@@ -56,12 +60,32 @@ recorded in the [post-baseline build notes](docs/release/2026-12-20-editor-agent
   probe listener plus a per-user advisory file lock, and a node retries on a
   fresh allocation if an external process wins the port after release. The
   preview target follows a reallocated port.
+- **Workspace focus and onboarding.** Local Control, Observed Story and Source &
+  Editing can collapse to labelled strips while the remaining region takes the
+  width; the last open region cannot be collapsed. Zen mode hides all chrome and
+  the side regions, Preview expands into a large in-app dialog, and an empty
+  workspace is replaced by one designed project-onboarding card. Story actions
+  clear stale structure targets, open Code and fall back to action-level
+  `sourceRefs` when a step has no location.
+- **Agent web access.** Off by default. When enabled, Engine runs the
+  user-selected local Obscura binary as a turn-local MCP stdio child with a
+  temporary profile, private-network/file blocking, no stealth identity or
+  proxy, and only four allowlisted web tools. Reading and searching run
+  automatically once enabled; clicks, fills, selects, checks and key presses
+  always require per-call approval showing the page and target. Search uses
+  Obscura's Keenable provider and leaves the machine only after its own opt-in.
+  Obscura is not bundled; Keenable terms, OS sandboxing and future bundling are
+  documented external decisions.
 
 The agent-integration decisions are final for this branch: the provider-neutral
 text tool protocol remains (native provider tool calling is not claimed), no
-A0 Lite ACP runtime is bundled, and no MCP client/server or REA integration is
-included. The reasoning and future acceptance criteria are in the
-[agent integration decision record](docs/research/2026-12-20-agent-integration-decisions.md).
+A0 Lite ACP runtime is bundled, no general MCP host or REA integration is
+included, and Bob is not integrated. The one documented MCP exception is the
+allowlisted Obscura subprocess used only for agent web access. The reasoning
+and future acceptance criteria are in the
+[agent integration decision record](docs/research/2026-12-20-agent-integration-decisions.md),
+its [web amendment](docs/research/2026-12-20-agent-web-obscura.md) and the
+[Obscura/Bob REA analysis](docs/research/2026-12-20-obscura-bob-rea.md).
 Real-model quality and native-tool reliability were not evaluated because this
 environment has no real model credentials; see the same record. The explorer
 has no drag-and-drop; files and folders can be moved by entering another parent
@@ -71,6 +95,8 @@ evaluation remain documented test limits, not hidden claims.
 The current research and review records are the
 [agent-harness research](docs/research/2026-12-20-agent-harness-research.md),
 the [Agent Zero Lite and REA memo](docs/research/2026-12-20-agent-zero-lite-and-rea.md),
+the [Obscura and Bob REA analysis](docs/research/2026-12-20-obscura-bob-rea.md),
+the [Obscura web implementation record](docs/research/2026-12-20-agent-web-obscura.md),
 the [post-0.1 code review](docs/research/2026-12-20-post-0.1-code-review.md) and
 the [post-0.1 range review](docs/research/2026-12-20-post-0.1-range-review.md).
 The [motion research](docs/research/2026-12-20-motion-inspiration.md) records
@@ -81,8 +107,10 @@ and [workspace plan](docs/superpowers/plans/2026-12-20-editor-agent-workspace.md
 Live checks are recorded for the
 [editor and PTY terminal](docs/research/2026-12-20-editor-terminal-manual-check.md),
 [agent](docs/research/2026-12-20-agent-live-check.md),
-[editor files and checkpoint restore](docs/research/2026-12-20-editor-files-and-checkpoint-live-check.md)
-and the final [editor/agent follow-up live check](docs/research/2026-12-20-editor-agent-final-live-check.md).
+[editor files and checkpoint restore](docs/research/2026-12-20-editor-files-and-checkpoint-live-check.md),
+the final [editor/agent follow-up live check](docs/research/2026-12-20-editor-agent-final-live-check.md),
+the [workspace focus check](docs/research/2026-12-20-workspace-focus-live-check.md)
+and the [Obscura web check](docs/research/2026-12-20-agent-web-obscura.md).
 
 ## Workspace layout
 ## Workspace layout

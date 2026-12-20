@@ -57,8 +57,20 @@ This plan is prioritized and testable. Status is updated as work lands.
     write/approval/session restore; the final AppImage and RPM payload launched.
     See the [final build notes](../../release/2026-12-20-editor-agent-build.md)
     and [final live-window check](../../research/2026-12-20-editor-agent-final-live-check.md).
-    The final decisions on native tool calling, A0 Lite ACP, MCP and REA are in
-    the [decision record](../../research/2026-12-20-agent-integration-decisions.md).
+    The final decisions on native tool calling, A0 Lite ACP, general MCP and REA
+    are in the [decision record](../../research/2026-12-20-agent-integration-decisions.md).
+12. **Workspace focus and source navigation** — `4b25105` adds collapsible
+    Local Control/Observed Story/Source & Editing regions, zen mode, in-app
+    Preview focus, the unified project onboarding, action-level Story source
+    fallback and automatic located-step selection. The UI and live-window checks
+    are in the [focus live check](../../research/2026-12-20-workspace-focus-live-check.md).
+13. **Opt-in Obscura web access** — `78bbde8` adds the user-installed Obscura
+    MCP stdio bridge and settings UI, with automatic read/search, approval-gated
+    page actions, isolated temporary profiles, private-network blocks, output
+    bounds and turn-local process cleanup. The implementation, tests, live
+    checks and external decisions are in the
+    [agent web record](../../research/2026-12-20-agent-web-obscura.md), with the
+    [Obscura/Bob REA analysis](../../research/2026-12-20-obscura-bob-rea.md).
 
 ## Remaining priorities
 
@@ -88,9 +100,10 @@ silently dropped.
 The final decisions are in the
 [agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md):
 the provider-neutral text tool protocol is retained, no a0lite ACP runtime is
-bundled, and MCP/REA remain opt-in future work with explicit acceptance
-criteria. No feature claims native tool calling, literal a0lite support or
-approval isolation for an ACP child.
+bundled, and general MCP/REA remain opt-in future work with explicit acceptance
+criteria. Obscura web access is the documented narrow MCP exception. No feature
+claims native tool calling, literal a0lite support or approval isolation for an
+ACP child. Bob was analyzed and not integrated at the user's direction.
 
 ### P1 — Editor and checkpoint depth (done)
 
@@ -127,11 +140,13 @@ drag-and-drop remains an optional future UI convenience.
 
 The editor, terminal, native agent, approval/restore, folder workspace, find,
 motion, first-run cleanliness, whole-app range review and final post-baseline
-Linux package build are implemented and tested on `build/engine-0.1`. The final
-UI suite is 33 files / 215 tests, Rust fmt/tests/clippy pass, cargo-deny and both
-npm audits pass, and the main UI chunk is 514.43 kB with the existing >500 kB
-warning. The final package is `27b25f2` at
-`target/post-0.1-bundle/2026-12-20-27b25f2/`; clean-install, new workspace paths
-and AppImage/RPM launch checks are recorded in the final build notes. Optional
-a0lite/ACP or MCP, real-model evaluation, cross-distro clean installs, accepted
-low-severity limitations and external distribution decisions remain.
+Linux package build are implemented and tested on `build/engine-0.1`. The later
+increments add workspace focus/onboarding/source fixes (`4b25105`) and opt-in
+Obscura web access (`78bbde8`). The UI suite is now 35 files / 238 tests; Rust
+web settings and agent web integration tests pass, `cargo clippy` for engine
+passes, and the main UI chunk remains near the existing >500 kB warning. The
+latest packaged artifact is still the prior `27b25f2` package at
+`target/post-0.1-bundle/2026-12-20-27b25f2/`; the new increments have not yet
+been repackaged. Optional a0lite/ACP or general MCP, real-model evaluation,
+cross-distro clean installs, accepted low-severity limitations, Obscura
+bundling/search-provider terms and external distribution decisions remain.
