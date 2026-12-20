@@ -2753,7 +2753,9 @@ fn schedule_embedding_job(inner: Arc<EngineInner>) {
 async fn run_embedding_job(inner: Arc<EngineInner>) {
     loop {
         if !inner.search.assets_ready() {
-            inner.search.finish_job();
+            if inner.search.finish_job() {
+                continue;
+            }
             break;
         }
         let root = {
@@ -2761,7 +2763,9 @@ async fn run_embedding_job(inner: Arc<EngineInner>) {
             match state.project.as_ref() {
                 Some(active) => active.files.root.clone(),
                 None => {
-                    inner.search.finish_job();
+                    if inner.search.finish_job() {
+                        continue;
+                    }
                     break;
                 }
             }
@@ -2909,4 +2913,54 @@ fn combined_detection_fingerprint(generic: &str, adapter_plans: &[RunPlan]) -> S
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_search::HashingEmbedder;
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn embedding_job_clears_running_when_pending_and_no_project() {
+        let dir = tempdir().unwrap();
+        let engine =
+            Engine::new_with_embedder(dir.path(), Arc::new(HashingEmbedder::new())).unwrap();
+        let inner = Arc::clone(&engine.inner);
+        assert!(inner.search.assets_ready());
+
+        assert!(inner.search.begin_job());
+        assert!(!inner.search.begin_job());
+        assert!(inner.search.job_snapshot().pending);
+
+        run_embedding_job(Arc::clone(&inner)).await;
+
+        let job = inner.search.job_snapshot();
+        assert!(
+            !job.running,
+            "embedding job stayed running without a project"
+        );
+        assert!(!job.pending, "pending request was not consumed");
+    }
+
+    #[tokio::test]
+    async fn embedding_job_early_exit_clears_running_after_pending() {
+        let dir = tempdir().unwrap();
+        let engine = Engine::new(dir.path()).unwrap();
+        let inner = Arc::clone(&engine.inner);
+
+        assert!(inner.search.begin_job());
+        assert!(inner.search.job_snapshot().running);
+        assert!(!inner.search.begin_job());
+        assert!(inner.search.job_snapshot().pending);
+
+        run_embedding_job(Arc::clone(&inner)).await;
+
+        let job = inner.search.job_snapshot();
+        assert!(
+            !job.running,
+            "embedding job stayed running after its early-exit path"
+        );
+        assert!(!job.pending, "pending request was not consumed");
+    }
 }
