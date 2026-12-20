@@ -4,8 +4,8 @@
 **Worktree:** `/home/elam/Developer/engine/.worktrees/engine-0.1`  
 **Branch:** `build/engine-0.1`  
 **Status:** implemented, tested and live-checked on a host debug build. Package
-and clean-install verification for this increment is recorded in the final
-post-baseline build note.
+and clean-install verification for this increment is recorded in the
+[final branch build note](../release/2026-12-20-engine-0.1-final-build.md).
 
 ## Scope
 
@@ -100,7 +100,8 @@ platform keychain. When the keychain is unavailable, the process-local fallback
 remains and the UI reports **Session only**. The existing AI-key path uses the
 same crate and benefits from the same fix. This also adds a direct runtime
 dependency on D-Bus; package dependencies were updated accordingly (see the
-build note for the packaged verification).
+[final branch build note](../release/2026-12-20-engine-0.1-final-build.md) for
+the packaged verification).
 
 ### OpenAPI import and docs
 

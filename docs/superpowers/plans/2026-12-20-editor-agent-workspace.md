@@ -50,12 +50,12 @@ This plan is prioritized and testable. Status is updated as work lands.
     hard-link write refusal and PTY session cleanup. `ae920cb` themes CodeMirror's
     find controls, scopes pending approvals by call id and scrolls the restore
     confirmation into view; `27b25f2` adds the missing light/contrast editor
-    panel tokens with a theme-token regression test. The final package is
-    `target/post-0.1-bundle/2026-12-20-27b25f2/`. The final `.deb` clean-install
+    panel tokens with a theme-token regression test. That increment's package is
+    `target/post-0.1-bundle/2026-12-20-27b25f2/`. Its `.deb` clean-install
     verified the empty first run, the native **Open project** picker and Start,
     Explorer folder operations, light-theme find and packaged agent
     write/approval/session restore; the final AppImage and RPM payload launched.
-    See the [final build notes](../../release/2026-12-20-editor-agent-build.md)
+    See the [27b25f2 build notes](../../release/2026-12-20-editor-agent-build.md)
     and [final live-window check](../../research/2026-12-20-editor-agent-final-live-check.md).
     The final decisions on native tool calling, A0 Lite ACP, general MCP and REA
     are in the [decision record](../../research/2026-12-20-agent-integration-decisions.md).
@@ -76,7 +76,11 @@ This plan is prioritized and testable. Status is updated as work lands.
     transcript review, explicit read-aloud, input backend/device selection and
     the voice settings/command surface. The implementation, tests, virtual
     microphone live check, screenshots and limits are in the
-    [agent voice record](../../research/2026-12-20-agent-voice.md).
+    [agent voice record](../../research/2026-12-20-agent-voice.md). Native
+    PipeWire was removed from the final package after its libspa-sys bindgen
+    stage failed against Ubuntu 24.04's PipeWire 1.0.5 headers; the packaged
+    backend set is PulseAudio and ALSA, with PulseAudio used on PipeWire
+    desktops.
 
 15. **API workspace and OpenAPI docs** — native `engine-http` runner, project
     `.engine/api/workspace.json`, collections/requests/variables, keychain
@@ -89,16 +93,32 @@ This plan is prioritized and testable. Status is updated as work lands.
     arrow/Enter/Escape handling, states, command-palette entry, status-bar hint,
     Editor open and CodeMirror focus. Tests and the live check are in the
     [Quick Open record](../../research/2026-12-20-quick-open.md).
+17. **Final branch package** — `3f8407e` adds the final voice packaging
+    backend set and the refreshed SBOM/notices. The Linux `.deb`, `.rpm`,
+    AppImage, pacman source and a locally built `engine-bin` Arch package are
+    in `target/post-0.1-bundle/2026-12-20-3f8407e/`. The clean-installed final
+    `.deb` verified workspace pane collapse/zen, the packaged API workspace
+    request/approval/response, Quick Open with editor focus, and read-only
+    OpenAPI docs; the AppImage and RPM payload reached clean first runs. Voice
+    recording and Obscura web remain host-live-checked. Rust 700 / UI 310 /
+    JVM 19 / OTel 64 / aggregate 1,097 components. Rust fmt, tests and clippy
+    pass; UI 41 files / 268 tests. The record and limits are in the
+    [final branch build notes](../../release/2026-12-20-engine-0.1-final-build.md).
 
 ## Remaining priorities
 
 ### P0 — Package the new workspace (Linux complete; external checks remain)
 
-The final Linux packaging, SBOM/notices validation, `.deb` clean-install
-(first run, native folder picker and Start, Explorer folder operations,
-light-theme find and packaged agent restore) and AppImage/RPM first-run launches
-are recorded in the [final build notes](../../release/2026-12-20-editor-agent-build.md)
-(see Done items 9-11). Remaining external items:
+The final Linux packaging, SBOM/notices validation, clean-install and
+clean-install UI checks are recorded in the
+[final branch build notes](../../release/2026-12-20-engine-0.1-final-build.md)
+(see Done items 9-11 and 17). The final `.deb` clean-install verified workspace
+pane collapse/zen, the packaged API workspace, Quick Open and OpenAPI docs; the
+earlier `27b25f2` clean-install remains the evidence for the folder picker,
+Explorer operations, light-theme find and packaged agent restore. Voice, web and
+Preview focus remain host-live-checked. The final AppImage and RPM payload
+reached clean first runs; a local Arch package was built and inspected.
+Remaining external items:
 - Decide whether a new release version is approved; the build currently keeps
   `0.1.0`.
 - Repeat clean-install lifecycle checks on Fedora/Arch and add macOS
@@ -166,9 +186,12 @@ native API workspace/OpenAPI docs (with the keychain backend fix) and Quick
 Open. The UI suite is 41 files / 268 tests; Rust web settings, agent web, API,
 Rust HTTP, voice and desktop command tests pass, full Rust gates cover
 fmt/clippy, and the main UI chunk remains near the existing >500 kB warning.
-The latest packaged artifact is still the prior `27b25f2` package at
-`target/post-0.1-bundle/2026-12-20-27b25f2/`; the new increments are pending a
-final package build in the final build notes. Optional a0lite/ACP or general
-MCP, real-model evaluation, cross-distro clean installs, accepted low-severity
-limitations, Obscura bundling/search-provider terms and external distribution
-decisions remain.
+The final branch package is at
+`target/post-0.1-bundle/2026-12-20-3f8407e/` and recorded in the
+[final branch build notes](../../release/2026-12-20-engine-0.1-final-build.md);
+the previous `27b25f2` package remains at
+`target/post-0.1-bundle/2026-12-20-27b25f2/`. Native PipeWire is not compiled
+(the packaged voice backends are PulseAudio and ALSA). Optional a0lite/ACP or
+general MCP, real-model evaluation, cross-distro clean installs, accepted
+low-severity limitations, Obscura bundling/search-provider terms and external
+distribution decisions remain.

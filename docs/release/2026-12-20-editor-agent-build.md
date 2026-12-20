@@ -1,5 +1,11 @@
 # Engine 0.1 post-baseline editor/agent build — 2026-12-20
 
+> The later workspace focus, opt-in web, voice, API/OpenAPI and Quick Open
+> increments are packaged in the
+> [final branch build](2026-12-20-engine-0.1-final-build.md). This note remains
+> the evidence for the `27b25f2` package and the code it shares with the final
+> package.
+
 Status: final local, unsigned Linux package build of the post-0.1 editor,
 terminal, native agent, folder workspace and review/follow-up fixes. It is
 **not a new approved Engine release version**: the package version remains
@@ -156,16 +162,20 @@ new and changed package paths above were rechecked on the final package.
   `target/post-0.1-bundle/2026-12-20-b92d0a8/` builds are preserved. This
   `27b25f2` build supersedes them for the post-0.1 features and fixes.
 
-## Later unreleased increments
+## Later increments
 
 This `27b25f2` package does not contain the work that landed after it:
 workspace focus/onboarding/source navigation (`4b25105`), opt-in Obscura web
-access (`78bbde8`) and native agent voice. Their records are the
+access (`78bbde8`), native agent voice (`6dc0384`), the native API workspace/
+OpenAPI docs/keychain fix and Quick Open (`7847e00`), and the final voice
+packaging adjustment (`3f8407e`). Their records are the
 [workspace focus live check](../research/2026-12-20-workspace-focus-live-check.md),
-the [agent web record](../research/2026-12-20-agent-web-obscura.md) and the
-[agent voice record](../research/2026-12-20-agent-voice.md). They require a new
-package build, refreshed SBOM/notices and updated release notes before they
-are release artifacts.
+the [agent web record](../research/2026-12-20-agent-web-obscura.md),
+the [agent voice record](../research/2026-12-20-agent-voice.md),
+the [API workspace record](../research/2026-12-20-api-workspace.md) and the
+[Quick Open record](../research/2026-12-20-quick-open.md). They are now built
+and verified in the [final branch build](2026-12-20-engine-0.1-final-build.md),
+which supersedes `27b25f2` for these increments.
 
 ## Screenshots
 

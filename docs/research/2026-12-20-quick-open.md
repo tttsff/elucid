@@ -3,7 +3,9 @@
 **Date:** 2026-12-20  
 **Worktree:** `/home/elam/Developer/engine/.worktrees/engine-0.1`  
 **Branch:** `build/engine-0.1`  
-**Status:** implemented, tested and live-checked on the host debug build.
+**Status:** implemented, tested and live-checked on the host debug build. The
+final package's clean-install check is recorded in the
+[final branch build note](../release/2026-12-20-engine-0.1-final-build.md).
 
 ## Why this increment
 
@@ -68,6 +70,13 @@ Screenshots:
 - [Quick Open](screenshots/2026-12-20-quick-open.png)
 - [Filtered Quick Open](screenshots/2026-12-20-quick-open-filtered.png)
 - [Opened file and focused editor](screenshots/2026-12-20-quick-open-opened.png)
+
+## Package check
+
+In the clean-installed final `.deb`, `Ctrl+P` listed the four indexed files,
+typing `app` selected `app.js`, and Enter opened `src/app.js` with CodeMirror
+focused (status `INSERT`). The screenshots and full package scope are in the
+[final branch build note](../release/2026-12-20-engine-0.1-final-build.md).
 
 ## Boundaries
 

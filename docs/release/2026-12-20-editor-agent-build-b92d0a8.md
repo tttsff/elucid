@@ -1,6 +1,6 @@
 # Engine 0.1 post-baseline editor/agent review-fix build — 2026-12-20
 
-> Historical review-fix build. The final post-baseline package is documented in the [main build notes](2026-12-20-editor-agent-build.md).
+> Historical review-fix build. The `27b25f2` post-baseline package is documented in the [main build notes](2026-12-20-editor-agent-build.md); the later final branch package is in the [final branch build notes](2026-12-20-engine-0.1-final-build.md).
 
 Status: local, unsigned Linux package build of the post-0.1 editor, terminal,
 agent and whole-app review fixes. It is **not a new approved Engine release

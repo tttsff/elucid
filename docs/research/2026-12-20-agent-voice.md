@@ -258,8 +258,9 @@ selector. No libpipewire runtime dependency is shipped.
   bytes; the webview owns play/stop. Interrupting a network fetch or an in-flight
   STT request after Stop is not supported; the request is one shot.
 - **Packaging and SBOM.** The final package, clean-install check, refreshed
-  SBOM/notices and dependency updates are recorded in the final post-baseline
-  build note. The native PipeWire feature removal is described above; ALSA and
+  SBOM/notices and dependency updates are recorded in the
+  [final branch build note](../release/2026-12-20-engine-0.1-final-build.md).
+  The native PipeWire feature removal is described above; ALSA and
   D-Bus are the Linux native runtime dependencies for the shipped voice/keyring
   features. `cpal`, PulseAudio (pure-Rust protocol client), ALSA, `hound` and
   `rubato` are in the SBOM and notices.

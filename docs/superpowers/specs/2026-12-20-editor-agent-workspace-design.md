@@ -319,18 +319,23 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   a physical microphone and real speech model were not available here.
 - Tauri: command names and channel wiring; real-window debug checks cover the
   end-to-end path. Packaging and clean-install checks for the final artifact
-  are recorded in the [post-baseline build notes](../../release/2026-12-20-editor-agent-build.md);
+  are recorded in the [final branch build notes](../../release/2026-12-20-engine-0.1-final-build.md);
   the later focus and Obscura web checks are in their own live-check records.
 - Real model evaluation is separate from scripted-provider integration tests;
   no real-model quality claim is made from the scripted checks.
 
 ## Open items
 
-- The final post-baseline Linux packages are in
-  `target/post-0.1-bundle/2026-12-20-27b25f2/` and recorded in the
-  [final build notes](../../release/2026-12-20-editor-agent-build.md) and
-  [final live-window check](../../research/2026-12-20-editor-agent-final-live-check.md);
-  earlier build directories are preserved. macOS packaging, other-distro
+- The final branch Linux packages are in
+  `target/post-0.1-bundle/2026-12-20-3f8407e/` and recorded in the
+  [final branch build notes](../../release/2026-12-20-engine-0.1-final-build.md);
+  the earlier `27b25f2` packages, its
+  [build notes](../../release/2026-12-20-editor-agent-build.md) and the
+  [earlier live-window check](../../research/2026-12-20-editor-agent-final-live-check.md)
+  are preserved. The final package records its own clean-install and packaged
+  pane-collapse/zen, API, QuickOpen and OpenAPI checks; voice and web remain
+  host-live-checked. Native PipeWire is not compiled and the packaged voice
+  backends are PulseAudio and ALSA. macOS packaging, other-distro
   clean-install checks, signing/notarization and distribution credentials
   remain external decisions.
 - The whole-app range review for `0fcdcec..bba4b71` is complete. Its low

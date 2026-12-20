@@ -19,6 +19,7 @@ These are source-level release SBOMs generated for Engine 0.1. The aggregate fil
 - Engine's own workspace components have no licence field because the project owner has not selected Engine's licence. The aggregate root does not assert an Engine licence.
 - The aggregate BOM and each ecosystem BOM validate with CycloneDX CLI 0.33.1 (the UI BOM uses CycloneDX 1.5; the others 1.6).
 - The SBOMs are not signed or attested.
+- The final package from source commit `3f8407e` and its packaged-copy verification are recorded in the [final branch build notes](../2026-12-20-engine-0.1-final-build.md). The final package's embedded aggregate BOM matches this repository file; its embedded notices match the `3f8407e` tree, while the current repository notice adds a link to that build record with no dependency or licence change.
 
 ## Regeneration
 

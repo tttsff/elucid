@@ -19,7 +19,9 @@ cpal's native PipeWire backend. Its `libspa-sys` bindgen stage could not parse
 Ubuntu 24.04's PipeWire 1.0.5 headers in the package rootfs (multiple libclang
 versions were tried). The shipped voice backend set is PulseAudio plus ALSA;
 PipeWire desktops use their PulseAudio compatibility server. The recommendation
-below remains the research record, including the host development result.
+below remains the research record, including the host development result. The
+[final branch build notes](../release/2026-12-20-engine-0.1-final-build.md)
+record the package and clean-install checks.
 
 **Research date:** 2026-12-20. **Scope:** read-only research in Engine worktree
 `engine-0.1` at `c4249e0` ("docs: record final package build and clean-install

@@ -3,10 +3,12 @@
 Date: 2026-12-20. Scope: the editor shell work in commit `4b25105` on
 `build/engine-0.1`: pane collapse, zen mode, in-app Preview focus, the unified
 project onboarding, and action/step source resolution. This is a host debug
-build under Xvfb, not a packaged-release check. The packaged evidence for the
-prior workspace work is in the
-[final workspace live check](2026-12-20-editor-agent-final-live-check.md) and the
-[final build notes](../release/2026-12-20-editor-agent-build.md).
+build under Xvfb, not a packaged-release check. The platform window and clean
+rootfs for the earlier workspace work and the later increments are recorded in
+the [final workspace live check](2026-12-20-editor-agent-final-live-check.md)
+and the [final branch build notes](../release/2026-12-20-engine-0.1-final-build.md).
+The final `.deb` clean-install separately exercised packaged pane collapse and
+zen; the Preview-focus control remains covered by this host live check.
 
 ## Setup
 

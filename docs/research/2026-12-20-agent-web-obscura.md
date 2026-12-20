@@ -5,7 +5,10 @@ Date: 2026-12-20. Implementation record for the web-access increment in commit
 [Obscura and Bob REA analysis](2026-12-20-obscura-bob-rea.md). The
 [agent integration decision record](2026-12-20-agent-integration-decisions.md)
 has been amended: Engine still has no general MCP host, but now runs a narrow,
-allowlisted Obscura MCP stdio subprocess for agent web access.
+allowlisted Obscura MCP stdio subprocess for agent web access. The final branch
+package includes this opt-in code but still does not bundle Obscura; its
+package record is in the
+[final branch build notes](../release/2026-12-20-engine-0.1-final-build.md).
 
 ## Decisions
 
