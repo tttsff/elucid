@@ -6,7 +6,10 @@ commit `614a1db` with refreshed release SBOMs), the compatibility fixes
 established in the earlier fresh-rootfs pass, and the repeated package smoke
 checks. Later source changes require another rebuild and repeat of this check.
 The artifact list and hashes are in the
-[release notes](2026-12-19-engine-0.1.md).
+[release notes](2026-12-19-engine-0.1.md). After this check, source gained
+`0fcdcec` (embedding-job early-exit state); these artifacts and this audit
+predate that commit, so another rebuild and clean-install check are required
+for that later source.
 
 ## Result
 
