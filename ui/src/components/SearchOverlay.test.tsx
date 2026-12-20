@@ -345,6 +345,31 @@ describe('SearchOverlay', () => {
     expect(mockGetSearchStatus.mock.calls.length).toBe(calls)
   })
 
+  it('keeps an in-flight status poll when a model action begins', async () => {
+    const user = userEvent.setup()
+    mockGetSearchStatus.mockReset()
+    mockGetSearchStatus.mockResolvedValueOnce(downloadingStatus)
+    const pendingStatus = deferred<SearchStatus>()
+    mockGetSearchStatus.mockReturnValue(pendingStatus.promise)
+    const pendingDirectory = deferred<SearchStatus>()
+    mockUseSearchModelDirectory.mockReturnValue(pendingDirectory.promise)
+    const view = renderOverlay()
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    expect(await within(dialog).findByText('Downloading')).toBeInTheDocument()
+    await waitFor(
+      () => {
+        expect(mockGetSearchStatus.mock.calls.length).toBeGreaterThanOrEqual(2)
+      },
+      { timeout: 2000 },
+    )
+    const calls = mockGetSearchStatus.mock.calls.length
+    const directory = within(dialog).getByLabelText('Model directory')
+    await user.type(directory, '/models/local')
+    await user.click(within(dialog).getByRole('button', { name: 'Use directory' }))
+    expect(mockGetSearchStatus.mock.calls.length).toBe(calls)
+    view.unmount()
+  })
+
   it('has no axe violations in the search overlay', async () => {
     renderOverlay()
     const dialog = await screen.findByRole('dialog', { name: 'Search project' })

@@ -106,6 +106,7 @@ export function SearchOverlay({
   const appliedStatus = useRef(0)
   const searchSequence = useRef(0)
   const lastIndexRevision = useRef(indexRevision)
+  const pollNowRef = useRef<() => void>(() => {})
 
   const [query, setQuery] = useState('')
   const [internalMode, setInternalMode] = useState<SearchMode>('hybrid')
@@ -126,6 +127,7 @@ export function SearchOverlay({
   const [modelBusy, setModelBusy] = useState<ModelAction>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [directory, setDirectory] = useState('')
+  const modelBusyRef = useRef<ModelAction>(null)
 
   const results = response?.results ?? []
   const activeResult = activeIndex === null ? null : (results[activeIndex] ?? null)
@@ -150,11 +152,23 @@ export function SearchOverlay({
   }, [activeIndex, baseId, open])
 
   useEffect(() => {
+    modelBusyRef.current = modelBusy
+  }, [modelBusy])
+
+  useEffect(() => {
     if (!open) return
     let active = true
     let timer: number | undefined
+    let inFlight = false
 
     async function poll() {
+      if (!active) return
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+        timer = undefined
+      }
+      if (inFlight) return
+      inFlight = true
       const request = ++statusSequence.current
       try {
         const next = await getSearchStatus()
@@ -164,7 +178,7 @@ export function SearchOverlay({
           setStatus(next)
           setStatusError(null)
         }
-        if (active && (modelBusy !== null || statusIsBusy(next))) {
+        if (active && (modelBusyRef.current !== null || statusIsBusy(next))) {
           timer = window.setTimeout(() => {
             void poll()
           }, POLL_MS)
@@ -174,15 +188,31 @@ export function SearchOverlay({
         if (request >= appliedStatus.current) {
           setStatusError(errorMessage(error))
         }
+      } finally {
+        inFlight = false
       }
+    }
+
+    pollNowRef.current = () => {
+      if (!active || inFlight) return
+      if (timer !== undefined) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        void poll()
+      }, 0)
     }
 
     void poll()
     return () => {
       active = false
       if (timer !== undefined) window.clearTimeout(timer)
+      pollNowRef.current = () => {}
     }
-  }, [open, indexRevision, modelBusy, statusReload])
+  }, [open, indexRevision, statusReload])
+
+  useEffect(() => {
+    if (!open || modelBusy === null) return
+    pollNowRef.current()
+  }, [modelBusy, open])
 
   function applyStatus(next: SearchStatus) {
     const request = ++statusSequence.current
