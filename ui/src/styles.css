@@ -3095,6 +3095,14 @@
   margin-top: 2px;
 }
 
+.editor-error.is-warning {
+  color: var(--ink-warning);
+}
+
+.editor-error .editor-reload {
+  margin-left: auto;
+}
+
 .editor-surface {
   flex: 1;
   min-height: 0;

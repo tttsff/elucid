@@ -56,6 +56,21 @@ import type {
   UcmNode,
 } from './types'
 
+const tauriClose = vi.hoisted(() => ({
+  handlers: [] as Array<(event: { preventDefault: () => void }) => void>,
+}))
+
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({
+    onCloseRequested: vi.fn(
+      async (handler: (event: { preventDefault: () => void }) => void) => {
+        tauriClose.handlers.push(handler)
+        return () => {}
+      },
+    ),
+  }),
+}))
+
 vi.mock('./syntax', () => ({
   shikiLanguageFor: vi.fn(() => 'tsx'),
   highlightCode: vi.fn(async () => null),
@@ -283,6 +298,8 @@ const previewSession: SessionInfo = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  tauriClose.handlers.length = 0
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
   window.localStorage.clear()
   mockOpenProject.mockResolvedValue({
     root: '/repo',
@@ -865,6 +882,73 @@ describe('editor tab', () => {
       }),
     )
     expect(await screen.findByText('Saved')).toBeInTheDocument()
+  })
+
+  async function openAndEditFile() {
+    const user = userEvent.setup()
+    mockGetIndexReport.mockResolvedValue(indexReportFixture())
+    mockReadFile.mockResolvedValue({
+      path: 'src/app.ts',
+      content: 'export const value = 1\n',
+      fileHash: 'hash-app',
+    })
+    mockWriteFile.mockResolvedValue({
+      path: 'src/app.ts',
+      fileHash: 'hash-saved',
+    })
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+    await user.click(screen.getByRole('tab', { name: 'Editor' }))
+    await user.click(await screen.findByRole('button', { name: 'src' }))
+    await user.click(await screen.findByRole('button', { name: 'src/app.ts' }))
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    await user.clear(editor)
+    await user.type(editor, 'changed')
+    expect(await screen.findByText('Unsaved changes')).toBeInTheDocument()
+    return user
+  }
+
+  it('asks before discarding dirty tabs when switching projects', async () => {
+    mockOpenProject.mockImplementation(async (path) => ({
+      root: path,
+      files: 0,
+      ucmNodes: 0,
+      ucmEdges: 0,
+    }))
+    const user = await openAndEditFile()
+    const confirm = vi.mocked(window.confirm)
+    confirm.mockReturnValue(false)
+
+    const projectPath = screen.getByLabelText('Project path')
+    await user.clear(projectPath)
+    await user.type(projectPath, '/other')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await waitFor(() => expect(confirm).toHaveBeenCalled())
+    expect(mockOpenProject).toHaveBeenCalledTimes(1)
+
+    confirm.mockReturnValue(true)
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await waitFor(() => expect(mockOpenProject).toHaveBeenLastCalledWith('/other'))
+  })
+
+  it('asks before discarding dirty tabs when the window is closed', async () => {
+    await openAndEditFile()
+    await waitFor(() => expect(tauriClose.handlers.length).toBeGreaterThan(0))
+    const handler = tauriClose.handlers.at(-1)!
+    const confirm = vi.mocked(window.confirm)
+    confirm.mockReturnValue(false)
+    const prevented = { preventDefault: vi.fn() }
+    handler(prevented)
+    expect(prevented.preventDefault).toHaveBeenCalledTimes(1)
+
+    confirm.mockReturnValue(true)
+    const allowed = { preventDefault: vi.fn() }
+    handler(allowed)
+    expect(allowed.preventDefault).not.toHaveBeenCalled()
   })
 })
 

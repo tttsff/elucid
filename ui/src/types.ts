@@ -834,6 +834,10 @@ export type EvidenceUsage = {
   payloads: number
   payloadBytes: number
   answers: number
+  agentSessions: number
+  agentMessages: number
+  agentFileChanges: number
+  agentBytes: number
   evidenceBytes: number
   databaseBytes: number
 }
@@ -843,6 +847,7 @@ export type PruneReport = {
   steps: number
   payloads: number
   answers: number
+  agentSessions: number
   sessions: number
   freedBytes: number
 }

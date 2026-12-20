@@ -182,9 +182,9 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
                 <Database size={16} aria-hidden="true" /> Data &amp; diagnostics
               </Dialog.Title>
               <Dialog.Description className="keymap-description">
-                Evidence, payloads and AI history are local. Project/index data and source
-                files are not removed by evidence pruning. Deleting evidence is immediate and
-                cannot be undone.
+                Evidence, payloads, AI answers and agent history are local. Live project/index
+                data and source files are not removed by evidence pruning. Deleting evidence is
+                immediate and cannot be undone.
               </Dialog.Description>
             </div>
             <Dialog.Close className="palette-close" aria-label="Close data and diagnostics">
@@ -249,7 +249,17 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
                       <dd>{usage.answers}</dd>
                     </div>
                     <div>
-                      <dt>Evidence</dt>
+                      <dt>Agent sessions / messages</dt>
+                      <dd>
+                        {usage.agentSessions} / {usage.agentMessages}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>File checkpoints</dt>
+                      <dd>{usage.agentFileChanges}</dd>
+                    </div>
+                    <div>
+                      <dt>Evidence &amp; history</dt>
                       <dd>{bytes(usage.evidenceBytes)}</dd>
                     </div>
                     <div>
@@ -291,7 +301,8 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
                         onClick={() => setConfirmDelete(true)}
                         disabled={busy}
                       >
-                        <Trash2 size={13} aria-hidden="true" /> Delete all evidence (including pinned)
+                        <Trash2 size={13} aria-hidden="true" /> Delete all evidence and history
+                        (including pinned)
                       </button>
                     )}
                   </div>
@@ -301,7 +312,8 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
             {report ? (
               <p className="ai-success" role="status">
                 Pruned {report.actions} actions, {report.steps} steps, {report.payloads}{' '}
-                payloads and {report.answers} AI answers; freed {bytes(report.freedBytes)}.
+                payloads, {report.answers} AI answers and {report.agentSessions} agent
+                sessions; freed {bytes(report.freedBytes)}.
               </p>
             ) : null}
             {error ? (

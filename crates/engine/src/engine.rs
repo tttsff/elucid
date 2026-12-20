@@ -42,8 +42,8 @@ use engine_languages::lsp::{
     LspTimeouts, descriptor,
 };
 use engine_launch::{
-    ProcessSpec, RUN_PLAN_SCHEMA_VERSION, RunPlan, SupervisedSession, cleanup_stale_sessions,
-    plan_fingerprint, start_node_process, validate_plan,
+    ProcessSpec, RUN_PLAN_SCHEMA_VERSION, RunPlan, SupervisedSession, cleanup_stale_session,
+    cleanup_stale_sessions, plan_fingerprint, start_node_process, validate_plan,
 };
 use engine_search::{
     DEFAULT_SEARCH_LIMIT, Embedder, EmbeddingInput, ExactVectorIndex, LexicalCandidate,
@@ -1933,7 +1933,12 @@ impl Engine {
         // A terminal command is not a supervised plan node. Its session
         // record is still Engine-owned; clean any verified records that
         // remain after the supervisor has stopped its own nodes.
-        match tokio::task::spawn_blocking(move || cleanup_stale_sessions(&data_dir)).await {
+        let cleanup_session = session_id.clone();
+        match tokio::task::spawn_blocking(move || {
+            cleanup_stale_session(&data_dir, &cleanup_session)
+        })
+        .await
+        {
             Ok(report) => {
                 if !report.removed.is_empty() {
                     eprintln!(
@@ -1980,6 +1985,31 @@ impl Engine {
             Some(error) => Err(error),
             None => Ok(()),
         }
+    }
+
+    /// Hold the project-switch serialization lock while an agent tool or
+    /// restore acts on the project it started with. Project switches acquire
+    /// the same lock, so a file operation cannot silently resolve against the
+    /// newly opened project after the session was pinned to another root.
+    pub(crate) async fn agent_project_guard<'a>(
+        &'a self,
+        expected_root: &Path,
+    ) -> Result<tokio::sync::MutexGuard<'a, ()>, EngineError> {
+        let guard = self.inner.commit_lock.lock().await;
+        let current = {
+            let state = self.inner.state.lock().await;
+            state
+                .project
+                .as_ref()
+                .map(|project| project.files.root.clone())
+        };
+        if current.as_deref() != Some(expected_root) {
+            return Err(EngineError::Agent(
+                "the active project changed while the agent was working; the tool call was refused"
+                    .to_owned(),
+            ));
+        }
+        Ok(guard)
     }
 
     /// Open an interactive shell in the active project. The event callback is
@@ -2404,8 +2434,8 @@ impl Engine {
             .map_err(|error| map_edit_io(error, relative_path))?;
         ensure_editable_location(&canonical, &root, &data_dir, relative_path)?;
         let metadata = std::fs::metadata(&canonical)?;
-        if metadata.is_dir() {
-            return Err(EngineError::FileNotText(relative_path.to_owned()));
+        if !metadata.is_file() {
+            return Err(EngineError::FileNotRegular(relative_path.to_owned()));
         }
         if metadata.len() > MAX_EDITABLE_FILE_BYTES {
             return Err(EngineError::FileTooLarge(relative_path.to_owned()));
@@ -2476,8 +2506,8 @@ impl Engine {
             .map_err(|error| map_edit_io(error, &request.path))?;
         ensure_editable_location(&canonical, &root, &data_dir, &request.path)?;
         let metadata = std::fs::metadata(&canonical)?;
-        if metadata.is_dir() {
-            return Err(EngineError::FileNotText(request.path));
+        if !metadata.is_file() {
+            return Err(EngineError::FileNotRegular(request.path));
         }
         if metadata.len() > MAX_EDITABLE_FILE_BYTES {
             return Err(EngineError::FileTooLarge(request.path));
@@ -2528,8 +2558,8 @@ impl Engine {
             .map_err(|error| map_edit_io(error, relative_path))?;
         ensure_editable_location(&canonical, &root, &data_dir, relative_path)?;
         let metadata = std::fs::metadata(&canonical)?;
-        if metadata.is_dir() {
-            return Err(EngineError::FileNotText(relative_path.to_owned()));
+        if !metadata.is_file() {
+            return Err(EngineError::FileNotRegular(relative_path.to_owned()));
         }
         let current = std::fs::read(&canonical)?;
         if current.len() as u64 > MAX_EDITABLE_FILE_BYTES {
@@ -2571,8 +2601,8 @@ impl Engine {
             .map_err(|error| map_edit_io(error, from))?;
         ensure_editable_location(&source, &root, &data_dir, from)?;
         let metadata = std::fs::metadata(&source)?;
-        if metadata.is_dir() {
-            return Err(EngineError::FileNotText(from.to_owned()));
+        if !metadata.is_file() {
+            return Err(EngineError::FileNotRegular(from.to_owned()));
         }
         let current = std::fs::read(&source)?;
         if current.len() as u64 > MAX_EDITABLE_FILE_BYTES {

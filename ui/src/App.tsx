@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   Command as CommandIcon,
   Contrast,
@@ -131,6 +132,14 @@ export default function App() {
   const [searchMode, setSearchMode] = useState<'hybrid' | 'literal' | 'regex'>('hybrid')
   const [aiOpen, setAiOpen] = useState(false)
   const [agentProviderRevision, setAgentProviderRevision] = useState(0)
+  const [workspaceFileRevision, setWorkspaceFileRevision] = useState(0)
+  const editorDirtyRef = useRef(0)
+  const handleEditorDirtyChange = useCallback((dirtyTabs: number) => {
+    editorDirtyRef.current = dirtyTabs
+  }, [])
+  const handleWorkspaceFilesChanged = useCallback(() => {
+    setWorkspaceFileRevision((current) => current + 1)
+  }, [])
   const [aiTarget, setAiTarget] = useState<AiTarget | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [screenCommands, setScreenCommands] = useState<AppCommand[]>([])
@@ -196,6 +205,39 @@ export default function App() {
       })
     return () => {
       mounted = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let disposed = false
+    let unlisten: (() => void) | null = null
+    void getCurrentWindow()
+      .onCloseRequested((event) => {
+        const dirtyTabs = editorDirtyRef.current
+        if (dirtyTabs === 0) return
+        const files =
+          dirtyTabs === 1
+            ? '1 open editor tab has unsaved changes'
+            : `${dirtyTabs} open editor tabs have unsaved changes`
+        if (
+          !window.confirm(
+            `${files}. Closing Engine will discard them. Save them first if you want to keep the changes. Close anyway?`,
+          )
+        ) {
+          event.preventDefault()
+        }
+      })
+      .then((stop) => {
+        if (disposed) stop()
+        else unlisten = stop
+      })
+      .catch(() => {
+        // A browser-only preview or a failed close-listener registration falls
+        // back to the normal window close path; backend shutdown still runs.
+      })
+    return () => {
+      disposed = true
+      unlisten?.()
     }
   }, [])
 
@@ -531,6 +573,20 @@ export default function App() {
     if (!path) {
       setCommandError('Enter a project path first.')
       return
+    }
+    if (editorDirtyRef.current > 0) {
+      const dirtyTabs = editorDirtyRef.current
+      const files =
+        dirtyTabs === 1
+          ? '1 open editor tab has unsaved changes'
+          : `${dirtyTabs} open editor tabs have unsaved changes`
+      if (
+        !window.confirm(
+          `${files}. Opening another project will discard them. Save them first if you want to keep the changes. Open anyway?`,
+        )
+      ) {
+        return
+      }
     }
 
     operationRef.current = true
@@ -1425,8 +1481,10 @@ export default function App() {
               key={summary?.root ?? 'no-project'}
               projectRoot={summary?.root ?? null}
               indexRevision={indexStatus?.indexedAtMs ?? null}
+              fileRevision={workspaceFileRevision}
               theme={theme}
               active={codeTab === 'editor'}
+              onDirtyChange={handleEditorDirtyChange}
             />
           }
           agent={
@@ -1442,6 +1500,7 @@ export default function App() {
                 projectRoot={summary?.root ?? null}
                 active={codeTab === 'agent'}
                 providerRevision={agentProviderRevision}
+                onWorkspaceFilesChanged={handleWorkspaceFilesChanged}
                 onOpenAiSettings={() => {
                   setAiTarget(null)
                   setAiOpen(true)

@@ -389,6 +389,44 @@ fn process_exists(pid: u32) -> bool {
 }
 
 #[test]
+fn targeted_cleanup_leaves_other_sessions_running() {
+    let dir = tempdir().unwrap();
+    let project = dir.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let data = dir.path().join("data");
+    let session_plan = plan(
+        vec![log_readiness(
+            node("app", "sh", &["-c", "echo ready; sleep 60"]),
+            "ready",
+        )],
+        Vec::new(),
+        None,
+    );
+    let first_id = SessionId::generate();
+    let second_id = SessionId::generate();
+    let mut first =
+        SupervisedSession::start(&session_plan, &project, &first_id, &data, start_env()).unwrap();
+    let mut second =
+        SupervisedSession::start(&session_plan, &project, &second_id, &data, start_env()).unwrap();
+    let first_pid = first.snapshots()[0].pid.unwrap();
+    let second_pid = second.snapshots()[0].pid.unwrap();
+
+    let report = engine_launch::cleanup_stale_session(&data, &first_id);
+    assert_eq!(report.removed, vec![first_id.clone()], "{report:?}");
+    assert!(!process_exists(first_pid));
+    assert!(
+        process_exists(second_pid),
+        "an unrelated session-owned process must survive targeted cleanup"
+    );
+
+    let all = engine_launch::cleanup_stale_sessions(&data);
+    assert!(all.removed.contains(&second_id), "{all:?}");
+    assert!(!process_exists(second_pid));
+    let _ = first.stop(Duration::from_secs(2));
+    let _ = second.stop(Duration::from_secs(2));
+}
+
+#[test]
 fn cleanup_verifies_a_process_that_changed_its_working_directory() {
     let dir = tempdir().unwrap();
     let project = dir.path().join("project");

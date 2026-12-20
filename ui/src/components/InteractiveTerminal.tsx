@@ -122,6 +122,8 @@ export function InteractiveTerminal({
     let disposed = false
     let terminalId: string | null = null
     let exited = false
+    let pendingInput = ''
+    let pendingResize: { cols: number; rows: number } | null = null
     const terminal = new Terminal({
       cursorBlink: true,
       cursorStyle: 'bar',
@@ -158,9 +160,11 @@ export function InteractiveTerminal({
     window.addEventListener('resize', fitNow)
     const dataDisposable = terminal.onData((data) => {
       if (terminalId) void writeTerminal(terminalId, data).catch(() => {})
+      else pendingInput += data
     })
     const resizeDisposable = terminal.onResize(({ cols, rows }) => {
       if (terminalId) void resizeTerminal(terminalId, cols, rows).catch(() => {})
+      else pendingResize = { cols, rows }
     })
 
     void openTerminal(
@@ -186,6 +190,16 @@ export function InteractiveTerminal({
           return
         }
         terminalId = info.id
+        if (pendingResize) {
+          void resizeTerminal(info.id, pendingResize.cols, pendingResize.rows).catch(
+            () => {},
+          )
+          pendingResize = null
+        }
+        if (pendingInput) {
+          void writeTerminal(info.id, pendingInput).catch(() => {})
+          pendingInput = ''
+        }
         setShell(info.shell)
         setCwd(info.cwd)
         if (!exited) setStatus('running')

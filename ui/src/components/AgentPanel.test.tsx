@@ -200,13 +200,14 @@ function installBackend(initialSessions: AgentSessionView[] = []) {
   })
 }
 
-function renderPanel() {
+function renderPanel(onWorkspaceFilesChanged?: () => void) {
   return render(
     <AgentPanel
       projectRoot="/repo"
       active
       providerRevision={0}
       onOpenAiSettings={() => undefined}
+      onWorkspaceFilesChanged={onWorkspaceFilesChanged}
     />,
   )
 }
@@ -254,7 +255,8 @@ describe('AgentPanel', () => {
   it('shows only a diff after approval and calls the approval command', async () => {
     const user = userEvent.setup()
     installBackend([session()])
-    renderPanel()
+    const onWorkspaceFilesChanged = vi.fn()
+    renderPanel(onWorkspaceFilesChanged)
     const textarea = await waitForReady()
     let emit: ((event: AgentStreamEvent) => void) | null = null
     let resolveTurn: (() => void) | null = null
@@ -299,6 +301,7 @@ describe('AgentPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Send message' }))
 
     const approve = await screen.findByRole('button', { name: 'Approve write_file' })
+    await waitFor(() => expect(approve).toHaveFocus())
     expect(screen.getByText('Proposed change')).toBeInTheDocument()
     expect(screen.getByText('+new content')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Deny write_file' })).toBeInTheDocument()
@@ -331,7 +334,74 @@ describe('AgentPanel', () => {
     })
 
     expect(await screen.findByText('All done.')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByLabelText('Agent message')).toHaveFocus(),
+    )
+    expect(onWorkspaceFilesChanged).toHaveBeenCalled()
     expect(await screen.findByText(/1 file change in this session/)).toBeInTheDocument()
+  })
+
+  it('ignores a stale session-list response after creating a session', async () => {
+    const user = userEvent.setup()
+    installBackend()
+    let resolveList: ((items: AgentSessionView[]) => void) | undefined
+    mockGetAgentSessions.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveList = resolve
+        }),
+    )
+    renderPanel()
+    await user.click(
+      await screen.findByRole('button', { name: 'New agent session' }),
+    )
+    await waitFor(() => expect(mockCreateAgentSession).toHaveBeenCalled())
+    const created = sessions[0]
+    const select = screen.getByLabelText('Agent session') as HTMLSelectElement
+    await waitFor(() => expect(select.value).toBe(created.id))
+
+    await act(async () => resolveList?.([]))
+    expect(select.value).toBe(created.id)
+    expect(screen.getByText('New session')).toBeInTheDocument()
+  })
+
+  it('keeps a mode change made during a background detail refresh', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    let resolveDetail:
+      | ((detail: Awaited<ReturnType<typeof getAgentSession>>) => void)
+      | undefined
+    mockGetAgentSession.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDetail = resolve
+        }),
+    )
+
+    await user.type(textarea, 'Finish this turn')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(resolveDetail).toBeDefined())
+    const plan = screen.getByRole('button', { name: 'Plan' })
+    expect(plan).toBeEnabled()
+    await user.click(plan)
+    await waitFor(() =>
+      expect(mockSetAgentMode).toHaveBeenCalledWith('session-1', 'plan'),
+    )
+
+    await act(async () =>
+      resolveDetail?.({
+        session: session('session-1', 'build'),
+        messages: [],
+        fileChanges: [],
+      }),
+    )
+    expect(plan).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Build' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
   })
 
   it('requires consent before sending to a remote provider', async () => {

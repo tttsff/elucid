@@ -48,6 +48,8 @@ pub enum EngineError {
     FilePathSymlink(String),
     #[error("file is not editable UTF-8 text: {0}")]
     FileNotText(String),
+    #[error("file is not a regular file: {0}")]
+    FileNotRegular(String),
     #[error("file is too large to edit: {0}")]
     FileTooLarge(String),
     #[error("saving this file requires the hash of the version it replaces: {0}")]

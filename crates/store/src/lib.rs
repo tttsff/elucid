@@ -135,6 +135,10 @@ pub struct StoreEvidenceUsage {
     pub payloads: u64,
     pub payload_bytes: u64,
     pub answers: u64,
+    pub agent_sessions: u64,
+    pub agent_messages: u64,
+    pub agent_file_changes: u64,
+    pub agent_bytes: u64,
     pub evidence_bytes: u64,
     pub database_bytes: u64,
 }
@@ -146,6 +150,7 @@ pub struct StorePruneReport {
     pub steps: u64,
     pub payloads: u64,
     pub answers: u64,
+    pub agent_sessions: u64,
     pub sessions: u64,
     pub freed_bytes: u64,
 }
@@ -329,6 +334,8 @@ impl Store {
         let before = evidence_usage(&tx)?;
         let sessions_before: i64 =
             tx.query_row("SELECT COUNT(*) FROM run_sessions", [], |row| row.get(0))?;
+        let agent_sessions_before: i64 =
+            tx.query_row("SELECT COUNT(*) FROM agent_sessions", [], |row| row.get(0))?;
         tx.execute(
             "DELETE FROM actions WHERE pinned = 0 AND started_at_ms < ?1",
             params![cutoff_ms],
@@ -343,6 +350,10 @@ impl Store {
         )?;
         tx.execute(
             "DELETE FROM run_sessions WHERE pinned = 0 AND started_at_ms < ?1",
+            params![cutoff_ms],
+        )?;
+        tx.execute(
+            "DELETE FROM agent_sessions WHERE updated_at_ms < ?1",
             params![cutoff_ms],
         )?;
         loop {
@@ -370,6 +381,22 @@ impl Store {
                 "DELETE FROM ai_answers WHERE id IN (
                     SELECT id FROM ai_answers ORDER BY created_at_ms ASC, id ASC LIMIT 25
                 )",
+                [],
+            )?;
+            if removed == 0 {
+                break;
+            }
+        }
+        loop {
+            let current = evidence_usage(&tx)?;
+            if current.evidence_bytes <= max_bytes {
+                break;
+            }
+            let removed = tx.execute(
+                "DELETE FROM agent_sessions WHERE id IN (
+                    SELECT id FROM agent_sessions
+                    ORDER BY updated_at_ms ASC, id ASC LIMIT 25
+                 )",
                 [],
             )?;
             if removed == 0 {
@@ -413,12 +440,17 @@ impl Store {
         let after = evidence_usage(&tx)?;
         let sessions_after: i64 =
             tx.query_row("SELECT COUNT(*) FROM run_sessions", [], |row| row.get(0))?;
+        let agent_sessions_after: i64 =
+            tx.query_row("SELECT COUNT(*) FROM agent_sessions", [], |row| row.get(0))?;
         tx.commit()?;
         Ok(StorePruneReport {
             actions: before.actions.saturating_sub(after.actions),
             steps: before.steps.saturating_sub(after.steps),
             payloads: before.payloads.saturating_sub(after.payloads),
             answers: before.answers.saturating_sub(after.answers),
+            agent_sessions: agent_sessions_before
+                .saturating_sub(agent_sessions_after)
+                .max(0) as u64,
             sessions: sessions_before.saturating_sub(sessions_after).max(0) as u64,
             freed_bytes: before.evidence_bytes.saturating_sub(after.evidence_bytes),
         })
@@ -463,6 +495,9 @@ impl Store {
             }
         }
         tx.execute("DELETE FROM ai_answers", [])?;
+        tx.execute("DELETE FROM agent_file_changes", [])?;
+        tx.execute("DELETE FROM agent_messages", [])?;
+        tx.execute("DELETE FROM agent_sessions", [])?;
         tx.commit()?;
         Ok(())
     }
@@ -1768,6 +1803,24 @@ fn evidence_usage(conn: &Connection) -> Result<StoreEvidenceUsage, StoreError> {
     let steps = count("SELECT COUNT(*) FROM steps")?;
     let payloads = count("SELECT COUNT(*) FROM payloads")?;
     let answers = count("SELECT COUNT(*) FROM ai_answers")?;
+    let agent_sessions = count("SELECT COUNT(*) FROM agent_sessions")?;
+    let agent_messages = count("SELECT COUNT(*) FROM agent_messages")?;
+    let agent_file_changes = count("SELECT COUNT(*) FROM agent_file_changes")?;
+    let agent_bytes = count(
+        "SELECT
+            (SELECT COALESCE(SUM(
+                LENGTH(title) + LENGTH(mode) + COALESCE(LENGTH(provider_id), 0)
+                + COALESCE(LENGTH(model), 0)
+            ), 0) FROM agent_sessions)
+          + (SELECT COALESCE(SUM(
+                LENGTH(content) + COALESCE(LENGTH(metadata), 0)
+            ), 0) FROM agent_messages)
+          + (SELECT COALESCE(SUM(
+                COALESCE(LENGTH(before_hash), 0) + COALESCE(LENGTH(after_hash), 0)
+                + COALESCE(LENGTH(before_content), 0) + COALESCE(LENGTH(after_content), 0)
+                + LENGTH(path) + LENGTH(action) + LENGTH(tool_call_id)
+            ), 0) FROM agent_file_changes)",
+    )?;
     let payload_bytes = count("SELECT COALESCE(SUM(LENGTH(content)), 0) FROM payloads")?;
     let step_bytes = count(
         "SELECT COALESCE(SUM(LENGTH(attributes) + LENGTH(source) + LENGTH(frames)
@@ -1792,7 +1845,11 @@ fn evidence_usage(conn: &Connection) -> Result<StoreEvidenceUsage, StoreError> {
         payloads,
         payload_bytes,
         answers,
-        evidence_bytes: payload_bytes + step_bytes + action_bytes + answer_bytes,
+        agent_sessions,
+        agent_messages,
+        agent_file_changes,
+        agent_bytes,
+        evidence_bytes: payload_bytes + step_bytes + action_bytes + answer_bytes + agent_bytes,
         database_bytes: (page_count.max(0) as u64).saturating_mul(page_size.max(0) as u64),
     })
 }
@@ -3350,6 +3407,95 @@ mod tests {
                 .unwrap()
                 .len(),
             1
+        );
+    }
+
+    #[test]
+    fn retention_includes_agent_history_and_file_checkpoints() {
+        let dir = tempdir().unwrap();
+        let store = Store::open(&dir.path().join("data")).unwrap();
+        let old = AgentSessionRecord {
+            id: "agent-old".to_owned(),
+            project_root: "/tmp/project".to_owned(),
+            title: "Old session".to_owned(),
+            mode: "build".to_owned(),
+            provider_id: None,
+            model: None,
+            created_at_ms: 100,
+            updated_at_ms: 100,
+        };
+        let recent = AgentSessionRecord {
+            id: "agent-recent".to_owned(),
+            project_root: "/tmp/project".to_owned(),
+            title: "Recent session".to_owned(),
+            mode: "ask".to_owned(),
+            provider_id: None,
+            model: None,
+            created_at_ms: 9_000,
+            updated_at_ms: 9_000,
+        };
+        store.insert_agent_session(&old).unwrap();
+        store.insert_agent_session(&recent).unwrap();
+        for (session, suffix, timestamp) in
+            [("agent-old", "old", 110), ("agent-recent", "recent", 9_100)]
+        {
+            store
+                .insert_agent_message(&AgentMessageRecord {
+                    id: format!("message-{suffix}"),
+                    session_id: session.to_owned(),
+                    role: "assistant".to_owned(),
+                    content: "A stored answer.".to_owned(),
+                    metadata: Some("{\"toolCall\":{\"name\":\"read_file\"}}".to_owned()),
+                    created_at_ms: timestamp,
+                })
+                .unwrap();
+        }
+        store
+            .insert_agent_file_change(&AgentFileChangeRecord {
+                id: "change-old".to_owned(),
+                session_id: "agent-old".to_owned(),
+                tool_call_id: "call-1".to_owned(),
+                path: "src/app.ts".to_owned(),
+                action: "write".to_owned(),
+                before_hash: Some("before".to_owned()),
+                after_hash: Some("after".to_owned()),
+                before_content: Some("old file contents".to_owned()),
+                after_content: Some("new file contents".to_owned()),
+                created_at_ms: 120,
+            })
+            .unwrap();
+
+        let usage = store.evidence_usage().unwrap();
+        assert_eq!(
+            (
+                usage.agent_sessions,
+                usage.agent_messages,
+                usage.agent_file_changes
+            ),
+            (2, 2, 1)
+        );
+        assert!(usage.agent_bytes > 0);
+        assert!(usage.evidence_bytes >= usage.agent_bytes);
+
+        let report = store.prune_evidence(5_000, u64::MAX).unwrap();
+        assert_eq!(report.agent_sessions, 1);
+        assert!(store.agent_session("agent-old").unwrap().is_none());
+        assert!(store.agent_messages("agent-old").unwrap().is_empty());
+        assert!(store.agent_file_changes("agent-old").unwrap().is_empty());
+        assert!(store.agent_session("agent-recent").unwrap().is_some());
+
+        let report = store.prune_evidence(0, 1).unwrap();
+        assert_eq!(report.agent_sessions, 1);
+        assert!(store.agent_session("agent-recent").unwrap().is_none());
+        assert!(store.agent_messages("agent-recent").unwrap().is_empty());
+
+        store.insert_agent_session(&old).unwrap();
+        store.delete_evidence(false).unwrap();
+        assert!(
+            store
+                .agent_sessions_for_project(Path::new("/tmp/project"), 10)
+                .unwrap()
+                .is_empty()
         );
     }
 

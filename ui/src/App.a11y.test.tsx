@@ -6,6 +6,12 @@ import App from './App'
 import { getSessionStatus, getStructureOverview, openProject, startManual } from './api'
 import { sessionFixture } from './test/fixtures'
 
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({
+    onCloseRequested: vi.fn(async () => () => {}),
+  }),
+}))
+
 vi.mock('./syntax', () => ({
   shikiLanguageFor: vi.fn(() => 'tsx'),
   highlightCode: vi.fn(async () => null),

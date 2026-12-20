@@ -47,6 +47,7 @@ export type AgentPanelProps = {
   active: boolean
   providerRevision: number
   onOpenAiSettings: () => void
+  onWorkspaceFilesChanged?: () => void
 }
 
 type ApprovalRequest = Extract<
@@ -357,6 +358,7 @@ export function AgentPanel({
   active,
   providerRevision,
   onOpenAiSettings,
+  onWorkspaceFilesChanged,
 }: AgentPanelProps) {
   const [sessions, setSessions] = useState<AgentSessionView[]>([])
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
@@ -388,7 +390,13 @@ export function AgentPanel({
   const [deleting, setDeleting] = useState(false)
   const [sessionListRevision, setSessionListRevision] = useState(0)
   const detailRequestRef = useRef(0)
+  const listRequestRef = useRef(0)
+  const modeRequestRef = useRef(0)
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
+  const panelRef = useRef<HTMLElement | null>(null)
+  const composerRef = useRef<HTMLTextAreaElement | null>(null)
+  const stopRef = useRef<HTMLButtonElement | null>(null)
+  const previousRunningRef = useRef(false)
 
   const selectedProvider =
     providers.find((provider) => provider.isDefault) ?? providers[0] ?? null
@@ -410,10 +418,11 @@ export function AgentPanel({
 
   useEffect(() => {
     if (!active || !projectRoot) return
+    const request = ++listRequestRef.current
     let cancelled = false
     void getAgentSessions()
       .then((next) => {
-        if (cancelled) return
+        if (cancelled || listRequestRef.current !== request) return
         setSessions(next)
         setSessionsLoaded(true)
         setSelectedId((current) => {
@@ -432,7 +441,7 @@ export function AgentPanel({
         }
       })
       .catch((reason: unknown) => {
-        if (cancelled) return
+        if (cancelled || listRequestRef.current !== request) return
         setSessionsLoaded(true)
         setError(errorMessage(reason))
       })
@@ -465,13 +474,14 @@ export function AgentPanel({
   useEffect(() => {
     if (!active || !selectedId || running) return
     const request = ++detailRequestRef.current
+    const modeRequest = modeRequestRef.current
     void getAgentSession(selectedId)
       .then((detail) => {
         if (detailRequestRef.current !== request) return
         setSession(detail.session)
         setMessages(detail.messages)
         setFileChanges(detail.fileChanges)
-        setMode(detail.session.mode)
+        if (modeRequestRef.current === modeRequest) setMode(detail.session.mode)
         setLoadedDetailId(selectedId)
         setDeleteConfirm(false)
       })
@@ -491,6 +501,24 @@ export function AgentPanel({
       end.scrollIntoView({ block: 'end' })
     }
   }, [messages, streamingText, pendingApproval, fileChanges, session?.id])
+
+  useEffect(() => {
+    if (!active) {
+      previousRunningRef.current = running
+      return
+    }
+    if (running && !previousRunningRef.current) stopRef.current?.focus()
+    else if (!running && previousRunningRef.current) composerRef.current?.focus()
+    previousRunningRef.current = running
+  }, [active, running])
+
+  useEffect(() => {
+    if (!active || !pendingApproval) return
+    const approve = panelRef.current?.querySelector<HTMLButtonElement>(
+      '.agent-approval button[aria-label^="Approve "]',
+    )
+    approve?.focus()
+  }, [active, pendingApproval, messages.length])
 
   const { resultsByCallId, assistantCallIds } = useMemo(() => {
     const results = new Map<string, ToolResult>()
@@ -514,6 +542,7 @@ export function AgentPanel({
     setNotice(null)
     try {
       const created = await createAgentSession(mode)
+      listRequestRef.current += 1
       setSessions((current) => [
         created,
         ...current.filter((item) => item.id !== created.id),
@@ -556,6 +585,7 @@ export function AgentPanel({
       return
     }
     const previous = mode
+    modeRequestRef.current += 1
     setMode(nextMode)
     setModeBusy(true)
     setError(null)
@@ -624,6 +654,17 @@ export function AgentPanel({
               setStreamingText('')
             }
             if (message.role === 'tool') {
+              const metadata = asRecord(message.metadata)
+              const toolName =
+                typeof metadata?.toolName === 'string' ? metadata.toolName : ''
+              const status =
+                typeof metadata?.status === 'string' ? metadata.status : ''
+              if (
+                toolName === 'run_command' ||
+                (toolName === 'write_file' && status === 'ok')
+              ) {
+                onWorkspaceFilesChanged?.()
+              }
               const callId = toolCallIdOf(message)
               if (callId) {
                 setPendingApproval((current) =>
@@ -694,6 +735,7 @@ export function AgentPanel({
     try {
       const restored = await restoreAgentFileChange(changeId)
       setNotice(`Restored ${restored.path}.`)
+      onWorkspaceFilesChanged?.()
       setDetailRevision((current) => current + 1)
       setSessionListRevision((current) => current + 1)
     } catch (reason: unknown) {
@@ -709,20 +751,20 @@ export function AgentPanel({
     setError(null)
     try {
       await deleteAgentSession(session.id)
-      const remaining = sessions.filter((item) => item.id !== session.id)
-      setSessions(remaining)
+      // Invalidate any list/detail response that was requested before this
+      // deletion, then reload the authoritative list and select afresh.
+      listRequestRef.current += 1
+      detailRequestRef.current += 1
       setDeleteConfirm(false)
-      if (selectedId === session.id) {
-        const next = remaining[0] ?? null
-        setSelectedId(next?.id ?? null)
-        setSession(next)
-        setMode(next?.mode ?? mode)
-        setMessages([])
-        setFileChanges([])
-        setPrompt('')
-        setStreamingText('')
-        setPendingApproval(null)
-      }
+      setSelectedId(null)
+      setSession(null)
+      setMessages([])
+      setFileChanges([])
+      setPrompt('')
+      setStreamingText('')
+      setPendingApproval(null)
+      setSessions((current) => current.filter((item) => item.id !== session.id))
+      setSessionListRevision((current) => current + 1)
     } catch (reason: unknown) {
       setError(errorMessage(reason))
     } finally {
@@ -759,6 +801,7 @@ export function AgentPanel({
 
   return (
     <section
+      ref={panelRef}
       className="agent-panel"
       aria-label="Agent workspace"
       aria-busy={running}
@@ -934,6 +977,11 @@ export function AgentPanel({
       {notice ? (
         <div className="agent-notice" role="status">
           {notice}
+        </div>
+      ) : null}
+      {active && pendingApproval ? (
+        <div className="visually-hidden" role="alert">
+          Approval required: {pendingApproval.summary}
         </div>
       ) : null}
 
@@ -1118,6 +1166,7 @@ export function AgentPanel({
         </label>
         <div className="agent-composer-box">
           <textarea
+            ref={composerRef}
             id="agent-prompt"
             className="agent-composer-input"
             aria-label="Agent message"
@@ -1144,6 +1193,7 @@ export function AgentPanel({
           <div className="agent-composer-actions">
             {running ? (
               <Button
+                ref={stopRef}
                 type="button"
                 variant="outline"
                 size="sm"

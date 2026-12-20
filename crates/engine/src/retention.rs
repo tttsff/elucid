@@ -77,6 +77,11 @@ impl Engine {
     }
 
     pub fn prune_evidence(&self) -> Result<engine_store::StorePruneReport, EngineError> {
+        if self.agent_runtime().active_session().is_some() {
+            return Err(EngineError::Agent(
+                "stop the active agent turn before pruning or deleting local history".to_owned(),
+            ));
+        }
         let policy = self.retention_policy()?;
         let cutoff = now_ms().saturating_sub(i64::from(policy.days) * 86_400_000);
         Ok(self
@@ -85,6 +90,11 @@ impl Engine {
     }
 
     pub fn delete_all_evidence(&self, include_pinned: bool) -> Result<(), EngineError> {
+        if self.agent_runtime().active_session().is_some() {
+            return Err(EngineError::Agent(
+                "stop the active agent turn before pruning or deleting local history".to_owned(),
+            ));
+        }
         Ok(self.retention_store().delete_evidence(include_pinned)?)
     }
 

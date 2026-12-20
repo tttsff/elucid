@@ -126,6 +126,37 @@ describe('InteractiveTerminal', () => {
     expect(term.writes).toContain('hello\r\n')
   })
 
+  it('queues input and the latest resize until the PTY has opened', async () => {
+    let resolveOpen:
+      | ((info: { id: string; shell: string; cwd: string }) => void)
+      | undefined
+    mockOpenTerminal.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveOpen = resolve
+        }),
+    )
+    render(<InteractiveTerminal theme="dark" onClose={() => {}} />)
+    const term = terminal()
+    act(() => {
+      term.dataHandlers[0]?.('echo queued')
+      term.resizeHandlers[0]?.({ cols: 100, rows: 30 })
+      term.resizeHandlers[0]?.({ cols: 120, rows: 40 })
+    })
+    expect(mockWriteTerminal).not.toHaveBeenCalled()
+    expect(mockResizeTerminal).not.toHaveBeenCalled()
+
+    act(() => resolveOpen?.({ id: 'term-queued', shell: '/bin/bash', cwd: '/repo' }))
+    expect(await screen.findByText('Running')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(mockResizeTerminal).toHaveBeenCalledWith('term-queued', 120, 40),
+    )
+    await waitFor(() =>
+      expect(mockWriteTerminal).toHaveBeenCalledWith('term-queued', 'echo queued'),
+    )
+    expect(mockResizeTerminal).toHaveBeenCalledTimes(1)
+  })
+
   it('shows the exit state and releases the terminal on unmount', async () => {
     const { unmount, onClose } = await renderTerminal()
     act(() => lastEvent?.({ type: 'exit', code: 0, signal: null }))

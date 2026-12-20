@@ -182,6 +182,39 @@ async fn renames_a_file_without_creating_or_overwriting_destinations() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn non_regular_files_are_rejected_before_reading() {
+    let (_dir, engine, root) = start().await;
+    let fifo = root.join("pipe.txt");
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo should be available");
+    assert!(status.success());
+
+    assert!(matches!(
+        engine.read_file("pipe.txt").await,
+        Err(EngineError::FileNotRegular(_))
+    ));
+    assert!(matches!(
+        engine
+            .write_file(write("pipe.txt", "replacement\n", Some("hash"), false))
+            .await,
+        Err(EngineError::FileNotRegular(_))
+    ));
+    assert!(matches!(
+        engine.delete_file("pipe.txt", "hash").await,
+        Err(EngineError::FileNotRegular(_))
+    ));
+    assert!(matches!(
+        engine
+            .rename_file("pipe.txt", "src/moved.txt", "hash")
+            .await,
+        Err(EngineError::FileNotRegular(_))
+    ));
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn file_links_cannot_be_deleted_or_renamed_as_their_target() {
     use std::os::unix::fs::symlink;
 

@@ -98,12 +98,24 @@ impl TerminalManager {
             EngineError::Terminal(format!("could not start shell {shell}: {error}"))
         })?;
         let mut killer = child.clone_killer();
-        let mut reader = master
-            .try_clone_reader()
-            .map_err(|error| EngineError::Terminal(format!("could not read the pty: {error}")))?;
-        let writer = master
-            .take_writer()
-            .map_err(|error| EngineError::Terminal(format!("could not write the pty: {error}")))?;
+        let mut reader = match master.try_clone_reader() {
+            Ok(reader) => reader,
+            Err(error) => {
+                let _ = killer.kill();
+                return Err(EngineError::Terminal(format!(
+                    "could not read the pty: {error}"
+                )));
+            }
+        };
+        let writer = match master.take_writer() {
+            Ok(writer) => writer,
+            Err(error) => {
+                let _ = killer.kill();
+                return Err(EngineError::Terminal(format!(
+                    "could not write the pty: {error}"
+                )));
+            }
+        };
         drop(slave);
 
         let id = Uuid::new_v4().simple().to_string();

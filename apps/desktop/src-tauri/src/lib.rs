@@ -6,6 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tauri::{Manager, RunEvent};
 
 static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -162,6 +163,11 @@ fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: 
     tauri::async_runtime::spawn(async move {
         engine.close_all_terminals();
         engine.agent_cancel();
+        if !engine.wait_for_agent_idle(Duration::from_secs(5)).await {
+            eprintln!(
+                "engine-desktop: the active agent turn did not stop within 5s during shutdown"
+            );
+        }
         if let Err(error) = engine.stop_session().await {
             eprintln!("engine-desktop: failed to stop the active session during shutdown: {error}");
         }

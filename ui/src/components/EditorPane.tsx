@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from 'react'
@@ -24,6 +25,7 @@ import {
   X,
 } from 'lucide-react'
 import { deleteFile, getIndexReport, readFile, renameFile, writeFile } from '../api'
+import { detectLineEnding, fromLf, toLf, type LineEnding } from '../lineEndings'
 import {
   buildFileTree,
   editableProjectFiles,
@@ -47,8 +49,10 @@ const InteractiveTerminal = lazy(() =>
 export type EditorPaneProps = {
   projectRoot: string | null
   indexRevision: number | null
+  fileRevision?: number
   theme: Theme
   active: boolean
+  onDirtyChange?: (dirtyTabs: number) => void
 }
 
 type EditorTab = {
@@ -56,7 +60,9 @@ type EditorTab = {
   language: string | null
   content: string
   savedContent: string
+  lineEnding: LineEnding
   fileHash: string
+  diskChanged: boolean
   loading: boolean
   saving: boolean
   loadError: string | null
@@ -159,8 +165,10 @@ function TreeBranch({
 export function EditorPane({
   projectRoot,
   indexRevision,
+  fileRevision = 0,
   theme,
   active,
+  onDirtyChange,
 }: EditorPaneProps) {
   const [report, setReport] = useState<IndexReport | null>(null)
   const [filesError, setFilesError] = useState<string | null>(null)
@@ -176,6 +184,74 @@ export function EditorPane({
   const [fileActionBusy, setFileActionBusy] = useState(false)
   const [fileActionError, setFileActionError] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
+  const tabsRef = useRef(tabs)
+  const dirtyTabs = tabs.reduce(
+    (count, tab) => count + (tab.content !== tab.savedContent ? 1 : 0),
+    0,
+  )
+
+  useEffect(() => {
+    onDirtyChange?.(dirtyTabs)
+  }, [dirtyTabs, onDirtyChange])
+
+  useEffect(() => {
+    tabsRef.current = tabs
+  }, [tabs])
+
+  useEffect(() => {
+    if (!projectRoot) return
+    const watched = tabsRef.current
+      .filter((tab) => !tab.loading && !tab.saving)
+      .map((tab) => ({ path: tab.path, fileHash: tab.fileHash }))
+    if (watched.length === 0) return
+    let cancelled = false
+    void (async () => {
+      for (const watchedTab of watched) {
+        try {
+          const source = await readFile(watchedTab.path)
+          if (cancelled) return
+          const normalized = toLf(source.content)
+          setTabs((previous) =>
+            previous.map((tab) => {
+              if (
+                tab.path !== watchedTab.path ||
+                tab.loading ||
+                tab.saving ||
+                tab.fileHash !== watchedTab.fileHash
+              ) {
+                return tab
+              }
+              const dirty = tab.content !== tab.savedContent
+              if (dirty) {
+                const changed = source.fileHash !== tab.fileHash
+                if (changed === tab.diskChanged) return tab
+                return { ...tab, diskChanged: changed }
+              }
+              if (source.fileHash === tab.fileHash) {
+                return tab.diskChanged ? { ...tab, diskChanged: false } : tab
+              }
+              return {
+                ...tab,
+                content: normalized,
+                savedContent: normalized,
+                lineEnding: detectLineEnding(source.content),
+                fileHash: source.fileHash,
+                diskChanged: false,
+                loadError: null,
+                saveError: null,
+              }
+            }),
+          )
+        } catch {
+          // The file may disappear during an index refresh. Keep the open
+          // buffer; explicit actions report the missing file.
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [projectRoot, fileRevision, indexRevision])
 
   useEffect(() => {
     if (!active || !projectRoot) return
@@ -223,7 +299,9 @@ export function EditorPane({
         language,
         content: '',
         savedContent: '',
+        lineEnding: '\n',
         fileHash: '',
+        diskChanged: false,
         loading: true,
         saving: false,
         loadError: null,
@@ -232,14 +310,17 @@ export function EditorPane({
     ])
     try {
       const source = await readFile(path)
+      const normalized = toLf(source.content)
       setTabs((previous) =>
         previous.map((tab) =>
           tab.path === path
             ? {
                 ...tab,
-                content: source.content,
-                savedContent: source.content,
+                content: normalized,
+                savedContent: normalized,
+                lineEnding: detectLineEnding(source.content),
                 fileHash: source.fileHash,
+                diskChanged: false,
                 loading: false,
               }
             : tab,
@@ -313,7 +394,7 @@ export function EditorPane({
     try {
       const saved = await writeFile({
         path: activeTab.path,
-        content,
+        content: fromLf(content, activeTab.lineEnding),
         expectedHash: activeTab.fileHash,
         create: false,
       })
@@ -325,6 +406,7 @@ export function EditorPane({
                 savedContent: content,
                 fileHash: saved.fileHash,
                 saving: false,
+                diskChanged: false,
               }
             : tab,
         ),
@@ -334,6 +416,53 @@ export function EditorPane({
         previous.map((tab) =>
           tab.path === activeTab.path
             ? { ...tab, saving: false, saveError: errorMessage(error) }
+            : tab,
+        ),
+      )
+    }
+  }
+
+  async function reloadActiveTab() {
+    if (!activeTab || activeTab.loading || activeTab.saving) return
+    if (
+      activeTab.content !== activeTab.savedContent &&
+      !window.confirm(
+        `Reload ${activeTab.path} from disk and discard your unsaved changes?`,
+      )
+    ) {
+      return
+    }
+    const path = activeTab.path
+    setTabs((previous) =>
+      previous.map((tab) =>
+        tab.path === path
+          ? { ...tab, loading: true, loadError: null, saveError: null }
+          : tab,
+      ),
+    )
+    try {
+      const source = await readFile(path)
+      const normalized = toLf(source.content)
+      setTabs((previous) =>
+        previous.map((tab) =>
+          tab.path === path
+            ? {
+                ...tab,
+                content: normalized,
+                savedContent: normalized,
+                lineEnding: detectLineEnding(source.content),
+                fileHash: source.fileHash,
+                diskChanged: false,
+                loading: false,
+              }
+            : tab,
+        ),
+      )
+    } catch (error: unknown) {
+      setTabs((previous) =>
+        previous.map((tab) =>
+          tab.path === path
+            ? { ...tab, loading: false, loadError: errorMessage(error) }
             : tab,
         ),
       )
@@ -446,7 +575,15 @@ export function EditorPane({
     setFileActionError(null)
     try {
       await deleteFile(target.path, target.fileHash)
-      closeTab(target.path)
+      // Other tabs may have been opened while the delete was in flight, so
+      // close only the target with functional updates instead of applying a
+      // tabs snapshot captured before the await.
+      setTabs((previous) => previous.filter((tab) => tab.path !== target.path))
+      setActivePath((current) => {
+        if (current !== target.path) return current
+        const remaining = tabs.filter((tab) => tab.path !== target.path)
+        return remaining[0]?.path ?? null
+      })
       setPendingDelete(null)
       setFilesRefresh((value) => value + 1)
     } catch (error: unknown) {
@@ -788,6 +925,23 @@ export function EditorPane({
                 <Trash2 size={14} aria-hidden="true" />
               </Button>
             </div>
+            {activeTab.diskChanged ? (
+              <div className="editor-error is-warning" role="alert">
+                <CircleAlert size={14} aria-hidden="true" />
+                <span>
+                  This file changed on disk while you have unsaved edits.
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="editor-reload"
+                  onClick={() => void reloadActiveTab()}
+                >
+                  Reload
+                </Button>
+              </div>
+            ) : null}
             {activeTab.saveError ? (
               <div className="editor-error" role="alert">
                 <CircleAlert size={14} aria-hidden="true" />

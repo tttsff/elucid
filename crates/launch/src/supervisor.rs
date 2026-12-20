@@ -287,6 +287,20 @@ pub fn start_node_process(
 }
 
 pub fn cleanup_stale_sessions(data_dir: &Path) -> CleanupReport {
+    cleanup_stale_sessions_filtered(data_dir, None)
+}
+
+/// Clean only the verified records belonging to one stopped session. This is
+/// used after a run session stops so unrelated Engine-owned processes (for
+/// example an approved agent command) are not terminated.
+pub fn cleanup_stale_session(data_dir: &Path, session_id: &SessionId) -> CleanupReport {
+    cleanup_stale_sessions_filtered(data_dir, Some(session_id))
+}
+
+fn cleanup_stale_sessions_filtered(
+    data_dir: &Path,
+    only_session: Option<&SessionId>,
+) -> CleanupReport {
     let mut report = CleanupReport::default();
     let sessions_dir = data_dir.join("sessions");
     let Ok(entries) = fs::read_dir(&sessions_dir) else {
@@ -307,6 +321,11 @@ pub fn cleanup_stale_sessions(data_dir: &Path) -> CleanupReport {
         let record = match SessionRecord::read(&path) {
             Ok(record) => record,
             Err(_) => {
+                if only_session.is_some() {
+                    // A targeted cleanup cannot prove which session a corrupt
+                    // record belongs to; leave it for startup recovery.
+                    continue;
+                }
                 let _ = fs::remove_file(&path);
                 if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
                     && let Ok(session_id) = SessionId::parse(stem)
@@ -316,6 +335,9 @@ pub fn cleanup_stale_sessions(data_dir: &Path) -> CleanupReport {
                 continue;
             }
         };
+        if only_session.is_some_and(|target| &record.session_id != target) {
+            continue;
+        }
 
         let identity = inspect_process(&mut system, record.pid);
         let group_exists = process_group_exists(record.pgid);

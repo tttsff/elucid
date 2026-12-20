@@ -36,6 +36,10 @@ beforeEach(() => {
     payloads: 2,
     payloadBytes: 2048,
     answers: 1,
+    agentSessions: 2,
+    agentMessages: 4,
+    agentFileChanges: 1,
+    agentBytes: 1024,
     evidenceBytes: 4096,
     databaseBytes: 8192,
   })
@@ -50,6 +54,7 @@ beforeEach(() => {
     steps: 2,
     payloads: 1,
     answers: 0,
+    agentSessions: 1,
     sessions: 0,
     freedBytes: 1024,
   })
@@ -62,6 +67,7 @@ describe('DataDialog', () => {
     expect(await screen.findByText('Retention')).toBeInTheDocument()
     expect(await screen.findByText(/Current local data/)).toBeInTheDocument()
     expect(screen.getByText('3 / 5')).toBeInTheDocument()
+    expect(screen.getByText('2 / 4')).toBeInTheDocument()
     expect(screen.getByLabelText('Days')).toHaveValue(30)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /Prune now/ }))
@@ -86,7 +92,7 @@ describe('DataDialog', () => {
         maxBytes: expect.any(Number),
       }),
     )
-    await user.click(screen.getByRole('button', { name: /Delete all evidence/ }))
+    await user.click(screen.getByRole('button', { name: /Delete all evidence and history/ }))
     expect(mockDelete).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Confirm delete evidence' }))
     await waitFor(() => expect(mockDelete).toHaveBeenCalledWith(true))

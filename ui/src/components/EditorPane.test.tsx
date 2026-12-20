@@ -74,13 +74,17 @@ beforeEach(() => {
   }))
 })
 
-function renderEditor(active = true) {
+function renderEditor(
+  active = true,
+  onDirtyChange?: (dirtyTabs: number) => void,
+) {
   return render(
     <EditorPane
       projectRoot="/repo"
       indexRevision={1}
       theme="dark"
       active={active}
+      onDirtyChange={onDirtyChange}
     />,
   )
 }
@@ -220,6 +224,50 @@ describe('EditorPane', () => {
     expect(screen.getByText('No file open')).toBeInTheDocument()
   })
 
+  it('opens a CRLF file without marking it dirty and saves it with CRLF', async () => {
+    mockReadFile.mockImplementation(async (path) => ({
+      path,
+      content: path === 'src/app.ts' ? 'one\r\ntwo\r\n' : files[path as keyof typeof files] ?? '',
+      fileHash: path === 'src/app.ts' ? 'hash-crlf' : `hash-${path}`,
+    }))
+    renderEditor()
+    const user = await openFile()
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    expect(editor).toHaveValue('one\ntwo\n')
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    await user.type(editor, 'three')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(mockWriteFile).toHaveBeenCalledWith({
+        path: 'src/app.ts',
+        content: 'one\r\ntwo\r\nthree',
+        expectedHash: 'hash-crlf',
+        create: false,
+      }),
+    )
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+  })
+
+  it('reports the unsaved tab count to its parent', async () => {
+    const onDirtyChange = vi.fn()
+    renderEditor(true, onDirtyChange)
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(0))
+
+    const user = await openFile()
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    await user.type(editor, '!')
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(1))
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(0))
+  })
+
   it('creates an empty file and opens it', async () => {
     const user = userEvent.setup()
     renderEditor()
@@ -297,6 +345,47 @@ describe('EditorPane', () => {
     expect(screen.getByText('No file open')).toBeInTheDocument()
   })
 
+  it('keeps tabs opened while a file delete is in flight', async () => {
+    let resolveDelete: (() => void) | undefined
+    mockDeleteFile.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve
+        }),
+    )
+    renderEditor()
+    const user = await openFile()
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+    await user.click(screen.getByRole('button', { name: 'Delete current file' }))
+    await user.click(screen.getByRole('button', { name: 'Delete file' }))
+    await waitFor(() =>
+      expect(mockDeleteFile).toHaveBeenCalledWith(
+        'src/app.ts',
+        'hash-src/app.ts',
+      ),
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'README.md' }))
+    const readme = await screen.findByRole('textbox', {
+      name: 'Editing README.md',
+    })
+    await user.type(readme, ' changed')
+    resolveDelete?.()
+
+    const openFiles = screen.getByRole('group', { name: 'Open files' })
+    await waitFor(() =>
+      expect(
+        within(openFiles).queryByRole('button', { name: 'src/app.ts' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(
+      within(openFiles).getByRole('button', { name: 'README.md (unsaved)' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('textbox', { name: 'Editing README.md' }),
+    ).toHaveValue('readme\n changed')
+  })
+
   it('disables rename and delete while the active file has unsaved changes', async () => {
     renderEditor()
     const user = await openFile()
@@ -311,6 +400,67 @@ describe('EditorPane', () => {
     expect(
       screen.getByRole('button', { name: 'Delete current file' }),
     ).toBeDisabled()
+  })
+
+  it('reloads a clean open tab when workspace files change', async () => {
+    const view = renderEditor()
+    await openFile()
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+    mockReadFile.mockResolvedValue({
+      path: 'src/app.ts',
+      content: 'export const value = 2\n',
+      fileHash: 'hash-new',
+    })
+    view.rerender(
+      <EditorPane
+        projectRoot="/repo"
+        indexRevision={2}
+        fileRevision={1}
+        theme="dark"
+        active
+      />,
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Editing src/app.ts' })).toHaveValue(
+        'export const value = 2\n',
+      ),
+    )
+  })
+
+  it('keeps dirty tabs and warns when the file changes on disk', async () => {
+    const view = renderEditor()
+    const user = await openFile()
+    const editor = await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+    await user.type(editor, '!')
+    mockReadFile.mockResolvedValue({
+      path: 'src/app.ts',
+      content: 'export const value = 2\n',
+      fileHash: 'hash-new',
+    })
+    view.rerender(
+      <EditorPane
+        projectRoot="/repo"
+        indexRevision={2}
+        fileRevision={1}
+        theme="dark"
+        active
+      />,
+    )
+    expect(
+      await screen.findByText(
+        'This file changed on disk while you have unsaved edits.',
+      ),
+    ).toBeInTheDocument()
+    expect(editor).toHaveValue('export const value = 1\n!')
+
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await user.click(screen.getByRole('button', { name: 'Reload' }))
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Editing src/app.ts' })).toHaveValue(
+        'export const value = 2\n',
+      ),
+    )
+    expect(window.confirm).toHaveBeenCalled()
   })
 
   it('has no axe violations with the new-file form open', async () => {

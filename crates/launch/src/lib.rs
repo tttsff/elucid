@@ -15,8 +15,8 @@ pub use plan::{
 };
 pub use run::{NodeSnapshot, NodeState, SupervisedSession};
 pub use supervisor::{
-    CleanupReport, LaunchError, ProcessSpec, RunningProcess, cleanup_stale_sessions,
-    start_node_process, start_process,
+    CleanupReport, LaunchError, ProcessSpec, RunningProcess, cleanup_stale_session,
+    cleanup_stale_sessions, start_node_process, start_process,
 };
 
 #[cfg(test)]
