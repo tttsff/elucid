@@ -122,4 +122,8 @@ pub enum EngineError {
     InvalidRetention(String),
     #[error("web access: {0}")]
     Web(String),
+    #[error("voice: {0}")]
+    Voice(String),
+    #[error("speech failed: {0}")]
+    Speech(#[from] engine_speech::SpeechError),
 }

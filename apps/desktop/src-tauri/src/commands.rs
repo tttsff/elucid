@@ -6,7 +6,8 @@ use engine::{
     LanguageServerUpdate, ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan,
     RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
     SourceContent, StructureOverview, SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo,
-    TerminalOpenRequest, TerminalResult, UcmNode, WebSettings, WebStatus,
+    TerminalOpenRequest, TerminalResult, UcmNode, VoiceAudio, VoiceCaptureInfo, VoiceInputDevice,
+    VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -1518,6 +1519,70 @@ pub fn ai_delete_answer(engine: State<'_, Engine>, id: String) -> Result<bool, S
 #[tauri::command]
 pub fn ai_clear_history(engine: State<'_, Engine>) -> Result<usize, String> {
     engine.ai_clear_history().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn voice_status(engine: State<'_, Engine>) -> Result<VoiceStatus, String> {
+    engine.voice_status().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn voice_set_settings(
+    engine: State<'_, Engine>,
+    settings: VoiceSettings,
+) -> Result<VoiceStatus, String> {
+    engine
+        .set_voice_settings(settings)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_devices(
+    engine: State<'_, Engine>,
+    backend: Option<String>,
+) -> Result<Vec<VoiceInputDevice>, String> {
+    engine
+        .voice_devices(backend)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_start_recording(
+    engine: State<'_, Engine>,
+    consent_remote: bool,
+) -> Result<VoiceCaptureInfo, String> {
+    engine
+        .voice_start_recording(consent_remote)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_stop_recording(engine: State<'_, Engine>) -> Result<VoiceTranscript, String> {
+    engine
+        .voice_stop_recording()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_cancel_recording(engine: State<'_, Engine>) -> Result<(), String> {
+    engine
+        .voice_cancel_recording()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_speak(
+    engine: State<'_, Engine>,
+    request: VoiceSpeakRequest,
+) -> Result<VoiceAudio, String> {
+    engine
+        .voice_speak(request)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

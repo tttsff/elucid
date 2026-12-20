@@ -7,6 +7,7 @@ import {
   FolderTree,
   Globe2,
   LoaderCircle,
+  Mic,
   Monitor,
   Plus,
   RotateCcw,
@@ -21,6 +22,7 @@ import {
 import {
   approveAgentTool,
   cancelAgent,
+  cancelVoiceRecording,
   createAgentSession,
   deleteAgentSession,
   restoreAgentFileChange,
@@ -28,9 +30,12 @@ import {
   getAgentSession,
   getAgentSessions,
   getAiProviders,
+  getVoiceStatus,
   getWebStatus,
   sendAgentMessage,
   setAgentMode,
+  startVoiceRecording,
+  stopVoiceRecording,
 } from '../api'
 import type {
   AgentApprovalDecision,
@@ -41,9 +46,15 @@ import type {
   AgentSessionView,
   AgentStreamEvent,
   AiProvider,
+  VoiceCaptureInfo,
+  VoiceStatus,
+  VoiceTranscript,
   WebStatus,
 } from '../types'
 import { Button } from './ui/button'
+import { stopActiveSpeech } from '../voice'
+import { SpeakButton } from './SpeakButton'
+import { VoiceSettingsDialog } from './VoiceSettingsDialog'
 import { WebAccessDialog } from './WebAccessDialog'
 
 export type AgentPanelProps = {
@@ -402,6 +413,47 @@ function webAccessLabel(status: WebStatus): string {
   return 'Web access ready · search off'
 }
 
+function voiceStatusLabel(
+  status: VoiceStatus | null,
+  checked: boolean,
+  starting: boolean,
+  recording: boolean,
+  transcribing: boolean,
+): string {
+  if (starting) return 'Voice: opening microphone…'
+  if (recording) return 'Voice: recording'
+  if (transcribing) return 'Voice: transcribing'
+  if (!status) {
+    return checked ? 'Voice: unavailable' : 'Voice: checking…'
+  }
+  if (!status.sttConfigured && !status.ttsConfigured) return 'Voice: not configured'
+  const parts: string[] = []
+  parts.push(
+    status.sttConfigured
+      ? `STT ${status.sttLocal ? 'local' : 'remote'}`
+      : 'STT off',
+  )
+  parts.push(
+    status.ttsConfigured
+      ? `TTS ${status.ttsLocal ? 'local' : 'remote'}`
+      : 'TTS off',
+  )
+  return `Voice: ${parts.join(' · ')}`
+}
+
+function formatVoiceTime(milliseconds: number): string {
+  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`
+}
+
+function voiceErrorText(reason: unknown, fallback: string): string {
+  if (typeof reason === 'string') return reason
+  if (reason instanceof Error) return reason.message
+  return fallback
+}
+
 function modeDescription(mode: AgentMode): string {
   switch (mode) {
     case 'ask':
@@ -456,6 +508,21 @@ export function AgentPanel({
   const [webStatus, setWebStatus] = useState<WebStatus | null>(null)
   const [webStatusChecked, setWebStatusChecked] = useState(false)
   const [webDialogOpen, setWebDialogOpen] = useState(false)
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null)
+  const [voiceStatusChecked, setVoiceStatusChecked] = useState(false)
+  const [voiceDialogOpen, setVoiceDialogOpen] = useState(false)
+  const [voiceStarting, setVoiceStarting] = useState(false)
+  const [voiceRecording, setVoiceRecording] = useState(false)
+  const [voiceTranscribing, setVoiceTranscribing] = useState(false)
+  const [voiceInfo, setVoiceInfo] = useState<VoiceCaptureInfo | null>(null)
+  const [voiceElapsedMs, setVoiceElapsedMs] = useState(0)
+  const [voiceTranscript, setVoiceTranscript] = useState<
+    (VoiceTranscript & { sessionId: string }) | null
+  >(null)
+  const [voiceError, setVoiceError] = useState<string | null>(null)
+  const [sttRemoteConsent, setSttRemoteConsent] = useState(false)
+  const voiceRequestRef = useRef(0)
+  const voiceSessionIdRef = useRef<string | null>(null)
   const detailRequestRef = useRef(0)
   const listRequestRef = useRef(0)
   const modeRequestRef = useRef(0)
@@ -557,6 +624,60 @@ export function AgentPanel({
   }, [active, projectRoot])
 
   useEffect(() => {
+    if (!active || !projectRoot) return
+    let cancelled = false
+    void getVoiceStatus()
+      .then((next) => {
+        if (!cancelled) setVoiceStatus(next)
+      })
+      .catch(() => {
+        if (!cancelled) setVoiceStatus(null)
+      })
+      .finally(() => {
+        if (!cancelled) setVoiceStatusChecked(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [active, projectRoot])
+
+  useEffect(() => {
+    if (!voiceRecording) return
+    const maxMs = (voiceStatus?.maxSeconds ?? 60) * 1000
+    const interval = window.setInterval(() => {
+      setVoiceElapsedMs((current) => Math.min(current + 250, maxMs))
+    }, 250)
+    return () => window.clearInterval(interval)
+  }, [voiceRecording, voiceStatus?.maxSeconds])
+
+  useEffect(() => {
+    if (!active) stopActiveSpeech()
+  }, [active])
+
+  useEffect(() => {
+    if (active) return
+    if (!voiceStarting && !voiceRecording && !voiceTranscribing) return
+    voiceRequestRef.current += 1
+    stopActiveSpeech()
+    // oxlint-disable-next-line react/set-state-in-effect -- resetting the UI after cancelling an external recorder
+    setVoiceStarting(false)
+    setVoiceRecording(false)
+    setVoiceTranscribing(false)
+    setVoiceInfo(null)
+    setVoiceElapsedMs(0)
+    setSttRemoteConsent(false)
+    void cancelVoiceRecording().catch(() => undefined)
+  }, [active, voiceStarting, voiceRecording, voiceTranscribing])
+
+  useEffect(() => {
+    return () => {
+      voiceRequestRef.current += 1
+      stopActiveSpeech()
+      void cancelVoiceRecording().catch(() => undefined)
+    }
+  }, [])
+
+  useEffect(() => {
     if (!active || !selectedId || running) return
     const request = ++detailRequestRef.current
     const modeRequest = modeRequestRef.current
@@ -642,6 +763,8 @@ export function AgentPanel({
       ])
       setSelectedId(created.id)
       setSession(created)
+      setVoiceTranscript(null)
+      setVoiceError(null)
       setMessages([])
       setFileChanges([])
       setPendingApproval(null)
@@ -658,10 +781,12 @@ export function AgentPanel({
   }
 
   function selectSession(id: string) {
-    if (running) return
+    if (running || voiceStarting || voiceRecording || voiceTranscribing) return
     const next = sessions.find((item) => item.id === id) ?? null
     setSelectedId(id)
     setSession(next)
+    setVoiceTranscript(null)
+    setVoiceError(null)
     setMode(next?.mode ?? mode)
     setMessages([])
     setFileChanges([])
@@ -695,6 +820,110 @@ export function AgentPanel({
     } finally {
       setModeBusy(false)
     }
+  }
+
+  async function toggleVoice() {
+    if (voiceStarting || voiceTranscribing) return
+    if (voiceRecording) {
+      await finishVoice()
+      return
+    }
+    if (!selectedId) return
+    if (!voiceStatus?.sttConfigured) {
+      setVoiceDialogOpen(true)
+      return
+    }
+    if (!voiceStatus.sttLocal && !sttRemoteConsent) {
+      setVoiceError(
+        'Allow remote speech-to-text for this recording before using the microphone.',
+      )
+      return
+    }
+    voiceRequestRef.current += 1
+    const request = voiceRequestRef.current
+    stopActiveSpeech()
+    setVoiceError(null)
+    setVoiceTranscript(null)
+    setVoiceStarting(true)
+    try {
+      const info = await startVoiceRecording(
+        !voiceStatus.sttLocal && sttRemoteConsent,
+      )
+      if (voiceRequestRef.current !== request) {
+        void cancelVoiceRecording().catch(() => undefined)
+        return
+      }
+      voiceSessionIdRef.current = selectedId
+      setVoiceInfo(info)
+      setVoiceElapsedMs(0)
+      setVoiceRecording(true)
+    } catch (reason: unknown) {
+      if (voiceRequestRef.current === request) {
+        setVoiceError(voiceErrorText(reason, 'The microphone could not be opened.'))
+      }
+    } finally {
+      if (voiceRequestRef.current === request) setVoiceStarting(false)
+    }
+  }
+
+  async function finishVoice() {
+    if (!voiceRecording) return
+    const request = voiceRequestRef.current
+    setVoiceRecording(false)
+    setVoiceTranscribing(true)
+    setVoiceError(null)
+    try {
+      const transcript = await stopVoiceRecording()
+      if (voiceRequestRef.current !== request) return
+      const sessionId = voiceSessionIdRef.current ?? selectedId ?? ''
+      setVoiceTranscript({ ...transcript, sessionId })
+    } catch (reason: unknown) {
+      if (voiceRequestRef.current === request) {
+        setVoiceError(
+          voiceErrorText(reason, 'The recording could not be transcribed.'),
+        )
+      }
+    } finally {
+      if (voiceRequestRef.current === request) {
+        setVoiceTranscribing(false)
+        setVoiceInfo(null)
+        setVoiceElapsedMs(0)
+        setSttRemoteConsent(false)
+      }
+    }
+  }
+
+  async function cancelVoice() {
+    if (!voiceRecording) return
+    voiceRequestRef.current += 1
+    setVoiceRecording(false)
+    setVoiceElapsedMs(0)
+    setVoiceInfo(null)
+    setSttRemoteConsent(false)
+    setVoiceError(null)
+    try {
+      await cancelVoiceRecording()
+    } catch (reason: unknown) {
+      setVoiceError(
+        voiceErrorText(reason, 'The recording could not be cancelled.'),
+      )
+    }
+  }
+
+  function insertVoiceTranscript() {
+    if (!activeVoiceTranscript) return
+    const text = activeVoiceTranscript.text.trim()
+    if (!text) return
+    setPrompt((current) => (current.trim() ? `${current.trimEnd()}\n${text}` : text))
+    setVoiceTranscript(null)
+    setVoiceError(null)
+    window.requestAnimationFrame(() => composerRef.current?.focus())
+  }
+
+  function discardVoiceTranscript() {
+    setVoiceTranscript(null)
+    setVoiceError(null)
+    window.requestAnimationFrame(() => composerRef.current?.focus())
   }
 
   async function sendPrompt() {
@@ -918,10 +1147,28 @@ export function AgentPanel({
     creating ||
     modeBusy ||
     deleting
+  const voiceBusy = voiceStarting || voiceRecording || voiceTranscribing
+  const activeVoiceTranscript =
+    voiceTranscript && voiceTranscript.sessionId === selectedId
+      ? voiceTranscript
+      : null
+  const voiceRemote = Boolean(voiceStatus?.sttConfigured && !voiceStatus.sttLocal)
+  const maxVoiceMs = (voiceStatus?.maxSeconds ?? 60) * 1000
+  const voiceAtMax = voiceRecording && voiceElapsedMs >= maxVoiceMs
+  const dictationDisabled =
+    !voiceRecording &&
+    (composerDisabled ||
+      voiceStarting ||
+      voiceTranscribing ||
+      !voiceStatus?.sttConfigured ||
+      activeVoiceTranscript !== null ||
+      (voiceRemote && !sttRemoteConsent))
   const sendDisabled =
     composerDisabled ||
     prompt.trim().length === 0 ||
-    (providerRemote && !consentRemote)
+    (providerRemote && !consentRemote) ||
+    voiceBusy ||
+    activeVoiceTranscript !== null
 
   return (
     <section
@@ -940,7 +1187,13 @@ export function AgentPanel({
             className="agent-session-select"
             aria-label="Agent session"
             value={selectedId ?? ''}
-            disabled={running || deleting || modeBusy || sessions.length === 0}
+            disabled={
+              running ||
+              deleting ||
+              modeBusy ||
+              voiceBusy ||
+              sessions.length === 0
+            }
             onChange={(event) => selectSession(event.target.value)}
           >
             {sessions.length === 0 ? (
@@ -957,7 +1210,9 @@ export function AgentPanel({
             type="button"
             variant="outline"
             size="sm"
-            disabled={running || creating || deleting || modeBusy}
+            disabled={
+              running || creating || deleting || modeBusy || voiceBusy
+            }
             aria-label="New agent session"
             onClick={() => void startSession()}
           >
@@ -973,7 +1228,9 @@ export function AgentPanel({
             variant="outline"
             size="sm"
             className="agent-delete-button"
-            disabled={!session || running || deleting || modeBusy}
+            disabled={
+              !session || running || deleting || modeBusy || voiceBusy
+            }
             aria-label="Delete agent session"
             onClick={() => setDeleteConfirm(true)}
           >
@@ -988,7 +1245,9 @@ export function AgentPanel({
                 type="button"
                 className={`agent-mode-button${mode === item ? ' is-active' : ''}`}
                 aria-pressed={mode === item}
-                disabled={running || detailLoading || creating || modeBusy}
+                disabled={
+                  running || detailLoading || creating || modeBusy || voiceBusy
+                }
                 onClick={() => void chooseMode(item)}
               >
                 {item === 'ask' ? 'Ask' : item === 'plan' ? 'Plan' : 'Build'}
@@ -1059,6 +1318,43 @@ export function AgentPanel({
             open
             onOpenChange={setWebDialogOpen}
             onStatusChange={setWebStatus}
+          />
+        ) : null}
+        <div className="agent-web-row agent-voice-row">
+          <span
+            className={`agent-web-status${
+              voiceStatus &&
+              ((voiceStatus.sttConfigured && !voiceStatus.sttLocal) ||
+                (voiceStatus.ttsConfigured && !voiceStatus.ttsLocal))
+                ? ' is-warning'
+                : !voiceStatus && voiceStatusChecked
+                  ? ' is-warning'
+                  : ''
+            }`}
+          >
+            <Mic size={12} aria-hidden="true" />
+            {voiceStatusLabel(
+              voiceStatus,
+              voiceStatusChecked,
+              voiceStarting,
+              voiceRecording,
+              voiceTranscribing,
+            )}
+          </span>
+          <button
+            type="button"
+            className="agent-web-configure"
+            aria-label="Configure agent voice"
+            onClick={() => setVoiceDialogOpen(true)}
+          >
+            Configure
+          </button>
+        </div>
+        {voiceDialogOpen ? (
+          <VoiceSettingsDialog
+            open
+            onOpenChange={setVoiceDialogOpen}
+            onStatusChange={setVoiceStatus}
           />
         ) : null}
         {deleteConfirm ? (
@@ -1200,6 +1496,16 @@ export function AgentPanel({
                       <MessageBubble role="assistant">
                         {message.content}
                       </MessageBubble>
+                    ) : null}
+                    {!call &&
+                    message.content.trim() &&
+                    voiceStatus?.ttsConfigured ? (
+                      <SpeakButton
+                        text={message.content}
+                        voiceStatus={voiceStatus}
+                        disabled={voiceBusy}
+                        onOpenSettings={() => setVoiceDialogOpen(true)}
+                      />
                     ) : null}
                     {call ? (
                       <ToolCard
@@ -1440,19 +1746,168 @@ export function AgentPanel({
                 {cancelling ? 'Stopping…' : 'Stop'}
               </Button>
             ) : (
-              <Button
-                type="button"
-                size="sm"
-                disabled={sendDisabled}
-                aria-label="Send message"
-                onClick={() => void sendPrompt()}
-              >
-                <Send size={13} aria-hidden="true" />
-                Send
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="agent-dictate-button"
+                  disabled={
+                    voiceStarting || voiceTranscribing || dictationDisabled
+                  }
+                  aria-label={
+                    voiceStarting
+                      ? 'Opening microphone'
+                      : voiceTranscribing
+                        ? 'Transcribing recording'
+                        : voiceRecording
+                          ? 'Stop dictation and transcribe'
+                          : 'Start dictation'
+                  }
+                  title={
+                    voiceStatus?.sttConfigured
+                      ? voiceRemote && !sttRemoteConsent
+                        ? 'Allow remote speech-to-text for this recording first'
+                        : activeVoiceTranscript
+                          ? 'Insert or discard the transcript first'
+                          : 'Record a dictation'
+                      : 'Configure voice to dictate'
+                  }
+                  onClick={() => void toggleVoice()}
+                >
+                  {voiceStarting || voiceTranscribing ? (
+                    <LoaderCircle
+                      className="spin"
+                      size={13}
+                      aria-hidden="true"
+                    />
+                  ) : voiceRecording ? (
+                    <Square size={12} aria-hidden="true" />
+                  ) : (
+                    <Mic size={13} aria-hidden="true" />
+                  )}
+                  {voiceStarting
+                    ? 'Starting'
+                    : voiceTranscribing
+                      ? 'Transcribing'
+                      : voiceRecording
+                        ? 'Stop'
+                        : 'Dictate'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={sendDisabled}
+                  aria-label="Send message"
+                  onClick={() => void sendPrompt()}
+                >
+                  <Send size={13} aria-hidden="true" />
+                  Send
+                </Button>
+              </>
             )}
           </div>
         </div>
+        {voiceStarting ? (
+          <p className="agent-voice-status" role="status">
+            <LoaderCircle className="spin" size={12} aria-hidden="true" />
+            Opening microphone…
+          </p>
+        ) : voiceRecording ? (
+          <div className="agent-voice-recording" role="status">
+            <span className="agent-voice-dot" aria-hidden="true" />
+            <span className="agent-voice-recording-text">
+              Recording
+              {voiceInfo?.device ? ` from ${voiceInfo.device}` : ''} ·{' '}
+              {formatVoiceTime(voiceElapsedMs)} / {formatVoiceTime(maxVoiceMs)}
+              {voiceAtMax ? ' · maximum reached, stop to transcribe' : ''}.
+              Leaving the Agent tab cancels.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label="Cancel recording"
+              onClick={() => void cancelVoice()}
+            >
+              Cancel
+            </Button>
+          </div>
+        ) : voiceTranscribing ? (
+          <p className="agent-voice-status" role="status">
+            <LoaderCircle className="spin" size={12} aria-hidden="true" />
+            Transcribing…
+          </p>
+        ) : null}
+        {activeVoiceTranscript ? (
+          <div
+            className="agent-voice-review"
+            role="group"
+            aria-label="Voice transcript review"
+          >
+            <div className="agent-voice-review-head">
+              Transcript ·{' '}
+              {activeVoiceTranscript.endpointLocal ? 'local' : 'remote'} ·{' '}
+              {formatVoiceTime(activeVoiceTranscript.durationMs)} ·{' '}
+              {activeVoiceTranscript.device}
+              {activeVoiceTranscript.droppedFrames > 0
+                ? ` · ${activeVoiceTranscript.droppedFrames} audio frames dropped`
+                : ''}
+            </div>
+            <textarea
+              className="agent-voice-review-input"
+              aria-label="Voice transcript"
+              value={activeVoiceTranscript.text}
+              rows={2}
+              onChange={(event) =>
+                setVoiceTranscript((current) =>
+                  current
+                    ? { ...current, text: event.target.value }
+                    : current,
+                )
+              }
+            />
+            <div className="agent-voice-review-actions">
+              <Button
+                type="button"
+                size="sm"
+                disabled={!activeVoiceTranscript.text.trim()}
+                onClick={insertVoiceTranscript}
+              >
+                Insert
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={discardVoiceTranscript}
+              >
+                Discard
+              </Button>
+              <span className="agent-voice-review-hint">
+                Insert appends to the message. Nothing is sent automatically.
+              </span>
+            </div>
+          </div>
+        ) : null}
+        {voiceRemote ? (
+          <label className="agent-consent">
+            <input
+              type="checkbox"
+              checked={sttRemoteConsent}
+              disabled={voiceBusy}
+              onChange={(event) => setSttRemoteConsent(event.target.checked)}
+            />
+            Send microphone audio to the remote speech-to-text endpoint for this
+            recording.
+          </label>
+        ) : null}
+        {voiceError ? (
+          <div className="agent-error agent-voice-error" role="alert">
+            <CircleAlert size={14} aria-hidden="true" />
+            <span>{voiceError}</span>
+          </div>
+        ) : null}
         {providerRemote && selectedProvider ? (
           <label className="agent-consent">
             <input

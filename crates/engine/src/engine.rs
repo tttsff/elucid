@@ -17,6 +17,7 @@ use crate::search::{EmbeddingJobStatus, SearchRuntime, SearchStatus};
 use crate::structure::{
     StructureOverview, build_file_outline, build_structure_overview, build_symbol_context,
 };
+use crate::voice::VoiceRuntime;
 use engine_adapter_api::{
     AdapterRegistry, AgentSummary, CapabilityContext, DetectionContext, GatewayEndpoints,
     InstrumentContext, RuntimeCapability,
@@ -169,6 +170,7 @@ struct EngineInner {
     ai: Arc<AiRuntime>,
     terminals: TerminalManager,
     agent: Arc<AgentRuntime>,
+    voice: Arc<VoiceRuntime>,
     commit_lock: tokio::sync::Mutex<()>,
     adapters: Arc<AdapterRegistry>,
     #[cfg(test)]
@@ -424,6 +426,7 @@ impl Engine {
                 ai,
                 terminals: TerminalManager::default(),
                 agent: Arc::new(AgentRuntime::default()),
+                voice: Arc::new(VoiceRuntime::default()),
                 commit_lock: tokio::sync::Mutex::new(()),
                 adapters,
                 #[cfg(test)]
@@ -459,6 +462,10 @@ impl Engine {
 
     pub(crate) fn agent_runtime(&self) -> Arc<AgentRuntime> {
         Arc::clone(&self.inner.agent)
+    }
+
+    pub(crate) fn inner_voice_runtime(&self) -> Arc<VoiceRuntime> {
+        Arc::clone(&self.inner.voice)
     }
 
     pub(crate) async fn active_project_root(&self) -> Option<PathBuf> {

@@ -9,6 +9,7 @@ mod retention;
 mod run;
 mod search;
 mod structure;
+mod voice;
 mod web;
 
 pub use agent::{
@@ -46,6 +47,10 @@ pub use run::{
 };
 pub use search::{EmbeddingJobStatus, SearchStatus};
 pub use structure::{StructureFile, StructureOverview};
+pub use voice::{
+    VoiceAudio, VoiceCaptureInfo, VoiceInputBackend, VoiceInputDevice, VoiceSettings,
+    VoiceSpeakRequest, VoiceStatus, VoiceTranscript,
+};
 pub use web::{WebSettings, WebStatus};
 
 #[cfg(test)]

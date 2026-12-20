@@ -71,6 +71,12 @@ This plan is prioritized and testable. Status is updated as work lands.
     checks and external decisions are in the
     [agent web record](../../research/2026-12-20-agent-web-obscura.md), with the
     [Obscura/Bob REA analysis](../../research/2026-12-20-obscura-bob-rea.md).
+14. **Agent voice** — native cpal capture, in-memory 16 kHz WAV conversion,
+    user-configured OpenAI-compatible STT/TTS, per-use remote consent, editable
+    transcript review, explicit read-aloud, input backend/device selection and
+    the voice settings/command surface. The implementation, tests, virtual
+    microphone live check, screenshots and limits are in the
+    [agent voice record](../../research/2026-12-20-agent-voice.md).
 
 ## Remaining priorities
 
@@ -141,11 +147,13 @@ drag-and-drop remains an optional future UI convenience.
 The editor, terminal, native agent, approval/restore, folder workspace, find,
 motion, first-run cleanliness, whole-app range review and final post-baseline
 Linux package build are implemented and tested on `build/engine-0.1`. The later
-increments add workspace focus/onboarding/source fixes (`4b25105`) and opt-in
-Obscura web access (`78bbde8`). The UI suite is now 35 files / 238 tests; Rust
-web settings and agent web integration tests pass, `cargo clippy` for engine
-passes, and the main UI chunk remains near the existing >500 kB warning. The
-latest packaged artifact is still the prior `27b25f2` package at
+increments add workspace focus/onboarding/source fixes (`4b25105`), opt-in
+Obscura web access (`78bbde8`) and agent voice (native cpal capture plus
+OpenAI-compatible STT/TTS, explicit transcript review and read-aloud). The UI
+suite is now 38 files / 252 tests; Rust web settings, agent web and voice
+integration tests pass, `cargo clippy` for engine/engine-speech passes, and the
+main UI chunk remains near the existing >500 kB warning. The latest packaged
+artifact is still the prior `27b25f2` package at
 `target/post-0.1-bundle/2026-12-20-27b25f2/`; the new increments have not yet
 been repackaged. Optional a0lite/ACP or general MCP, real-model evaluation,
 cross-distro clean installs, accepted low-severity limitations, Obscura

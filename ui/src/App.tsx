@@ -1787,7 +1787,7 @@ export default function App() {
                     <AgentPanel
                       key={summary?.root ?? 'no-project'}
                       projectRoot={summary?.root ?? null}
-                      active={codeTab === 'agent'}
+                      active={codeTab === 'agent' && !collapsedPanes.code}
                       providerRevision={agentProviderRevision}
                       onWorkspaceFilesChanged={handleWorkspaceFilesChanged}
                       onOpenAiSettings={() => {

@@ -46,6 +46,13 @@ import {
   setLanguageServer,
   getWebStatus,
   setWebSettings,
+  cancelVoiceRecording,
+  getVoiceDevices,
+  getVoiceStatus,
+  setVoiceSettings,
+  speakText,
+  startVoiceRecording,
+  stopVoiceRecording,
 } from './api'
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -363,6 +370,51 @@ describe('agent web access API', () => {
         searchEnabled: false,
         obscuraPath: '/usr/bin/obscura',
       },
+    })
+  })
+})
+
+
+describe('voice API', () => {
+  beforeEach(() => {
+    mockedInvoke.mockReset()
+  })
+
+  it('uses the voice command names and camelCase arguments', async () => {
+    const settings = {
+      sttBaseUrl: 'http://127.0.0.1:8099/v1',
+      sttModel: '',
+      sttLanguageMode: 'none' as const,
+      sttLanguage: '',
+      ttsBaseUrl: 'http://127.0.0.1:8099/v1',
+      ttsModel: '',
+      ttsVoice: '',
+      ttsFormat: 'wav',
+      inputBackend: 'auto',
+      inputDevice: null,
+    }
+    await getVoiceStatus()
+    await setVoiceSettings(settings)
+    await getVoiceDevices()
+    await getVoiceDevices('pulseaudio')
+    await startVoiceRecording(true)
+    await stopVoiceRecording()
+    await cancelVoiceRecording()
+    await speakText({ text: 'Reply', consentRemote: false })
+
+    expect(mockedInvoke).toHaveBeenCalledWith('voice_status')
+    expect(mockedInvoke).toHaveBeenCalledWith('voice_set_settings', { settings })
+    expect(mockedInvoke).toHaveBeenCalledWith('voice_devices')
+    expect(mockedInvoke).toHaveBeenCalledWith('voice_devices', {
+      backend: 'pulseaudio',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('voice_start_recording', {
+      consentRemote: true,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('voice_stop_recording')
+    expect(mockedInvoke).toHaveBeenCalledWith('voice_cancel_recording')
+    expect(mockedInvoke).toHaveBeenCalledWith('voice_speak', {
+      request: { text: 'Reply', consentRemote: false },
     })
   })
 })

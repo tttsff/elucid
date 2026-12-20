@@ -32,17 +32,19 @@ React/TypeScript UI (ui/)
   CodePane tabs: Code | Structure | Editor | Agent
   AgentPanel, EditorPane, CodeEditor, InteractiveTerminal
   WorkspaceOnboarding, PreviewFocusDialog, WebAccessDialog
+  VoiceSettingsDialog, SpeakButton
         │ Tauri commands + channels
         ▼
 engine-desktop (apps/desktop/src-tauri)
         │
         ▼
 Engine (crates/engine)
-  safe file API ── Store (SQLite, schema 12) ── AgentRuntime
+  safe file API ── Store (SQLite, schema 12) ── AgentRuntime, VoiceRuntime
   PTY manager      run plans / sessions / evidence     │
   index/search     AI providers                         ▼
         │                                  native agent tool loop
         ▼                                  optional turn-local Obscura MCP child
+engine-speech native capture, WAV/resampling and OpenAI-compatible STT/TTS
 engine-launch process supervision, portable-pty, preview gateway
 ```
 
@@ -157,6 +159,36 @@ engine-launch process supervision, portable-pty, preview gateway
   [agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md)
   and its web amendment.
 
+### Agent voice
+
+- Dictation is native: cpal captures a selected input backend/device, the
+  callback downmixes bounded frames, and the Engine converts a 60-second maximum
+  clip in memory to a 16 kHz mono PCM16 WAV. No raw audio is written to disk or
+  kept after the request. A network or backend failure does not silently switch
+  to another endpoint.
+- One STT endpoint and one TTS endpoint are configured in `voice.settings.v1`
+  (OpenAI-compatible `/audio/transcriptions` and `/audio/speech`; optional
+  model/voice, `language`/`languages` dialect, backend/device). Optional bearer
+  keys are environment-only (`ENGINE_SPEECH_API_KEY`,
+  `ENGINE_TTS_API_KEY`), not stored in the database or exposed to the webview.
+  The input backend selector exposes each available PipeWire/PulseAudio/ALSA
+  backend; this was added after the live check found that the automatic PipeWire
+  host listed a virtual monitor but delivered a `DeviceNotAvailable` stream
+  error, while the PulseAudio host captured it.
+- Remote STT requires a per-recording consent checkbox and remote TTS a
+  per-message confirmation; the Engine enforces both before any request. Loopback
+  endpoints bypass ambient proxies, redirects are not followed, and response
+  sizes are bounded.
+- The transcript is an editable review. Insert appends it to the Agent composer;
+  Send remains separate and is disabled while a recording, transcription or
+  review is active. The UI cancels capture when the Agent tab or Source &
+  Editing pane is hidden and does not switch sessions during a voice operation.
+- Read-aloud is explicit on final assistant messages only. Tool calls and code
+  blocks are skipped, playback is interruptible, and the shared stop event
+  prevents two replies from reading over each other. No global shortcut, input
+  level meter, streaming ASR or automatic read-aloud is included in this
+  increment. See the [agent voice record](../../research/2026-12-20-agent-voice.md).
+
 ### Agent Zero Lite decision
 
 The [A0 Lite and REA research](../../research/2026-12-20-agent-zero-lite-and-rea.md)
@@ -196,6 +228,11 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   risk. Search queries leave the machine only after the separate search opt-in.
 - Remote model use requires per-message consent. Provider credentials stay in
   the Engine provider runtime.
+- Voice audio is captured natively and held only in memory. Remote STT/TTS
+  consent is enforced per use in Rust; optional speech API keys remain in the
+  Engine environment and are never sent to the webview. Read-aloud omits tool
+  output and code, and a failed local endpoint does not fall back to a remote
+  one.
 - A local command approved by the user runs with the user's OS authority; it
   is not OS-sandboxed. This, unknown-project command execution and a0lite's
   unsandboxed terminal are explicit trust decisions.
@@ -215,6 +252,11 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   restore, workspace focus/onboarding, preview focus, web settings, motion
   contract and accessibility. Axe checks disable only color-contrast and
   synthetic-region rules, and some components are checked standalone.
+- Voice: Engine/cpal WAV and resampling tests, HTTP request-shape tests,
+  settings/consent integration tests, and UI tests for settings, recording,
+  transcript review and read-aloud. A real-window virtual-microphone/scripted-
+  endpoint check is recorded in the [agent voice record](../../research/2026-12-20-agent-voice.md);
+  a physical microphone and real speech model were not available here.
 - Tauri: command names and channel wiring; real-window debug checks cover the
   end-to-end path. Packaging and clean-install checks for the final artifact
   are recorded in the [post-baseline build notes](../../release/2026-12-20-editor-agent-build.md);
@@ -241,6 +283,11 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   credentials. Obscura bundling, Keenable terms, OS sandboxing and a configurable
   search provider remain external/open decisions recorded in the
   [agent web record](../../research/2026-12-20-agent-web-obscura.md).
+- Voice limitations are recorded in the
+  [agent voice record](../../research/2026-12-20-agent-voice.md): physical
+  microphone/real-model checks, OS-keychain storage for optional remote speech
+  keys, multiple speech profiles, streaming ASR/input level and global
+  push-to-talk remain follow-ups.
 - Drag-and-drop in the explorer is not implemented; cross-folder moves use the
   rename fields. It remains an optional future convenience, not part of the
   requested P1 acceptance.

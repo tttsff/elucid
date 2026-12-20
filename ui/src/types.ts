@@ -963,3 +963,69 @@ export type WebStatus = {
   error: string | null
   searchProvider: string
 }
+
+export type VoiceLanguageMode = 'none' | 'language' | 'languages'
+
+export type VoiceSettings = {
+  sttBaseUrl: string
+  sttModel: string
+  sttLanguageMode: VoiceLanguageMode
+  sttLanguage: string
+  ttsBaseUrl: string
+  ttsModel: string
+  ttsVoice: string
+  ttsFormat: string
+  inputBackend: string
+  inputDevice: string | null
+}
+
+export type VoiceInputBackend = {
+  id: string
+  label: string
+}
+
+export type VoiceStatus = {
+  settings: VoiceSettings
+  inputBackends: VoiceInputBackend[]
+  sttConfigured: boolean
+  sttLocal: boolean
+  sttHasKey: boolean
+  ttsConfigured: boolean
+  ttsLocal: boolean
+  ttsHasKey: boolean
+  recording: boolean
+  maxSeconds: number
+}
+
+export type VoiceCaptureInfo = {
+  device: string
+  sampleRate: number
+  channels: number
+  maxSeconds: number
+  endpointLocal: boolean
+}
+
+export type VoiceTranscript = {
+  text: string
+  durationMs: number
+  device: string
+  endpointLocal: boolean
+  droppedFrames: number
+}
+
+export type VoiceInputDevice = {
+  name: string
+  default: boolean
+  sampleRate: number
+  channels: number
+}
+
+export type VoiceSpeakRequest = {
+  text: string
+  consentRemote: boolean
+}
+
+export type VoiceAudio = {
+  dataBase64: string
+  mime: string
+}

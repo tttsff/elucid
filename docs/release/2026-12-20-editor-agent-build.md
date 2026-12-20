@@ -156,6 +156,17 @@ new and changed package paths above were rechecked on the final package.
   `target/post-0.1-bundle/2026-12-20-b92d0a8/` builds are preserved. This
   `27b25f2` build supersedes them for the post-0.1 features and fixes.
 
+## Later unreleased increments
+
+This `27b25f2` package does not contain the work that landed after it:
+workspace focus/onboarding/source navigation (`4b25105`), opt-in Obscura web
+access (`78bbde8`) and native agent voice. Their records are the
+[workspace focus live check](../research/2026-12-20-workspace-focus-live-check.md),
+the [agent web record](../research/2026-12-20-agent-web-obscura.md) and the
+[agent voice record](../research/2026-12-20-agent-voice.md). They require a new
+package build, refreshed SBOM/notices and updated release notes before they
+are release artifacts.
+
 ## Screenshots
 
 - [Final packaged first run](screenshots/engine-0.1-final-packaged-first-run.png)

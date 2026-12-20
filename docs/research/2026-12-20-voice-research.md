@@ -6,6 +6,14 @@
 > applies. No voice implementation or microphone test was part of the research
 > pass.
 
+**Implementation update (2026-12-20):** the increment is implemented on branch
+`build/engine-0.1`. See the [agent voice implementation and live check](2026-12-20-agent-voice.md)
+for the shipped settings, native capture/endpoint clients, UI, tests, the
+virtual-microphone check and its limits. The smallest useful shape differs from
+this memo's proposed speech-profile table: this increment stores one STT and one
+TTS endpoint in `voice.settings.v1`, and reads optional remote API keys from
+`ENGINE_SPEECH_API_KEY` / `ENGINE_TTS_API_KEY` rather than an OS keychain.
+
 **Research date:** 2026-12-20. **Scope:** read-only research in Engine worktree
 `engine-0.1` at `c4249e0` ("docs: record final package build and clean-install
 evidence"). No Engine code was changed, no branch was switched, no model or

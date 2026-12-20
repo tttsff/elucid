@@ -5,16 +5,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   approveAgentTool,
   cancelAgent,
+  cancelVoiceRecording,
   createAgentSession,
   deleteAgentSession,
   getAgentSession,
   getAgentSessions,
   getAiProviders,
+  getVoiceStatus,
   getWebStatus,
   restoreAgentFileChange,
   restoreAgentSessionChanges,
   sendAgentMessage,
   setAgentMode,
+  startVoiceRecording,
+  stopVoiceRecording,
 } from '../api'
 import type {
   AgentFileChangeView,
@@ -23,6 +27,7 @@ import type {
   AgentSessionView,
   AgentStreamEvent,
   AiProvider,
+  VoiceStatus,
 } from '../types'
 import { AgentPanel } from './AgentPanel'
 
@@ -40,6 +45,35 @@ vi.mock('../api', () => ({
   sendAgentMessage: vi.fn(),
   setAgentMode: vi.fn(),
   setWebSettings: vi.fn(),
+  getVoiceStatus: vi.fn().mockResolvedValue({
+    settings: {
+      sttBaseUrl: '',
+      sttModel: '',
+      sttLanguageMode: 'none',
+      sttLanguage: '',
+      ttsBaseUrl: '',
+      ttsModel: '',
+      ttsVoice: '',
+      ttsFormat: 'wav',
+      inputBackend: 'auto',
+      inputDevice: null,
+    },
+    inputBackends: [{ id: 'auto', label: 'Automatic (system default)' }],
+    sttConfigured: false,
+    sttLocal: false,
+    sttHasKey: false,
+    ttsConfigured: false,
+    ttsLocal: false,
+    ttsHasKey: false,
+    recording: false,
+    maxSeconds: 60,
+  }),
+  getVoiceDevices: vi.fn().mockResolvedValue([]),
+  setVoiceSettings: vi.fn(),
+  startVoiceRecording: vi.fn(),
+  stopVoiceRecording: vi.fn(),
+  cancelVoiceRecording: vi.fn().mockResolvedValue(undefined),
+  speakText: vi.fn(),
 }))
 
 const mockApproveAgentTool = vi.mocked(approveAgentTool)
@@ -54,6 +88,10 @@ const mockRestoreAgentSessionChanges = vi.mocked(restoreAgentSessionChanges)
 const mockSendAgentMessage = vi.mocked(sendAgentMessage)
 const mockSetAgentMode = vi.mocked(setAgentMode)
 const mockGetWebStatus = vi.mocked(getWebStatus)
+const mockGetVoiceStatus = vi.mocked(getVoiceStatus)
+const mockStartVoiceRecording = vi.mocked(startVoiceRecording)
+const mockStopVoiceRecording = vi.mocked(stopVoiceRecording)
+const mockCancelVoiceRecording = vi.mocked(cancelVoiceRecording)
 
 const localProvider: AiProvider = {
   id: 'local-provider',
@@ -74,6 +112,33 @@ const remoteProvider: AiProvider = {
   id: 'remote-provider',
   name: 'Remote model',
   local: false,
+}
+
+function voiceStatus(overrides: Partial<VoiceStatus> = {}): VoiceStatus {
+  return {
+    settings: {
+      sttBaseUrl: '',
+      sttModel: '',
+      sttLanguageMode: 'none',
+      sttLanguage: '',
+      ttsBaseUrl: '',
+      ttsModel: '',
+      ttsVoice: '',
+      ttsFormat: 'wav',
+      inputBackend: 'auto',
+      inputDevice: null,
+    },
+    inputBackends: [{ id: 'auto', label: 'Automatic (system default)' }],
+    sttConfigured: false,
+    sttLocal: false,
+    sttHasKey: false,
+    ttsConfigured: false,
+    ttsLocal: false,
+    ttsHasKey: false,
+    recording: false,
+    maxSeconds: 60,
+    ...overrides,
+  }
 }
 
 let sessions: AgentSessionView[] = []
@@ -246,6 +311,8 @@ async function waitForReady() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockGetVoiceStatus.mockResolvedValue(voiceStatus())
+  mockCancelVoiceRecording.mockResolvedValue(undefined)
   mockGetWebStatus.mockResolvedValue({
     enabled: false,
     searchEnabled: false,
@@ -765,6 +832,196 @@ describe('AgentPanel', () => {
     expect(
       await screen.findByRole('dialog', { name: 'Agent web access' }),
     ).toBeInTheDocument()
+  })
+
+  it('dicates locally, lets the user edit the transcript and inserts without sending', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    mockGetVoiceStatus.mockResolvedValue(
+      voiceStatus({
+        settings: {
+          ...voiceStatus().settings,
+          sttBaseUrl: 'http://127.0.0.1:8099/v1',
+        },
+        sttConfigured: true,
+        sttLocal: true,
+      }),
+    )
+    mockStartVoiceRecording.mockResolvedValue({
+      device: 'default_input',
+      sampleRate: 48000,
+      channels: 2,
+      maxSeconds: 60,
+      endpointLocal: true,
+    })
+    mockStopVoiceRecording.mockResolvedValue({
+      text: 'first draft',
+      durationMs: 4200,
+      device: 'default_input',
+      endpointLocal: true,
+      droppedFrames: 0,
+    })
+    renderPanel()
+    const textarea = await waitForReady()
+    const dictate = await screen.findByRole('button', {
+      name: 'Start dictation',
+    })
+    await waitFor(() => expect(dictate).toBeEnabled())
+    await user.click(dictate)
+    await waitFor(() =>
+      expect(mockStartVoiceRecording).toHaveBeenCalledWith(false),
+    )
+    expect(
+      await screen.findByText(/Recording from default_input/),
+    ).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Stop dictation and transcribe' }),
+    )
+    await waitFor(() => expect(mockStopVoiceRecording).toHaveBeenCalled())
+    const transcript = await screen.findByLabelText('Voice transcript')
+    expect(transcript).toHaveValue('first draft')
+    await user.clear(transcript)
+    await user.type(transcript, 'edited transcript')
+    await user.click(screen.getByRole('button', { name: 'Insert' }))
+
+    expect(await waitFor(() => screen.getByLabelText('Agent message'))).toHaveValue(
+      'edited transcript',
+    )
+    expect(textarea).toHaveValue('edited transcript')
+    expect(mockSendAgentMessage).not.toHaveBeenCalled()
+    expect(
+      await screen.findByText('Voice: STT local · TTS off'),
+    ).toBeInTheDocument()
+  })
+
+  it('requires per-recording consent for a remote speech-to-text endpoint', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    mockGetVoiceStatus.mockResolvedValue(
+      voiceStatus({
+        settings: {
+          ...voiceStatus().settings,
+          sttBaseUrl: 'https://speech.example.com/v1',
+        },
+        sttConfigured: true,
+        sttLocal: false,
+      }),
+    )
+    mockStartVoiceRecording.mockResolvedValue({
+      device: 'default_input',
+      sampleRate: 48000,
+      channels: 2,
+      maxSeconds: 60,
+      endpointLocal: false,
+    })
+    renderPanel()
+    await waitForReady()
+    expect(
+      await screen.findByText('Voice: STT remote · TTS off'),
+    ).toBeInTheDocument()
+    const dictate = screen.getByRole('button', { name: 'Start dictation' })
+    expect(dictate).toBeDisabled()
+    const consent = screen.getByRole('checkbox', {
+      name: /Send microphone audio to the remote speech-to-text endpoint/,
+    })
+    await user.click(consent)
+    await waitFor(() => expect(dictate).toBeEnabled())
+    await user.click(dictate)
+    await waitFor(() =>
+      expect(mockStartVoiceRecording).toHaveBeenCalledWith(true),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Cancel recording' }),
+    )
+    await waitFor(() => expect(mockCancelVoiceRecording).toHaveBeenCalled())
+    expect(consent).not.toBeChecked()
+  })
+
+  it('cancels an active recording when the agent tab becomes inactive', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    mockGetVoiceStatus.mockResolvedValue(
+      voiceStatus({
+        settings: {
+          ...voiceStatus().settings,
+          sttBaseUrl: 'http://127.0.0.1:8099/v1',
+        },
+        sttConfigured: true,
+        sttLocal: true,
+      }),
+    )
+    mockStartVoiceRecording.mockResolvedValue({
+      device: 'default_input',
+      sampleRate: 48000,
+      channels: 2,
+      maxSeconds: 60,
+      endpointLocal: true,
+    })
+    const view = render(
+      <AgentPanel
+        projectRoot="/repo"
+        active
+        providerRevision={0}
+        onOpenAiSettings={() => undefined}
+      />,
+    )
+    await waitForReady()
+    await user.click(
+      await screen.findByRole('button', { name: 'Start dictation' }),
+    )
+    expect(
+      await screen.findByText(/Recording from default_input/),
+    ).toBeInTheDocument()
+
+    view.rerender(
+      <AgentPanel
+        projectRoot="/repo"
+        active={false}
+        providerRevision={0}
+        onOpenAiSettings={() => undefined}
+      />,
+    )
+    await waitFor(() => expect(mockCancelVoiceRecording).toHaveBeenCalled())
+    view.rerender(
+      <AgentPanel
+        projectRoot="/repo"
+        active
+        providerRevision={0}
+        onOpenAiSettings={() => undefined}
+      />,
+    )
+    await waitFor(() =>
+      expect(screen.queryByText(/Recording from default_input/)).not.toBeInTheDocument(),
+    )
+  })
+
+  it('adds read aloud only to final assistant messages when TTS is configured', async () => {
+    installBackend([session()])
+    mockGetVoiceStatus.mockResolvedValue(
+      voiceStatus({
+        settings: {
+          ...voiceStatus().settings,
+          ttsBaseUrl: 'http://127.0.0.1:8099/v1',
+        },
+        ttsConfigured: true,
+        ttsLocal: true,
+      }),
+    )
+    addMessage('session-1', 'assistant', 'I will inspect it.', {
+      toolCall: {
+        id: 'call-1',
+        name: 'search_project',
+        arguments: { query: 'cart' },
+        summary: 'Search project',
+      },
+    })
+    addMessage('session-1', 'assistant', 'The final answer.')
+    renderPanel()
+    expect(await screen.findByText('The final answer.')).toBeInTheDocument()
+    expect(
+      screen.getAllByRole('button', { name: 'Read the reply aloud' }),
+    ).toHaveLength(1)
   })
 
   it('offers AI settings when no provider is configured', async () => {

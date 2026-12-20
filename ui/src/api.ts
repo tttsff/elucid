@@ -48,6 +48,13 @@ import type {
   StructureOverview,
   SymbolContext,
   UcmNode,
+  VoiceAudio,
+  VoiceCaptureInfo,
+  VoiceInputDevice,
+  VoiceSettings,
+  VoiceSpeakRequest,
+  VoiceStatus,
+  VoiceTranscript,
   WebSettings,
   WebStatus,
 } from './types'
@@ -222,6 +229,40 @@ export function prepareSearchModel(): Promise<SearchStatus> {
 
 export function useSearchModelDirectory(path: string): Promise<SearchStatus> {
   return invoke<SearchStatus>('use_search_model_directory', { path })
+}
+
+export function getVoiceStatus(): Promise<VoiceStatus> {
+  return invoke<VoiceStatus>('voice_status')
+}
+
+export function setVoiceSettings(settings: VoiceSettings): Promise<VoiceStatus> {
+  return invoke<VoiceStatus>('voice_set_settings', { settings })
+}
+
+export function getVoiceDevices(
+  backend?: string,
+): Promise<VoiceInputDevice[]> {
+  return backend
+    ? invoke<VoiceInputDevice[]>('voice_devices', { backend })
+    : invoke<VoiceInputDevice[]>('voice_devices')
+}
+
+export function startVoiceRecording(
+  consentRemote: boolean,
+): Promise<VoiceCaptureInfo> {
+  return invoke<VoiceCaptureInfo>('voice_start_recording', { consentRemote })
+}
+
+export function stopVoiceRecording(): Promise<VoiceTranscript> {
+  return invoke<VoiceTranscript>('voice_stop_recording')
+}
+
+export function cancelVoiceRecording(): Promise<void> {
+  return invoke<void>('voice_cancel_recording')
+}
+
+export function speakText(request: VoiceSpeakRequest): Promise<VoiceAudio> {
+  return invoke<VoiceAudio>('voice_speak', { request })
 }
 
 export function getWebStatus(): Promise<WebStatus> {

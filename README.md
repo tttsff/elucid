@@ -20,10 +20,10 @@ Beyond the delivered 0.1 baseline, branch `build/engine-0.1` contains the
 editor/agent workspace as a local, tested and packaged extension. The original
 0.1 packages do not contain this work; the final separate Linux build is
 recorded in the [post-baseline build notes](docs/release/2026-12-20-editor-agent-build.md).
-The branch now also contains workspace focus/onboarding/source-navigation and
-opt-in Obscura web access after that build. Those increments have debug and
-automated evidence, but the latest packaged artifact is still the prior
-`27b25f2` package.
+The branch now also contains workspace focus/onboarding/source-navigation,
+opt-in Obscura web access and native agent voice after that build. Those
+increments have debug and automated evidence, but the latest packaged artifact is
+still the prior `27b25f2` package.
 
 - **Project selection.** **Open project** opens the native OS folder chooser;
   the selected path is shown before **Start** opens the project. Manual path
@@ -77,6 +77,22 @@ automated evidence, but the latest packaged artifact is still the prior
   Obscura is not bundled; Keenable terms, OS sandboxing and future bundling are
   documented external decisions.
 
+- **Agent voice.** Off until endpoints are configured. Native cpal capture is
+  converted in memory to a bounded 16 kHz mono WAV and sent to a user-chosen
+  OpenAI-compatible STT endpoint; final assistant replies can be read aloud
+  through a separate TTS endpoint. The transcript is an editable review and is
+  appended to the composer only by an explicit **Insert**; nothing is sent
+  automatically. Remote STT/TTS requires per-use consent enforced in Rust,
+  loopback endpoints bypass proxies and redirects are not followed. The
+  settings dialog exposes input backend/device selection, language-hint dialect
+  and local/remote warnings. No model is bundled and raw audio is never written
+  to disk. Optional bearer keys come from `ENGINE_SPEECH_API_KEY` and
+  `ENGINE_TTS_API_KEY`; the webview cannot read them. The live check used a
+  virtual PulseAudio-backed microphone and scripted speech endpoints, not a
+  physical microphone or real model. See the
+  [agent voice record](docs/research/2026-12-20-agent-voice.md) and
+  [voice research](docs/research/2026-12-20-voice-research.md).
+
 The agent-integration decisions are final for this branch: the provider-neutral
 text tool protocol remains (native provider tool calling is not claimed), no
 A0 Lite ACP runtime is bundled, no general MCP host or REA integration is
@@ -98,7 +114,8 @@ the [Agent Zero Lite and REA memo](docs/research/2026-12-20-agent-zero-lite-and-
 the [Obscura and Bob REA analysis](docs/research/2026-12-20-obscura-bob-rea.md),
 the [Obscura web implementation record](docs/research/2026-12-20-agent-web-obscura.md),
 the [harness/editor gap research](docs/research/2026-12-20-harness-editor-research.md),
-the [voice capture/STT/TTS research](docs/research/2026-12-20-voice-research.md)
+the [voice capture/STT/TTS research](docs/research/2026-12-20-voice-research.md),
+the [agent voice implementation and live check](docs/research/2026-12-20-agent-voice.md)
 and the [API-client/OpenAPI research](docs/research/2026-12-20-api-openapi-research.md),
 the [post-0.1 code review](docs/research/2026-12-20-post-0.1-code-review.md) and
 the [post-0.1 range review](docs/research/2026-12-20-post-0.1-range-review.md).
@@ -112,8 +129,9 @@ Live checks are recorded for the
 [agent](docs/research/2026-12-20-agent-live-check.md),
 [editor files and checkpoint restore](docs/research/2026-12-20-editor-files-and-checkpoint-live-check.md),
 the final [editor/agent follow-up live check](docs/research/2026-12-20-editor-agent-final-live-check.md),
-the [workspace focus check](docs/research/2026-12-20-workspace-focus-live-check.md)
-and the [Obscura web check](docs/research/2026-12-20-agent-web-obscura.md).
+the [workspace focus check](docs/research/2026-12-20-workspace-focus-live-check.md),
+the [Obscura web check](docs/research/2026-12-20-agent-web-obscura.md)
+and the [agent voice live check](docs/research/2026-12-20-agent-voice.md).
 
 ## Workspace layout
 ## Workspace layout
@@ -131,6 +149,7 @@ crates/
   launch                 Process supervision and crash-safe session records
   lsp-test-server        Controlled LSP peer for tests and acceptance; never shipped
   search                 UCM chunking, code tokenization, BM25/hybrid/literal/regex retrieval and EmbeddingGemma 2 runtime
+  speech                 Native cpal capture, in-memory WAV conversion and OpenAI-compatible STT/TTS clients
   store                  SQLite persistence and project-index snapshots
   ucm                    Universal Code Model graph, merge rules and navigation queries
 fixtures/web-sql         Owned reference project: React UI, Node server and SQLite
