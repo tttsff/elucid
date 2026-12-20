@@ -217,6 +217,61 @@ async fn manual_start_saves_and_reuses_a_confirmed_manual_plan() {
 }
 
 #[tokio::test]
+async fn legacy_manual_plan_gets_preview_readiness_and_reconfirmation() {
+    let (dir, engine, root) = setup().await;
+    let data = dir.path().join("data");
+    let port = free_port();
+    let mut legacy = plan(
+        vec![shell_node("app", "echo legacy manual command", Vec::new())],
+        None,
+    );
+    legacy.source = PlanSource::Manual;
+    legacy.preview = Some(PreviewSpec {
+        node_id: "app".into(),
+        port: "http".into(),
+        path: "/".into(),
+    });
+    legacy.nodes[0].ports = vec![PortSpec {
+        name: "http".into(),
+        preferred: port,
+        env: "PORT".into(),
+    }];
+    legacy.confirmed_fingerprint = Some(plan_fingerprint(&legacy));
+
+    let store = Store::open(&data).unwrap();
+    store
+        .save_run_plan(&root, &serde_json::to_string(&legacy).unwrap())
+        .unwrap();
+
+    let view = engine.run_plan_view().await.unwrap();
+    assert!(view.confirmation_required);
+    let saved = view.saved.expect("legacy plan should still be readable");
+    assert!(saved.confirmed_fingerprint.is_none());
+    assert_eq!(saved.source, PlanSource::Manual);
+    assert_eq!(
+        saved.nodes[0].command.program, "sh",
+        "the compatibility upgrade must preserve the saved command"
+    );
+    assert!(saved.nodes[0].readiness.iter().any(|check| matches!(
+        check,
+        ReadinessCheck::Http {
+            port,
+            path,
+            timeout_ms,
+            ..
+        } if port == "http" && path == "/" && *timeout_ms == 20_000
+    )));
+
+    let persisted: RunPlan =
+        serde_json::from_str(&store.load_run_plan(&root).unwrap().unwrap()).unwrap();
+    assert!(persisted.confirmed_fingerprint.is_none());
+    assert!(persisted.nodes[0].readiness.iter().any(|check| matches!(
+        check,
+        ReadinessCheck::Http { port, path, .. } if port == "http" && path == "/"
+    )));
+}
+
+#[tokio::test]
 async fn manual_start_waits_until_the_preview_target_is_ready() {
     let (_dir, engine, _root) = setup().await;
     let script = "const http=require('node:http');setTimeout(()=>{http.createServer((req,res)=>{res.writeHead(200,{'content-type':'text/html'});res.end('<!doctype html><html><head></head><body>ready</body></html>')}).listen(Number(process.env.PORT),'127.0.0.1')},1500);";

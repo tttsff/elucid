@@ -406,6 +406,47 @@ fn kiri_on_path() -> bool {
     })
 }
 
+/// Older manual plans saved before the Preview readiness fix have no check on
+/// the target endpoint. Add the HTTP check and clear confirmation so the user
+/// reconfirms the now-executable plan once. Returns true when the plan changed.
+pub(crate) fn upgrade_legacy_manual_plan(plan: &mut RunPlan) -> bool {
+    use engine_launch::PlanSource;
+    if plan.source != PlanSource::Manual {
+        return false;
+    }
+    let Some(preview) = plan.preview.as_ref() else {
+        return false;
+    };
+    let Some(node) = plan
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == preview.node_id)
+    else {
+        return false;
+    };
+    if !node.ports.iter().any(|port| port.name == preview.port) {
+        return false;
+    }
+    let already_checked = node.readiness.iter().any(|check| {
+        matches!(
+            check,
+            ReadinessCheck::Http { port, path, .. }
+                if port == &preview.port && path == &preview.path
+        )
+    });
+    if already_checked {
+        return false;
+    }
+    node.readiness.push(ReadinessCheck::Http {
+        port: preview.port.clone(),
+        path: preview.path.clone(),
+        want_status: None,
+        timeout_ms: 20_000,
+    });
+    plan.confirmed_fingerprint = None;
+    true
+}
+
 pub(crate) fn plan_is_confirmed(plan: &RunPlan) -> bool {
     plan.confirmed_fingerprint.as_deref() == Some(plan_fingerprint(plan).as_str())
 }

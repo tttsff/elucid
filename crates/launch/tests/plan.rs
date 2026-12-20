@@ -147,6 +147,58 @@ fn saved_edits_are_preserved_by_detection_fingerprint() {
 }
 
 #[test]
+fn plan_validation_rejects_duplicate_ports_within_and_across_nodes() {
+    let mut duplicate_name = node("app", "npm");
+    duplicate_name.ports = vec![
+        PortSpec {
+            name: "http".into(),
+            preferred: 3000,
+            env: "PORT".into(),
+        },
+        PortSpec {
+            name: "http".into(),
+            preferred: 3001,
+            env: "PORT".into(),
+        },
+    ];
+    assert!(matches!(
+        validate_plan(&plan(vec![duplicate_name])),
+        Err(engine_launch::PlanError::DuplicatePortName { .. })
+    ));
+
+    let mut first = node("first", "npm");
+    first.ports = vec![PortSpec {
+        name: "http".into(),
+        preferred: 8787,
+        env: "PORT".into(),
+    }];
+    let mut second = node("second", "npm");
+    second.ports = vec![PortSpec {
+        name: "http".into(),
+        preferred: 8787,
+        env: "PORT".into(),
+    }];
+    assert!(matches!(
+        validate_plan(&plan(vec![first, second])),
+        Err(engine_launch::PlanError::DuplicatePreferredPort(8787))
+    ));
+
+    let mut preferred_zero = node("auto", "npm");
+    preferred_zero.ports = vec![PortSpec {
+        name: "http".into(),
+        preferred: 0,
+        env: "PORT".into(),
+    }];
+    let mut another_zero = node("auto2", "npm");
+    another_zero.ports = vec![PortSpec {
+        name: "http".into(),
+        preferred: 0,
+        env: "PORT".into(),
+    }];
+    validate_plan(&plan(vec![preferred_zero, another_zero])).unwrap();
+}
+
+#[test]
 fn plan_validation_rejects_unsafe_preview_paths() {
     let mut app = node("app", "npm");
     app.ports = vec![PortSpec {

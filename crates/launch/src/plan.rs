@@ -136,6 +136,10 @@ pub enum PlanError {
     EmptyNodeId,
     #[error("duplicate node id: {0}")]
     DuplicateNode(String),
+    #[error("node {node} has duplicate port name {port}")]
+    DuplicatePortName { node: String, port: String },
+    #[error("preferred port {0} is used by more than one node port")]
+    DuplicatePreferredPort(u16),
     #[error("node {node} depends on unknown node {dependency}")]
     UnknownDependency { node: String, dependency: String },
     #[error("run plan contains a dependency cycle")]
@@ -170,6 +174,7 @@ pub fn validate_plan(plan: &RunPlan) -> Result<(), PlanError> {
         }
     }
     let mut ids = HashSet::new();
+    let mut preferred_ports = HashSet::new();
     for node in &plan.nodes {
         if node.id.trim().is_empty() {
             return Err(PlanError::EmptyNodeId);
@@ -183,11 +188,18 @@ pub fn validate_plan(plan: &RunPlan) -> Result<(), PlanError> {
         if node.cwd.trim().is_empty() {
             return Err(PlanError::EmptyCwd(node.id.clone()));
         }
-        let ports = node
-            .ports
-            .iter()
-            .map(|port| port.name.as_str())
-            .collect::<HashSet<_>>();
+        let mut ports = HashSet::new();
+        for port in &node.ports {
+            if !ports.insert(port.name.as_str()) {
+                return Err(PlanError::DuplicatePortName {
+                    node: node.id.clone(),
+                    port: port.name.clone(),
+                });
+            }
+            if port.preferred != 0 && !preferred_ports.insert(port.preferred) {
+                return Err(PlanError::DuplicatePreferredPort(port.preferred));
+            }
+        }
         for check in &node.readiness {
             let port = match check {
                 ReadinessCheck::Tcp { port, .. } | ReadinessCheck::Http { port, .. } => port,

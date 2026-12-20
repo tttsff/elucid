@@ -11,7 +11,7 @@ use crate::run::{
     Capabilities, Capability, LanguageServersCapability, RUN_SESSION_FAILED, RUN_SESSION_RUNNING,
     RUN_SESSION_STOPPED, ReadingCapability, RunPlanView, RunSessionState, SearchCapability,
     SessionNodeInfo, TerminalCommand, TerminalResult, detect_project, manual_plan, plan_diff,
-    plan_is_confirmed, select_diff_candidate,
+    plan_is_confirmed, select_diff_candidate, upgrade_legacy_manual_plan,
 };
 use crate::search::{EmbeddingJobStatus, SearchRuntime, SearchStatus};
 use crate::structure::{
@@ -950,9 +950,15 @@ impl Engine {
         let Some(json) = self.inner.store.load_run_plan(root)? else {
             return Ok(None);
         };
-        serde_json::from_str(&json)
-            .map(Some)
-            .map_err(|error| EngineError::RunPlanInvalid(error.to_string()))
+        let mut plan: RunPlan = serde_json::from_str(&json)
+            .map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
+        if upgrade_legacy_manual_plan(&mut plan) {
+            plan.updated_at_ms = now_ms();
+            let json = serde_json::to_string(&plan)
+                .map_err(|error| EngineError::RunPlanInvalid(error.to_string()))?;
+            self.inner.store.save_run_plan(root, &json)?;
+        }
+        Ok(Some(plan))
     }
 
     pub async fn run_plan_view(&self) -> Result<RunPlanView, EngineError> {
@@ -2512,6 +2518,11 @@ impl Engine {
         let data_dir = policy_data_dir(&self.inner);
         let relative = normalize_edit_relative_path(relative_path)?;
         let candidate = root.join(&relative);
+        if std::fs::symlink_metadata(&candidate)
+            .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            return Err(EngineError::FilePathSymlink(relative_path.to_owned()));
+        }
         let canonical = candidate
             .canonicalize()
             .map_err(|error| map_edit_io(error, relative_path))?;
@@ -2550,6 +2561,11 @@ impl Engine {
         let from_relative = normalize_edit_relative_path(from)?;
         let to_relative = normalize_edit_relative_path(to)?;
         let source = root.join(&from_relative);
+        if std::fs::symlink_metadata(&source)
+            .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            return Err(EngineError::FilePathSymlink(from.to_owned()));
+        }
         let source = source
             .canonicalize()
             .map_err(|error| map_edit_io(error, from))?;

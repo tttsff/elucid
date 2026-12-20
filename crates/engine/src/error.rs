@@ -44,6 +44,8 @@ pub enum EngineError {
     FileOutsideProject(String),
     #[error("file path is protected and cannot be edited: {0}")]
     FilePathProtected(String),
+    #[error("symbolic link paths cannot be modified here: {0}")]
+    FilePathSymlink(String),
     #[error("file is not editable UTF-8 text: {0}")]
     FileNotText(String),
     #[error("file is too large to edit: {0}")]

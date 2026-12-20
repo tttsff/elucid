@@ -180,6 +180,45 @@ async fn renames_a_file_without_creating_or_overwriting_destinations() {
     ));
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn file_links_cannot_be_deleted_or_renamed_as_their_target() {
+    use std::os::unix::fs::symlink;
+
+    let (_dir, engine, root) = start().await;
+    symlink("app.ts", root.join("src/link.ts")).unwrap();
+    let target = engine.read_file("src/app.ts").await.unwrap();
+    let through_link = engine.read_file("src/link.ts").await.unwrap();
+    assert_eq!(through_link.content, target.content);
+
+    let error = engine
+        .delete_file("src/link.ts", &through_link.file_hash)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, EngineError::FilePathSymlink(_)));
+    assert!(root.join("src/app.ts").exists());
+    assert!(
+        root.join("src/link.ts")
+            .symlink_metadata()
+            .unwrap()
+            .is_symlink()
+    );
+
+    let error = engine
+        .rename_file("src/link.ts", "src/moved.ts", &through_link.file_hash)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, EngineError::FilePathSymlink(_)));
+    assert!(root.join("src/app.ts").exists());
+    assert!(
+        root.join("src/link.ts")
+            .symlink_metadata()
+            .unwrap()
+            .is_symlink()
+    );
+    assert!(!root.join("src/moved.ts").exists());
+}
+
 #[tokio::test]
 async fn rejects_unsafe_paths_and_protected_project_locations() {
     let (_dir, engine, root) = start().await;
