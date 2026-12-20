@@ -231,26 +231,28 @@ fn vector_writes_refuse_stale_absent_and_wrong_dimension_vectors() {
     store
         .save_project_index_with_search(&project_files(&root), std::slice::from_ref(&a), 100)
         .unwrap();
-    store
+    let stale = store
         .save_search_vectors(
             &root,
             &info,
             &[("a".into(), vector(info.dimension))],
             &[("a".into(), "stale-hash".into())],
         )
-        .unwrap();
+        .unwrap_err();
+    assert!(matches!(stale, StoreError::Conversion(_)), "{stale:?}");
     assert_eq!(
         store.search_coverage(&root, &info).unwrap().embedded_chunks,
         0
     );
-    store
+    let absent = store
         .save_search_vectors(
             &root,
             &info,
             &[("missing".into(), vector(info.dimension))],
             &[("missing".into(), "hash-missing".into())],
         )
-        .unwrap();
+        .unwrap_err();
+    assert!(matches!(absent, StoreError::Conversion(_)), "{absent:?}");
     assert_eq!(
         store.search_coverage(&root, &info).unwrap().embedded_chunks,
         0
