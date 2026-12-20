@@ -14,6 +14,7 @@ use std::path::Path;
 use tokenizers::{EncodeOptions, Tokenizer};
 
 pub const MODEL_MAX_TOKENS: usize = 8192;
+const NATIVE_EMBEDDING_DIMENSION: usize = 768;
 const MODEL_FILE: &str = "onnx/model_quantized.onnx";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +55,32 @@ pub fn format_query(query: &str) -> String {
 
 pub fn format_document(title: &str, document: &str) -> String {
     format!("title: {title} | text: {document}")
+}
+
+/// Validate the native EmbeddingGemma output and apply MRL truncation.
+///
+/// The model contract is a single 768-dimensional vector. Accepting only a
+/// singleton batch (with an optional singleton batch axis) prevents a different
+/// model or a changed output shape from being silently flattened and embedded
+/// as if it were the expected vector.
+fn truncate_native_embedding(shape: &[i64], data: &[f32]) -> Result<Vec<f32>, SearchError> {
+    let Some((last, leading)) = shape.split_last() else {
+        return Err(SearchError::Embedding(
+            "the model returned an embedding without a shape".into(),
+        ));
+    };
+    if *last != NATIVE_EMBEDDING_DIMENSION as i64 || leading.iter().any(|dim| *dim != 1) {
+        return Err(SearchError::Embedding(format!(
+            "the model returned sentence_embedding shape {shape:?}, expected batch 1 and last dimension {NATIVE_EMBEDDING_DIMENSION}"
+        )));
+    }
+    if data.len() != NATIVE_EMBEDDING_DIMENSION {
+        return Err(SearchError::Embedding(format!(
+            "the model returned {} sentence_embedding values for shape {shape:?}, expected {NATIVE_EMBEDDING_DIMENSION}",
+            data.len()
+        )));
+    }
+    Ok(data[..EMBEDDING_DIMENSION].to_vec())
 }
 
 pub struct EmbeddingGemma {
@@ -185,24 +212,15 @@ impl EmbeddingGemma {
         let outputs = self.session.run(inputs).map_err(|error| {
             SearchError::Embedding(format!("ONNX Runtime inference failed: {error}"))
         })?;
-        let (_, data) = outputs["sentence_embedding"]
-            .try_extract_tensor::<f32>()
-            .map_err(|error| {
-                SearchError::Embedding(format!(
-                    "could not extract the sentence_embedding output: {error}"
-                ))
-            })?;
-        let mut vector = data
-            .iter()
-            .take(EMBEDDING_DIMENSION)
-            .copied()
-            .collect::<Vec<_>>();
-        if vector.len() != EMBEDDING_DIMENSION {
-            return Err(SearchError::Embedding(format!(
-                "the model returned {} dimensions, expected {EMBEDDING_DIMENSION}",
-                vector.len()
-            )));
-        }
+        let output = outputs.get("sentence_embedding").ok_or_else(|| {
+            SearchError::Embedding("the model did not return the sentence_embedding output".into())
+        })?;
+        let (shape, data) = output.try_extract_tensor::<f32>().map_err(|error| {
+            SearchError::Embedding(format!(
+                "could not extract the sentence_embedding output: {error}"
+            ))
+        })?;
+        let mut vector = truncate_native_embedding(shape, data)?;
         let norm = vector.iter().map(|value| value * value).sum::<f32>().sqrt();
         if !norm.is_finite() || norm <= 0.0 {
             return Err(SearchError::Embedding(
@@ -239,5 +257,52 @@ impl Embedder for EmbeddingGemma {
             vectors.push(self.embed_text(&format_document(document.title, document.text))?);
         }
         Ok(vectors)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NATIVE_VALUES: usize = NATIVE_EMBEDDING_DIMENSION;
+
+    fn values() -> Vec<f32> {
+        (0..NATIVE_VALUES).map(|index| index as f32 + 1.0).collect()
+    }
+
+    #[test]
+    fn truncates_a_valid_batched_native_embedding() {
+        let data = values();
+        let vector = truncate_native_embedding(&[1, 768], &data).expect("valid shape");
+        assert_eq!(vector.len(), EMBEDDING_DIMENSION);
+        assert_eq!(vector[0], 1.0);
+        assert_eq!(vector[EMBEDDING_DIMENSION - 1], EMBEDDING_DIMENSION as f32);
+    }
+
+    #[test]
+    fn accepts_a_flat_native_embedding_and_singleton_batch_dimensions() {
+        let data = values();
+        assert_eq!(
+            truncate_native_embedding(&[768], &data)
+                .expect("flat shape")
+                .len(),
+            EMBEDDING_DIMENSION
+        );
+        assert_eq!(
+            truncate_native_embedding(&[1, 1, 768], &data)
+                .expect("singleton leading dimensions")
+                .len(),
+            EMBEDDING_DIMENSION
+        );
+    }
+
+    #[test]
+    fn rejects_missing_widths_batches_and_truncated_data() {
+        let data = values();
+        assert!(truncate_native_embedding(&[], &[]).is_err());
+        assert!(truncate_native_embedding(&[1, 512], &data[..512]).is_err());
+        assert!(truncate_native_embedding(&[2, 768], &vec![0.0; 1536]).is_err());
+        assert!(truncate_native_embedding(&[1, 768], &data[..767]).is_err());
+        assert!(truncate_native_embedding(&[1, 768, 1], &data).is_err());
     }
 }
