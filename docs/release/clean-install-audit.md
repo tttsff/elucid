@@ -2,14 +2,11 @@
 
 This audit records the Linux package-manager install and lifecycle check for the
 current 2026-12-20 Engine 0.1 package build (post-review source through code
-commit `614a1db` with refreshed release SBOMs), the compatibility fixes
+commit `0fcdcec` with refreshed release SBOMs), the compatibility fixes
 established in the earlier fresh-rootfs pass, and the repeated package smoke
 checks. Later source changes require another rebuild and repeat of this check.
 The artifact list and hashes are in the
-[release notes](2026-12-19-engine-0.1.md). After this check, source gained
-`0fcdcec` (embedding-job early-exit state); these artifacts and this audit
-predate that commit, so another rebuild and clean-install check are required
-for that later source.
+[release notes](2026-12-19-engine-0.1.md).
 
 ## Result
 
@@ -39,7 +36,7 @@ package-level issue.
     `gtk3`.
 - The current `.deb` used for this recheck is `Engine_0.1.0_amd64.deb`,
   SHA-256
-  `7de7ff805c094cecf01339aee53a8b9dcd3a806664af4a9e214dc6d8a5c58d9c`.
+  `b301b484933d96c71685988c703ba89f7d2e6fbcafd40d862c256a27b2d55ff5`.
 - The Rust and aggregate release SBOMs were regenerated for this build; the
   component counts remain 601 for the Rust BOM and 957 recursively for the
   aggregate.

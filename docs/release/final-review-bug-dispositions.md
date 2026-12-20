@@ -132,8 +132,8 @@ optional inferred enrichment, not the inventory, search or source-read paths.
   untriaged (19 performance, 26 other, 12 maintainability, 2 test), 2 accepted
   security design items, and 190 low findings still untriaged. Two file batches
   reported `review_limit_reached`.
-- The source fixes after the current package build (`0fcdcec`) are not packaged
-  yet. A package rebuild and clean-install recheck remain required.
+- The current packages include `0fcdcec`, and the clean-install lifecycle was
+  repeated for that build.
 - AUR publication, the Engine licence decision, a combined full licence-text
   bundle, macOS packaging/signing and the Mac clean-machine lifecycle remain
   external or unverified items.
