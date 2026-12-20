@@ -5308,6 +5308,67 @@
   background: #f7f9fc;
 }
 
+/* Index report surfaces in the light theme. */
+:root[data-theme="light"] .index-dialog-body {
+  background: #ffffff;
+}
+
+:root[data-theme="light"] .index-provider {
+  background: linear-gradient(
+    145deg,
+    rgba(18, 24, 34, 0.035),
+    rgba(18, 24, 34, 0.012)
+  );
+}
+
+:root[data-theme="light"] .index-status,
+:root[data-theme="light"] .index-counts li,
+:root[data-theme="light"] .index-reason-list li,
+:root[data-theme="light"] .index-dialog-close {
+  background: rgba(18, 24, 34, 0.03);
+}
+
+:root[data-theme="light"] .index-dialog-close:hover {
+  background: rgba(18, 24, 34, 0.06);
+}
+
+:root[data-theme="light"] .index-progress {
+  background: rgba(18, 24, 34, 0.08);
+}
+
+:root[data-theme="light"] .index-table-scroll {
+  background: #f7f9fc;
+}
+
+:root[data-theme="light"] .index-table th {
+  background: #eef3f8;
+}
+
+:root[data-theme="light"] .index-table td {
+  border-bottom-color: rgba(18, 24, 34, 0.07);
+}
+
+:root[data-theme="light"] .index-table tbody tr:hover {
+  background: rgba(18, 24, 34, 0.03);
+}
+
+:root[data-theme="light"] .language-server-row {
+  background: linear-gradient(
+    145deg,
+    rgba(18, 24, 34, 0.035),
+    rgba(18, 24, 34, 0.012)
+  );
+}
+
+:root[data-theme="light"] .language-server-command input {
+  background: #ffffff;
+  border-color: rgba(18, 24, 34, 0.14);
+}
+
+:root[data-theme="light"] .language-server-command input:hover {
+  border-color: rgba(18, 24, 34, 0.22);
+}
+
 /* Search overlay surfaces in the light theme. */
 :root[data-theme="light"] .search-dialog-body {
   background: #ffffff;
