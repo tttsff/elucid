@@ -58,6 +58,7 @@ const report: IndexReport = {
   includeExcluded: false,
   ucmNodes: 12,
   ucmEdges: 9,
+  directories: [],
   files: [
     {
       relativePath: 'web/src/App.tsx',
@@ -378,6 +379,7 @@ describe('IndexDialog', () => {
       includeExcluded: false,
       ucmNodes: 0,
       ucmEdges: 0,
+      directories: [],
       files: [],
       errors: [],
       providers: [],

@@ -22,7 +22,7 @@ pub use ai::{
 pub(crate) use engine::CommitGate;
 pub use engine::{
     Engine, FileWriteRequest, LanguageServerUpdate, MAX_EDITABLE_FILE_BYTES, ManualStart,
-    ProjectSummary, SavedFile, SessionInfo, SourceContent,
+    ProjectSummary, SavedFile, SavedFolder, SessionInfo, SourceContent,
 };
 pub use engine_adapter_api::{AdapterRegistry, AgentSummary, RuntimeCapability};
 pub use engine_domain::Payload;

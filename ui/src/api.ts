@@ -30,6 +30,7 @@ import type {
   RunPlan,
   RunPlanView,
   SavedFile,
+  SavedFolder,
   StartupStatus,
   TerminalCommand,
   TerminalEvent,
@@ -133,6 +134,18 @@ export function renameFile(
   expectedHash: string,
 ): Promise<SavedFile> {
   return invoke<SavedFile>('rename_file', { from, to, expectedHash })
+}
+
+export function createFolder(path: string): Promise<SavedFolder> {
+  return invoke<SavedFolder>('create_folder', { path })
+}
+
+export function renameFolder(from: string, to: string): Promise<SavedFolder> {
+  return invoke<SavedFolder>('rename_folder', { from, to })
+}
+
+export function deleteFolder(path: string): Promise<void> {
+  return invoke<void>('delete_folder', { path })
 }
 
 export function setValuesMode(enabled: boolean): Promise<SessionInfo> {

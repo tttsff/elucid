@@ -60,6 +60,16 @@ pub enum EngineError {
     FileNotFound(String),
     #[error("file already exists: {0}")]
     FileAlreadyExists(String),
+    #[error("path already exists: {0}")]
+    PathAlreadyExists(String),
+    #[error("folder does not exist: {0}")]
+    FolderNotFound(String),
+    #[error("path is not a folder: {0}")]
+    NotAFolder(String),
+    #[error("folder contains protected content: {0}")]
+    FolderProtected(String),
+    #[error("a folder cannot be moved into itself: {0}")]
+    FolderMoveIntoSelf(String),
     #[error("terminal session is not open: {0}")]
     TerminalNotFound(String),
     #[error("terminal failed: {0}")]

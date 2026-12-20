@@ -30,6 +30,26 @@ describe('file tree', () => {
     expect(src?.children[0]?.children[0]?.path).toBe('src/lib/util.ts')
   })
 
+  it('keeps empty directories supplied by the index report', () => {
+    const tree = buildFileTree(
+      editableProjectFiles(indexReportFixture().files),
+      ['empty/nested', 'src/empty'],
+    )
+    expect(tree.map((entry) => `${entry.kind}:${entry.path}`)).toEqual([
+      'dir:empty',
+      'dir:src',
+      'file:README.md',
+    ])
+    expect(tree[0]?.children.map((entry) => entry.path)).toEqual([
+      'empty/nested',
+    ])
+    expect(tree[1]?.children.map((entry) => entry.path)).toEqual([
+      'src/empty',
+      'src/lib',
+      'src/app.ts',
+    ])
+  })
+
   it('lists the ancestor directories of a nested file', () => {
     expect(parentDirectories('src/lib/deep/util.ts')).toEqual([
       'src',

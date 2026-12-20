@@ -351,6 +351,95 @@ async fn rejects_non_utf8_nul_and_oversized_files_and_writes() {
 }
 
 #[tokio::test]
+async fn creates_lists_renames_and_deletes_folders() {
+    let (_dir, engine, root) = start().await;
+
+    assert_eq!(engine.create_folder("empty").await.unwrap().path, "empty");
+    assert_eq!(
+        engine.create_folder("empty/nested").await.unwrap().path,
+        "empty/nested"
+    );
+    fs::write(root.join("empty/nested/note.ts"), "export const note = 1\n").unwrap();
+    let report = engine.index_report().await.unwrap();
+    assert!(report.directories.contains(&"empty".to_owned()));
+    assert!(report.directories.contains(&"empty/nested".to_owned()));
+    assert!(report.directories.contains(&"src".to_owned()));
+
+    assert_eq!(
+        engine.rename_folder("empty", "renamed").await.unwrap().path,
+        "renamed"
+    );
+    assert!(!root.join("empty").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("renamed/nested/note.ts")).unwrap(),
+        "export const note = 1\n"
+    );
+    let report = engine.index_report().await.unwrap();
+    assert!(report.directories.contains(&"renamed/nested".to_owned()));
+    assert!(!report.directories.contains(&"empty".to_owned()));
+
+    engine.delete_folder("renamed").await.unwrap();
+    assert!(!root.join("renamed").exists());
+    let report = engine.index_report().await.unwrap();
+    assert!(!report.directories.contains(&"renamed".to_owned()));
+}
+
+#[tokio::test]
+async fn folder_operations_refuse_conflicts_traversal_and_protected_trees() {
+    let (_dir, engine, root) = start().await;
+    engine.create_folder("src/new").await.unwrap();
+    assert!(matches!(
+        engine.create_folder("src/new").await,
+        Err(EngineError::PathAlreadyExists(_))
+    ));
+    assert!(matches!(
+        engine.rename_folder("src", "src/new/inner").await,
+        Err(EngineError::FolderMoveIntoSelf(_))
+    ));
+    engine.create_folder("other").await.unwrap();
+    assert!(matches!(
+        engine.rename_folder("src", "other").await,
+        Err(EngineError::PathAlreadyExists(_))
+    ));
+    assert!(matches!(
+        engine.delete_folder("missing").await,
+        Err(EngineError::FolderNotFound(_))
+    ));
+    assert!(matches!(
+        engine.rename_folder("README.md", "renamed.md").await,
+        Err(EngineError::NotAFolder(_))
+    ));
+    assert!(matches!(
+        engine.delete_folder("README.md").await,
+        Err(EngineError::NotAFolder(_))
+    ));
+    assert!(matches!(
+        engine.create_folder("../outside").await,
+        Err(EngineError::FilePathNotRelative(_))
+    ));
+
+    fs::create_dir_all(root.join("protected/.git")).unwrap();
+    assert!(matches!(
+        engine.delete_folder("protected").await,
+        Err(EngineError::FolderProtected(_))
+    ));
+    assert!(root.join("protected/.git").is_dir());
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.join("other"), root.join("linked")).unwrap();
+        assert!(matches!(
+            engine.delete_folder("linked").await,
+            Err(EngineError::FilePathSymlink(_))
+        ));
+        assert!(matches!(
+            engine.rename_folder("linked", "linked2").await,
+            Err(EngineError::FilePathSymlink(_))
+        ));
+    }
+}
+
+#[tokio::test]
 async fn protects_the_active_engine_data_directory_inside_the_project() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("project");
@@ -374,6 +463,37 @@ async fn protects_the_active_engine_data_directory_inside_the_project() {
             .write_file(write(".engine-data/engine.db", "corrupt\n", None, false,))
             .await,
         Err(EngineError::FilePathProtected(_))
+    ));
+    assert!(database.is_file());
+}
+
+#[tokio::test]
+async fn folder_operations_refuse_the_active_engine_data_directory_subtree() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    fs::create_dir_all(root.join("nested")).unwrap();
+    fs::write(root.join("README.md"), "Demo\n").unwrap();
+    let data = root.join("nested/.engine-data");
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&root).await.unwrap();
+    let database = data.join("engine.db");
+    assert!(database.is_file());
+
+    assert!(matches!(
+        engine.delete_folder("nested/.engine-data").await,
+        Err(EngineError::FilePathProtected(_))
+    ));
+    assert!(matches!(
+        engine.rename_folder("nested/.engine-data", "renamed").await,
+        Err(EngineError::FilePathProtected(_))
+    ));
+    assert!(matches!(
+        engine.delete_folder("nested").await,
+        Err(EngineError::FolderProtected(_))
+    ));
+    assert!(matches!(
+        engine.rename_folder("nested", "renamed").await,
+        Err(EngineError::FolderProtected(_))
     ));
     assert!(database.is_file());
 }

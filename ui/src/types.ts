@@ -411,6 +411,10 @@ export type SavedFile = {
   fileHash: string
 }
 
+export type SavedFolder = {
+  path: string
+}
+
 export type FileState =
   | 'parsed'
   | 'indexed_text'
@@ -532,6 +536,7 @@ export type IndexReport = {
   indexedAtMs: number | null
   includeExcluded: boolean
   files: ProjectFileInfo[]
+  directories: string[]
   errors: ScanError[]
   providers: ProviderStatus[]
   ucmNodes: number

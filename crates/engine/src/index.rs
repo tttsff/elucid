@@ -69,6 +69,7 @@ pub struct IndexReport {
     pub indexed_at_ms: Option<i64>,
     pub include_excluded: bool,
     pub files: Vec<ProjectFileInfo>,
+    pub directories: Vec<String>,
     pub errors: Vec<ScanError>,
     pub providers: Vec<ProviderStatus>,
     pub ucm_nodes: usize,
@@ -180,6 +181,7 @@ pub(crate) fn build_index_report(
     index: &ProjectFiles,
     include_excluded: bool,
     indexed_at_ms: Option<i64>,
+    directories: Vec<String>,
 ) -> IndexReport {
     let mut node_counts: BTreeMap<&str, usize> = BTreeMap::new();
     for node in &index.ucm.nodes {
@@ -219,6 +221,7 @@ pub(crate) fn build_index_report(
         indexed_at_ms,
         include_excluded,
         files: index.files.clone(),
+        directories,
         errors: index.errors.clone(),
         providers,
         ucm_nodes: index.ucm.nodes.len(),
@@ -249,6 +252,7 @@ mod tests {
             root: "/repo".to_owned(),
             indexed_at_ms: Some(100),
             include_excluded: false,
+            directories: vec!["web".to_owned(), "web/src".to_owned()],
             files: vec![ProjectFileInfo {
                 relative_path: "web/src/App.tsx".to_owned(),
                 language: Some("tsx".to_owned()),
@@ -287,6 +291,7 @@ mod tests {
             "indexedAtMs",
             "includeExcluded",
             "files",
+            "directories",
             "errors",
             "providers",
             "ucmNodes",

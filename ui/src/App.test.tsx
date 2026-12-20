@@ -103,7 +103,9 @@ vi.mock('./components/CodeEditor', () => ({
 vi.mock('./api', () => ({
   cancelIndex: vi.fn(),
   confirmRunPlan: vi.fn(),
+  createFolder: vi.fn(),
   deleteIndex: vi.fn(),
+  deleteFolder: vi.fn(),
   getCapabilities: vi.fn(),
   getAiProviders: vi.fn().mockResolvedValue([]),
   getAgentSessions: vi.fn(),
@@ -137,6 +139,7 @@ vi.mock('./api', () => ({
   readFile: vi.fn(),
   deleteFile: vi.fn(),
   renameFile: vi.fn(),
+  renameFolder: vi.fn(),
   readSource: vi.fn(),
   rebuildIndex: vi.fn(),
   resizeTerminal: vi.fn(),

@@ -20,8 +20,33 @@ export function editableProjectFiles(files: ProjectFileInfo[]): ProjectFileInfo[
   return files.filter(isEditableProjectFile)
 }
 
-export function buildFileTree(files: ProjectFileInfo[]): FileTreeEntry[] {
+export function buildFileTree(
+  files: ProjectFileInfo[],
+  directories: string[] = [],
+): FileTreeEntry[] {
   const roots = new Map<string, MutableEntry>()
+
+  for (const directory of directories) {
+    const segments = directory.split('/').filter(Boolean)
+    if (segments.length === 0) continue
+    let siblings = roots
+    let path = ''
+    segments.forEach((segment) => {
+      path = path.length > 0 ? `${path}/${segment}` : segment
+      let entry = siblings.get(segment)
+      if (!entry) {
+        entry = {
+          name: segment,
+          path,
+          kind: 'dir',
+          language: null,
+          children: new Map(),
+        }
+        siblings.set(segment, entry)
+      }
+      siblings = entry.children
+    })
+  }
 
   for (const file of files) {
     const segments = file.relativePath.split('/').filter(Boolean)
@@ -42,7 +67,12 @@ export function buildFileTree(files: ProjectFileInfo[]): FileTreeEntry[] {
         }
         siblings.set(segment, entry)
       }
-      if (!last) siblings = entry.children
+      if (last) {
+        entry.kind = 'file'
+        entry.language = file.language
+      } else {
+        siblings = entry.children
+      }
     })
   }
 

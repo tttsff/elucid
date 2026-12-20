@@ -16,6 +16,7 @@ import {
   FilePlus2,
   Folder,
   FolderOpen,
+  FolderPlus,
   LoaderCircle,
   PencilLine,
   RefreshCw,
@@ -24,7 +25,16 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { deleteFile, getIndexReport, readFile, renameFile, writeFile } from '../api'
+import {
+  createFolder,
+  deleteFile,
+  deleteFolder,
+  getIndexReport,
+  readFile,
+  renameFile,
+  renameFolder,
+  writeFile,
+} from '../api'
 import { detectLineEnding, fromLf, toLf, type LineEnding } from '../lineEndings'
 import {
   buildFileTree,
@@ -69,7 +79,11 @@ type EditorTab = {
   saveError: string | null
 }
 
-type FileDialog = { mode: 'create' } | { mode: 'rename'; path: string }
+type FileDialog =
+  | { mode: 'create' }
+  | { mode: 'rename'; path: string }
+  | { mode: 'create-folder' }
+  | { mode: 'rename-folder'; path: string }
 
 function errorMessage(error: unknown): string {
   if (typeof error === 'string') return error
@@ -81,6 +95,16 @@ function fileName(path: string): string {
   return path.split('/').pop() ?? path
 }
 
+function isWithinFolder(path: string, folder: string): boolean {
+  return path === folder || path.startsWith(`${folder}/`)
+}
+
+function replaceFolderPrefix(path: string, from: string, to: string): string {
+  if (path === from) return to
+  if (!path.startsWith(`${from}/`)) return path
+  return `${to}${path.slice(from.length)}`
+}
+
 function TreeBranch({
   entries,
   level,
@@ -88,6 +112,9 @@ function TreeBranch({
   activePath,
   onToggle,
   onOpen,
+  onRenameFolder,
+  onDeleteFolder,
+  folderActionsDisabled,
 }: {
   entries: FileTreeEntry[]
   level: number
@@ -95,6 +122,9 @@ function TreeBranch({
   activePath: string | null
   onToggle: (path: string) => void
   onOpen: (path: string, language: string | null) => void
+  onRenameFolder: (path: string) => void
+  onDeleteFolder: (path: string) => void
+  folderActionsDisabled: boolean
 }) {
   return (
     <>
@@ -104,27 +134,49 @@ function TreeBranch({
           const isExpanded = expanded.has(entry.path)
           return (
             <li key={entry.path}>
-              <button
-                type="button"
-                className="editor-tree-row editor-tree-dir"
-                style={indent}
-                aria-expanded={isExpanded}
-                aria-label={entry.path}
-                onClick={() => onToggle(entry.path)}
-                title={entry.path}
-              >
-                {isExpanded ? (
-                  <ChevronDown size={13} aria-hidden="true" />
-                ) : (
-                  <ChevronRight size={13} aria-hidden="true" />
-                )}
-                {isExpanded ? (
-                  <FolderOpen size={14} aria-hidden="true" />
-                ) : (
-                  <Folder size={14} aria-hidden="true" />
-                )}
-                <span className="editor-tree-name">{entry.name}</span>
-              </button>
+              <div className="editor-tree-dir-row">
+                <button
+                  type="button"
+                  className="editor-tree-row editor-tree-dir"
+                  style={indent}
+                  aria-expanded={isExpanded}
+                  aria-label={entry.path}
+                  onClick={() => onToggle(entry.path)}
+                  title={entry.path}
+                >
+                  {isExpanded ? (
+                    <ChevronDown size={13} aria-hidden="true" />
+                  ) : (
+                    <ChevronRight size={13} aria-hidden="true" />
+                  )}
+                  {isExpanded ? (
+                    <FolderOpen size={14} aria-hidden="true" />
+                  ) : (
+                    <Folder size={14} aria-hidden="true" />
+                  )}
+                  <span className="editor-tree-name">{entry.name}</span>
+                </button>
+                <button
+                  type="button"
+                  className="editor-tree-action"
+                  aria-label={`Rename folder ${entry.path}`}
+                  title={`Rename folder ${entry.path}`}
+                  disabled={folderActionsDisabled}
+                  onClick={() => onRenameFolder(entry.path)}
+                >
+                  <PencilLine size={12} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="editor-tree-action"
+                  aria-label={`Delete folder ${entry.path}`}
+                  title={`Delete folder ${entry.path}`}
+                  disabled={folderActionsDisabled}
+                  onClick={() => onDeleteFolder(entry.path)}
+                >
+                  <Trash2 size={12} aria-hidden="true" />
+                </button>
+              </div>
               {isExpanded && entry.children.length > 0 ? (
                 <ul>
                   <TreeBranch
@@ -134,6 +186,9 @@ function TreeBranch({
                     activePath={activePath}
                     onToggle={onToggle}
                     onOpen={onOpen}
+                    onRenameFolder={onRenameFolder}
+                    onDeleteFolder={onDeleteFolder}
+                    folderActionsDisabled={folderActionsDisabled}
                   />
                 </ul>
               ) : null}
@@ -184,6 +239,7 @@ export function EditorPane({
   const [fileActionBusy, setFileActionBusy] = useState(false)
   const [fileActionError, setFileActionError] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
+  const [pendingFolderDelete, setPendingFolderDelete] = useState<string | null>(null)
   const tabsRef = useRef(tabs)
   const dirtyTabs = tabs.reduce(
     (count, tab) => count + (tab.content !== tab.savedContent ? 1 : 0),
@@ -278,13 +334,23 @@ export function EditorPane({
     () => editableProjectFiles(report?.files ?? []),
     [report],
   )
-  const tree = useMemo(() => buildFileTree(editableFiles), [editableFiles])
+  const tree = useMemo(
+    () => buildFileTree(editableFiles, report?.directories ?? []),
+    [editableFiles, report],
+  )
   const activeTab = tabs.find((tab) => tab.path === activePath) ?? null
   const filesBusy =
     filesLoading ||
     (active && projectRoot !== null && report === null && filesError === null)
 
   async function openFile(path: string, language: string | null) {
+    if (
+      fileActionBusy &&
+      pendingFolderDelete !== null &&
+      isWithinFolder(path, pendingFolderDelete)
+    ) {
+      return
+    }
     setActivePath(path)
     setExpanded((previous) => {
       const next = new Set(previous)
@@ -477,6 +543,7 @@ export function EditorPane({
 
   function startCreateFile() {
     setPendingDelete(null)
+    setPendingFolderDelete(null)
     setFileActionError(null)
     setFileDialog({ mode: 'create' })
     setFileDialogPath('')
@@ -485,9 +552,111 @@ export function EditorPane({
   function startRenameActive() {
     if (!activeTab) return
     setPendingDelete(null)
+    setPendingFolderDelete(null)
     setFileActionError(null)
     setFileDialog({ mode: 'rename', path: activeTab.path })
     setFileDialogPath(activeTab.path)
+  }
+
+  function startCreateFolder() {
+    if (
+      filesBusy ||
+      fileActionBusy ||
+      pendingDelete !== null ||
+      pendingFolderDelete !== null
+    ) {
+      return
+    }
+    setPendingDelete(null)
+    setPendingFolderDelete(null)
+    setFileActionError(null)
+    setFileDialog({ mode: 'create-folder' })
+    setFileDialogPath('')
+  }
+
+  function startRenameFolder(path: string) {
+    if (
+      filesBusy ||
+      fileActionBusy ||
+      pendingDelete !== null ||
+      pendingFolderDelete !== null
+    ) {
+      return
+    }
+    setPendingDelete(null)
+    setPendingFolderDelete(null)
+    setFileActionError(null)
+    setFileDialog({ mode: 'rename-folder', path })
+    setFileDialogPath(path)
+  }
+
+  function requestDeleteFolder(path: string) {
+    if (
+      filesBusy ||
+      fileActionBusy ||
+      pendingDelete !== null ||
+      pendingFolderDelete !== null
+    ) {
+      return
+    }
+    if (
+      tabs.some(
+        (tab) =>
+          isWithinFolder(tab.path, path) &&
+          tab.content !== tab.savedContent,
+      )
+    ) {
+      setFileActionError(
+        'Save or discard unsaved changes in files inside this folder before deleting it.',
+      )
+      return
+    }
+    setFileDialog(null)
+    setFileDialogPath('')
+    setPendingDelete(null)
+    setFileActionError(null)
+    setPendingFolderDelete(path)
+  }
+
+  async function confirmDeleteFolder() {
+    const folder = pendingFolderDelete
+    if (!folder || fileActionBusy) return
+    if (
+      tabs.some(
+        (tab) =>
+          isWithinFolder(tab.path, folder) &&
+          tab.content !== tab.savedContent,
+      )
+    ) {
+      setFileActionError(
+        'Save or discard unsaved changes in files inside this folder before deleting it.',
+      )
+      return
+    }
+    setFileActionBusy(true)
+    setFileActionError(null)
+    try {
+      await deleteFolder(folder)
+      setTabs((previous) =>
+        previous.filter((tab) => !isWithinFolder(tab.path, folder)),
+      )
+      setActivePath((current) => {
+        if (current === null || !isWithinFolder(current, folder)) return current
+        const remaining = tabsRef.current.filter(
+          (tab) => !isWithinFolder(tab.path, folder),
+        )
+        return remaining[0]?.path ?? null
+      })
+      setPendingClose((current) =>
+        current !== null && isWithinFolder(current, folder) ? null : current,
+      )
+      setPendingFolderDelete(null)
+      setFilesRefresh((value) => value + 1)
+    } catch (error: unknown) {
+      setFileActionError(errorMessage(error))
+    } finally {
+      setFileActionBusy(false)
+    }
   }
 
   async function submitFileDialog(event: FormEvent<HTMLFormElement>) {
@@ -495,17 +664,75 @@ export function EditorPane({
     if (!fileDialog || fileActionBusy) return
     const nextPath = fileDialogPath.trim()
     if (!nextPath) {
-      setFileActionError('Enter a relative file path.')
+      setFileActionError(
+        fileDialog.mode === 'create-folder' ||
+          fileDialog.mode === 'rename-folder'
+          ? 'Enter a relative folder path.'
+          : 'Enter a relative file path.',
+      )
       return
     }
-    if (fileDialog.mode === 'rename' && nextPath === fileDialog.path) {
-      setFileActionError('Choose a different file path.')
+    if (
+      (fileDialog.mode === 'rename' || fileDialog.mode === 'rename-folder') &&
+      nextPath === fileDialog.path
+    ) {
+      setFileActionError(
+        fileDialog.mode === 'rename-folder'
+          ? 'Choose a different folder path.'
+          : 'Choose a different file path.',
+      )
       return
     }
     setFileActionBusy(true)
     setFileActionError(null)
     try {
-      if (fileDialog.mode === 'create') {
+      if (fileDialog.mode === 'create-folder') {
+        const saved = await createFolder(nextPath)
+        setFileDialog(null)
+        setFileDialogPath('')
+        setExpanded((previous) => {
+          const next = new Set(previous)
+          parentDirectories(saved.path).forEach((directory) =>
+            next.add(directory),
+          )
+          next.add(saved.path)
+          return next
+        })
+        setFilesRefresh((value) => value + 1)
+      } else if (fileDialog.mode === 'rename-folder') {
+        const from = fileDialog.path
+        const saved = await renameFolder(from, nextPath)
+        setTabs((previous) =>
+          previous.map((tab) => {
+            const path = replaceFolderPrefix(tab.path, from, saved.path)
+            return path === tab.path ? tab : { ...tab, path }
+          }),
+        )
+        setActivePath((current) =>
+          current === null
+            ? current
+            : replaceFolderPrefix(current, from, saved.path),
+        )
+        setPendingClose((current) =>
+          current === null
+            ? current
+            : replaceFolderPrefix(current, from, saved.path),
+        )
+        setExpanded((previous) => {
+          const next = new Set<string>()
+          for (const directory of previous) {
+            next.add(replaceFolderPrefix(directory, from, saved.path))
+          }
+          parentDirectories(saved.path).forEach((directory) =>
+            next.add(directory),
+          )
+          next.add(saved.path)
+          return next
+        })
+        setFileDialog(null)
+        setFileDialogPath('')
+        setFilesRefresh((value) => value + 1)
+      } else if (fileDialog.mode === 'create') {
         const saved = await writeFile({
           path: nextPath,
           content: '',
@@ -553,7 +780,9 @@ export function EditorPane({
   }
 
   function requestDeleteActive() {
-    if (!activeTab || activeDirty || fileActionBusy) return
+    if (!activeTab || activeDirty || fileActionBusy || pendingFolderDelete !== null) {
+      return
+    }
     setFileDialog(null)
     setFileActionError(null)
     setPendingDelete(activeTab.path)
@@ -595,7 +824,31 @@ export function EditorPane({
 
   const activeDirty =
     activeTab !== null && activeTab.content !== activeTab.savedContent
-  const fileOperationsBusy = fileActionBusy || pendingDelete !== null
+  const fileOperationsBusy =
+    fileActionBusy || pendingDelete !== null || pendingFolderDelete !== null
+  const fileDialogLabel = !fileDialog
+    ? ''
+    : fileDialog.mode === 'create-folder'
+      ? 'New folder'
+      : fileDialog.mode === 'rename-folder'
+        ? `Rename folder ${fileDialog.path}`
+        : fileDialog.mode === 'create'
+          ? 'New file'
+          : `Rename ${fileDialog.path}`
+  const fileDialogPlaceholder =
+    fileDialog?.mode === 'rename-folder'
+      ? 'src/new-folder-name'
+      : fileDialog?.mode === 'create-folder'
+        ? 'src/new-folder'
+        : fileDialog?.mode === 'rename'
+          ? 'src/new-name.ts'
+          : 'src/new-file.ts'
+  const folderActionsDisabled =
+    filesBusy ||
+    fileActionBusy ||
+    pendingDelete !== null ||
+    pendingFolderDelete !== null
+
   const fileDialogForm = fileDialog ? (
     <form
       className="editor-file-form"
@@ -608,9 +861,7 @@ export function EditorPane({
       }}
     >
       <label className="editor-file-form-label" htmlFor="editor-file-path">
-        {fileDialog.mode === 'create'
-          ? 'New file'
-          : `Rename ${fileDialog.path}`}
+        {fileDialogLabel}
       </label>
       <div className="editor-file-form-row">
         <input
@@ -618,7 +869,7 @@ export function EditorPane({
           className="editor-file-input"
           value={fileDialogPath}
           onChange={(event) => setFileDialogPath(event.target.value)}
-          placeholder={fileDialog.mode === 'create' ? 'src/new-file.ts' : 'src/new-name.ts'}
+          placeholder={fileDialogPlaceholder}
           spellCheck={false}
           autoFocus
         />
@@ -631,7 +882,9 @@ export function EditorPane({
           {fileActionBusy ? (
             <LoaderCircle className="spin" size={13} aria-hidden="true" />
           ) : null}
-          {fileDialog.mode === 'create' ? 'Create' : 'Rename'}
+          {fileDialog.mode === 'create' || fileDialog.mode === 'create-folder'
+            ? 'Create'
+            : 'Rename'}
         </Button>
         <Button
           type="button"
@@ -678,9 +931,29 @@ export function EditorPane({
               aria-label="New file"
               title="New file"
               onClick={startCreateFile}
-              disabled={filesBusy || fileActionBusy || pendingDelete !== null}
+              disabled={
+                filesBusy ||
+                fileActionBusy ||
+                pendingDelete !== null ||
+                pendingFolderDelete !== null
+              }
             >
               <FilePlus2 size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="editor-icon-button"
+              aria-label="New folder"
+              title="New folder"
+              onClick={startCreateFolder}
+              disabled={
+                filesBusy ||
+                fileActionBusy ||
+                pendingDelete !== null ||
+                pendingFolderDelete !== null
+              }
+            >
+              <FolderPlus size={14} aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -712,21 +985,21 @@ export function EditorPane({
             </button>
           </div>
         </header>
-        {fileDialog?.mode === 'create' ? fileDialogForm : null}
+        {fileDialog && fileDialog.mode !== 'rename' ? fileDialogForm : null}
         <div className="editor-files-scroll" aria-busy={filesBusy}>
           {filesError ? (
             <div className="editor-files-state" role="alert">
               <CircleAlert size={15} aria-hidden="true" />
               <p>{filesError}</p>
             </div>
-          ) : filesBusy && editableFiles.length === 0 ? (
+          ) : filesBusy && tree.length === 0 ? (
             <div className="editor-files-state" role="status">
               <LoaderCircle className="spin" size={15} aria-hidden="true" />
               <p>Indexing project…</p>
             </div>
-          ) : editableFiles.length === 0 ? (
+          ) : tree.length === 0 ? (
             <div className="editor-files-state" role="status">
-              <p>No editable text files were found.</p>
+              <p>No visible project folders or editable text files were found.</p>
             </div>
           ) : (
             <ul className="editor-tree" aria-label="Project files">
@@ -737,6 +1010,9 @@ export function EditorPane({
                 activePath={activePath}
                 onToggle={toggleDirectory}
                 onOpen={(path, language) => void openFile(path, language)}
+                onRenameFolder={startRenameFolder}
+                onDeleteFolder={requestDeleteFolder}
+                folderActionsDisabled={folderActionsDisabled}
               />
             </ul>
           )}
@@ -752,6 +1028,39 @@ export function EditorPane({
           </div>
         ) : null}
         {fileDialog?.mode === 'rename' ? fileDialogForm : null}
+        {pendingFolderDelete ? (
+          <div className="editor-confirm" role="alert">
+            <span>
+              Delete folder {pendingFolderDelete} and everything inside it? This
+              cannot be undone.
+            </span>
+            <div className="editor-confirm-actions">
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={fileActionBusy}
+                onClick={() => void confirmDeleteFolder()}
+              >
+                {fileActionBusy ? (
+                  <LoaderCircle className="spin" size={13} aria-hidden="true" />
+                ) : (
+                  <Trash2 size={13} aria-hidden="true" />
+                )}
+                Delete folder
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={fileActionBusy}
+                onClick={() => setPendingFolderDelete(null)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {pendingDelete ? (
           <div className="editor-confirm" role="alert">
             <span>Delete {pendingDelete} from disk? This cannot be undone.</span>

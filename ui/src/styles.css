@@ -2792,6 +2792,54 @@
   list-style: none;
 }
 
+.editor-tree-dir-row {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.editor-tree-dir-row > .editor-tree-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.editor-tree-action {
+  width: 22px;
+  height: 24px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-muted);
+  opacity: 0.65;
+  transition:
+    opacity 120ms ease,
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+.editor-tree-dir-row:hover .editor-tree-action,
+.editor-tree-dir-row:focus-within .editor-tree-action {
+  opacity: 1;
+}
+
+.editor-tree-action:hover:not(:disabled) {
+  background: var(--secondary);
+  color: var(--ink-primary);
+}
+
+.editor-tree-action:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+}
+
+.editor-tree-action:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
+}
+
 .editor-tree-row {
   width: 100%;
   min-height: 27px;

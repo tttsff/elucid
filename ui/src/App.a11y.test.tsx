@@ -24,7 +24,9 @@ vi.mock('./syntax', () => ({
 vi.mock('./api', () => ({
   cancelIndex: vi.fn(),
   confirmRunPlan: vi.fn(),
+  createFolder: vi.fn(),
   deleteIndex: vi.fn(),
+  deleteFolder: vi.fn(),
   getFileOutline: vi.fn(),
   getIndexReport: vi.fn(),
   getLanguageServers: vi.fn(),
@@ -62,6 +64,7 @@ vi.mock('./api', () => ({
   readFile: vi.fn(),
   deleteFile: vi.fn(),
   renameFile: vi.fn(),
+  renameFolder: vi.fn(),
   readSource: vi.fn(),
   resizeTerminal: vi.fn(),
   restartSessionNode: vi.fn(),

@@ -163,6 +163,7 @@ export function indexReportFixture(
         fileHash: 'hash-vendor',
       }),
     ],
+    directories: [],
     errors: [],
     providers: [],
     ucmNodes: 0,

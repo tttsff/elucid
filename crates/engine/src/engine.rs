@@ -141,6 +141,12 @@ pub struct SavedFile {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SavedFolder {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LanguageServerUpdate {
     pub id: String,
     pub enabled: bool,
@@ -2104,16 +2110,27 @@ impl Engine {
     }
 
     pub async fn index_report(&self) -> Result<IndexReport, EngineError> {
-        let (files, include_excluded, indexed_at_ms) = {
+        let (files, include_excluded, indexed_at_ms, root, policy) = {
             let state = self.inner.state.lock().await;
             let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
             (
                 Arc::clone(&active.files),
                 active.include_excluded,
                 active.indexed_at_ms,
+                active.files.root.clone(),
+                active.scan_policy(&self.inner.data_dir),
             )
         };
-        Ok(build_index_report(&files, include_excluded, indexed_at_ms))
+        let directories = tokio::task::spawn_blocking(move || {
+            engine_code::list_project_directories(&root, &policy)
+        })
+        .await??;
+        Ok(build_index_report(
+            &files,
+            include_excluded,
+            indexed_at_ms,
+            directories,
+        ))
     }
 
     pub async fn search(&self, request: SearchRequest) -> Result<SearchResponse, EngineError> {
@@ -2637,6 +2654,132 @@ impl Engine {
             file_hash,
         })
     }
+
+    /// Create a project-relative folder. Its parent must already exist and
+    /// the destination must not exist. Protected VCS paths and the active
+    /// Engine data directory are refused by the shared path policy.
+    pub async fn create_folder(&self, relative_path: &str) -> Result<SavedFolder, EngineError> {
+        let state = self.inner.state.lock().await;
+        let project = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        let root = project.files.root.canonicalize()?;
+        let data_dir = policy_data_dir(&self.inner);
+        let relative = normalize_edit_relative_path(relative_path)?;
+        let target = root.join(&relative);
+        let target_name = target
+            .file_name()
+            .ok_or_else(|| EngineError::FilePathNotRelative(relative_path.to_owned()))?;
+        let parent = target
+            .parent()
+            .ok_or_else(|| EngineError::FilePathNotRelative(relative_path.to_owned()))?
+            .canonicalize()
+            .map_err(|error| map_edit_io(error, relative_path))?;
+        ensure_editable_location(&parent, &root, &data_dir, relative_path)?;
+        let destination = parent.join(target_name);
+        ensure_editable_location(&destination, &root, &data_dir, relative_path)?;
+        match std::fs::symlink_metadata(&destination) {
+            Ok(_) => return Err(EngineError::PathAlreadyExists(relative_path.to_owned())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        std::fs::create_dir(&destination).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::AlreadyExists {
+                EngineError::PathAlreadyExists(relative_path.to_owned())
+            } else {
+                map_edit_io(error, relative_path)
+            }
+        })?;
+        Ok(SavedFolder {
+            path: normalized_relative_path(&relative),
+        })
+    }
+
+    /// Rename a project folder without overwriting an existing target. The
+    /// source tree must not contain VCS metadata or the active Engine data
+    /// directory, and a folder cannot be moved below itself.
+    pub async fn rename_folder(&self, from: &str, to: &str) -> Result<SavedFolder, EngineError> {
+        let state = self.inner.state.lock().await;
+        let project = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        let root = project.files.root.canonicalize()?;
+        let data_dir = policy_data_dir(&self.inner);
+        let from_relative = normalize_edit_relative_path(from)?;
+        let to_relative = normalize_edit_relative_path(to)?;
+        let source = root.join(&from_relative);
+        let source_metadata = match std::fs::symlink_metadata(&source) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(EngineError::FolderNotFound(from.to_owned()));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if source_metadata.file_type().is_symlink() {
+            return Err(EngineError::FilePathSymlink(from.to_owned()));
+        }
+        if !source_metadata.is_dir() {
+            return Err(EngineError::NotAFolder(from.to_owned()));
+        }
+        let canonical_source = source
+            .canonicalize()
+            .map_err(|error| map_edit_io(error, from))?;
+        ensure_editable_location(&canonical_source, &root, &data_dir, from)?;
+
+        let target = root.join(&to_relative);
+        let target_name = target
+            .file_name()
+            .ok_or_else(|| EngineError::FilePathNotRelative(to.to_owned()))?;
+        let target_parent = target
+            .parent()
+            .ok_or_else(|| EngineError::FilePathNotRelative(to.to_owned()))?
+            .canonicalize()
+            .map_err(|error| map_edit_io(error, to))?;
+        ensure_editable_location(&target_parent, &root, &data_dir, to)?;
+        let destination = target_parent.join(target_name);
+        ensure_editable_location(&destination, &root, &data_dir, to)?;
+        if target_parent == canonical_source || target_parent.starts_with(&canonical_source) {
+            return Err(EngineError::FolderMoveIntoSelf(to.to_owned()));
+        }
+        match std::fs::symlink_metadata(&destination) {
+            Ok(_) => return Err(EngineError::PathAlreadyExists(to.to_owned())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        ensure_folder_tree_safe(&canonical_source, &root, &data_dir, from)?;
+        std::fs::rename(&canonical_source, &destination).map_err(|error| map_edit_io(error, to))?;
+        Ok(SavedFolder {
+            path: normalized_relative_path(&to_relative),
+        })
+    }
+
+    /// Delete a project folder and its contents. The source tree must not
+    /// contain VCS metadata or the active Engine data directory. Symlinks
+    /// inside the tree are removed as links and are never followed.
+    pub async fn delete_folder(&self, relative_path: &str) -> Result<(), EngineError> {
+        let state = self.inner.state.lock().await;
+        let project = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        let root = project.files.root.canonicalize()?;
+        let data_dir = policy_data_dir(&self.inner);
+        let relative = normalize_edit_relative_path(relative_path)?;
+        let source = root.join(&relative);
+        let source_metadata = match std::fs::symlink_metadata(&source) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(EngineError::FolderNotFound(relative_path.to_owned()));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if source_metadata.file_type().is_symlink() {
+            return Err(EngineError::FilePathSymlink(relative_path.to_owned()));
+        }
+        if !source_metadata.is_dir() {
+            return Err(EngineError::NotAFolder(relative_path.to_owned()));
+        }
+        let canonical = source
+            .canonicalize()
+            .map_err(|error| map_edit_io(error, relative_path))?;
+        ensure_editable_location(&canonical, &root, &data_dir, relative_path)?;
+        ensure_folder_tree_safe(&canonical, &root, &data_dir, relative_path)?;
+        std::fs::remove_dir_all(&canonical).map_err(|error| map_edit_io(error, relative_path))?;
+        Ok(())
+    }
 }
 
 fn normalize_edit_relative_path(raw: &str) -> Result<PathBuf, EngineError> {
@@ -2676,6 +2819,38 @@ fn normalized_relative_path(path: &Path) -> String {
         })
         .collect::<Vec<_>>()
         .join("/")
+}
+
+fn ensure_folder_tree_safe(
+    canonical: &Path,
+    root: &Path,
+    data_dir: &Path,
+    raw_path: &str,
+) -> Result<(), EngineError> {
+    if canonical.starts_with(data_dir) {
+        return Err(EngineError::FolderProtected(raw_path.to_owned()));
+    }
+    let mut pending = vec![canonical.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        let entries = std::fs::read_dir(&directory)?;
+        for entry in entries {
+            let entry = entry?;
+            let path = entry.path();
+            if path.starts_with(data_dir) {
+                return Err(EngineError::FolderProtected(raw_path.to_owned()));
+            }
+            if let Ok(relative) = path.strip_prefix(root)
+                && has_protected_path_component(relative)
+            {
+                return Err(EngineError::FolderProtected(raw_path.to_owned()));
+            }
+            let metadata = std::fs::symlink_metadata(&path)?;
+            if metadata.file_type().is_dir() {
+                pending.push(path);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn ensure_editable_location(

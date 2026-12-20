@@ -801,6 +801,93 @@ fn walk_files(
     files
 }
 
+/// List project-relative directories under the same ignore, vendor and
+/// user-exclusion rules as the content walk. `.git`, `.hg` and `.svn` are
+/// always pruned; symlinked directories are never followed.
+pub fn list_project_directories(
+    root: &Path,
+    policy: &ScanPolicy,
+) -> Result<Vec<String>, CodeError> {
+    let root = root.canonicalize()?;
+    if !root.is_dir() {
+        return Err(CodeError::NotDirectory(root));
+    }
+    let excluded_roots = canonical_excluded_roots(&root, policy);
+    let apply_exclusions = !policy.include_excluded;
+    let mut builder = WalkBuilder::new(&root);
+    if apply_exclusions {
+        builder
+            .hidden(false)
+            .ignore(true)
+            .git_ignore(true)
+            .git_global(false)
+            .git_exclude(true)
+            .parents(true)
+            .require_git(false);
+    } else {
+        builder
+            .hidden(false)
+            .ignore(false)
+            .git_ignore(false)
+            .git_global(false)
+            .git_exclude(false)
+            .parents(false)
+            .require_git(false);
+    }
+    builder
+        .follow_links(false)
+        .sort_by_file_path(|left, right| left.cmp(right));
+    let excluded = excluded_roots;
+    builder.filter_entry(move |entry| {
+        if excluded
+            .iter()
+            .any(|excluded| entry.path().starts_with(excluded))
+        {
+            return false;
+        }
+        if entry.depth() == 0 {
+            return true;
+        }
+        let name = entry.file_name().to_string_lossy();
+        if matches!(name.as_ref(), ".git" | ".hg" | ".svn") {
+            return false;
+        }
+        if apply_exclusions
+            && entry
+                .file_type()
+                .is_some_and(|file_type| file_type.is_dir())
+            && VENDOR_DIRECTORIES
+                .iter()
+                .any(|directory| name == *directory)
+        {
+            return false;
+        }
+        true
+    });
+
+    let mut directories = BTreeSet::new();
+    for result in builder.build() {
+        let Ok(entry) = result else {
+            continue;
+        };
+        if entry.depth() == 0 || !entry.file_type().is_some_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let Ok(relative) = entry.path().strip_prefix(&root) else {
+            continue;
+        };
+        let Some(relative) = relative.to_str() else {
+            continue;
+        };
+        let display = display_text(relative);
+        if apply_exclusions && is_user_excluded(&display, &policy.user_excluded) {
+            continue;
+        }
+        directories.insert(display);
+    }
+    Ok(directories.into_iter().collect())
+}
+
 fn walk_error_path(error: &ignore::Error) -> Option<&Path> {
     match error {
         ignore::Error::Partial(errors) => errors.iter().find_map(walk_error_path),
@@ -1275,6 +1362,42 @@ mod tests {
         files
             .find_any(path)
             .unwrap_or_else(|| panic!("missing accounted file {path}"))
+    }
+
+    #[test]
+    fn lists_visible_and_empty_directories_under_scan_policy() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        write(root, "src/app.ts", b"export const value = 1;\n");
+        fs::create_dir_all(root.join("empty/nested")).unwrap();
+        write(
+            root,
+            "node_modules/pkg/index.js",
+            b"export const ignored = 1;\n",
+        );
+        write(root, ".git/config", b"[core]\n");
+        write(root, "ignored/secret.txt", b"ignored\n");
+        fs::write(root.join(".gitignore"), b"ignored/\n").unwrap();
+
+        let visible = list_project_directories(root, &ScanPolicy::default()).unwrap();
+        assert!(visible.contains(&"src".to_owned()));
+        assert!(visible.contains(&"empty".to_owned()));
+        assert!(visible.contains(&"empty/nested".to_owned()));
+        assert!(!visible.contains(&"node_modules".to_owned()));
+        assert!(!visible.contains(&".git".to_owned()));
+        assert!(!visible.contains(&"ignored".to_owned()));
+
+        let included = list_project_directories(
+            root,
+            &ScanPolicy {
+                include_excluded: true,
+                ..ScanPolicy::default()
+            },
+        )
+        .unwrap();
+        assert!(included.contains(&"node_modules".to_owned()));
+        assert!(included.contains(&"node_modules/pkg".to_owned()));
+        assert!(!included.contains(&".git".to_owned()));
     }
 
     struct RecordingObserver {

@@ -2,15 +2,27 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import axe from 'axe-core'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { deleteFile, getIndexReport, readFile, renameFile, writeFile } from '../api'
+import {
+  createFolder,
+  deleteFile,
+  deleteFolder,
+  getIndexReport,
+  readFile,
+  renameFile,
+  renameFolder,
+  writeFile,
+} from '../api'
 import { indexReportFixture } from '../test/fixtures'
 import { EditorPane } from './EditorPane'
 
 vi.mock('../api', () => ({
+  createFolder: vi.fn(),
   deleteFile: vi.fn(),
+  deleteFolder: vi.fn(),
   getIndexReport: vi.fn(),
   readFile: vi.fn(),
   renameFile: vi.fn(),
+  renameFolder: vi.fn(),
   writeFile: vi.fn(),
 }))
 
@@ -48,6 +60,9 @@ const mockReadFile = vi.mocked(readFile)
 const mockWriteFile = vi.mocked(writeFile)
 const mockDeleteFile = vi.mocked(deleteFile)
 const mockRenameFile = vi.mocked(renameFile)
+const mockCreateFolder = vi.mocked(createFolder)
+const mockRenameFolder = vi.mocked(renameFolder)
+const mockDeleteFolder = vi.mocked(deleteFolder)
 
 const files = {
   'src/app.ts': 'export const value = 1\n',
@@ -72,6 +87,9 @@ beforeEach(() => {
     path: to,
     fileHash: expectedHash,
   }))
+  mockCreateFolder.mockImplementation(async (path) => ({ path }))
+  mockRenameFolder.mockImplementation(async (_from, to) => ({ path: to }))
+  mockDeleteFolder.mockResolvedValue(undefined)
 })
 
 function renderEditor(
@@ -461,6 +479,104 @@ describe('EditorPane', () => {
       ),
     )
     expect(window.confirm).toHaveBeenCalled()
+  })
+
+  it('creates a folder and refreshes the explorer', async () => {
+    const user = userEvent.setup()
+    let created = false
+    mockGetIndexReport.mockImplementation(async () =>
+      indexReportFixture({
+        directories: created ? ['src/new-folder'] : [],
+      }),
+    )
+    mockCreateFolder.mockImplementation(async (path) => {
+      created = true
+      return { path }
+    })
+    renderEditor()
+    await user.click(
+      await screen.findByRole('button', { name: 'New folder' }),
+    )
+    const input = await screen.findByRole('textbox', { name: 'New folder' })
+    await user.type(input, 'src/new-folder')
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+
+    await waitFor(() =>
+      expect(mockCreateFolder).toHaveBeenCalledWith('src/new-folder'),
+    )
+    expect(
+      await screen.findByRole('button', { name: 'src/new-folder' }),
+    ).toBeInTheDocument()
+  })
+
+  it('renames a folder and updates open tab paths', async () => {
+    renderEditor()
+    const user = await openFile()
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+    await user.click(
+      await screen.findByRole('button', { name: 'Rename folder src' }),
+    )
+    const input = await screen.findByRole('textbox', {
+      name: 'Rename folder src',
+    })
+    await user.clear(input)
+    await user.type(input, 'source')
+    await user.click(screen.getByRole('button', { name: 'Rename' }))
+
+    await waitFor(() =>
+      expect(mockRenameFolder).toHaveBeenCalledWith('src', 'source'),
+    )
+    const tabs = await screen.findByRole('group', { name: 'Open files' })
+    expect(
+      await within(tabs).findByRole('button', { name: 'source/app.ts' }),
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole('textbox', { name: 'Editing source/app.ts' }),
+    ).toBeInTheDocument()
+  })
+
+  it('deletes a folder after confirmation and closes its clean tabs', async () => {
+    renderEditor()
+    const user = await openFile()
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete folder src' }),
+    )
+    expect(
+      screen.getByText(
+        'Delete folder src and everything inside it? This cannot be undone.',
+      ),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Delete folder' }))
+
+    await waitFor(() => expect(mockDeleteFolder).toHaveBeenCalledWith('src'))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('textbox', { name: 'Editing src/app.ts' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(screen.getByText('No file open')).toBeInTheDocument()
+  })
+
+  it('blocks deleting a folder that has unsaved files open', async () => {
+    renderEditor()
+    const user = await openFile()
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    await user.type(editor, ' changed')
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete folder src' }),
+    )
+    expect(
+      await screen.findByText(
+        'Save or discard unsaved changes in files inside this folder before deleting it.',
+      ),
+    ).toBeInTheDocument()
+    expect(mockDeleteFolder).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole('button', { name: 'Delete folder' }),
+    ).not.toBeInTheDocument()
   })
 
   it('has no axe violations with the new-file form open', async () => {

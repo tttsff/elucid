@@ -232,6 +232,37 @@ pub async fn rename_file(
 }
 
 #[tauri::command]
+pub async fn create_folder(
+    engine: State<'_, Engine>,
+    path: String,
+) -> Result<engine::SavedFolder, String> {
+    engine
+        .create_folder(&path)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn rename_folder(
+    engine: State<'_, Engine>,
+    from: String,
+    to: String,
+) -> Result<engine::SavedFolder, String> {
+    engine
+        .rename_folder(&from, &to)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_folder(engine: State<'_, Engine>, path: String) -> Result<(), String> {
+    engine
+        .delete_folder(&path)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn set_values_mode(
     engine: State<'_, Engine>,
     enabled: bool,

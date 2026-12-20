@@ -12,8 +12,8 @@ pub use accounting::{
 };
 pub use inventory::{CodeError, ProjectFileInfo, ProjectFiles, ScanError};
 pub use scan::{
-    ScanCache, ScanObserver, ScanPolicy, ScanProgress, ScanStage, scan_project,
-    scan_project_cached, scan_project_cached_with_lsp, scan_project_with_observer,
+    ScanCache, ScanObserver, ScanPolicy, ScanProgress, ScanStage, list_project_directories,
+    scan_project, scan_project_cached, scan_project_cached_with_lsp, scan_project_with_observer,
 };
 pub use seed::load_project;
 pub use sources::{
