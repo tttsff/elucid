@@ -97,6 +97,9 @@ The current research and review records are the
 the [Agent Zero Lite and REA memo](docs/research/2026-12-20-agent-zero-lite-and-rea.md),
 the [Obscura and Bob REA analysis](docs/research/2026-12-20-obscura-bob-rea.md),
 the [Obscura web implementation record](docs/research/2026-12-20-agent-web-obscura.md),
+the [harness/editor gap research](docs/research/2026-12-20-harness-editor-research.md),
+the [voice capture/STT/TTS research](docs/research/2026-12-20-voice-research.md)
+and the [API-client/OpenAPI research](docs/research/2026-12-20-api-openapi-research.md),
 the [post-0.1 code review](docs/research/2026-12-20-post-0.1-code-review.md) and
 the [post-0.1 range review](docs/research/2026-12-20-post-0.1-range-review.md).
 The [motion research](docs/research/2026-12-20-motion-inspiration.md) records
