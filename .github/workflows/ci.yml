@@ -144,7 +144,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            bundles: deb
+            bundles: deb,rpm,appimage,pacman
           - os: macos-latest
             bundles: app,dmg
     steps:
@@ -207,5 +207,10 @@ jobs:
           if-no-files-found: error
           path: |
             target/release/bundle/deb/*.deb
+            target/release/bundle/rpm/*.rpm
+            target/release/bundle/appimage/*.AppImage
+            target/release/bundle/pacman/*.tar.gz
+            target/release/bundle/pacman/PKGBUILD
+            target/release/bundle/pacman/.SRCINFO
             target/release/bundle/dmg/*.dmg
             target/release/bundle/macos/*.app
