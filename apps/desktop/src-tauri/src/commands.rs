@@ -1,10 +1,12 @@
 use engine::{
-    AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
-    Capabilities, Engine, FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus,
-    LanguageServerUpdate, ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan,
-    RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
-    SourceContent, StructureOverview, SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo,
-    TerminalOpenRequest, TerminalResult, UcmNode,
+    AgentApprovalDecision, AgentMode, AgentSendRequest, AgentSessionCreateRequest,
+    AgentSessionDetail, AgentSessionView, AgentStreamEvent, AiExplainRequest, AiPreview,
+    AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent, Capabilities, Engine,
+    FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
+    ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
+    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SourceContent, StructureOverview,
+    SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
+    TerminalResult, UcmNode,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -1230,6 +1232,97 @@ mod tests {
         assert!(security.get("dangerousRemoteDomainIpcAccess").is_none());
         assert!(security.get("dangerousUseHttpScheme").is_none());
     }
+}
+
+#[tauri::command]
+pub async fn agent_sessions(engine: State<'_, Engine>) -> Result<Vec<AgentSessionView>, String> {
+    engine
+        .agent_sessions()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_session(
+    engine: State<'_, Engine>,
+    session_id: String,
+) -> Result<AgentSessionDetail, String> {
+    engine
+        .agent_session(&session_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_create_session(
+    engine: State<'_, Engine>,
+    request: AgentSessionCreateRequest,
+) -> Result<AgentSessionView, String> {
+    engine
+        .agent_create_session(request)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_set_mode(
+    engine: State<'_, Engine>,
+    session_id: String,
+    mode: AgentMode,
+) -> Result<AgentSessionView, String> {
+    engine
+        .agent_set_mode(&session_id, mode)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_delete_session(
+    engine: State<'_, Engine>,
+    session_id: String,
+) -> Result<bool, String> {
+    engine
+        .agent_delete_session(&session_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_send(
+    engine: State<'_, Engine>,
+    request: AgentSendRequest,
+    channel: Channel<AgentStreamEvent>,
+) -> Result<(), String> {
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let forward = tauri::async_runtime::spawn(async move {
+        while let Some(event) = receiver.recv().await {
+            if channel.send(event).is_err() {
+                break;
+            }
+        }
+    });
+    let result = engine
+        .agent_send(request, sender)
+        .await
+        .map_err(|error| error.to_string());
+    let _ = forward.await;
+    result
+}
+
+#[tauri::command]
+pub fn agent_approve(
+    engine: State<'_, Engine>,
+    call_id: String,
+    decision: AgentApprovalDecision,
+) -> Result<(), String> {
+    engine
+        .agent_approve(&call_id, decision)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn agent_cancel(engine: State<'_, Engine>) {
+    engine.agent_cancel();
 }
 
 #[tauri::command]

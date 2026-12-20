@@ -60,6 +60,8 @@ pub enum EngineError {
     TerminalNotFound(String),
     #[error("terminal failed: {0}")]
     Terminal(String),
+    #[error("agent: {0}")]
+    Agent(String),
     #[error("UCM node is not present in the active index: {0}")]
     UcmNodeNotFound(String),
     #[error("i/o failed: {0}")]

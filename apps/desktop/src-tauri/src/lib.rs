@@ -39,6 +39,14 @@ pub fn run() -> tauri::Result<()> {
             commands::capabilities,
             commands::session_logs,
             commands::run_terminal_command,
+            commands::agent_sessions,
+            commands::agent_session,
+            commands::agent_create_session,
+            commands::agent_set_mode,
+            commands::agent_delete_session,
+            commands::agent_send,
+            commands::agent_approve,
+            commands::agent_cancel,
             commands::open_terminal,
             commands::write_terminal,
             commands::resize_terminal,
@@ -150,6 +158,7 @@ fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: 
     let app_handle = app_handle.clone();
     tauri::async_runtime::spawn(async move {
         engine.close_all_terminals();
+        engine.agent_cancel();
         if let Err(error) = engine.stop_session().await {
             eprintln!("engine-desktop: failed to stop the active session during shutdown: {error}");
         }

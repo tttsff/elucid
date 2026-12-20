@@ -1,3 +1,4 @@
+use crate::agent::AgentRuntime;
 use crate::ai::AiRuntime;
 use crate::error::EngineError;
 use crate::index::{
@@ -160,6 +161,7 @@ struct EngineInner {
     search: Arc<SearchRuntime>,
     ai: Arc<AiRuntime>,
     terminals: TerminalManager,
+    agent: Arc<AgentRuntime>,
     commit_lock: tokio::sync::Mutex<()>,
     adapters: Arc<AdapterRegistry>,
     #[cfg(test)]
@@ -414,6 +416,7 @@ impl Engine {
                 search,
                 ai,
                 terminals: TerminalManager::default(),
+                agent: Arc::new(AgentRuntime::default()),
                 commit_lock: tokio::sync::Mutex::new(()),
                 adapters,
                 #[cfg(test)]
@@ -445,6 +448,24 @@ impl Engine {
 
     pub(crate) fn ai_runtime(&self) -> Arc<AiRuntime> {
         Arc::clone(&self.inner.ai)
+    }
+
+    pub(crate) fn agent_runtime(&self) -> Arc<AgentRuntime> {
+        Arc::clone(&self.inner.agent)
+    }
+
+    pub(crate) async fn active_project_root(&self) -> Option<PathBuf> {
+        self.inner
+            .state
+            .lock()
+            .await
+            .project
+            .as_ref()
+            .map(|project| project.files.root.clone())
+    }
+
+    pub fn agent_cancel(&self) {
+        self.inner.agent.cancel();
     }
 
     pub(crate) async fn ai_project_files(&self) -> Option<Arc<ProjectFiles>> {
@@ -585,6 +606,7 @@ impl Engine {
         };
         state.project = Some(active);
         self.inner.terminals.close_all();
+        self.inner.agent.cancel();
         drop(state);
         if let Some(old_lsp) = old_lsp {
             retire_lsp_manager(old_lsp);

@@ -1,3 +1,4 @@
+mod agent;
 mod ai;
 mod engine;
 mod error;
@@ -9,6 +10,10 @@ mod run;
 mod search;
 mod structure;
 
+pub use agent::{
+    AgentApprovalDecision, AgentFileChangeView, AgentMessageView, AgentMode, AgentSendRequest,
+    AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView, AgentStreamEvent,
+};
 pub use ai::{
     AiAnswerView, AiExplainRequest, AiKeyStatus, AiPreview, AiPreviewRequest, AiProviderInput,
     AiProviderView, AiSource, AiStreamEvent, AiTarget, AiTurn,

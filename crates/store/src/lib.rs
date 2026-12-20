@@ -38,10 +38,11 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (9, include_str!("migrations/0009_ai.sql")),
     (10, include_str!("migrations/0010_retention.sql")),
     (11, include_str!("migrations/0011_action_project.sql")),
+    (12, include_str!("migrations/0012_agent.sql")),
 ];
 
 /// Highest schema migration known to this build.
-pub const SCHEMA_VERSION: i64 = 11;
+pub const SCHEMA_VERSION: i64 = 12;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -88,6 +89,42 @@ pub struct AiProviderRecord {
     pub timeout_ms: u64,
     pub context_tokens: u32,
     pub is_default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSessionRecord {
+    pub id: String,
+    pub project_root: String,
+    pub title: String,
+    pub mode: String,
+    pub provider_id: Option<String>,
+    pub model: Option<String>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentMessageRecord {
+    pub id: String,
+    pub session_id: String,
+    pub role: String,
+    pub content: String,
+    pub metadata: Option<String>,
+    pub created_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentFileChangeRecord {
+    pub id: String,
+    pub session_id: String,
+    pub tool_call_id: String,
+    pub path: String,
+    pub action: String,
+    pub before_hash: Option<String>,
+    pub after_hash: Option<String>,
+    pub before_content: Option<String>,
+    pub after_content: Option<String>,
+    pub created_at_ms: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -603,6 +640,228 @@ impl Store {
     pub fn clear_ai_history(&self) -> Result<usize, StoreError> {
         let conn = self.lock()?;
         Ok(conn.execute("DELETE FROM ai_answers", params![])?)
+    }
+
+    pub fn insert_agent_session(&self, session: &AgentSessionRecord) -> Result<(), StoreError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO agent_sessions
+                (id, project_root, title, mode, provider_id, model, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                &session.id,
+                &session.project_root,
+                &session.title,
+                &session.mode,
+                session.provider_id.as_deref(),
+                session.model.as_deref(),
+                session.created_at_ms,
+                session.updated_at_ms,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn agent_sessions_for_project(
+        &self,
+        project_root: &Path,
+        limit: usize,
+    ) -> Result<Vec<AgentSessionRecord>, StoreError> {
+        let conn = self.lock()?;
+        let mut statement = conn.prepare(
+            "SELECT id, project_root, title, mode, provider_id, model, created_at_ms, updated_at_ms
+             FROM agent_sessions
+             WHERE project_root = ?1
+             ORDER BY updated_at_ms DESC, rowid DESC
+             LIMIT ?2",
+        )?;
+        let root = path_text(project_root);
+        let rows = statement.query_map(
+            params![root, i64::try_from(limit).unwrap_or(i64::MAX)],
+            row_to_agent_session,
+        )?;
+        let mut sessions = Vec::new();
+        for row in rows {
+            sessions.push(row?);
+        }
+        Ok(sessions)
+    }
+
+    pub fn agent_session(&self, id: &str) -> Result<Option<AgentSessionRecord>, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn
+            .query_row(
+                "SELECT id, project_root, title, mode, provider_id, model, created_at_ms, updated_at_ms
+                 FROM agent_sessions WHERE id = ?1",
+                params![id],
+                row_to_agent_session,
+            )
+            .optional()?)
+    }
+
+    pub fn set_agent_session_mode(
+        &self,
+        id: &str,
+        mode: &str,
+        updated_at_ms: i64,
+    ) -> Result<bool, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE agent_sessions SET mode = ?1, updated_at_ms = ?2 WHERE id = ?3",
+            params![mode, updated_at_ms, id],
+        )? > 0)
+    }
+
+    pub fn set_agent_session_provider(
+        &self,
+        id: &str,
+        provider_id: Option<&str>,
+        model: Option<&str>,
+        updated_at_ms: i64,
+    ) -> Result<bool, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE agent_sessions SET provider_id = ?1, model = ?2, updated_at_ms = ?3
+             WHERE id = ?4",
+            params![provider_id, model, updated_at_ms, id],
+        )? > 0)
+    }
+
+    pub fn rename_agent_session(
+        &self,
+        id: &str,
+        title: &str,
+        updated_at_ms: i64,
+    ) -> Result<bool, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE agent_sessions SET title = ?1, updated_at_ms = ?2 WHERE id = ?3",
+            params![title, updated_at_ms, id],
+        )? > 0)
+    }
+
+    pub fn touch_agent_session(&self, id: &str, updated_at_ms: i64) -> Result<bool, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE agent_sessions SET updated_at_ms = ?1 WHERE id = ?2",
+            params![updated_at_ms, id],
+        )? > 0)
+    }
+
+    pub fn delete_agent_session(&self, id: &str) -> Result<bool, StoreError> {
+        let mut conn = self.lock()?;
+        let transaction = conn.transaction()?;
+        transaction.execute(
+            "DELETE FROM agent_file_changes WHERE session_id = ?1",
+            params![id],
+        )?;
+        transaction.execute(
+            "DELETE FROM agent_messages WHERE session_id = ?1",
+            params![id],
+        )?;
+        let deleted =
+            transaction.execute("DELETE FROM agent_sessions WHERE id = ?1", params![id])?;
+        transaction.commit()?;
+        Ok(deleted > 0)
+    }
+
+    pub fn insert_agent_message(&self, message: &AgentMessageRecord) -> Result<(), StoreError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO agent_messages (id, session_id, role, content, metadata, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                &message.id,
+                &message.session_id,
+                &message.role,
+                &message.content,
+                message.metadata.as_deref(),
+                message.created_at_ms,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn agent_messages(&self, session_id: &str) -> Result<Vec<AgentMessageRecord>, StoreError> {
+        let conn = self.lock()?;
+        let mut statement = conn.prepare(
+            "SELECT id, session_id, role, content, metadata, created_at_ms
+             FROM agent_messages WHERE session_id = ?1
+             ORDER BY created_at_ms ASC, rowid ASC",
+        )?;
+        let rows = statement.query_map(params![session_id], |row| {
+            Ok(AgentMessageRecord {
+                id: row.get(0)?,
+                session_id: row.get(1)?,
+                role: row.get(2)?,
+                content: row.get(3)?,
+                metadata: row.get(4)?,
+                created_at_ms: row.get(5)?,
+            })
+        })?;
+        let mut messages = Vec::new();
+        for row in rows {
+            messages.push(row?);
+        }
+        Ok(messages)
+    }
+
+    pub fn insert_agent_file_change(
+        &self,
+        change: &AgentFileChangeRecord,
+    ) -> Result<(), StoreError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO agent_file_changes
+                (id, session_id, tool_call_id, path, action, before_hash, after_hash,
+                 before_content, after_content, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                &change.id,
+                &change.session_id,
+                &change.tool_call_id,
+                &change.path,
+                &change.action,
+                change.before_hash.as_deref(),
+                change.after_hash.as_deref(),
+                change.before_content.as_deref(),
+                change.after_content.as_deref(),
+                change.created_at_ms,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn agent_file_changes(
+        &self,
+        session_id: &str,
+    ) -> Result<Vec<AgentFileChangeRecord>, StoreError> {
+        let conn = self.lock()?;
+        let mut statement = conn.prepare(
+            "SELECT id, session_id, tool_call_id, path, action, before_hash, after_hash,
+                    before_content, after_content, created_at_ms
+             FROM agent_file_changes WHERE session_id = ?1
+             ORDER BY created_at_ms ASC, rowid ASC",
+        )?;
+        let rows = statement.query_map(params![session_id], |row| {
+            Ok(AgentFileChangeRecord {
+                id: row.get(0)?,
+                session_id: row.get(1)?,
+                tool_call_id: row.get(2)?,
+                path: row.get(3)?,
+                action: row.get(4)?,
+                before_hash: row.get(5)?,
+                after_hash: row.get(6)?,
+                before_content: row.get(7)?,
+                after_content: row.get(8)?,
+                created_at_ms: row.get(9)?,
+            })
+        })?;
+        let mut changes = Vec::new();
+        for row in rows {
+            changes.push(row?);
+        }
+        Ok(changes)
     }
 
     pub fn lsp_server_settings(&self) -> Result<Vec<LspServerSetting>, StoreError> {
@@ -1620,6 +1879,19 @@ fn next_backup_path(data_dir: &Path, from_version: i64, to_version: i64) -> Path
     candidate
 }
 
+fn row_to_agent_session(row: &Row<'_>) -> rusqlite::Result<AgentSessionRecord> {
+    Ok(AgentSessionRecord {
+        id: row.get(0)?,
+        project_root: row.get(1)?,
+        title: row.get(2)?,
+        mode: row.get(3)?,
+        provider_id: row.get(4)?,
+        model: row.get(5)?,
+        created_at_ms: row.get(6)?,
+        updated_at_ms: row.get(7)?,
+    })
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1667,7 +1939,10 @@ fn query_project(conn: &Connection, root: &str) -> Result<Option<ProjectRecord>,
 
 #[cfg(test)]
 mod tests {
-    use super::{AiAnswerRecord, AiProviderRecord, MIGRATIONS, Store, StoreError, sha256_hex};
+    use super::{
+        AgentFileChangeRecord, AgentMessageRecord, AgentSessionRecord, AiAnswerRecord,
+        AiProviderRecord, MIGRATIONS, Store, StoreError, sha256_hex,
+    };
     use engine_code::{ScanError, ScanPolicy, scan_project};
     use engine_domain::{
         Action, ActionId, ActionKind, ActionProvenance, ActionSource, ActionStatus,
@@ -2911,6 +3186,136 @@ mod tests {
         assert_eq!(
             (usage.actions, usage.steps, usage.payloads, usage.answers),
             (0, 0, 0, 0)
+        );
+    }
+
+    #[test]
+    fn agent_sessions_messages_and_changes_round_trip() {
+        let dir = tempdir().unwrap();
+        let store = Store::open(&dir.path().join("data")).unwrap();
+        let project_a = Path::new("/tmp/project-a");
+        let project_b = Path::new("/tmp/project-b");
+        let first = AgentSessionRecord {
+            id: "session-1".to_owned(),
+            project_root: project_a.display().to_string(),
+            title: "First".to_owned(),
+            mode: "ask".to_owned(),
+            provider_id: None,
+            model: None,
+            created_at_ms: 100,
+            updated_at_ms: 100,
+        };
+        let second = AgentSessionRecord {
+            id: "session-2".to_owned(),
+            project_root: project_a.display().to_string(),
+            title: "Second".to_owned(),
+            mode: "build".to_owned(),
+            provider_id: Some("local".to_owned()),
+            model: Some("model".to_owned()),
+            created_at_ms: 200,
+            updated_at_ms: 300,
+        };
+        let other = AgentSessionRecord {
+            id: "session-3".to_owned(),
+            project_root: project_b.display().to_string(),
+            title: "Other project".to_owned(),
+            mode: "ask".to_owned(),
+            provider_id: None,
+            model: None,
+            created_at_ms: 400,
+            updated_at_ms: 400,
+        };
+        store.insert_agent_session(&first).unwrap();
+        store.insert_agent_session(&second).unwrap();
+        store.insert_agent_session(&other).unwrap();
+
+        let sessions = store.agent_sessions_for_project(project_a, 10).unwrap();
+        assert_eq!(
+            sessions
+                .iter()
+                .map(|session| session.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["session-2", "session-1"]
+        );
+        assert_eq!(
+            store.agent_session("session-2").unwrap(),
+            Some(second.clone())
+        );
+        assert!(store.agent_session("missing").unwrap().is_none());
+
+        assert!(
+            store
+                .set_agent_session_mode("session-1", "plan", 150)
+                .unwrap()
+        );
+        assert!(
+            store
+                .set_agent_session_provider("session-1", Some("local"), Some("mock"), 160)
+                .unwrap()
+        );
+        assert!(
+            store
+                .rename_agent_session("session-1", "Renamed", 170)
+                .unwrap()
+        );
+        assert!(store.touch_agent_session("session-1", 180).unwrap());
+        assert!(!store.touch_agent_session("missing", 180).unwrap());
+        let updated = store.agent_session("session-1").unwrap().unwrap();
+        assert_eq!(updated.mode, "plan");
+        assert_eq!(updated.provider_id.as_deref(), Some("local"));
+        assert_eq!(updated.model.as_deref(), Some("mock"));
+        assert_eq!(updated.title, "Renamed");
+        assert_eq!(updated.updated_at_ms, 180);
+
+        let message_one = AgentMessageRecord {
+            id: "message-1".to_owned(),
+            session_id: "session-1".to_owned(),
+            role: "user".to_owned(),
+            content: "Read the file".to_owned(),
+            metadata: None,
+            created_at_ms: 10,
+        };
+        let message_two = AgentMessageRecord {
+            id: "message-2".to_owned(),
+            session_id: "session-1".to_owned(),
+            role: "assistant".to_owned(),
+            content: "Done".to_owned(),
+            metadata: Some(r#"{"toolCall":{"name":"read_file"}}"#.to_owned()),
+            created_at_ms: 20,
+        };
+        store.insert_agent_message(&message_one).unwrap();
+        store.insert_agent_message(&message_two).unwrap();
+        assert_eq!(
+            store.agent_messages("session-1").unwrap(),
+            vec![message_one.clone(), message_two.clone()]
+        );
+
+        let change = AgentFileChangeRecord {
+            id: "change-1".to_owned(),
+            session_id: "session-1".to_owned(),
+            tool_call_id: "call-1".to_owned(),
+            path: "src/app.ts".to_owned(),
+            action: "write".to_owned(),
+            before_hash: Some("before".to_owned()),
+            after_hash: Some("after".to_owned()),
+            before_content: Some("old".to_owned()),
+            after_content: Some("new".to_owned()),
+            created_at_ms: 30,
+        };
+        store.insert_agent_file_change(&change).unwrap();
+        assert_eq!(store.agent_file_changes("session-1").unwrap(), vec![change]);
+
+        assert!(store.delete_agent_session("session-1").unwrap());
+        assert!(!store.delete_agent_session("session-1").unwrap());
+        assert!(store.agent_session("session-1").unwrap().is_none());
+        assert!(store.agent_messages("session-1").unwrap().is_empty());
+        assert!(store.agent_file_changes("session-1").unwrap().is_empty());
+        assert_eq!(
+            store
+                .agent_sessions_for_project(project_a, 10)
+                .unwrap()
+                .len(),
+            1
         );
     }
 

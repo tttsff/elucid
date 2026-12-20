@@ -285,7 +285,7 @@ impl AiRuntime {
         }
     }
 
-    fn api_key(&self, profile_id: &str) -> Option<String> {
+    pub(crate) fn api_key(&self, profile_id: &str) -> Option<String> {
         if let Some(key) = self
             .keys
             .lock()
@@ -679,7 +679,7 @@ impl Engine {
         Ok(self.ai_runtime().store.clear_ai_history()?)
     }
 
-    async fn selected_profile(
+    pub(crate) async fn selected_profile(
         &self,
         id: Option<&str>,
     ) -> Result<(ProviderProfile, AiProviderView), EngineError> {
