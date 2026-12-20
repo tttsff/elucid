@@ -64,7 +64,7 @@ impl ProviderRegistry {
     pub fn providers(&self) -> Vec<ProviderInfo> {
         self.providers
             .iter()
-            .map(|provider| provider.info())
+            .filter_map(|provider| provider_info(provider.as_ref()).ok())
             .collect()
     }
 
@@ -72,7 +72,16 @@ impl ProviderRegistry {
         let mut outputs = Vec::new();
         let mut failures = Vec::new();
         for provider in &self.providers {
-            let info = provider.info();
+            let info = match provider_info(provider.as_ref()) {
+                Ok(info) => info,
+                Err(error) => {
+                    failures.push(ProviderFailure {
+                        provider_id: "unknown".to_owned(),
+                        error,
+                    });
+                    continue;
+                }
+            };
             let supports = catch_unwind(AssertUnwindSafe(|| provider.supports(file)));
             match supports {
                 Ok(true) => {}
@@ -102,6 +111,15 @@ impl ProviderRegistry {
         }
         ProviderRun { outputs, failures }
     }
+}
+
+fn provider_info(provider: &dyn LanguageProvider) -> Result<ProviderInfo, String> {
+    catch_unwind(AssertUnwindSafe(|| provider.info())).map_err(|payload| {
+        format!(
+            "provider panicked in info: {}",
+            panic_message(payload.as_ref())
+        )
+    })
 }
 
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
@@ -161,6 +179,22 @@ mod tests {
 
         fn extract(&self, _file: &SourceFile<'_>) -> Result<ProviderOutput, ProviderError> {
             Err(ProviderError::Language("boom".to_owned()))
+        }
+    }
+
+    struct PanickingInfoProvider;
+
+    impl LanguageProvider for PanickingInfoProvider {
+        fn info(&self) -> ProviderInfo {
+            panic!("metadata boom");
+        }
+
+        fn supports(&self, _file: &SourceFile<'_>) -> bool {
+            true
+        }
+
+        fn extract(&self, _file: &SourceFile<'_>) -> Result<ProviderOutput, ProviderError> {
+            Ok(ProviderOutput::default())
         }
     }
 
@@ -274,6 +308,28 @@ mod tests {
         assert_eq!(run.failures.len(), 1);
         assert_eq!(run.failures[0].provider_id, "panicking");
         assert!(run.failures[0].error.contains("boom"), "{:?}", run.failures);
+    }
+
+    #[test]
+    fn provider_info_panic_is_isolated_from_metadata_and_extraction() {
+        let registry = ProviderRegistry::from_providers(vec![
+            Box::new(PanickingInfoProvider),
+            Box::new(WorkingProvider),
+        ]);
+
+        let metadata = registry.providers();
+        assert_eq!(metadata.len(), 1);
+        assert_eq!(metadata[0].id, "working");
+
+        let run = registry.extract_all(&source("fake"));
+        assert_eq!(run.outputs.len(), 1);
+        assert_eq!(run.outputs[0].0.id, "working");
+        assert_eq!(run.failures.len(), 1);
+        assert!(
+            run.failures[0].error.contains("metadata boom"),
+            "{:?}",
+            run.failures
+        );
     }
 
     #[test]
