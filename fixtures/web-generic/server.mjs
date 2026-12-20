@@ -49,6 +49,21 @@ async function handleRequest(request, response) {
     return;
   }
 
+  if (url.pathname === '/api/no-content-type' && request.method === 'GET') {
+    response.writeHead(200, { 'cache-control': 'no-store' });
+    response.end('plain-without-content-type');
+    return;
+  }
+
+  if (url.pathname === '/api/stream' && request.method === 'GET') {
+    response.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store',
+    });
+    response.end('data: stream-event\n\n');
+    return;
+  }
+
   if (url.pathname === '/redirect-cross-origin') {
     response.writeHead(302, {
       location: 'http://127.0.0.1:8789/redirected',

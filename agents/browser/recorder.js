@@ -146,7 +146,7 @@
   }
 
   function isTextMediaType(mediaType) {
-    if (typeof mediaType !== 'string') return false;
+    if (typeof mediaType !== 'string' || mediaType.trim() === '') return true;
     const lower = mediaType.toLowerCase();
     return (
       lower.startsWith('text/') ||
@@ -154,6 +154,13 @@
       lower.includes('xml') ||
       lower.includes('x-www-form-urlencoded') ||
       lower.includes('javascript')
+    );
+  }
+
+  function isStreamingMediaType(mediaType) {
+    return (
+      typeof mediaType === 'string' &&
+      mediaType.toLowerCase().startsWith('text/event-stream')
     );
   }
 
@@ -232,11 +239,35 @@
     return [];
   }
 
+  function valuesFromRequestBody(input, mediaType) {
+    try {
+      const clone = input.clone();
+      if (isTextMediaType(mediaType)) {
+        return clone.text().then((text) =>
+          text ? [captureTextValue('request body', mediaType, text)] : [],
+        );
+      }
+      return clone
+        .arrayBuffer()
+        .then((buffer) => [captureBinaryValue('request body', mediaType, buffer.byteLength)]);
+    } catch {
+      return Promise.resolve([]);
+    }
+  }
+
   function fetchRequestValues(input, init) {
     const mediaType =
       headerValue(init && init.headers, 'content-type') ||
       (input instanceof Request ? input.headers.get('content-type') : null);
-    return requestValueFromBody(init ? init.body : undefined, mediaType, 'request body');
+    if (init && init.body !== undefined) {
+      return Promise.resolve(
+        requestValueFromBody(init.body, mediaType, 'request body'),
+      );
+    }
+    if (input instanceof Request) {
+      return valuesFromRequestBody(input, mediaType);
+    }
+    return Promise.resolve([]);
   }
 
   function adapterUiAttributes(target) {
@@ -273,15 +304,22 @@
 
   async function recordFetchValues(action, spanId, requestValues, response) {
     if (!valuesMode) return;
-    const values = Array.isArray(requestValues) ? [...requestValues] : [];
+    let responseValuePromise = Promise.resolve(null);
     if (response) {
       try {
         const mediaType = response.headers.get('content-type');
-        if (isTextMediaType(mediaType)) {
-          const text = await response.clone().text();
-          values.push(captureTextValue('response body', mediaType, text));
-        } else if (mediaType) {
-          values.push(
+        const skipResponseBody =
+          response.type === 'opaque' ||
+          response.bodyUsed ||
+          isStreamingMediaType(mediaType);
+        if (!skipResponseBody && isTextMediaType(mediaType)) {
+          responseValuePromise = response
+            .clone()
+            .text()
+            .then((text) => captureTextValue('response body', mediaType, text))
+            .catch(() => null);
+        } else if (!skipResponseBody && mediaType) {
+          responseValuePromise = Promise.resolve(
             captureBinaryValue(
               'response body',
               mediaType,
@@ -293,6 +331,17 @@
         // Body capture must never affect the app.
       }
     }
+    let resolvedRequestValues = [];
+    try {
+      resolvedRequestValues = await Promise.resolve(requestValues);
+    } catch {
+      resolvedRequestValues = [];
+    }
+    const values = Array.isArray(resolvedRequestValues)
+      ? [...resolvedRequestValues]
+      : [];
+    const responseValue = await responseValuePromise.catch(() => null);
+    if (responseValue) values.push(responseValue);
     postValuesEvent(action, spanId, values);
   }
 
@@ -895,12 +944,12 @@
     const startedAtMs = nowMs();
     action.inFlight += 1;
     action.lastActivityAt = startedAtMs;
-    let requestValues = [];
+    let requestValues = Promise.resolve([]);
     if (valuesMode) {
       try {
         requestValues = fetchRequestValues(input, init);
       } catch {
-        requestValues = [];
+        requestValues = Promise.resolve([]);
       }
     }
 

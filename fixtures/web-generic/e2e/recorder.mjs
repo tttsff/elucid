@@ -53,6 +53,12 @@ function stepsFor(traceId) {
   return events.filter((event) => event.type === 'step' && event.trace_id === traceId);
 }
 
+function valuesFor(traceId) {
+  return events
+    .filter((event) => event.type === 'values' && event.trace_id === traceId)
+    .flatMap((event) => (Array.isArray(event.values) ? event.values : []));
+}
+
 async function main() {
   browser = await chromium.launch();
   const page = await browser.newPage();
@@ -235,6 +241,131 @@ async function main() {
       '[data-testid="second-field"]',
       '[data-testid="submit-field"]',
       '[data-testid="loose-submit"]',
+    ]) {
+      document.querySelector(selector)?.remove();
+    }
+  });
+
+  // Request-object bodies must be captured in values mode (not dropped just
+  // because the caller passed a Request instead of an init object).
+  clear();
+  await page.evaluate(() => {
+    const button = document.createElement('button');
+    button.dataset.testid = 'request-body-button';
+    button.textContent = 'Request body fetch';
+    button.addEventListener('click', () => {
+      const request = new Request('/api/customer', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'request-object' }),
+      });
+      fetch(request).then((response) => response.text()).catch(() => {});
+    });
+    document.body.appendChild(button);
+  });
+  await page.locator('[data-testid="request-body-button"]').click();
+  const requestBodyAction = await waitFor(
+    () => startedFor('Click "Request body fetch"'),
+    'Request-object Action',
+  );
+  await waitFor(
+    () =>
+      valuesFor(requestBodyAction.trace_id).some(
+        (value) =>
+          value.label === 'request body' &&
+          String(value.content).includes('request-object'),
+      ),
+    'Request-object request body value',
+  );
+  await waitFor(
+    () =>
+      events.some(
+        (event) =>
+          event.type === 'action_ended' &&
+          event.trace_id === requestBodyAction.trace_id,
+      ),
+    'Request-object action_ended',
+  );
+
+  // A response without Content-Type must default to text capture.
+  clear();
+  await page.evaluate(() => {
+    const button = document.createElement('button');
+    button.dataset.testid = 'no-content-type-button';
+    button.textContent = 'No content type fetch';
+    button.addEventListener('click', () => {
+      fetch('/api/no-content-type').then((response) => response.text()).catch(() => {});
+    });
+    document.body.appendChild(button);
+  });
+  await page.locator('[data-testid="no-content-type-button"]').click();
+  const noContentTypeAction = await waitFor(
+    () => startedFor('Click "No content type fetch"'),
+    'no-content-type Action',
+  );
+  await waitFor(
+    () =>
+      valuesFor(noContentTypeAction.trace_id).some(
+        (value) =>
+          value.label === 'response body' &&
+          String(value.content).includes('plain-without-content-type'),
+      ),
+    'no-content-type response value',
+  );
+  await waitFor(
+    () =>
+      events.some(
+        (event) =>
+          event.type === 'action_ended' &&
+          event.trace_id === noContentTypeAction.trace_id,
+      ),
+    'no-content-type action_ended',
+  );
+
+  // Streaming event-stream responses must not be cloned/buffered for values.
+  clear();
+  await page.evaluate(() => {
+    const button = document.createElement('button');
+    button.dataset.testid = 'stream-button';
+    button.textContent = 'Stream fetch';
+    button.addEventListener('click', () => {
+      fetch('/api/stream').then((response) => response.text()).catch(() => {});
+    });
+    document.body.appendChild(button);
+  });
+  await page.locator('[data-testid="stream-button"]').click();
+  const streamAction = await waitFor(
+    () => startedFor('Click "Stream fetch"'),
+    'stream Action',
+  );
+  await waitFor(
+    () => stepsFor(streamAction.trace_id).some((step) => step.kind === 'http.client'),
+    'stream HTTP step',
+  );
+  await waitFor(
+    () =>
+      events.some(
+        (event) =>
+          event.type === 'action_ended' &&
+          event.trace_id === streamAction.trace_id,
+      ),
+    'stream action_ended',
+  );
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (
+      valuesFor(streamAction.trace_id).some(
+        (value) => value.label === 'response body',
+      )
+    ) {
+      throw new Error('streaming response body was captured');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  await page.evaluate(() => {
+    for (const selector of [
+      '[data-testid="request-body-button"]',
+      '[data-testid="no-content-type-button"]',
+      '[data-testid="stream-button"]',
     ]) {
       document.querySelector(selector)?.remove();
     }
