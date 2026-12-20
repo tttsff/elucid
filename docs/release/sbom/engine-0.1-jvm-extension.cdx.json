@@ -1,0 +1,1351 @@
+{
+  "bomFormat" : "CycloneDX",
+  "specVersion" : "1.6",
+  "serialNumber" : "urn:uuid:eaaf3707-2bf8-3b97-b814-0c61f27a1a47",
+  "version" : 1,
+  "metadata" : {
+    "timestamp" : "2026-12-20T01:52:41Z",
+    "lifecycles" : [
+      {
+        "phase" : "build"
+      }
+    ],
+    "tools" : {
+      "components" : [
+        {
+          "type" : "library",
+          "author" : "OWASP Foundation",
+          "group" : "org.cyclonedx",
+          "name" : "cyclonedx-maven-plugin",
+          "version" : "2.9.3",
+          "description" : "CycloneDX Maven plugin",
+          "hashes" : [
+            {
+              "alg" : "MD5",
+              "content" : "e7c87ab327b65b23c681fc9dc8bb620b"
+            },
+            {
+              "alg" : "SHA-1",
+              "content" : "fa3f0f04f4d5077b5e085d4d09aa2e68aeba5260"
+            },
+            {
+              "alg" : "SHA-256",
+              "content" : "c452d5eebe28bc86bef2e7c72d129f04f60877bef843eac8120f01fb655be293"
+            },
+            {
+              "alg" : "SHA-512",
+              "content" : "ec0344ed2ffe62d565aaf936a37140d04c7fffa8669a666be0366cd44eec3195232d79841cdec47030b79068216ac7e1a8c805255758e3d418dae32a4b9b9beb"
+            },
+            {
+              "alg" : "SHA-384",
+              "content" : "3df26b2a00d87fe090851975ebcc30217f98634e7c47d07128e148f325ebfe3bc0790b2f52ad4591734b7b0de738f003"
+            },
+            {
+              "alg" : "SHA3-384",
+              "content" : "470c1b4962379b5b6494c75bd1475da3519bbe2543999c95f26b4021164d3d05419b0c3f704443162fe5433a204250e9"
+            },
+            {
+              "alg" : "SHA3-256",
+              "content" : "900e9c4edb18940ed3c4a4ba6946957fa613ef0d4b0c380551638f229206373c"
+            },
+            {
+              "alg" : "SHA3-512",
+              "content" : "5e36433e18ae24f7460902da27818874df5d1d73df1a97e49e7369335f7cc61ca595466a2d37789fba7eaa7f7f251b29216c3d7a78910b2ec38e2ed68ea84876"
+            }
+          ]
+        }
+      ]
+    },
+    "component" : {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/dev.engine/engine-jvm-agent@0.1.0?type=jar",
+      "group" : "dev.engine",
+      "name" : "engine-jvm-agent",
+      "version" : "0.1.0",
+      "description" : "OpenTelemetry Java agent extension for Engine method evidence and handshake.",
+      "purl" : "pkg:maven/dev.engine/engine-jvm-agent@0.1.0?type=jar"
+    },
+    "properties" : [
+      {
+        "name" : "maven.goal",
+        "value" : "makeAggregateBom"
+      },
+      {
+        "name" : "maven.scopes",
+        "value" : "compile,provided,runtime,system"
+      }
+    ]
+  },
+  "components" : [
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry.javaagent/opentelemetry-javaagent-extension-api@2.34.0-alpha?type=jar",
+      "group" : "io.opentelemetry.javaagent",
+      "name" : "opentelemetry-javaagent-extension-api",
+      "version" : "2.34.0-alpha",
+      "description" : "Instrumentation of Java libraries using OpenTelemetry.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "d255c2e456e32832969799dfb28bcde5"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "7da3031cfd000555118954670ff74ac30bbfec45"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "bb1e5d4a5a1badc37be203ef0d8f5c856bac99d85084ab55759f6ef92fa6cd3e"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "116133d639b7a84b2bfc6ea2b0c998220c0c63492a165eb47486acacd20424e1705fb9368b3c488f0e6ad050740323428fb64427363e2631e1569aaeed4af81b"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "ca16879496c9c7334443794dc7afdfde723be4489a15401a46d64c829977a5e4bf76b759c15cfa1b65d6c4b6630955fa"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "e6947b636926bea0dcac5ea03aec7797a3b6d58c7cbf07f934bb48c54d16dde1a65d7c5e1116107f7a4575078968d29e"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "e1e214cdcf1ea58957d926fc3ba78c7fd7cee0003ce1570067914b2578e32168"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "3d76804ce8df345322c199744c4e19506fc541bec9825c8d22924a0f74e5063dcfe4ef27b09d749622d6dcb056837763a864048ea6abe8e9723e21d768c05051"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry.javaagent/opentelemetry-javaagent-extension-api@2.34.0-alpha?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java-instrumentation"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk@1.68.0?type=jar",
+      "group" : "io.opentelemetry",
+      "name" : "opentelemetry-sdk",
+      "version" : "1.68.0",
+      "description" : "OpenTelemetry SDK",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "58f90656083a960c5404f742f66ab8c0"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "5ee154be7d636d9981e8bbf75d1520a0cabdaca0"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "49a59f222fa2c676e5868a67077ce06fc30f428de6e0eb542691c7b555f6cd33"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "3eefdd2a34c175b3b1c9780499959eab7a9d4ef321fecb4c7e6e396acf592db30886997e023266e82f5e301412837ebde7fe3459c35ef9368d47c04a2b61f0f1"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "116ecb038692ce59a23b3d71a7819026385c06c81a554f7042256b5be8091d54876f29061cd6f4b6d190029dc5f6c3b8"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "a90c65870a06f70c003cf314ce87ef12e17057659595add2c715f25cbfafae3a1236d5778fe24cfaa6446315a2e7927b"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "52ac29e7b025bb286bd2b4ff89180ca8db41486eab6cddde227d148db1e03952"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "b94691816374d0aa95ae34bb8675c7c5e1faa47e9e3c9dc94f9bed1523f645c2b9a5dd5c512c433b43db3077655c3e5e7bb6182ed551a8ebf17be57895b5610f"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry/opentelemetry-sdk@1.68.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0?type=jar",
+      "group" : "io.opentelemetry",
+      "name" : "opentelemetry-api",
+      "version" : "1.68.0",
+      "description" : "OpenTelemetry API",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "ddd9cf7d8ed351871ef0c6ec31b5ceeb"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "04630cfcddffdb3c1521320005da4d089a170747"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "921398d19e2723a356a4e86442daa8e7cb3d8edd84e97e44f5e34807e9b46c2a"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "9df0645ba2c2a45da39999b897da709a78e46e3ac334cc43e9b1097c68d53f2f212683e967c37cd580725917ff69e9163e7c8cee913d0ed705fd59fd030f0649"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "df194e59f8e764e2a07344c3daad2124caca957e2f14d44f6e891dfc10ea2c6c66876509cad663b0a6196d3a5b891939"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "a0f2ae5e3e1ea2cf9ba018112e093b235674cab21ea055f2a72e29ad5da177c97a5cf9a486d4ec75f9b13a07e6bd78f9"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "aae0df92b58f21176d35e434f9350aca6f3c4ed16da8ae8f82fb7b42587e8972"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "b135d966125634f845612b3856ddd47610d406819047347408cc6d19e68f7628697c304b6f34fc627d40ba96bf3d3f2ed573998b888d7e3a2c6877b6addd7849"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry/opentelemetry-context@1.68.0?type=jar",
+      "group" : "io.opentelemetry",
+      "name" : "opentelemetry-context",
+      "version" : "1.68.0",
+      "description" : "OpenTelemetry Context (Incubator)",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "9d4a9c4cfd0f9c65f7009be5b3387831"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "108c5053b685890ea3a672d704f24e248f948b21"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "9ca2a322fbe6736c610086e2fecec8d292daca6fd755bd5670f751bb373c2b70"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "bca13d5bf0d4e6e64cbba262942f7b8dc3f79addddcf4945be6aa423e6796333e9ca05985284bb741ea0786cad0ae0049cf2ccbb989036a6a49ea9e1e4609a28"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "36cbf682170427d1c6c96f998435819d57800f212b7a3c22e15601308e0d65422d16b54672b5e6a54394d4015404ff3c"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "5b01871dc13d441f520878333bb164a850975c989a30cb3ca6f3a4ab4c3541078945809a28047e044c3d08be3c53407e"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "a0adf89449e9cdd14e0eee165bda9e0f029b3c832f4fface7681a69a84ed6752"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "6ba4e4a6facf1f47f2b2575ccfd0ea1ba263660ddb4cbfcc1deab836fd452caec22fba1e384638b8d5f8f59c640f956aa9f0eb153651790d0c4a86ecab5728cc"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry/opentelemetry-context@1.68.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry/opentelemetry-common@1.68.0?type=jar",
+      "group" : "io.opentelemetry",
+      "name" : "opentelemetry-common",
+      "version" : "1.68.0",
+      "description" : "OpenTelemetry API Common",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "61a0969b7ddfbe2b4527f01b9ed102cf"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "9d7b1f57f5a590f8eb412606c8bddf084ccae79d"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "c69addeb5de9c96c4ca036ed6935f21c12949032d2798698d76c5931f2b4bc2a"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "e8856fbf78d985a353a8e2915dca127fd6354a51dea501c2bf26a06609c033af9749eafb3f4425f3f014f94013a5513207adfc7a4c97b5b6c1093575faf48fdb"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "d3b1977ac8c01fd11a2186d32ad703396d595e592f5ca47696b6b5d10031d348d10db01d7307c82f73020f597d70fb37"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "f80d1fbbd97e0048ca29c9e5a01d38cdd7eeb3eb639078b3cefcbf264e7664257a43ca8cabfcbce6c7f3129d924d6430"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "9970a414111fc2796c43ef2939413c772ee120be97da7b0e43500a74b1f272ba"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "6e7d73033ae850535c08ad08321e78fb3510282ccc67ed8f8e0cfabd36b20ed6aa2c33ee81a4bc314be58543c389e8803a9bacc280ebe06983b1f67567da8285"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry/opentelemetry-common@1.68.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-common@1.68.0?type=jar",
+      "group" : "io.opentelemetry",
+      "name" : "opentelemetry-sdk-common",
+      "version" : "1.68.0",
+      "description" : "OpenTelemetry SDK Common",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "474f8357e51416f43405de56b378b607"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "0cc2819f4b7a0a2fc5304a6e66228e65731e5473"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "430c03d5c19d025209856bbb5492aa45db617625df32f0adcb5cc0d3e5f80be6"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "15ac31c0425075a60c9dc61e425f457e27609629a96109c4de637bab2763cb25390f36f1fcbfcb69e5d974b3f88922585f8148bf04c2a9d42708fb86a674f00d"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "5eb09cd90d39130e20a33f37d7c6f45335095e8bbdf48fc18fe8c9f5077b0537a2951356d423c7decc3cb1b48f95e1e4"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "ab870589972749e2d7104838854ea329a2e9e30dcf5b51c2170cc0171c455c0f6dfc4ba72dd8c5ee5ab110e518611e08"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "07e58af97a9a0265ff4fc6d35790f6b639cfc2b9c7b3063972aa82a16520298f"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "6a40baab5a52bbda24d1e54a14ecc25d2e7977931aaa6354761dee18f554a4c5079df4d112139ff85600e111a938e90bf5ce775c1c3cb90a8bf5da93602b8188"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-common@1.68.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-trace@1.68.0?type=jar",
+      "group" : "io.opentelemetry",
+      "name" : "opentelemetry-sdk-trace",
+      "version" : "1.68.0",
+      "description" : "OpenTelemetry SDK For Tracing",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "0ce4d9673f342cfb05922c96e3ab637a"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "89a08368cb6712db9db00cf9189c969461922a18"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "101b87e9a95838e75771d4f07c4f04eacd9b95612de3ebaf744b3642404764e8"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "d5d4e162931c3b9e12203a8f5a352d352bcb279f448133a292e78f0eebd5ff64434ad3214fb82ad68035f8a21e64335a7b50ab0c2afc0c08355fd352e447bc2e"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "fa075994652a63f4c676d0077b78aff48bf9b53eeedd421bf0bf85bc50ff8233f2210959cb0903d67b83d49906d10a83"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "1b122c0787f0a8711bd35abd3d39651f6fe65ac1c7e21409ebc8f60e6575af217c99f36cd15195842b17e32ae8a8561b"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "798f2a8ff8ba3dd62ecef650d75861aa6f36973bb5cc9dbbc16ab4d1b6f717b5"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "71e1abb076e079f8c87fe337916f9d4d3a18ff4071c671be11038d1ad692e896ce24f1ce34d6a4fb85ac5b1bcc0fee6f7f21a5feedf2ecfd975110dbe5a5acd5"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-trace@1.68.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-metrics@1.68.0?type=jar",
+      "group" : "io.opentelemetry",
+      "name" : "opentelemetry-sdk-metrics",
+      "version" : "1.68.0",
+      "description" : "OpenTelemetry SDK Metrics",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "045f140231136d77ff6484a741443895"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "ac64546abe37d7b20e4f00f6c1ed3121a287678d"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "c9ff85bd4ba89e0431bd39d8b6ad5d409f9351881abff87e3002a7ee0e890787"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "60c0b3f40c5614f67ae86636339839744e705c1e6ffbf746ad69c81239acc2956378339608b86bdc6679fa8e87e7462b1ee0f5c70c9dfc58af826083163e5030"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "e4d0f249313daa4146d80bb32977b34037dacbcfa5191657a21a1078d8c0289b41f07c104cf9c12e949806018d048da3"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "c6edf98d13d05299ea99f75efdb1eff075fe75b4a76a4ae80991595c6f5e260def12ec1271a2f76f1d6e91cdf826f491"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "73b8838ca3f42f92af04cf32fddeec6ed89efd0cae2a774b5e7a0041f0b108de"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "efc6e7df5ee8b8a5595b885fe42bbfccb11da7d74478946ee6a3f2d9f106855d7c8283e97ea1a889f4c5ca8321e0924ef3e693efcec41d51b2034b8894fb0051"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-metrics@1.68.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-logs@1.68.0?type=jar",
+      "group" : "io.opentelemetry",
+      "name" : "opentelemetry-sdk-logs",
+      "version" : "1.68.0",
+      "description" : "OpenTelemetry Log SDK",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "e81bf2ee022bcea7efd144546fe7b433"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "91fa0fba8b1be114086bf67efbb19fcdc261a775"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "dab55661dd2bc3c2bae39f5b6c505c1508602975ec1f7d0d05600f2723eefc18"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "4d00fbba2e37a6a3c632058e4b21ffab7e2bc15762122702221e02ced262c907f2232f9f34c55b76552913e35cbb98c4299146a88b537ee70b9c59aa257d33c8"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "cfcfaae1487338a50441c83d44f3a29421ea21425ef1a8818e458a985a7bcbb5c0cd1b2e628bba4ed502e45161b964c3"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "14f8002fec3dbdb3c465d14143cccad390159a94a3c58c5cdcd3d44c62e06002fdec2863204b2cc3237779aebd3afe3d"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "8174a73636e766a9e85270f5b12fea752075cbc46d0f96a92d6474104f0ec8d5"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "eebb2705bc32271279a7995bda36b8820c59845ddb32ac2f5f613aa3166bacaec73475d4d5c397a831df320fc8a629217d807aee96ab0f1f8baa2bcea85b4288"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-logs@1.68.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure-spi@1.68.0?type=jar",
+      "group" : "io.opentelemetry",
+      "name" : "opentelemetry-sdk-extension-autoconfigure-spi",
+      "version" : "1.68.0",
+      "description" : "OpenTelemetry SDK Auto-configuration SPI",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "07775a4852464e83caa122548b759227"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "f0cefe227dbddee615afa74cec3b450ff06ed5b4"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "2a4aed0e5bbf240dad4712a3b942f1a34d3695631eb1a2214871eba794dc8e2b"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "abfd08a43d06e9bcc33a7f50b4e1207953e3d510fef52baaf32376a9d9c7a4350a44048ff0be4ef0f1a284aa22fbe3a68dd8aa43a8e87d73ad967a83b07bfec4"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "36905c35ecb57ece9c06fe07410ff8a178915606b44bd620a6921979aa6e5bfcb8bfbeeab001deeac67bd7f1999ddf43"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "f7786ce5ce5e350b014633f266565301f59ff2f939032bb09e54fbc48a35febddd3476cebbb1a58e0ce416a994c7ac7e"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "49deed769c895168329fe25d911616ab4785e4925759620a23647e694f1f74fb"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "4b9c80f7b049b0e44750ead6cc27a9da9cc72f2c49280e2819c8e5a899f206273fe7ccf9d7be0c877b6fbb0e6a6e0dfa35a9dfa67600d7bcdd89b7ffaad872b0"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure-spi@1.68.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/net.bytebuddy/byte-buddy-dep@1.18.17?type=jar",
+      "group" : "net.bytebuddy",
+      "name" : "byte-buddy-dep",
+      "version" : "1.18.17",
+      "description" : "Byte Buddy is a Java library for creating Java classes at run time. This artifact is a build of Byte Buddy with a remaining dependency onto ASM. You should never depend on this module without repackaging Byte Buddy and ASM into your own namespace.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "548369f1b40314eb96979e545c07a6bb"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "0f13aff8a24747257c19a278844b675f7b1a02fd"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "c4c660cd57c1aa8c921d5ad5205cf64157dea4829fc6af48b58142d95d87f8b2"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "8bcd953e2784ad20c396b4a2ad5ce5b65fccebd4c658a6116609e781e5d8edea240320618da62275580d4efaf847da3545437fec067b5eacd992bd78c26c89ec"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "0a06962e831db9b2bb0413710b4cc1282eead2f33832814315e0fe7084a4fa64240c5f2f6445bc80516bf1b5fabbb984"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "700f5d9bc60db13803c7f353b48efd7019d49d58bd202b481643f649895a184a83a08de5287ec32ec8cce1468b0a5852"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "4bef2ee9eb56fd3d52a5f52a47a0c5802254634c8e53721bd42f7f90a8de4348"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "1f024c1d9d58af3c57db51ae49431ca7b10e0b750417c65a0f2cdcdce7aa79f064dd3364a43a3e66749cef3c388eceee6204f7084d5f89232afbc066a32824ac"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/net.bytebuddy/byte-buddy-dep@1.18.17?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://bytebuddy.net/byte-buddy-dep"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/raphw/byte-buddy/issues"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/raphw/byte-buddy/byte-buddy-dep"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.ow2.asm/asm@9.11.1?type=jar",
+      "publisher" : "OW2",
+      "group" : "org.ow2.asm",
+      "name" : "asm",
+      "version" : "9.11.1",
+      "description" : "ASM, a very small and fast Java bytecode manipulation framework",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "d51057fdaa233712077744fd148fb978"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "edb29aa0c2da2918ce338fb7b218c21ea138dde2"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "ae4e6e10d59d0a1500317764b21881ad883f8550e33c66e6142f7032c6fb566c"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "c31cb163f4a86df9f85e6ceeabb0f672080e1aed64c50aeffb84d5adadde7ad19ec3d3e01b8adfc29677d7a5f2ce5a182e4c593fba72626bf9c2d6d7c36640af"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "1169fbab7b53ea1f770e15236bdbdf31aaa8c3ef26bdb42d9c1e9ccc79913bca0e49932a79e5a62d78410d0547c71334"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "a7d9ff452ae42eed5ddd581daae05a44f8635bf82a0b357b58ba312c9e7ba74cb1ea43709365d359df0f5d6cb0ded92c"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "24e0e4663357c90e97b4e991db310a711ff3373965465139314ecd2543d21c75"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "b358c39521d6264347cea02af9bda100b64a34a93a5aa4988427e032a354a80f5ecb39365fb3d19ea6642ffd9e90b5cbcecfe53a0ecd4a73b8bdb92135db6239"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "BSD-3-Clause",
+            "url" : "https://opensource.org/licenses/BSD-3-Clause"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.ow2.asm/asm@9.11.1?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://asm.ow2.io/"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://repository.ow2.org/nexus/service/local/staging/deploy/maven2"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://gitlab.ow2.org/asm/asm/issues"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "https://mail.ow2.org/wws/arc/asm/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://gitlab.ow2.org/asm/asm/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/org.ow2.asm/asm-commons@9.11.1?type=jar",
+      "publisher" : "OW2",
+      "group" : "org.ow2.asm",
+      "name" : "asm-commons",
+      "version" : "9.11.1",
+      "description" : "Usefull class adapters based on ASM, a very small and fast Java bytecode manipulation framework",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "a06ff7d36d2ababe56880f80aa0c701c"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "3707c04c3f7197c3d1d8dbc728b791a58809a59e"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "6a5095ec53726156a78b2cd2efd45bc4e877754eca7c234f61224a53d6bfa661"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "1154328bc1ed20d0a92c0ba1eb732ef58ee737b66442c44b148075a2a205d2cc47b12c20e14af8095b783eb7fe213eaa0a44ccf1c3c8e363ece377fc5d2fd2b9"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "7d26eba067e309be025b88f9e361bf1b1fac80c1f9a2e0ff0f04809bd9ccc453a0503ffd27ec7ac7a0179a1691598fe2"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "c0f081e7f5718e57989aa1eb5c91b3f4707e2d4c020e605a9dc3c43ace63fe3d192bb4e31334cbefc644b0f669cdb886"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "5d2b7520d9f2e7aa7c56449f9f1e92ceb744d60966e0d2776229e94e50c640e7"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "2e27eee6358b22862bc4ede61159c4b7b4e5aa0086c95877188bf77c0893b46104c80909e5918d92b1082583226190b9711e3f3698a39b9d39f419b9f4deec7b"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "BSD-3-Clause",
+            "url" : "https://opensource.org/licenses/BSD-3-Clause"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/org.ow2.asm/asm-commons@9.11.1?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://asm.ow2.io/"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://repository.ow2.org/nexus/service/local/staging/deploy/maven2"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://gitlab.ow2.org/asm/asm/issues"
+        },
+        {
+          "type" : "mailing-list",
+          "url" : "https://mail.ow2.org/wws/arc/asm/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://gitlab.ow2.org/asm/asm/"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/codes.rafael.asmjdkbridge/asm-jdk-bridge@0.0.14?type=jar",
+      "group" : "codes.rafael.asmjdkbridge",
+      "name" : "asm-jdk-bridge",
+      "version" : "0.0.14",
+      "description" : "Implements adapters to translate between ASM visitors and the OpenJDK class file API.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "16a0499b0988edb71d6c890f744ac534"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "75fff1f83c5a30e289b749115a93df377e0dce0f"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "a2789a0f5f21bb3b7c2de1d0530d8ebddec32b20a3414da8bfdcd4d46cb15dca"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "8fb9240ca4fe2b6c0689c2d5a40f5ec3cc2248b818ec00b335f9971deb5751d5d597664436438e41a352f95be3398bd1d00962b3d1025987a6b211646b324b1f"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "f6fd85118ee0ab1f7bf5573d36084ecaa808586cfa7ac9fafed1e87ccb777c6bfda0370c8cd80a790603b11f222a6b4b"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "d67dd1c933c6c8af9a24df48037fb3d65f0e19223672927e3d0164335cc9766868f315482e31c890974b00fbb0c74025"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "4707a45aaf0640d1d97983d31ada09ba3c20b167b9ed81cbdfd5aa6fe0c6de37"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "981b8b9564c88b00e6ae9dbe5645684859e9c41137fc2e2d90eefe8a7ee6943384ec6b782dc82ed9a8e66220cfbb63c743bb0db6e8b2eaf80d7538ab1bc85543"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/codes.rafael.asmjdkbridge/asm-jdk-bridge@0.0.14?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/raphw/asm-jdk-bridge/asm-jdk-bridge"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
+        },
+        {
+          "type" : "issue-tracker",
+          "url" : "https://github.com/raphw/asm-jdk-bridge/issues"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry.instrumentation/opentelemetry-instrumentation-api@2.34.0?type=jar",
+      "group" : "io.opentelemetry.instrumentation",
+      "name" : "opentelemetry-instrumentation-api",
+      "version" : "2.34.0",
+      "description" : "Instrumentation of Java libraries using OpenTelemetry.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "02091fd7f8c49ef50f376ba51e41ed62"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "461f0def7e4cbba2a0c0191c1a9b2b3142bb7cfe"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "752e58219aff1a629cb85190b4477abe313664680a17a0b591396132532f2330"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "b4dc8100935769441035224741364d3324616ea75b64d3333987d7e8185efeb2304ee3749ec1fcbd6aebf4e7a24f73d4d78c05b525c0e562d903dcc8d13c4d95"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "0d1a988b094b8aa510419a41529d5a03ac47398fd9a0fd818ff846208cfef108db6d6259cd04cbc4ccba44e2dbb76319"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "48ef64785fa1ad34327acd10c957813becb0e3bbe88b407e4e41709c8cdea294c60fcde186be06aa4210e85599bd7db6"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "c5c47d09d045993b4d68038252eed084922544782d19dd7fd8731b3817f04d68"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "02d89fb5e3b3235eb03b7afc02d5c128186f00aac799508ab529dc7814cd219abb51ee4587968d6b10e5b3177cacb52f8efb91d383366f5960b6484c27b855eb"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry.instrumentation/opentelemetry-instrumentation-api@2.34.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java-instrumentation"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry/opentelemetry-api-incubator@1.68.0-alpha?type=jar",
+      "group" : "io.opentelemetry",
+      "name" : "opentelemetry-api-incubator",
+      "version" : "1.68.0-alpha",
+      "description" : "OpenTelemetry API Incubator",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "6c3c9c6071cf8c53da68fa7300115f35"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "c6837c638950ac51e3dc826ff5549e3714c3bbab"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "97b8fd72f6e83dd2ee2fef7da754f39738acffcc0b503e325b98950d06bc8f99"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "93bf213a10023379590a51eb5e6b64e383edda5fd083da5def3165b26d7d1d0f9ae3bedd8a69f432118cb0db732c38498b8c49ea70d56f97b8cf862ded535b7c"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "f9d80444f6f6bcc0b016e1384948220b5076840770339a953ef53685e0a09db28858e0b33ab28d5b3762a8f057ecd928"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "b770ab8f6f08e4e5ac7f4d3b58161ffce431f755b0c0ef5f05e532d13718037ba369086f5504886f0be94a80c9c3ceb6"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "5c8e1d62d0500860793900d1dcf89af35ec6bc71872a905998845513ee065440"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "0bf901c2a14f6b70c38d1d5aa204554ab2a36f4a4847895b00182b040e53a915b37b0852c4ca77c86a85d029c44e4d519336a72b58ece45934ca0648c5be112b"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry/opentelemetry-api-incubator@1.68.0-alpha?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry.semconv/opentelemetry-semconv@1.45.0?type=jar",
+      "group" : "io.opentelemetry.semconv",
+      "name" : "opentelemetry-semconv",
+      "version" : "1.45.0",
+      "description" : "OpenTelemetry Stable Semantic Conventions generated classes for Java",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "ebd81c109f488038c163b25e2461cbb7"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "9be3aded30487dee64513dca792f79b5e787c1b7"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "e2f29c8b11472ce8bbdb2a320ea73ffb19a703e780dc553f6e4e662b706cf207"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "5b64726f6ff7a418bc21f33fdedeabd100ac585b73e677d72e09efd99821267f2206c2c5c127439f4dc3ec8567f65a8964cae3a032fb3d2a211d7dfdb5c10bb6"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "74d78f766d67a1249ac3efc69d66bf613f623009c246bf63de42b405334ac435c6a9c06ee05c621a55c6f9b35d64116f"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "f6e90c670d5ae71038def480b5d9b8511427ca9c48a2c773be8cd8ce8db67318f7d364d62fe77e55829c9652106b8860"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "5b2c0a7eb320c72b7b28ef023f6f06f8e0b8b2c2b61b9c8617c85c7cf7620f8d"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "080e43b8715ebf4cf0834cea12b60bb33ea99b9cd6c0dd2bf10861b0341295e52f117acd0918ed1ee2b1fabb334ca36ce0c51586e865385ce9047d6ddcba6583"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry.semconv/opentelemetry-semconv@1.45.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/semantic-conventions-java"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry.instrumentation/opentelemetry-instrumentation-api-incubator@2.34.0-alpha?type=jar",
+      "group" : "io.opentelemetry.instrumentation",
+      "name" : "opentelemetry-instrumentation-api-incubator",
+      "version" : "2.34.0-alpha",
+      "description" : "Instrumentation of Java libraries using OpenTelemetry.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "fa36245ed2561b9c5f8be74d20768855"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "220a26e2e9a68dd2e6abaada1e006dd0979bd057"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "4846537ce6dcbcbf77e2c04b78c8f907cea33f9524074b01f2937ebcefe330e9"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "b29a38eeb5aa7fd12d54ab0a66da7ad07f78c8b012cdc6e8ba52ef468f0b7d063d31ce2a7c28a0b69d8a668185886d2e780c376bcdcfb28d945f4845def6bd5e"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "0a471cd1cde34175b8def72150f836b4a01c143191b9047e9ed36df48bfa64665972a25c85b636e12cb3972db203738d"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "f587201c85e39007b1734c6f1b3f87018e5079857bbb80472fdd599e085915f3e7c1fd6f35a7e6c894e35a05f09e5cc7"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "1eb212d0b2c74c988fd0e601048e29d33498a00806abd3754511a3e64102cbd1"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "561fd8d8b0005717fca39d0aef7827e3cf6720146e07d0afb0bdd974dafb1bb5bc6b9b474cd4c3752a8c7282f76ea4d8bf36cd555be4309ca0b9de4b6719a1f9"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry.instrumentation/opentelemetry-instrumentation-api-incubator@2.34.0-alpha?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java-instrumentation"
+        }
+      ]
+    },
+    {
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure@1.68.0?type=jar",
+      "group" : "io.opentelemetry",
+      "name" : "opentelemetry-sdk-extension-autoconfigure",
+      "version" : "1.68.0",
+      "description" : "OpenTelemetry SDK Auto-configuration",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "c505c1df11b7378e3358d69d031ee838"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "f248dde2ebdb322383c9f0c61fd0162d2f09b31e"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "9b63bc0b671e14609eeff48e8bab60e7d02a33ea94fa5c66d98fd1bcc94e2fb4"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "08feda9795cc670ce337f223f47819d6e754abb0235b541245dd6fac1823ccda4a64b7dd0757968dae35966a3005db2c6fea63ccbd8441249c5ad1fed52330fc"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "d5cce472a186b9a1a03b2a1b691ab9e9baf851545bafbc5d1536ba9e4e6e4c1b6694f3470d5991e670999c617f7600c7"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "5ca538648523317d4425e029b3ed1abd4b1a1857316146ddcc168647bd544c3c5e19464bfc372a101135165b257e53c4"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "25a391081b492bb10bb09b3e5ee814a2e6ad402fc4b89f410666c0ed70443e56"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "ce819ddd5e465c1414a454bb24e8a5ce873e6474b0a111c22a9ee8af9a680dfed40e26f4cab9046f33f70c588f713a50e33879686b8eedc6712aecca56b1fc1f"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure@1.68.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/open-telemetry/opentelemetry-java"
+        }
+      ]
+    }
+  ],
+  "dependencies" : [
+    {
+      "ref" : "pkg:maven/dev.engine/engine-jvm-agent@0.1.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry.javaagent/opentelemetry-javaagent-extension-api@2.34.0-alpha?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry.javaagent/opentelemetry-javaagent-extension-api@2.34.0-alpha?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk@1.68.0?type=jar",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure-spi@1.68.0?type=jar",
+        "pkg:maven/net.bytebuddy/byte-buddy-dep@1.18.17?type=jar",
+        "pkg:maven/io.opentelemetry.instrumentation/opentelemetry-instrumentation-api@2.34.0?type=jar",
+        "pkg:maven/io.opentelemetry.instrumentation/opentelemetry-instrumentation-api-incubator@2.34.0-alpha?type=jar",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure@1.68.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk@1.68.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0?type=jar",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-common@1.68.0?type=jar",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-trace@1.68.0?type=jar",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-metrics@1.68.0?type=jar",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-logs@1.68.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry/opentelemetry-context@1.68.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry/opentelemetry-context@1.68.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry/opentelemetry-common@1.68.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry/opentelemetry-common@1.68.0?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-common@1.68.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-trace@1.68.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0?type=jar",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-common@1.68.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-metrics@1.68.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0?type=jar",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-common@1.68.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-logs@1.68.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0?type=jar",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-common@1.68.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure-spi@1.68.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk@1.68.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/net.bytebuddy/byte-buddy-dep@1.18.17?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.ow2.asm/asm@9.11.1?type=jar",
+        "pkg:maven/org.ow2.asm/asm-commons@9.11.1?type=jar",
+        "pkg:maven/codes.rafael.asmjdkbridge/asm-jdk-bridge@0.0.14?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/org.ow2.asm/asm@9.11.1?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/org.ow2.asm/asm-commons@9.11.1?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.ow2.asm/asm@9.11.1?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/codes.rafael.asmjdkbridge/asm-jdk-bridge@0.0.14?type=jar",
+      "dependsOn" : [
+        "pkg:maven/org.ow2.asm/asm@9.11.1?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry.instrumentation/opentelemetry-instrumentation-api@2.34.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0?type=jar",
+        "pkg:maven/io.opentelemetry/opentelemetry-api-incubator@1.68.0-alpha?type=jar",
+        "pkg:maven/io.opentelemetry.semconv/opentelemetry-semconv@1.45.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry/opentelemetry-api-incubator@1.68.0-alpha?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry.semconv/opentelemetry-semconv@1.45.0?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry.instrumentation/opentelemetry-instrumentation-api-incubator@2.34.0-alpha?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry.semconv/opentelemetry-semconv@1.45.0?type=jar",
+        "pkg:maven/io.opentelemetry.instrumentation/opentelemetry-instrumentation-api@2.34.0?type=jar",
+        "pkg:maven/io.opentelemetry/opentelemetry-api-incubator@1.68.0-alpha?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure@1.68.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk@1.68.0?type=jar",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure-spi@1.68.0?type=jar"
+      ]
+    }
+  ]
+}

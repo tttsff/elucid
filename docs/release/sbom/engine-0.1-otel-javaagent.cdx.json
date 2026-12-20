@@ -1,0 +1,1097 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:1f5484d2-2d3c-5398-8e41-9039b61c5966",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-20T01:47:47Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "engine-otel-agent-sbom",
+          "version": "0.1.0"
+        }
+      ]
+    },
+    "component": {
+      "type": "application",
+      "bom-ref": "purl:pkg:maven/io.opentelemetry.javaagent/opentelemetry-javaagent@2.34.0",
+      "name": "opentelemetry-javaagent",
+      "version": "2.34.0",
+      "description": "OpenTelemetry Java agent bundled by Engine",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry.javaagent/opentelemetry-javaagent@2.34.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac8509555d"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/codes.rafael.asmjdkbridge/asm-jdk-bridge@0.0.14",
+      "group": "codes.rafael.asmjdkbridge",
+      "name": "asm-jdk-bridge",
+      "version": "0.0.14",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/codes.rafael.asmjdkbridge/asm-jdk-bridge@0.0.14"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.blogspot.mydailyjava/weak-lock-free@0.18",
+      "group": "com.blogspot.mydailyjava",
+      "name": "weak-lock-free",
+      "version": "0.18",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/com.blogspot.mydailyjava/weak-lock-free@0.18"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.fasterxml.jackson.core/jackson-annotations@2.23",
+      "group": "com.fasterxml.jackson.core",
+      "name": "jackson-annotations",
+      "version": "2.23",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/com.fasterxml.jackson.core/jackson-annotations@2.23"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.fasterxml.jackson.core/jackson-core@2.23.0",
+      "group": "com.fasterxml.jackson.core",
+      "name": "jackson-core",
+      "version": "2.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/com.fasterxml.jackson.core/jackson-core@2.23.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.23.0",
+      "group": "com.fasterxml.jackson.core",
+      "name": "jackson-databind",
+      "version": "2.23.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.23.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.google.protobuf/protobuf-java@4.35.0",
+      "group": "com.google.protobuf",
+      "name": "protobuf-java",
+      "version": "4.35.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:maven/com.google.protobuf/protobuf-java@4.35.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.googlecode.concurrentlinkedhashmap/concurrentlinkedhashmap-lru@1.4.2",
+      "group": "com.googlecode.concurrentlinkedhashmap",
+      "name": "concurrentlinkedhashmap-lru",
+      "version": "1.4.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/com.googlecode.concurrentlinkedhashmap/concurrentlinkedhashmap-lru@1.4.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.squareup.okhttp3/okhttp@5.5.1",
+      "group": "com.squareup.okhttp3",
+      "name": "okhttp",
+      "version": "5.5.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/com.squareup.okhttp3/okhttp@5.5.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1",
+      "group": "com.squareup.okhttp3",
+      "name": "okhttp-jvm",
+      "version": "5.5.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.squareup.okio/okio@3.18.1",
+      "group": "com.squareup.okio",
+      "name": "okio",
+      "version": "3.18.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/com.squareup.okio/okio@3.18.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.squareup.okio/okio-jvm@3.18.1",
+      "group": "com.squareup.okio",
+      "name": "okio-jvm",
+      "version": "3.18.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/com.squareup.okio/okio-jvm@3.18.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-api",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-api-incubator@1.68.0-alpha",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-api-incubator",
+      "version": "1.68.0-alpha",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-api-incubator@1.68.0-alpha"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-common@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-common",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-common@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-context@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-context",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-context@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-exporter-common@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-exporter-common",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-exporter-common@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-exporter-logging@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-exporter-logging",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-exporter-logging@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-exporter-logging-otlp@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-exporter-logging-otlp",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-exporter-logging-otlp@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-exporter-otlp@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-exporter-otlp",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-exporter-otlp@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-exporter-otlp-common@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-exporter-otlp-common",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-exporter-otlp-common@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-exporter-prometheus@1.68.0-alpha",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-exporter-prometheus",
+      "version": "1.68.0-alpha",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-exporter-prometheus@1.68.0-alpha"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-exporter-sender-okhttp@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-exporter-sender-okhttp",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-exporter-sender-okhttp@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-exporter-zipkin@1.64.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-exporter-zipkin",
+      "version": "1.64.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-exporter-zipkin@1.64.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-extension-kotlin@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-extension-kotlin",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-extension-kotlin@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-extension-trace-propagators@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-extension-trace-propagators",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-extension-trace-propagators@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-sdk@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-sdk",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-sdk@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-sdk-common@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-sdk-common",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-sdk-common@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-sdk-extension-autoconfigure",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure-spi@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-sdk-extension-autoconfigure-spi",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure-spi@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-declarative-config@1.68.0-alpha",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-sdk-extension-declarative-config",
+      "version": "1.68.0-alpha",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-declarative-config@1.68.0-alpha"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-incubator@1.68.0-alpha",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-sdk-extension-incubator",
+      "version": "1.68.0-alpha",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-incubator@1.68.0-alpha"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-jaeger-remote-sampler@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-sdk-extension-jaeger-remote-sampler",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-jaeger-remote-sampler@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-sdk-logs@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-sdk-logs",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-sdk-logs@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-sdk-metrics@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-sdk-metrics",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-sdk-metrics@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry/opentelemetry-sdk-trace@1.68.0",
+      "group": "io.opentelemetry",
+      "name": "opentelemetry-sdk-trace",
+      "version": "1.68.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-sdk-trace@1.68.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry.contrib/opentelemetry-aws-resources@1.62.1-alpha",
+      "group": "io.opentelemetry.contrib",
+      "name": "opentelemetry-aws-resources",
+      "version": "1.62.1-alpha",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry.contrib/opentelemetry-aws-resources@1.62.1-alpha"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry.contrib/opentelemetry-aws-xray-propagator@1.62.1-alpha",
+      "group": "io.opentelemetry.contrib",
+      "name": "opentelemetry-aws-xray-propagator",
+      "version": "1.62.1-alpha",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry.contrib/opentelemetry-aws-xray-propagator@1.62.1-alpha"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry.contrib/opentelemetry-azure-resources@1.62.1-alpha",
+      "group": "io.opentelemetry.contrib",
+      "name": "opentelemetry-azure-resources",
+      "version": "1.62.1-alpha",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry.contrib/opentelemetry-azure-resources@1.62.1-alpha"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry.contrib/opentelemetry-baggage-processor@1.62.1-alpha",
+      "group": "io.opentelemetry.contrib",
+      "name": "opentelemetry-baggage-processor",
+      "version": "1.62.1-alpha",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry.contrib/opentelemetry-baggage-processor@1.62.1-alpha"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry.contrib/opentelemetry-cloudfoundry-resources@1.62.1-alpha",
+      "group": "io.opentelemetry.contrib",
+      "name": "opentelemetry-cloudfoundry-resources",
+      "version": "1.62.1-alpha",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry.contrib/opentelemetry-cloudfoundry-resources@1.62.1-alpha"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry.contrib/opentelemetry-gcp-resources@1.62.1-alpha",
+      "group": "io.opentelemetry.contrib",
+      "name": "opentelemetry-gcp-resources",
+      "version": "1.62.1-alpha",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry.contrib/opentelemetry-gcp-resources@1.62.1-alpha"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry.contrib/opentelemetry-samplers@1.62.1-alpha",
+      "group": "io.opentelemetry.contrib",
+      "name": "opentelemetry-samplers",
+      "version": "1.62.1-alpha",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry.contrib/opentelemetry-samplers@1.62.1-alpha"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry.semconv/opentelemetry-semconv@1.45.0",
+      "group": "io.opentelemetry.semconv",
+      "name": "opentelemetry-semconv",
+      "version": "1.45.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry.semconv/opentelemetry-semconv@1.45.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.opentelemetry.semconv/opentelemetry-semconv-incubating@1.45.0-alpha",
+      "group": "io.opentelemetry.semconv",
+      "name": "opentelemetry-semconv-incubating",
+      "version": "1.45.0-alpha",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.opentelemetry.semconv/opentelemetry-semconv-incubating@1.45.0-alpha"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.prometheus/prometheus-metrics-config@1.8.0",
+      "group": "io.prometheus",
+      "name": "prometheus-metrics-config",
+      "version": "1.8.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.prometheus/prometheus-metrics-config@1.8.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.prometheus/prometheus-metrics-exporter-common@1.8.0",
+      "group": "io.prometheus",
+      "name": "prometheus-metrics-exporter-common",
+      "version": "1.8.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.prometheus/prometheus-metrics-exporter-common@1.8.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.prometheus/prometheus-metrics-exporter-httpserver@1.8.0",
+      "group": "io.prometheus",
+      "name": "prometheus-metrics-exporter-httpserver",
+      "version": "1.8.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.prometheus/prometheus-metrics-exporter-httpserver@1.8.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.prometheus/prometheus-metrics-exposition-formats-no-protobuf@1.8.0",
+      "group": "io.prometheus",
+      "name": "prometheus-metrics-exposition-formats-no-protobuf",
+      "version": "1.8.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.prometheus/prometheus-metrics-exposition-formats-no-protobuf@1.8.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.prometheus/prometheus-metrics-exposition-textformats@1.8.0",
+      "group": "io.prometheus",
+      "name": "prometheus-metrics-exposition-textformats",
+      "version": "1.8.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.prometheus/prometheus-metrics-exposition-textformats@1.8.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.prometheus/prometheus-metrics-model@1.8.0",
+      "group": "io.prometheus",
+      "name": "prometheus-metrics-model",
+      "version": "1.8.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.prometheus/prometheus-metrics-model@1.8.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.zipkin.reporter2/zipkin-reporter@3.5.3",
+      "group": "io.zipkin.reporter2",
+      "name": "zipkin-reporter",
+      "version": "3.5.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.zipkin.reporter2/zipkin-reporter@3.5.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.zipkin.reporter2/zipkin-sender-okhttp3@3.5.3",
+      "group": "io.zipkin.reporter2",
+      "name": "zipkin-sender-okhttp3",
+      "version": "3.5.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.zipkin.reporter2/zipkin-sender-okhttp3@3.5.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/io.zipkin.zipkin2/zipkin@2.27.1",
+      "group": "io.zipkin.zipkin2",
+      "name": "zipkin",
+      "version": "2.27.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/io.zipkin.zipkin2/zipkin@2.27.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/net.bytebuddy/byte-buddy-dep@1.18.17",
+      "group": "net.bytebuddy",
+      "name": "byte-buddy-dep",
+      "version": "1.18.17",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/net.bytebuddy/byte-buddy-dep@1.18.17"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.jetbrains/annotations@13.0",
+      "group": "org.jetbrains",
+      "name": "annotations",
+      "version": "13.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/org.jetbrains/annotations@13.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.jetbrains.kotlin/kotlin-stdlib@2.4.21",
+      "group": "org.jetbrains.kotlin",
+      "name": "kotlin-stdlib",
+      "version": "2.4.21",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/org.jetbrains.kotlin/kotlin-stdlib@2.4.21"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.ow2.asm/asm@9.11.1",
+      "group": "org.ow2.asm",
+      "name": "asm",
+      "version": "9.11.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:maven/org.ow2.asm/asm@9.11.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.ow2.asm/asm-analysis@9.11.1",
+      "group": "org.ow2.asm",
+      "name": "asm-analysis",
+      "version": "9.11.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:maven/org.ow2.asm/asm-analysis@9.11.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.ow2.asm/asm-commons@9.11.1",
+      "group": "org.ow2.asm",
+      "name": "asm-commons",
+      "version": "9.11.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:maven/org.ow2.asm/asm-commons@9.11.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.ow2.asm/asm-tree@9.11.1",
+      "group": "org.ow2.asm",
+      "name": "asm-tree",
+      "version": "9.11.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:maven/org.ow2.asm/asm-tree@9.11.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.ow2.asm/asm-util@9.11.1",
+      "group": "org.ow2.asm",
+      "name": "asm-util",
+      "version": "9.11.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:maven/org.ow2.asm/asm-util@9.11.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.slf4j/slf4j-api@2.0.20",
+      "group": "org.slf4j",
+      "name": "slf4j-api",
+      "version": "2.0.20",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:maven/org.slf4j/slf4j-api@2.0.20"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.slf4j/slf4j-simple@2.0.20",
+      "group": "org.slf4j",
+      "name": "slf4j-simple",
+      "version": "2.0.20",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:maven/org.slf4j/slf4j-simple@2.0.20"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.snakeyaml/snakeyaml-engine@2.10",
+      "group": "org.snakeyaml",
+      "name": "snakeyaml-engine",
+      "version": "2.10",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:maven/org.snakeyaml/snakeyaml-engine@2.10"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "purl:pkg:maven/io.opentelemetry.javaagent/opentelemetry-javaagent@2.34.0",
+      "dependsOn": [
+        "pkg:maven/codes.rafael.asmjdkbridge/asm-jdk-bridge@0.0.14",
+        "pkg:maven/com.blogspot.mydailyjava/weak-lock-free@0.18",
+        "pkg:maven/com.fasterxml.jackson.core/jackson-annotations@2.23",
+        "pkg:maven/com.fasterxml.jackson.core/jackson-core@2.23.0",
+        "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.23.0",
+        "pkg:maven/com.google.protobuf/protobuf-java@4.35.0",
+        "pkg:maven/com.googlecode.concurrentlinkedhashmap/concurrentlinkedhashmap-lru@1.4.2",
+        "pkg:maven/com.squareup.okhttp3/okhttp@5.5.1",
+        "pkg:maven/com.squareup.okhttp3/okhttp-jvm@5.5.1",
+        "pkg:maven/com.squareup.okio/okio@3.18.1",
+        "pkg:maven/com.squareup.okio/okio-jvm@3.18.1",
+        "pkg:maven/io.opentelemetry/opentelemetry-api@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-api-incubator@1.68.0-alpha",
+        "pkg:maven/io.opentelemetry/opentelemetry-common@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-context@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-exporter-common@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-exporter-logging@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-exporter-logging-otlp@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-exporter-otlp@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-exporter-otlp-common@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-exporter-prometheus@1.68.0-alpha",
+        "pkg:maven/io.opentelemetry/opentelemetry-exporter-sender-okhttp@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-exporter-zipkin@1.64.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-extension-kotlin@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-extension-trace-propagators@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-common@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-autoconfigure-spi@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-declarative-config@1.68.0-alpha",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-incubator@1.68.0-alpha",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-extension-jaeger-remote-sampler@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-logs@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-metrics@1.68.0",
+        "pkg:maven/io.opentelemetry/opentelemetry-sdk-trace@1.68.0",
+        "pkg:maven/io.opentelemetry.contrib/opentelemetry-aws-resources@1.62.1-alpha",
+        "pkg:maven/io.opentelemetry.contrib/opentelemetry-aws-xray-propagator@1.62.1-alpha",
+        "pkg:maven/io.opentelemetry.contrib/opentelemetry-azure-resources@1.62.1-alpha",
+        "pkg:maven/io.opentelemetry.contrib/opentelemetry-baggage-processor@1.62.1-alpha",
+        "pkg:maven/io.opentelemetry.contrib/opentelemetry-cloudfoundry-resources@1.62.1-alpha",
+        "pkg:maven/io.opentelemetry.contrib/opentelemetry-gcp-resources@1.62.1-alpha",
+        "pkg:maven/io.opentelemetry.contrib/opentelemetry-samplers@1.62.1-alpha",
+        "pkg:maven/io.opentelemetry.semconv/opentelemetry-semconv@1.45.0",
+        "pkg:maven/io.opentelemetry.semconv/opentelemetry-semconv-incubating@1.45.0-alpha",
+        "pkg:maven/io.prometheus/prometheus-metrics-config@1.8.0",
+        "pkg:maven/io.prometheus/prometheus-metrics-exporter-common@1.8.0",
+        "pkg:maven/io.prometheus/prometheus-metrics-exporter-httpserver@1.8.0",
+        "pkg:maven/io.prometheus/prometheus-metrics-exposition-formats-no-protobuf@1.8.0",
+        "pkg:maven/io.prometheus/prometheus-metrics-exposition-textformats@1.8.0",
+        "pkg:maven/io.prometheus/prometheus-metrics-model@1.8.0",
+        "pkg:maven/io.zipkin.reporter2/zipkin-reporter@3.5.3",
+        "pkg:maven/io.zipkin.reporter2/zipkin-sender-okhttp3@3.5.3",
+        "pkg:maven/io.zipkin.zipkin2/zipkin@2.27.1",
+        "pkg:maven/net.bytebuddy/byte-buddy-dep@1.18.17",
+        "pkg:maven/org.jetbrains/annotations@13.0",
+        "pkg:maven/org.jetbrains.kotlin/kotlin-stdlib@2.4.21",
+        "pkg:maven/org.ow2.asm/asm@9.11.1",
+        "pkg:maven/org.ow2.asm/asm-analysis@9.11.1",
+        "pkg:maven/org.ow2.asm/asm-commons@9.11.1",
+        "pkg:maven/org.ow2.asm/asm-tree@9.11.1",
+        "pkg:maven/org.ow2.asm/asm-util@9.11.1",
+        "pkg:maven/org.slf4j/slf4j-api@2.0.20",
+        "pkg:maven/org.slf4j/slf4j-simple@2.0.20",
+        "pkg:maven/org.snakeyaml/snakeyaml-engine@2.10"
+      ]
+    }
+  ]
+}

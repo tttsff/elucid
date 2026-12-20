@@ -135,6 +135,40 @@ jobs:
           cargo test -p engine --test jvm_adapter
           cargo test -p engine --test spring_react_onboarding
 
+  dependency-policy:
+    name: Dependency policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
+
+      - name: Install cargo-deny
+        run: |
+          set -euo pipefail
+          version=0.22.3
+          archive="cargo-deny-${version}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o "/tmp/${archive}" "https://github.com/EmbarkStudios/cargo-deny/releases/download/${version}/${archive}"
+          echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  /tmp/${archive}" | sha256sum -c -
+          tar -xzf "/tmp/${archive}" -C /tmp
+          echo "/tmp/cargo-deny-${version}-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+
+      - name: Check dependency policy
+        run: cargo deny check
+
+      - name: Audit UI dependencies
+        run: |
+          npm --prefix ui audit --omit=dev
+          npm --prefix ui audit
+
   package:
     name: package ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

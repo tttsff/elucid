@@ -1,18 +1,18 @@
-# Engine 0.1 — third-party notices and SBOM inputs
+# Engine 0.1 — third-party notices and SBOM
 
-Engine 0.1 is not published as a package. This file records the principal third-party components, their role and the licence evidence available in this repository. The complete dependency graph is pinned by `Cargo.lock` (Rust) and `ui/package-lock.json`, `fixtures/*/package-lock.json` (npm). A formal automated licence audit (`cargo-deny`/`cargo-about`), a CycloneDX/SPDX SBOM and a frontend audit were **not** run in the environment used for this build; the lockfiles are the SBOM inputs and must be included in any release artifact.
+Engine 0.1 Linux release bundles and the macOS CI bundles are built from this repository. Engine has not been published as a package, and the project owner has not selected Engine's own licence.
 
-## Licences of the Engine workspace
+## Engine workspace licence
 
-Engine's source is not published in this repository snapshot; no final workspace licence file was selected by the project owner. Before distribution, the owner must choose the Engine licence and add `LICENSE`/`NOTICE` files and per-crate `license` metadata.
+Engine's source is not published in this repository snapshot; no final workspace licence, `LICENSE` or `NOTICE` file has been selected. The workspace crates are marked `publish = false` and are treated as private by the dependency policy (`deny.toml`), so they are not subject to the dependency-licence allowlist. They have no licence metadata and no licence field in the SBOM. Before public distribution the owner must choose the Engine licence and add the corresponding files.
 
 ## Principal third-party components
 
 | Component | Use | Licence |
 | --- | --- | --- |
 | Tauri 2.13 / tao / wry | desktop shell | MIT or Apache-2.0 |
-| Rust crates pinned in `Cargo.lock` | Engine core (tokio, serde, rusqlite, axum/http, tonic/prost, reqwest/rustls, roxmltree, regex, keyring, uuid, thiserror, ort, tokenizers, etc.) | per-crate; MIT/Apache-2.0/BSD/ISC/MPL-2.0/Unicode-3.0 families, pinned in Cargo.lock |
-| OpenTelemetry Java agent 2.34.0 | JVM runtime evidence (downloaded by `scripts/prepare-jvm-agent.sh`, not committed) | Apache-2.0 |
+| Rust crates pinned in `Cargo.lock` | Engine core (tokio, serde, rusqlite, axum/http, tonic/prost, reqwest/rustls, roxmltree, regex, keyring, uuid, thiserror, ort, tokenizers, etc.) | per-crate; MIT/Apache-2.0/BSD/ISC/MPL-2.0/Unicode-3.0 families, listed in the SBOM |
+| OpenTelemetry Java agent 2.34.0 | JVM runtime evidence (downloaded by `scripts/prepare-jvm-agent.sh`, not committed) | Apache-2.0; the jar embeds its dependency licence report and full licence files under `META-INF/licenses/` |
 | Engine JVM extension | optional method spans/hello | Engine source |
 | Spring Boot 4.2.1, Spring Web/JDBC/Actuator, H2 | `fixtures/web-spring` demonstration/test only | Apache-2.0 / MPL-2.0 / EPL-2.0 (H2 dual) |
 | Maven Wrapper 3.9.11 | builds/tests | Apache-2.0 |
@@ -24,11 +24,28 @@ Engine's source is not published in this repository snapshot; no final workspace
 | `onnx-community/embeddinggemma-2-ONNX` @ `daa72c51243991dfcaf9f9137d2c573d8f7790c0` | pinned ONNX text conversion used by Engine's search | Apache-2.0 |
 | `EmbeddingGemma` text model files | downloaded only after an explicit user action, cached under the application data directory | Apache-2.0 (per upstream model card) |
 
-The EmbeddingGemma 2 model is **not** bundled with Engine 0.1. The app downloads only the pinned quantized text ONNX artifact after an explicit user action, verifies pinned byte lengths and SHA-256 hashes, and never automatically checks for model updates. Attribution and licence text must accompany any distribution that bundles or redistributes the model files. The OpenTelemetry agent is likewise not committed to source control; the prepare script pins its download to agent 2.34.0 with a published SHA-256. Built desktop packages bundle that pinned agent and the Engine extension under `agents/`; any redistributed package must include the agent's Apache-2.0 licence/notices.
+The EmbeddingGemma 2 model is **not** bundled with Engine 0.1. The app downloads only the pinned quantized text ONNX artifact after an explicit user action, verifies pinned byte lengths and SHA-256 hashes, and never automatically checks for model updates. Attribution and licence text must accompany any distribution that bundles or redistributes the model files. Built desktop packages bundle the pinned OpenTelemetry agent and the Engine extension under `agents/`; any redistributed package must also include the agent's Apache-2.0 notices, which are embedded in the jar and copied into `notices/`.
 
-## SBOM/release inputs and gaps
+## SBOM
 
-- `Cargo.lock` and the npm lockfiles are committed; they are the authoritative resolved versions.
-- A generated SBOM (CycloneDX/SPDX), third-party licence bundle, `cargo-deny`/licence policy check and `npm audit` report were not produced. CI currently runs tests and the Tauri bundle build, not these release-tooling checks.
-- The Linux `.deb` built for this release links against the host's WebKitGTK 4.1; its WebKitGTK package dependency and WebKitGTK's own licence notices are supplied by the target distribution's package manager.
-- The macOS `.app`/`.dmg` artifacts, if produced by CI, are unsigned and unnotarized until the owner supplies signing credentials; the macOS CI artifacts are not a signed release.
+The release SBOMs are in [sbom](sbom/README.md):
+
+- `engine-0.1.cdx.json` is the aggregate CycloneDX 1.6 BOM, rooted at `Engine` 0.1.0, with nested BOMs for the Rust desktop application (601 components), the production UI dependencies (269 components), the Engine JVM extension (19 provided compile dependencies), and the bundled OpenTelemetry Java agent (64 shaded dependencies parsed from its own licence report).
+- The Rust BOM is `cargo-cyclonedx` 0.5.10 output over the resolved workspace graph for all targets. It is a conservative inventory: it includes build/test-only and non-host-target dependencies, not a per-binary link map. Absolute checkout paths and Cargo target shims are normalized by `scripts/normalize-rust-sbom.py`.
+- The UI BOM is `npm sbom` production-dependency output (development-only packages such as Vitest, Vite and TypeScript are omitted).
+- The JVM-extension BOM is generated by `cyclonedx-maven-plugin` 2.9.3 with test scope off and provided scope on; the OpenTelemetry API it references is supplied at runtime by the agent.
+- The agent BOM is generated by `scripts/generate-otel-agent-sbom.py` from `META-INF/licenses/licenses.md` inside the agent jar, and records only agent-to-component dependency edges. The extracted report is in [licenses/opentelemetry-javaagent-2.34.0-licenses.md](licenses/opentelemetry-javaagent-2.34.0-licenses.md).
+- The aggregate and all ecosystem BOMs were validated with CycloneDX CLI 0.33.1. The aggregate BOM is shipped in each Linux package and in the macOS CI bundle with this file and the agent licence report under `notices/`.
+
+## Dependency audits
+
+- `cargo-deny` 0.22.3 `cargo deny check` passes advisories, bans, licences and sources with the repository's `deny.toml`. The allowlist covers the licences present in the graph (MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, BSL-1.0, CC0-1.0, CDLA-Permissive-2.0, MPL-2.0, Unicode-3.0, Unlicense and Zlib); the MPL-2.0 components are used unmodified.
+- `npm --prefix ui audit --omit=dev` and the full `npm --prefix ui audit` both report zero vulnerabilities.
+- The CI `dependency-policy` job runs these checks with a checksum-pinned cargo-deny download and Node.js 24.
+
+## Remaining licensing and distribution gaps
+
+- Engine's own licence, `LICENSE`/`NOTICE` and the public AUR source URL are not decided.
+- Full licence texts for every Rust and npm dependency are not collected into one bundle; their SPDX identifiers and versions are recorded in the notices and SBOM, and the original packages contain their licence files. The agent's embedded licence files and report are included.
+- Java dependency vulnerability scanning and signed SBOM attestations have not been produced.
+- Linux packages were built locally; package-manager clean installs, the AUR publication and macOS `.app`/`.dmg` signing/notarization remain unverified or external.

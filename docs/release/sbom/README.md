@@ -1,0 +1,61 @@
+# Engine 0.1 CycloneDX SBOMs
+
+These are source-level release SBOMs generated for Engine 0.1. The aggregate file is the one shipped in release packages under `notices/engine-0.1.cdx.json`.
+
+| File | Scope | Generator |
+| --- | --- | --- |
+| `engine-0.1.cdx.json` | Aggregate `Engine` 0.1.0 with four nested BOMs | CycloneDX CLI 0.33.1 hierarchical merge |
+| `engine-0.1-rust.cdx.json` | Rust workspace/desktop dependency graph (601 components) | cargo-cyclonedx 0.5.10 + `scripts/normalize-rust-sbom.py` |
+| `engine-0.1-ui.cdx.json` | Production npm dependencies of `ui` (269 components) | `npm sbom` |
+| `engine-0.1-jvm-extension.cdx.json` | `engine-jvm-agent` with provided compile dependencies (19 components) | cyclonedx-maven-plugin 2.9.3 |
+| `engine-0.1-otel-javaagent.cdx.json` | Bundled OpenTelemetry Java agent 2.34.0 and 64 shaded dependencies | `scripts/generate-otel-agent-sbom.py` |
+
+## Scope notes
+
+- The Rust BOM comes from the resolved workspace graph for all targets and includes dev/test-only and non-host-target dependencies. It is a conservative inventory, not a per-binary runtime link map.
+- The UI BOM contains production dependencies only; Vitest, Vite and TypeScript are development dependencies and are not included.
+- The JVM extension BOM includes provided OpenTelemetry extension API dependencies; the agent supplies them at runtime.
+- The OTel agent BOM records only root-to-component dependency edges; component licences come from the agent's embedded `META-INF/licenses/licenses.md` report. Its full text is copied to `../licenses/opentelemetry-javaagent-2.34.0-licenses.md`.
+- Engine's own workspace components have no licence field because the project owner has not selected Engine's licence. The aggregate root does not assert an Engine licence.
+- The aggregate BOM and each ecosystem BOM validate with CycloneDX CLI 0.33.1 (the UI BOM uses CycloneDX 1.5; the others 1.6).
+- The SBOMs are not signed or attested.
+
+## Regeneration
+
+The files were generated on 2026-12-20. In outline:
+
+```sh
+# Rust (cargo-cyclonedx 0.5.10)
+SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD) \
+  cargo cyclonedx --manifest-path apps/desktop/src-tauri/Cargo.toml \
+  --format json --spec-version 1.6 --target all --no-build-deps \
+  --override-filename engine-0.1-rust
+python3 scripts/normalize-rust-sbom.py \
+  --input apps/desktop/src-tauri/engine-0.1-rust.json \
+  --output docs/release/sbom/engine-0.1-rust.cdx.json
+# cargo-cyclonedx also writes one file per workspace crate; remove those.
+
+# UI (npm)
+(cd ui && npm sbom --package-lock-only --omit=dev --sbom-format cyclonedx \
+  --sbom-type application > ../../docs/release/sbom/engine-0.1-ui.cdx.json)
+
+# JVM extension (Maven + cyclonedx-maven-plugin 2.9.3)
+mvn -q -f agents/jvm/pom.xml \
+  org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom \
+  -DoutputFormat=json -DoutputName=engine-0.1-jvm-extension \
+  -DincludeTestScope=false -DincludeProvidedScope=true
+
+# OpenTelemetry Java agent
+python3 scripts/generate-otel-agent-sbom.py \
+  --jar agents/jvm/target/otel/opentelemetry-javaagent.jar \
+  --output docs/release/sbom/engine-0.1-otel-javaagent.cdx.json
+
+# Aggregate (CycloneDX CLI 0.33.1)
+cyclonedx-linux-x64 merge \
+  --input-files docs/release/sbom/engine-0.1-rust.cdx.json \
+    docs/release/sbom/engine-0.1-ui.cdx.json \
+    docs/release/sbom/engine-0.1-jvm-extension.cdx.json \
+    docs/release/sbom/engine-0.1-otel-javaagent.cdx.json \
+  --hierarchical --name Engine --version 0.1.0 --output-version v1_6 \
+  --output-file docs/release/sbom/engine-0.1.cdx.json
+```
