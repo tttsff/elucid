@@ -14,7 +14,7 @@ pub enum EngineError {
     SessionActive,
     #[error("no session is active")]
     SessionNotActive,
-    #[error("another Engine instance is already using this data directory")]
+    #[error("another Elucid instance is already using this data directory")]
     AlreadyRunning,
     #[error("no run plan has been saved for this project")]
     RunPlanMissing,

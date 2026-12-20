@@ -1003,7 +1003,7 @@ fn server_request_result(method: &str, workspace_folders: &Value) -> Result<Valu
         | "client/registerCapability"
         | "client/unregisterCapability" => Ok(Value::Null),
         "workspace/workspaceFolders" => Ok(workspace_folders.clone()),
-        _ => Err((-32601, format!("Engine refuses LSP request {method}"))),
+        _ => Err((-32601, format!("Elucid refuses LSP request {method}"))),
     }
 }
 
@@ -1041,7 +1041,7 @@ fn initialize_params(uri: lsp_types::Uri, folder: WorkspaceFolder) -> Initialize
         trace: None,
         workspace_folders: Some(vec![folder]),
         client_info: Some(ClientInfo {
-            name: "Engine".to_owned(),
+            name: "Elucid".to_owned(),
             version: Some(env!("CARGO_PKG_VERSION").to_owned()),
         }),
         locale: None,

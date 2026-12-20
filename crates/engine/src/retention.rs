@@ -141,7 +141,7 @@ impl Engine {
                 "ucmEdges": index.ucm_edges,
             },
             "notes": [
-                "Exported locally by Engine. Contains no API keys, session tokens, captured values, source content or evidence payloads.",
+                "Exported locally by Elucid. Contains no API keys, session tokens, captured values, source content or evidence payloads.",
                 "The project path and provider endpoints are included for support."
             ],
         }))

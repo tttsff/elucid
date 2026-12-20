@@ -138,7 +138,7 @@ pub fn run() -> tauri::Result<()> {
 fn initialize_engine<R: tauri::Runtime>(app: &tauri::App<R>) -> io::Result<Engine> {
     let data_dir = app.path().app_data_dir().map_err(|error| {
         io::Error::other(format!(
-            "could not resolve the Engine application data directory: {error}"
+            "could not resolve the Elucid application data directory: {error}"
         ))
     })?;
     let mut adapters = AdapterRegistry::new();
@@ -160,7 +160,7 @@ fn initialize_engine<R: tauri::Runtime>(app: &tauri::App<R>) -> io::Result<Engin
     adapters.register_browser(Arc::new(ReactAdapter::new()));
     Engine::new_with_adapters(&data_dir, Arc::new(adapters)).map_err(|error| {
         io::Error::other(format!(
-            "could not initialize Engine at {}: {error}",
+            "could not initialize Elucid at {}: {error}",
             data_dir.display()
         ))
     })

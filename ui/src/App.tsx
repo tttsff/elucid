@@ -273,7 +273,7 @@ export default function App() {
         if (parts.length === 0) return
         if (
           !window.confirm(
-            `${parts.join(' ')} Closing Engine will discard them. Save them first if you want to keep the changes. Close anyway?`,
+            `${parts.join(' ')} Closing Elucid will discard them. Save them first if you want to keep the changes. Close anyway?`,
           )
         ) {
           event.preventDefault()
@@ -1518,10 +1518,10 @@ export default function App() {
         <span className="brand-mark" aria-hidden="true">
           <Waypoints size={17} />
         </span>
-        <h1>Engine could not start</h1>
+        <h1>Elucid could not start</h1>
         <p>{startupError}</p>
         <p>
-          Close any other Engine instance using the same data directory, or fix the data
+          Close any other Elucid instance using the same data directory, or fix the data
           directory, then reopen the app.
         </p>
       </main>
@@ -1532,14 +1532,14 @@ export default function App() {
     <div className={`app-shell${zen ? ' is-zen' : ''}`}>
       <header
         className="topbar"
-        aria-label="Engine workspace"
+        aria-label="Elucid workspace"
         hidden={zen}
       >
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
             <Waypoints size={17} />
           </span>
-          <span className="brand-name">Engine</span>
+          <span className="brand-name">Elucid</span>
           <span className="brand-badge">0.1</span>
         </div>
 

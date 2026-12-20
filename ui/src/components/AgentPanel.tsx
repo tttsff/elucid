@@ -1451,7 +1451,7 @@ export function AgentPanel({
             <h3>Start an agent session</h3>
             <p>
               Pick Ask, Plan or Build above, then create a session. The agent
-              reads this project through Engine&apos;s tools; Build-mode writes
+              reads this project through Elucid&apos;s tools; Build-mode writes
               and commands always wait for your approval.
             </p>
           </div>

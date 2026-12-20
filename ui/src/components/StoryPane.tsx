@@ -205,7 +205,7 @@ export function StoryPane({
             </span>
             <h3>Open a project to begin</h3>
             <p>
-              Engine follows a real UI action through the network, backend code, data
+              Elucid follows a real UI action through the network, backend code, data
               and external calls — beside the source it came from. Nothing runs until
               you confirm a plan.
             </p>
@@ -236,7 +236,7 @@ export function StoryPane({
             </span>
             <h3>No actions yet</h3>
             <p>
-              Start a session, open the preview, and click something. Engine will
+              Start a session, open the preview, and click something. Elucid will
               follow the request here.
             </p>
           </div>

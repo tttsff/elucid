@@ -43,7 +43,7 @@ export function DesignDialog({
                 <Palette size={16} aria-hidden="true" /> Design &amp; components
               </Dialog.Title>
               <Dialog.Description className="keymap-description">
-                The shared tokens and state vocabulary every Engine sheet uses. Light, dark and
+                The shared tokens and state vocabulary every Elucid sheet uses. Light, dark and
                 high-contrast are generated from the same tokens. All controls keep a visible
                 focus ring and reduced-motion support.
               </Dialog.Description>

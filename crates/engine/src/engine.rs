@@ -409,7 +409,7 @@ impl Engine {
             );
         }
         if let Err(error) = store
-            .interrupt_running_sessions(now_ms(), "Engine stopped before the run session finished")
+            .interrupt_running_sessions(now_ms(), "Elucid stopped before the run session finished")
         {
             eprintln!("engine: could not mark interrupted run sessions: {error}");
         }

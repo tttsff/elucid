@@ -201,7 +201,7 @@ export function VoiceSettingsDialog({
                   A remote speech-to-text endpoint receives the raw recording; a
                   remote text-to-speech endpoint receives the reply text. Both
                   require explicit consent for each use. API keys are read from
-                  Engine&apos;s environment and never stored in the project.
+                  Elucid&apos;s environment and never stored in the project.
                 </p>
               </div>
             </div>

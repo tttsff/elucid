@@ -1115,7 +1115,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
                         <div>
                           <strong>Trust {prepared.origin}?</strong>
                           <p>
-                            This request will contact {preparedClasses}. Engine remembers this
+                            This request will contact {preparedClasses}. Elucid remembers this
                             approval for the project until you revoke it in History.
                           </p>
                         </div>
@@ -1258,7 +1258,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
                         }
                       />
                       <p className="api-muted api-body-hint">
-                        Variables such as <code>{'{{token}}'}</code> are resolved by Engine
+                        Variables such as <code>{'{{token}}'}</code> are resolved by Elucid
                         immediately before the request is sent.
                       </p>
                     </div>
@@ -1361,7 +1361,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
                 <Braces size={26} aria-hidden="true" />
                 <h3>Start with a request</h3>
                 <p>
-                  Create a request or import an OpenAPI 3 document. Engine sends through its
+                  Create a request or import an OpenAPI 3 document. Elucid sends through its
                   native HTTP runner, and a new origin always asks before it is contacted.
                 </p>
                 <Button size="sm" onClick={() => createRequest()}>

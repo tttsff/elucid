@@ -39,7 +39,7 @@ export function PreviewFocusDialog({
               <p className="pane-kicker">Loopback</p>
               <Dialog.Title className="preview-focus-title">Expanded preview</Dialog.Title>
               <Dialog.Description className="sr-only">
-                The embedded application preview, enlarged inside Engine.
+                The embedded application preview, enlarged inside Elucid.
               </Dialog.Description>
             </div>
             <Dialog.Close

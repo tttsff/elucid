@@ -1,6 +1,8 @@
-# Engine
+# Elucid
 
-Engine is a local-first desktop tool for seeing what actually happens when you use a project: from a UI event through the network and backend code to data, side by side with the source. The engine core is Rust. The visible interface is a TypeScript UI inside a Tauri desktop app. The longer-term design adds framework-independent code understanding, search, runtime adapters and AI explanations.
+Elucid is the visible product name for the Engine 0.1 codebase. The repository, Rust crates, package and binary names (`engine-bin`, `engine-desktop`), app identifier (`dev.engine.desktop`), project workspace folder (`.engine/`), AppImage embedded desktop entry and historical records retain Engine for compatibility; the package version remains 0.1.0. The window title, in-app brand and the deb/rpm/pacman desktop-entry display name use Elucid.
+
+Elucid is a local-first desktop tool for seeing what actually happens when you use a project: from a UI event through the network and backend code to data, side by side with the source. The engine core is Rust. The visible interface is a TypeScript UI inside a Tauri desktop app. The longer-term design adds framework-independent code understanding, search, runtime adapters and AI explanations.
 
 **Status: Engine 0.1 is complete to the extent available in this environment. M0, M1A, M1B, M1C and M1D are implemented and tested. M3 (evidence and runtime adapters, including the JVM extension/Spring/React onboarding) is complete and reviewed (single final OCR review; all high findings and the important medium findings addressed, remaining limitations recorded in the M3 plan), and M2 (run system and preview) is complete and reviewed: evidence-backed run plans with explicit confirmation and a concrete changed-detection diff, supervised multi-node sessions with readiness, logs, crash/restart/stop, Kiri Compose ownership, the loopback all-method and WebSocket preview proxy with browser recorder injection, origin-bound trace propagation, a live capability DTO, terminal commands recorded as command/process Actions with Stop and a 600 s bound, the plan/session/terminal UI with a startup error surface, the web-sql detected-plan acceptance path and the M2 documentation. M1B's, M1C's, M1D's and M2's single final whole-branch reviews are complete with all Important findings fixed. M4 (AI explanations, provider profiles/keys/consent/citations/history, command palette/keymap/remapping, themes, retention/pruning/diagnostics) received its single final OCR review with all critical/high and important medium findings fixed; its remaining exit audit is closed (the command palette exposes every visible Engine screen control, and the full accessibility/layout and all-view both-theme audit, with its accepted boundaries, is in the [accessibility audit](docs/release/accessibility-audit.md)); the first-run welcome, component gallery, focus-visible/theme-entry pass and axe-core dialog audit were added after the review. M5 (release packaging/docs) is complete to the extent available: the current Linux x86_64 `.deb`, `.rpm`, AppImage and Arch pacman source/PKGBUILD bundles (with the pinned JVM agent/extension resources) were rebuilt in Ubuntu 24.04.5 from post-review source through `0fcdcec` with refreshed SBOMs; the `.deb` passed a repeated apt clean install and a keyboard-driven launch/project-open/manual-start-stop/close lifecycle in the dedicated Ubuntu 24.04.5 rootfs ([clean-install audit](docs/release/clean-install-audit.md)); current AppImage and RPM application binary starts, package resources and representative fix canaries were verified. Earlier host-built packages were launched and keyboard-driven on Hyprland 0.57.2 Wayland (command palette, theme cycle, dialogs); the extracted `.rpm` layout and AppImage also launched and rendered. Third-party notices, a validated CycloneDX SBOM and the OpenTelemetry agent licence report are bundled under `notices/`, and `cargo-deny` plus both npm audits pass; AUR publication (Engine's own license decision is deferred), macOS packaging and signing, and the other external distribution items remain; the killed-Engine/relaunch cleanup and crashed-project-process restart paths were verified. The final review was partial (report: 6 of 165 selected items failed; `review_limit_reached` warnings); its non-bug backlog is accepted as known 0.1 limitations (see the release notes).** The M0 path proves one complete path:
 
@@ -77,6 +79,13 @@ recorded in the [final branch build notes](docs/release/2026-12-20-engine-0.1-fi
   workspace is replaced by one designed project-onboarding card. Story actions
   clear stale structure targets, open Code and fall back to action-level
   `sourceRefs` when a step has no location.
+- **Story source fallback.** Browser stories without runtime frames now get
+  inferred sources at read time: Next.js App/Pages routes map navigation URLs to
+  page components, and unique literal click labels map to the component chunk in
+  the search index. The recorder labels the nearest interactive control and
+  ignores `aria-hidden` decoration. Existing stored actions are repaired;
+  runtime source maps and adapter mappings still win; ambiguous or generic
+  labels stay unknown. See the [source-fallback record](docs/research/2026-12-20-story-source-fallback.md).
 - **Agent web access.** Off by default. When enabled, Engine runs the
   user-selected local Obscura binary as a turn-local MCP stdio child with a
   temporary profile, private-network/file blocking, no stealth identity or
@@ -159,8 +168,9 @@ Live checks are recorded for the
 [editor files and checkpoint restore](docs/research/2026-12-20-editor-files-and-checkpoint-live-check.md),
 the final [editor/agent follow-up live check](docs/research/2026-12-20-editor-agent-final-live-check.md),
 the [workspace focus check](docs/research/2026-12-20-workspace-focus-live-check.md),
-the [Obscura web check](docs/research/2026-12-20-agent-web-obscura.md)
-and the [agent voice live check](docs/research/2026-12-20-agent-voice.md).
+the [Obscura web check](docs/research/2026-12-20-agent-web-obscura.md),
+the [agent voice live check](docs/research/2026-12-20-agent-voice.md)
+and the [Story source fallback check](docs/research/2026-12-20-story-source-fallback.md).
 
 ## Workspace layout
 

@@ -496,7 +496,7 @@ impl ObscuraSession {
                 json!({
                     "protocolVersion": "2024-11-05",
                     "capabilities": {},
-                    "clientInfo": { "name": "Engine", "version": env!("CARGO_PKG_VERSION") },
+                    "clientInfo": { "name": "Elucid", "version": env!("CARGO_PKG_VERSION") },
                 }),
                 INITIALIZE_TIMEOUT,
                 cancel,

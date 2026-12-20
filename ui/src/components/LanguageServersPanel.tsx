@@ -193,7 +193,7 @@ export function LanguageServersPanel({
         <span>{servers.length}</span>
       </div>
       <p className="index-muted language-servers-note">
-        Optional servers are user-installed tools. Engine never downloads them or runs
+        Optional servers are user-installed tools. Elucid never downloads them or runs
         commands supplied by the repository.
       </p>
 

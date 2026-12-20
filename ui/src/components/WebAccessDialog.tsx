@@ -222,7 +222,7 @@ export function WebAccessDialog({
               </div>
               <p className="web-access-hint">
                 Leave empty to use <code>ENGINE_OBSCURA_BIN</code>,{' '}
-                <code>OBSCURA_BIN</code> or <code>obscura</code> on PATH. Engine runs
+                <code>OBSCURA_BIN</code> or <code>obscura</code> on PATH. Elucid runs
                 Obscura&apos;s MCP server with an isolated temporary profile and without
                 private-network or file access.
               </p>

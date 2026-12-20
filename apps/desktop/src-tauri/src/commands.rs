@@ -1336,6 +1336,45 @@ mod tests {
     }
 
     #[test]
+    fn tauri_keeps_the_package_identity_while_using_the_elucid_window_title() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["productName"], "Engine");
+        assert_eq!(config["app"]["windows"][0]["title"], "Elucid");
+        assert!(
+            config["bundle"]["longDescription"]
+                .as_str()
+                .is_some_and(|description| description.starts_with("Elucid "))
+        );
+    }
+
+    #[test]
+    fn tauri_linux_desktop_entries_show_elucid_while_launching_engine() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["productName"], "Engine");
+        for section in ["deb", "rpm", "pacman"] {
+            let template = config["bundle"]["linux"][section]["desktopTemplate"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{section} needs a desktop template"));
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(template);
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                text.contains("Name=Elucid"),
+                "{section} template must show Elucid"
+            );
+            assert!(
+                text.contains("StartupWMClass=engine-desktop"),
+                "{section} template must keep the engine launch identity"
+            );
+            assert!(
+                text.contains("Exec={{exec}}"),
+                "{section} template must still launch the engine binary"
+            );
+        }
+    }
+
+    #[test]
     fn tauri_csp_allows_only_the_loopback_preview_surface() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();

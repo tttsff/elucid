@@ -1,6 +1,6 @@
-# Engine UI (0.1 and editor/agent workspace)
+# Elucid UI (Engine 0.1 codebase)
 
-The desktop web UI for Engine's M0–M2 development. It is a React 19 + Vite + TypeScript app styled with Tailwind CSS v4 and vendored shadcn/ui components on Base UI primitives. Geist and Geist Mono are bundled locally. It includes the M0 Story/Preview/Code flow, the M1B Index report, background status polling and Code/Structure navigation, the M1C Language servers panel in the Index dialog, the M1D keyboard-first search overlay with on-device model setup and coverage status, and the M2 run-plan/confirmation editor, capability summary, supervised session panel with logs/restart/stop, embedded Preview/Terminal tabs, terminal command runner and startup error surface.
+Elucid is the visible product name for the Engine 0.1 codebase. This is the desktop web UI for Elucid's M0–M2 development. It is a React 19 + Vite + TypeScript app styled with Tailwind CSS v4 and vendored shadcn/ui components on Base UI primitives. Geist and Geist Mono are bundled locally. It includes the M0 Story/Preview/Code flow, the M1B Index report, background status polling and Code/Structure navigation, the M1C Language servers panel in the Index dialog, the M1D keyboard-first search overlay with on-device model setup and coverage status, and the M2 run-plan/confirmation editor, capability summary, supervised session panel with logs/restart/stop, embedded Preview/Terminal tabs, terminal command runner and startup error surface.
 
 ## Commands
 

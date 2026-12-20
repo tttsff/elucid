@@ -1079,6 +1079,16 @@ describe('clean first run', () => {
     )
   })
 
+  it('uses the Elucid product name in the workspace and onboarding', async () => {
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: 'Start with a local project' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Elucid')).toBeInTheDocument()
+    expect(screen.getByText(/Elucid follows a real action/)).toBeInTheDocument()
+  })
+
   it('shows the unified project onboarding and opens the folder chooser', async () => {
     const user = userEvent.setup()
     render(<App />)
@@ -1533,12 +1543,12 @@ describe('embedded preview', () => {
 describe('startup, run plan and terminal integration', () => {
   it('surfaces a startup/data-directory error instead of the workspace', async () => {
     mockGetStartupStatus.mockResolvedValue({
-      error: 'another Engine instance is already using this data directory',
+      error: 'another Elucid instance is already using this data directory',
     })
     render(<App />)
-    expect(await screen.findByText('Engine could not start')).toBeInTheDocument()
+    expect(await screen.findByText('Elucid could not start')).toBeInTheDocument()
     expect(
-      screen.getByText(/another Engine instance is already using this data directory/),
+      screen.getByText(/another Elucid instance is already using this data directory/),
     ).toBeInTheDocument()
   })
 

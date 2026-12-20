@@ -6,6 +6,11 @@ creating a new branch or worktree.
 
 **Design:** [post-0.1 editor and agent design](../specs/2026-12-20-editor-agent-workspace-design.md).
 This plan is prioritized and testable. Status is updated as work lands.
+The visible product name for this build is Elucid. The window title, in-app
+brand and the deb/rpm/pacman desktop-entry display name use Elucid; the
+codebase, package (`engine-bin`), binary (`engine-desktop`), app identifier
+(`dev.engine.desktop`), `.engine/` workspace data, AppImage embedded desktop
+entry and historical records retain the Engine identity for compatibility.
 
 ## Done
 
@@ -104,6 +109,15 @@ This plan is prioritized and testable. Status is updated as work lands.
     JVM 19 / OTel 64 / aggregate 1,097 components. Rust fmt, tests and clippy
     pass; UI 41 files / 268 tests. The record and limits are in the
     [final branch build notes](../../release/2026-12-20-engine-0.1-final-build.md).
+
+18. **Story source fallback** — `cc85c76` adds inferred sources for browser
+    stories without runtime frames: Next.js App/Pages routes map to page
+    components, unique literal click labels map to component chunks, and
+    recorder labels use the nearest interactive control while ignoring
+    `aria-hidden` decoration. Runtime source maps/adapters still win; generic
+    and ambiguous labels stay unknown. Tests and the live check on the user's
+    Next project are in the
+    [source-fallback record](../../research/2026-12-20-story-source-fallback.md).
 
 ## Remaining priorities
 

@@ -81,7 +81,7 @@ export function ApiHistoryPanel({ onError }: ApiHistoryPanelProps) {
       <div className="api-view-intro">
         <div>
           <p className="api-view-kicker">History and trust</p>
-          <h3>What Engine remembers about API traffic</h3>
+          <h3>What Elucid remembers about API traffic</h3>
           <p className="api-muted">
             History keeps request metadata, a redacted URL, status, duration and byte count.
             Request bodies, response bodies, headers and resolved variables are never stored.
@@ -167,7 +167,7 @@ export function ApiHistoryPanel({ onError }: ApiHistoryPanelProps) {
             {origins.length === 0 ? (
               <div className="api-empty-card">
                 <ShieldCheck size={18} aria-hidden="true" />
-                <p>No API origins are trusted yet. Each new origin asks before Engine sends.</p>
+                <p>No API origins are trusted yet. Each new origin asks before Elucid sends.</p>
               </div>
             ) : (
               <div className="api-origin-list">

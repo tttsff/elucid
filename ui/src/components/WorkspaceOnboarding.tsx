@@ -36,7 +36,7 @@ export function WorkspaceOnboarding({
             Start with a local project
           </h2>
           <p className="onboarding-lead">
-            Engine follows a real action through the preview, network, backend
+            Elucid follows a real action through the preview, network, backend
             and the source it came from. Choose a folder, then start it in Local
             Control.
           </p>
@@ -71,14 +71,14 @@ export function WorkspaceOnboarding({
           </p>
         </div>
 
-        <ol className="onboarding-steps" aria-label="How Engine works">
+        <ol className="onboarding-steps" aria-label="How Elucid works">
           <li className="onboarding-step">
             <span className="onboarding-step-icon" aria-hidden="true">
               <FolderGit2 size={15} />
             </span>
             <span className="onboarding-step-copy">
               <strong>Choose a project</strong>
-              <span>Open a local folder; Engine indexes it in the background.</span>
+              <span>Open a local folder; Elucid indexes it in the background.</span>
             </span>
           </li>
           <li className="onboarding-step">
@@ -96,7 +96,7 @@ export function WorkspaceOnboarding({
             </span>
             <span className="onboarding-step-copy">
               <strong>Use the preview</strong>
-              <span>Click a control and Engine records the real flow.</span>
+              <span>Click a control and Elucid records the real flow.</span>
             </span>
           </li>
           <li className="onboarding-step">

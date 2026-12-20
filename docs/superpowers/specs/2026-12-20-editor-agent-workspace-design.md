@@ -7,6 +7,12 @@ replace, the approved
 approved release specification for a new version. The final agent-integration
 decisions are in the
 [agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md).
+The visible product name for this build is Elucid. The window title, in-app
+brand and the deb/rpm/pacman desktop-entry display name use Elucid; the
+codebase, Rust crates, package (`engine-bin`), binary (`engine-desktop`), app
+identifier (`dev.engine.desktop`), `.engine/` workspace folder, AppImage
+embedded desktop entry and package version keep the Engine identity for
+compatibility.
 
 ## Goals
 
@@ -70,6 +76,15 @@ engine-launch process supervision, portable-pty, preview gateway
 - Story selection clears stale structure targets, switches to Code, falls back
   to action-level `sourceRefs` when a step is unlocated, and auto-selects the
   first located step when a story loads.
+- Browser evidence with no source-map, OTLP or React-fiber source gets a
+  conservative inferred fallback at Story read time. Next.js App Router and
+  Pages Router navigation URLs map to the matching page component. A click or
+  submit label that appears literally in one component chunk maps to that
+  chunk; generic tag labels and ambiguous matches stay unknown. The browser
+  recorder labels the nearest interactive control and excludes `aria-hidden`
+  decoration. Fallback references use `resolvedBy = next-route` or
+  `static-ui-label`, never overwrite a runtime source, and repair existing
+  stored actions. See the [source-fallback record](../../research/2026-12-20-story-source-fallback.md).
 
 ### Project selection and editor files
 
@@ -312,6 +327,10 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   persistence, approval/send, history and RapiDoc/Swagger rendering.
 - Quick Open: fuzzy/path/state tests, EditorPane external-open focus, an App
   Mod+P integration test and a real-window debug check.
+- Story source fallback: Engine integration tests for Next App/Pages routes and
+  literal/ambiguous/generic click labels, a jsdom recorder-label test and a
+  debug live check on the user's Next project; the final package carries the
+  same fallback.
 - Voice: Engine/cpal WAV and resampling tests, HTTP request-shape tests,
   settings/consent integration tests, and UI tests for settings, recording,
   transcript review and read-aloud. A real-window virtual-microphone/scripted-

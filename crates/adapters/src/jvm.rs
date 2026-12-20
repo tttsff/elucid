@@ -97,7 +97,7 @@ impl JvmAgentPaths {
         }
         if !self.extension.is_file() {
             missing.push(format!(
-                "Engine JVM extension ({})",
+                "Elucid JVM extension ({})",
                 self.extension.display()
             ));
         }

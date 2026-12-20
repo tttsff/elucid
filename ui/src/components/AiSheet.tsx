@@ -864,7 +864,7 @@ export function AiSheet({
                         <div className="ai-consent">
                           <p>
                             <Globe2 size={14} aria-hidden="true" /> This provider is remote. The
-                            preview below is the exact brief Engine will send. Remote use needs
+                            preview below is the exact brief Elucid will send. Remote use needs
                             explicit consent for this send.
                           </p>
                           <label className="ai-check">

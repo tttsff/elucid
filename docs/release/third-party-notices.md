@@ -1,6 +1,6 @@
-# Engine 0.1 — third-party notices and SBOM
+# Elucid (Engine 0.1 codebase) — third-party notices and SBOM
 
-Engine 0.1 Linux release bundles and the macOS CI bundles are built from this repository. This notice was refreshed for the final post-0.1 web, voice, API/OpenAPI and Quick Open build of the 0.1 branch. Engine has not been published as a package, and the project owner has not selected Engine's own licence.
+Elucid is the visible product name for the Engine 0.1 codebase. Engine 0.1 Linux release bundles and the macOS CI bundles are built from this repository. This notice was refreshed for the final post-0.1 Elucid-visible-brand build with the Story source fallback and the web, voice, API/OpenAPI and Quick Open features. The package, binary, app identifier, `.engine/` workspace data and AppImage embedded desktop entry retain the Engine identity; the deb/rpm/pacman desktop-entry display name uses Elucid. The package version remains 0.1.0. The codebase has not been published as a package, and the project owner has not selected its own licence.
 
 ## Engine workspace licence
 
@@ -57,4 +57,4 @@ The release SBOMs are in [sbom](sbom/README.md):
 - Engine's own licence, `LICENSE`/`NOTICE` and the public AUR source URL are not decided.
 - Full licence texts for every Rust and npm dependency are not collected into one bundle; their SPDX identifiers and versions are recorded in the notices and SBOM, and the original packages contain their licence files. The agent's embedded licence files and report are included.
 - Java dependency vulnerability scanning and signed SBOM attestations have not been produced.
-- The baseline Linux packages were built locally in Ubuntu 24.04.5; the `.deb` passed a package-manager clean install and lifecycle in that distribution, and the AppImage/RPM payloads were smoke-launched. The final branch build uses this refreshed notice and SBOM and has its own clean-install record in the [final branch build notes](2026-12-20-engine-0.1-final-build.md); the earlier [post-baseline editor/agent build](2026-12-20-editor-agent-build.md) has its own record. AUR publication, packaged Fedora/Arch clean installs and macOS `.app`/`.dmg` signing/notarization remain unverified or external.
+- The baseline Linux packages were built locally in Ubuntu 24.04.5; the `.deb` passed a package-manager clean install and lifecycle in that distribution, and the AppImage/RPM payloads were smoke-launched. The current Elucid-visible-brand build uses this refreshed notice and SBOM and has its own record in the [Elucid/Story-source-fallback build notes](2026-12-20-elucid-story-fallback-build.md); the earlier [final branch build](2026-12-20-engine-0.1-final-build.md) and [post-baseline editor/agent build](2026-12-20-editor-agent-build.md) have their own records. AUR publication, packaged Fedora/Arch clean installs and macOS `.app`/`.dmg` signing/notarization remain unverified or external.

@@ -101,7 +101,7 @@ async fn interrupted_multi_node_session_cleanup_only_removes_verified_owned_proc
             .error
             .as_deref()
             .unwrap_or("")
-            .contains("Engine stopped")
+            .contains("Elucid stopped")
     );
     drop(restarted);
     drop(dir);
