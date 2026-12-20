@@ -22,7 +22,10 @@ file backend (`read_file`/`write_file`, commit `13161f6`) and an editable code
 workspace with a file explorer, CodeMirror editor, multi-file tabs and
 hash-guarded saves (commit `684aa37`). Commit `c19ec25` adds a real interactive
 PTY terminal in the Editor workspace, backed by `portable-pty` and rendered
-with xterm.js. None of this is included in the existing 0.1 packages.
+with xterm.js. Commit `292bc27` adds the native Engine agent backend (sessions,
+durable history, tool loop, per-call approvals, file snapshots and command
+execution), and `9f36b5f` adds the Agent workspace tab with streaming transcript,
+approval cards and diffs. None of this is included in the existing 0.1 packages.
 
 The current research and review records are the
 [agent-harness research](docs/research/2026-12-20-agent-harness-research.md),
@@ -33,7 +36,9 @@ model as the foundation; treat a0lite as an optional ACP backend; and preserve
 the evidence-first UCM/Story/Preview loop while adding the editor, PTY terminal,
 agent panel and reviewable changes. The live debug-window check for the editor
 and terminal is recorded in the
-[editor and PTY terminal manual check](docs/research/2026-12-20-editor-terminal-manual-check.md).
+[editor and PTY terminal manual check](docs/research/2026-12-20-editor-terminal-manual-check.md),
+and the native agent check is in the
+[agent live-window check](docs/research/2026-12-20-agent-live-check.md).
 
 ## Workspace layout
 
