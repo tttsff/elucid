@@ -389,6 +389,148 @@ fn process_exists(pid: u32) -> bool {
 }
 
 #[test]
+fn preferred_port_reservations_are_exclusive_until_a_session_stops() {
+    let dir = tempdir().unwrap();
+    let project = dir.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let data = dir.path().join("data");
+    let placeholder = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let preferred = placeholder.local_addr().unwrap().port();
+    drop(placeholder);
+    let make_plan = || {
+        let app = log_readiness(node("app", "sh", &["-c", "echo ready; sleep 60"]), "ready");
+        let mut app = app;
+        app.ports = vec![PortSpec {
+            name: "http".to_owned(),
+            preferred,
+            env: "PORT".to_owned(),
+        }];
+        plan(vec![app], Vec::new(), None)
+    };
+
+    let mut first = SupervisedSession::start(
+        &make_plan(),
+        &project,
+        &SessionId::generate(),
+        &data,
+        start_env(),
+    )
+    .unwrap();
+    let first_port = first.snapshots()[0].ports["http"];
+    assert_eq!(first_port, preferred);
+
+    // The first node never binds its port. Without a cross-process lock, the
+    // second session would probe the same free port and also select it.
+    let mut second = SupervisedSession::start(
+        &make_plan(),
+        &project,
+        &SessionId::generate(),
+        &data,
+        start_env(),
+    )
+    .unwrap();
+    let second_snapshot = &second.snapshots()[0];
+    assert_ne!(second_snapshot.ports["http"], preferred);
+    assert_ne!(second_snapshot.ports["http"], first_port);
+
+    first.stop(Duration::from_secs(2)).unwrap();
+    let mut third = SupervisedSession::start(
+        &make_plan(),
+        &project,
+        &SessionId::generate(),
+        &data,
+        start_env(),
+    )
+    .unwrap();
+    assert_eq!(third.snapshots()[0].ports["http"], preferred);
+    third.stop(Duration::from_secs(2)).unwrap();
+    second.stop(Duration::from_secs(2)).unwrap();
+}
+
+#[test]
+fn external_port_theft_retries_the_node_on_a_fresh_port() {
+    const SERVER: &str = r#"
+const fs = require('node:fs');
+const port = Number(process.env.PORT);
+fs.writeFileSync(process.env.MARKER, String(port));
+setTimeout(() => {
+  const http = require('node:http');
+  const server = http.createServer((request, response) => {
+    response.writeHead(200);
+    response.end('ok');
+  });
+  server.listen(port, '127.0.0.1', () => console.log('ready ' + port));
+}, 400);
+"#;
+    let dir = tempdir().unwrap();
+    let project = dir.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(project.join("server.js"), SERVER).unwrap();
+    let marker = project.join("port-marker.txt");
+    let data = dir.path().join("data");
+    let mut app = log_readiness(node("app", "node", &["server.js"]), "ready");
+    app.env
+        .insert("MARKER".to_owned(), marker.to_string_lossy().into_owned());
+    app.ports = vec![PortSpec {
+        name: "http".to_owned(),
+        preferred: 0,
+        env: "PORT".to_owned(),
+    }];
+    let plan = plan(
+        vec![app],
+        Vec::new(),
+        Some(PreviewSpec {
+            node_id: "app".to_owned(),
+            port: "http".to_owned(),
+            path: "/".to_owned(),
+        }),
+    );
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let marker_for_thread = marker.clone();
+    let thief = std::thread::spawn(move || {
+        wait_until(
+            || {
+                fs::read_to_string(&marker_for_thread)
+                    .map(|text| !text.trim().is_empty())
+                    .unwrap_or(false)
+            },
+            Duration::from_secs(3),
+            "node did not announce its port",
+        );
+        let port: u16 = fs::read_to_string(&marker_for_thread)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        sender.send((port, listener)).unwrap();
+    });
+
+    let mut session =
+        SupervisedSession::start(&plan, &project, &SessionId::generate(), &data, start_env())
+            .unwrap();
+    let (stolen, _listener) = receiver.recv().unwrap();
+    thief.join().unwrap();
+    let snapshot = &session.snapshots()[0];
+    assert_eq!(snapshot.state, NodeState::Ready);
+    assert_ne!(snapshot.ports["http"], stolen);
+    assert_eq!(
+        fs::read_to_string(&marker).unwrap().trim(),
+        snapshot.ports["http"].to_string()
+    );
+    assert!(
+        session
+            .logs("app")
+            .iter()
+            .any(|line| line.contains(&format!("ready {}", snapshot.ports["http"])))
+    );
+    let preview = session.preview_target().unwrap();
+    assert_eq!(preview.0, snapshot.ports["http"]);
+    assert_eq!(preview.1, "/");
+    session.stop(Duration::from_secs(2)).unwrap();
+}
+
+#[test]
 fn targeted_cleanup_leaves_other_sessions_running() {
     let dir = tempdir().unwrap();
     let project = dir.path().join("project");

@@ -1,11 +1,16 @@
-use crate::plan::{NodeKind, Ownership, ReadinessCheck, RunNode, RunPlan, validate_plan};
+use crate::plan::{
+    NodeKind, Ownership, PreviewSpec, ReadinessCheck, RunNode, RunPlan, validate_plan,
+};
 use crate::supervisor::{LaunchError, ProcessSpec, RunningProcess, start_node_process};
 use engine_domain::SessionId;
+use nix::unistd::Uid;
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
+use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -17,6 +22,8 @@ const HTTP_READ_TIMEOUT: Duration = Duration::from_millis(750);
 const PREP_TIMEOUT: Duration = Duration::from_secs(600);
 const COMPOSE_TIMEOUT: Duration = Duration::from_secs(30);
 const LOG_TAIL_LINES: usize = 40;
+const PORT_ALLOCATION_ATTEMPTS: usize = 3;
+const PORT_RESERVATION_PROBES: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -56,9 +63,21 @@ struct NodeRuntime {
     state: NodeState,
     process: Option<RunningProcess>,
     ports: BTreeMap<String, u16>,
+    port_reservations: Vec<PortReservation>,
     exit_code: Option<i32>,
     error: Option<String>,
     compose: Option<ComposeOwnership>,
+}
+
+/// A pre-spawn port reservation. The probe socket blocks other processes from
+/// binding the port until the child is launched; the advisory file lock keeps
+/// other Engine processes from choosing the same port after that. Neither is
+/// a substitute for verifying the child actually bound the port, which is why
+/// the supervisor also retries on bind-conflict evidence.
+struct PortReservation {
+    port: u16,
+    probe: Option<TcpListener>,
+    _lock: File,
 }
 
 pub struct SupervisedSession {
@@ -68,6 +87,7 @@ pub struct SupervisedSession {
     extra_env: BTreeMap<String, String>,
     nodes: Vec<NodeRuntime>,
     prep_logs: Vec<String>,
+    preview: Option<PreviewSpec>,
     preview_target: Option<(u16, String)>,
 }
 
@@ -94,29 +114,17 @@ impl SupervisedSession {
         let project_root = project_root.canonicalize()?;
         let mut nodes = Vec::with_capacity(plan.nodes.len());
         for node in &plan.nodes {
-            let mut ports = BTreeMap::new();
-            for port in &node.ports {
-                // Compose publishes its configured host ports outside Engine's
-                // process group. A preferred port cannot be remapped without
-                // editing the Compose file, so never report a different port
-                // that the container does not actually bind.
-                let selected = if node.kind == NodeKind::Compose {
-                    port.preferred
-                } else {
-                    allocate_port(port.preferred)?
-                };
-                if ports.insert(port.name.clone(), selected).is_some() {
-                    return Err(LaunchError::Plan(format!(
-                        "node {} has duplicate port name {}",
-                        node.id, port.name
-                    )));
-                }
-            }
+            // Compose publishes its configured host ports outside Engine's
+            // process group. A preferred port cannot be remapped without
+            // editing the Compose file, so never report a different port
+            // that the container does not actually bind.
+            let (ports, port_reservations) = reserve_node_ports(node)?;
             nodes.push(NodeRuntime {
                 node: node.clone(),
                 state: NodeState::Pending,
                 process: None,
                 ports,
+                port_reservations,
                 exit_code: None,
                 error: None,
                 compose: None,
@@ -142,11 +150,6 @@ impl SupervisedSession {
             }
         }
 
-        let preview_target = plan.preview.as_ref().and_then(|preview| {
-            let node = nodes.iter().find(|node| node.node.id == preview.node_id)?;
-            let port = node.ports.get(&preview.port)?;
-            Some((*port, preview.path.clone()))
-        });
         let mut session = Self {
             project_root,
             session_id: session_id.clone(),
@@ -154,8 +157,10 @@ impl SupervisedSession {
             extra_env,
             nodes,
             prep_logs,
-            preview_target,
+            preview: plan.preview.clone(),
+            preview_target: None,
         };
+        session.refresh_preview_target();
         let order = session.start_order()?;
         for index in order {
             if let Err(error) = session.start_node(index) {
@@ -221,6 +226,17 @@ impl SupervisedSession {
         self.preview_target.clone()
     }
 
+    fn refresh_preview_target(&mut self) {
+        self.preview_target = self.preview.as_ref().and_then(|preview| {
+            let node = self
+                .nodes
+                .iter()
+                .find(|node| node.node.id == preview.node_id)?;
+            let port = node.ports.get(&preview.port)?;
+            Some((*port, preview.path.clone()))
+        });
+    }
+
     pub fn service_ownership(&self, node_id: &str) -> BTreeMap<String, Ownership> {
         self.nodes
             .iter()
@@ -260,6 +276,7 @@ impl SupervisedSession {
                 first_error = Some(error);
             }
             self.nodes[index].state = NodeState::Stopped;
+            self.nodes[index].port_reservations.clear();
         }
         match first_error {
             Some(error) => Err(error),
@@ -361,23 +378,86 @@ impl SupervisedSession {
         if node.kind == NodeKind::Compose {
             self.prepare_compose(index)?;
         }
-        let spec = self.process_spec(index);
-        let process = start_node_process(&spec, &self.session_id, Some(&node.id), &self.data_dir)
-            .map_err(|error| LaunchError::Node {
-            node: node.id.clone(),
-            message: format!("could not start {}: {error}", node.command.program),
-        })?;
-        self.nodes[index].state = NodeState::Starting;
-        self.nodes[index].exit_code = None;
-        self.nodes[index].error = None;
-        self.nodes[index].process = Some(process);
-        if let Err(error) = self.wait_ready(index) {
+        let attempts = if node.ports.is_empty() || node.kind == NodeKind::Compose {
+            1
+        } else {
+            PORT_ALLOCATION_ATTEMPTS
+        };
+        for attempt in 0..attempts {
+            self.release_port_probes(index);
+            let spec = self.process_spec(index);
+            let process =
+                start_node_process(&spec, &self.session_id, Some(&node.id), &self.data_dir)
+                    .map_err(|error| LaunchError::Node {
+                        node: node.id.clone(),
+                        message: format!("could not start {}: {error}", node.command.program),
+                    })?;
+            self.nodes[index].state = NodeState::Starting;
+            self.nodes[index].exit_code = None;
+            self.nodes[index].error = None;
+            self.nodes[index].process = Some(process);
+            let ready = self.wait_ready(index);
+            let bind_conflict = self.port_conflict_in_logs(index);
+            if ready.is_ok() && !bind_conflict {
+                self.nodes[index].state = NodeState::Ready;
+                self.refresh_preview_target();
+                return Ok(());
+            }
+            let error = match ready {
+                Err(error) => error,
+                Ok(()) => self.readiness_error(index, "process reported a port bind conflict"),
+            };
             self.nodes[index].state = NodeState::Failed;
             self.nodes[index].error = Some(error.to_string());
-            return Err(error);
+            if attempt + 1 >= attempts {
+                return Err(error);
+            }
+            if !self.release_ports_after_failure(index) {
+                return Err(error);
+            }
+            // Keep the old reservation locks until the replacement allocation
+            // succeeds. If allocation itself fails, a later restart still has
+            // an exclusive claim on the old ports.
+            let (ports, reservations) = reserve_node_ports(&node)?;
+            self.nodes[index].ports = ports;
+            self.nodes[index].port_reservations = reservations;
         }
-        self.nodes[index].state = NodeState::Ready;
-        Ok(())
+        Err(LaunchError::Port(
+            "no usable port attempt remained".to_owned(),
+        ))
+    }
+
+    fn release_port_probes(&mut self, index: usize) {
+        for reservation in &mut self.nodes[index].port_reservations {
+            reservation.probe = None;
+        }
+    }
+
+    /// After a failed attempt, stop the node and test whether one of its
+    /// selected ports is still occupied. A still-occupied port means an
+    /// external owner won the race and the node should be started on a fresh
+    /// allocation. If the port is free, the failure was not a bind conflict
+    /// and is returned unchanged.
+    fn release_ports_after_failure(&mut self, index: usize) -> bool {
+        if let Some(process) = self.nodes[index].process.as_mut() {
+            let _ = process.stop(Duration::from_millis(500));
+        }
+        self.nodes[index].process = None;
+        self.nodes[index].exit_code = None;
+        self.nodes[index]
+            .ports
+            .values()
+            .any(|port| TcpListener::bind(("127.0.0.1", *port)).is_err())
+    }
+
+    fn port_conflict_in_logs(&self, index: usize) -> bool {
+        if self.nodes[index].node.ports.is_empty() {
+            return false;
+        }
+        self.nodes[index]
+            .process
+            .as_ref()
+            .is_some_and(|process| logs_show_port_conflict(&process.logs()))
     }
 
     fn wait_ready(&mut self, index: usize) -> Result<(), LaunchError> {
@@ -660,18 +740,161 @@ fn snapshot(node: &NodeRuntime) -> NodeSnapshot {
     }
 }
 
-fn allocate_port(preferred: u16) -> Result<u16, LaunchError> {
-    if preferred > 0 && TcpListener::bind(("127.0.0.1", preferred)).is_ok() {
-        return Ok(preferred);
+fn reserve_node_ports(
+    node: &RunNode,
+) -> Result<(BTreeMap<String, u16>, Vec<PortReservation>), LaunchError> {
+    let mut ports = BTreeMap::new();
+    let mut reservations = Vec::new();
+    for port in &node.ports {
+        let selected = if node.kind == NodeKind::Compose {
+            port.preferred
+        } else {
+            let reservation = reserve_port(port.preferred)?;
+            let selected = reservation.port;
+            reservations.push(reservation);
+            selected
+        };
+        if ports.insert(port.name.clone(), selected).is_some() {
+            return Err(LaunchError::Plan(format!(
+                "node {} has duplicate port name {}",
+                node.id, port.name
+            )));
+        }
     }
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .map_err(|error| LaunchError::Port(error.to_string()))?;
-    let port = listener
-        .local_addr()
-        .map_err(|error| LaunchError::Port(error.to_string()))?
-        .port();
-    drop(listener);
-    Ok(port)
+    Ok((ports, reservations))
+}
+
+fn reserve_port(preferred: u16) -> Result<PortReservation, LaunchError> {
+    if preferred > 0
+        && let Ok(listener) = TcpListener::bind(("127.0.0.1", preferred))
+        && let Some(lock) = try_lock_port(preferred)?
+    {
+        return Ok(PortReservation {
+            port: preferred,
+            probe: Some(listener),
+            _lock: lock,
+        });
+    }
+    for _ in 0..PORT_RESERVATION_PROBES {
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .map_err(|error| LaunchError::Port(error.to_string()))?;
+        let port = listener
+            .local_addr()
+            .map_err(|error| LaunchError::Port(error.to_string()))?
+            .port();
+        if let Some(lock) = try_lock_port(port)? {
+            return Ok(PortReservation {
+                port,
+                probe: Some(listener),
+                _lock: lock,
+            });
+        }
+    }
+    Err(LaunchError::Port(
+        "could not reserve a loopback port after repeated attempts".to_owned(),
+    ))
+}
+
+fn try_lock_port(port: u16) -> Result<Option<File>, LaunchError> {
+    let directory = port_lock_dir()?;
+    let path = directory.join(format!("port-{port}.lock"));
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .map_err(|error| {
+            LaunchError::Port(format!(
+                "could not open port reservation for {port}: {error}"
+            ))
+        })?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(error)) => Err(LaunchError::Port(format!(
+            "could not reserve port {port}: {error}"
+        ))),
+    }
+}
+
+fn port_lock_dir() -> Result<PathBuf, LaunchError> {
+    let uid = Uid::effective().as_raw();
+    let mut candidates = Vec::new();
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|value| !value.is_empty()) {
+        candidates.push(PathBuf::from(runtime).join(format!("engine-port-locks-{uid}")));
+    }
+    candidates.push(std::env::temp_dir().join(format!("engine-port-locks-{uid}")));
+    candidates.dedup();
+    let mut last_error = None;
+    for directory in candidates {
+        match ensure_port_lock_dir(&directory, uid) {
+            Ok(()) => return Ok(directory),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(LaunchError::Port(last_error.map_or_else(
+        || "no port reservation directory was available".to_owned(),
+        |error| error.to_string(),
+    )))
+}
+
+fn ensure_port_lock_dir(directory: &Path, uid: u32) -> Result<(), LaunchError> {
+    match fs::symlink_metadata(directory) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err(LaunchError::Port(
+                    "port reservation directory is not a directory".to_owned(),
+                ));
+            }
+            if metadata.uid() != uid {
+                return Err(LaunchError::Port(
+                    "port reservation directory is owned by another user".to_owned(),
+                ));
+            }
+            let mut permissions = metadata.permissions();
+            if permissions.mode() & 0o077 != 0 {
+                permissions.set_mode(0o700);
+                fs::set_permissions(directory, permissions).map_err(|error| {
+                    LaunchError::Port(format!(
+                        "could not secure the port reservation directory: {error}"
+                    ))
+                })?;
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            match fs::create_dir(directory) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => {
+                    return Err(LaunchError::Port(format!(
+                        "could not create the port reservation directory: {error}"
+                    )));
+                }
+            }
+            fs::set_permissions(directory, Permissions::from_mode(0o700)).map_err(|error| {
+                LaunchError::Port(format!(
+                    "could not secure the port reservation directory: {error}"
+                ))
+            })?;
+        }
+        Err(error) => {
+            return Err(LaunchError::Port(format!(
+                "could not inspect the port reservation directory: {error}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn logs_show_port_conflict(logs: &[String]) -> bool {
+    logs.iter().any(|line| {
+        let line = line.to_ascii_lowercase();
+        line.contains("eaddrinuse")
+            || line.contains("address already in use")
+            || line.contains("port is already allocated")
+            || line.contains("errno 98")
+            || line.contains("errno 48")
+    })
 }
 
 fn resolve_cwd(project_root: &Path, cwd: &str) -> PathBuf {
