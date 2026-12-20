@@ -1,7 +1,9 @@
 # Clean-install and packaging verification — Engine 0.1.0 (2026-12-20)
 
-This audit records the Linux package-manager install and lifecycle check, the
-package compatibility fixes it triggered, and the final package smoke checks.
+This audit records the Linux package-manager install and lifecycle check for
+the 2026-12-20 package checkpoint, the compatibility fixes it triggered, and
+the package smoke checks. Later source fixes are not in that artifact; the
+final package rebuild will repeat the clean-install check.
 The final artifact list and hashes are in the
 [release notes](2026-12-19-engine-0.1.md).
 
