@@ -16,14 +16,23 @@
       return;
     }
 
+    function usableName(value) {
+      // Minified components/handlers commonly have one- or two-character
+      // names that would otherwise match unrelated UCM symbols.
+      return typeof value === 'string' && value.trim().length >= 3 ? value : null;
+    }
+
     function componentName(type) {
       if (!type) return null;
-      if (typeof type === 'function') return type.displayName || type.name || null;
+      if (typeof type === 'function') {
+        return usableName(type.displayName) || usableName(type.name);
+      }
       if (typeof type === 'object') {
         return (
-          type.displayName ||
-          type.name ||
-          (type.render && (type.render.displayName || type.render.name)) ||
+          usableName(type.displayName) ||
+          usableName(type.name) ||
+          (type.render &&
+            (usableName(type.render.displayName) || usableName(type.render.name))) ||
           null
         );
       }
@@ -32,7 +41,7 @@
 
     function handlerName(value) {
       if (typeof value !== 'function') return null;
-      return value.displayName || value.name || null;
+      return usableName(value.displayName) || usableName(value.name);
     }
 
     adapters.push({
