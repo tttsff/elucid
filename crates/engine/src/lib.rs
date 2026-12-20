@@ -9,6 +9,7 @@ mod pty;
 mod retention;
 mod run;
 mod search;
+mod source_fallback;
 mod structure;
 mod voice;
 mod web;

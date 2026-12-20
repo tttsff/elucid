@@ -418,22 +418,46 @@
     }
   }
 
+  function interactiveControl(target) {
+    if (!(target instanceof Element)) return target;
+    return (
+      target.closest(
+        'button, a, summary, [role="button"], [role="link"], input[type="submit"], input[type="button"], input[type="reset"], label',
+      ) || target
+    );
+  }
+
+  function accessibleText(element) {
+    let text = '';
+    for (const child of element.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        text += child.textContent || '';
+      } else if (child.nodeType === Node.ELEMENT_NODE) {
+        // Decorative arrows and icons must not become part of click labels.
+        if (child.getAttribute('aria-hidden') === 'true') continue;
+        text += accessibleText(child);
+      }
+    }
+    return text;
+  }
+
   function describeTarget(target) {
     if (!(target instanceof Element)) return null;
-    const tag = target.tagName.toLowerCase();
+    const control = interactiveControl(target);
+    const tag = control.tagName.toLowerCase();
     const text = truncate(
-      (target.textContent || '').replace(/\s+/g, ' ').trim(),
+      accessibleText(control).replace(/\s+/g, ' ').trim(),
       MAX_TARGET_LABEL,
     );
     const ariaLabel = truncate(
-      (target.getAttribute('aria-label') || '').trim(),
+      (control.getAttribute('aria-label') || '').trim(),
       MAX_TARGET_LABEL,
     );
     const labelText = text || ariaLabel || tag;
     return {
       label: `Click "${labelText}"`,
-      trigger: target.id
-        ? truncate(`${tag}#${target.id}`, MAX_TARGET_LABEL)
+      trigger: control.id
+        ? truncate(`${tag}#${control.id}`, MAX_TARGET_LABEL)
         : labelText,
     };
   }

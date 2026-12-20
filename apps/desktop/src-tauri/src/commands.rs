@@ -188,7 +188,7 @@ pub async fn get_story(
     engine: State<'_, Engine>,
     action_id: String,
 ) -> Result<Option<Story>, String> {
-    get_story_core(engine.inner(), action_id)
+    get_story_core(engine.inner(), action_id).await
 }
 
 #[tauri::command]
@@ -505,9 +505,12 @@ async fn list_actions_core(engine: &Engine) -> Result<Vec<Action>, String> {
         .map_err(|error| error.to_string())
 }
 
-fn get_story_core(engine: &Engine, action_id: String) -> Result<Option<Story>, String> {
+async fn get_story_core(engine: &Engine, action_id: String) -> Result<Option<Story>, String> {
     let action_id = ActionId::parse(&action_id).map_err(|error| error.to_string())?;
-    engine.story(&action_id).map_err(|error| error.to_string())
+    engine
+        .story_with_source_fallback(&action_id)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 async fn set_values_mode_core(engine: &Engine, enabled: bool) -> Result<SessionInfo, String> {
@@ -786,6 +789,7 @@ mod tests {
         assert!(list_actions_core(&engine).await.unwrap().is_empty());
         assert!(
             get_story_core(&engine, ActionId::generate().to_string())
+                .await
                 .unwrap()
                 .is_none()
         );
@@ -932,7 +936,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new(&dir.path().join("data")).unwrap();
 
-        let error = get_story_core(&engine, "not-a-ulid".into()).unwrap_err();
+        let error = get_story_core(&engine, "not-a-ulid".into())
+            .await
+            .unwrap_err();
+
         assert!(error.contains("ULID"), "unexpected error: {error}");
     }
     #[tokio::test]
@@ -1315,6 +1322,7 @@ mod tests {
             .expect("terminal action must be listed");
         assert_eq!(action.kind, engine_domain::ActionKind::Command);
         let story = get_story_core(&engine, result.action_id.to_string())
+            .await
             .unwrap()
             .unwrap();
         assert!(story.steps.iter().any(|step| {

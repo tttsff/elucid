@@ -2105,6 +2105,30 @@ impl Engine {
         Ok(Some(build_story(&action, &steps)))
     }
 
+    /// Story for the UI, with static source fallback for browser evidence that
+    /// has no runtime frames or React fiber data.
+    pub async fn story_with_source_fallback(
+        &self,
+        action_id: &ActionId,
+    ) -> Result<Option<Story>, EngineError> {
+        let Some(action) = self.inner.store.get_action(action_id)? else {
+            return Ok(None);
+        };
+        let steps = self.inner.store.steps_for_action(action_id)?;
+        let mut story = build_story(&action, &steps);
+        let project = {
+            let state = self.inner.state.lock().await;
+            state
+                .project
+                .as_ref()
+                .map(|project| Arc::clone(&project.files))
+        };
+        if let Some(project) = project {
+            crate::source_fallback::enrich_story_sources(&mut story, &project, &self.inner.store);
+        }
+        Ok(Some(story))
+    }
+
     pub async fn cancel_index(&self) -> Result<(), EngineError> {
         let _commit = self.inner.commit_lock.lock().await;
         let mut runtime = lock_index(&self.inner.index);
