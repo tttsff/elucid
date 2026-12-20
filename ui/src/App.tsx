@@ -1282,6 +1282,7 @@ export default function App() {
           emptyReason={unresolvedStep ? 'unresolved-step' : 'none'}
           activeTab={codeTab}
           onTabChange={(tab) => setCodeTab(tab)}
+          theme={theme}
           structure={
             <StructurePane
               key={`${summary?.root ?? 'no-project'}:${selectedStepUcm?.nodeId ?? 'none'}`}

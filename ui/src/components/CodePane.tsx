@@ -1,5 +1,15 @@
 import { CircleAlert, FileCode2, ListTree, LoaderCircle } from 'lucide-react'
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
+import { highlightCode, shikiLanguageFor, type CodeLineTokens, type CodeToken } from '../syntax'
+import type { Theme } from '../theme'
 import type { SourceContent, SourceRef } from '../types'
 
 export type CodeTab = 'code' | 'structure'
@@ -14,9 +24,19 @@ export type CodePaneProps = {
   activeTab: CodeTab
   onTabChange: (tab: CodeTab) => void
   structure: ReactNode
+  theme?: Theme
 }
 
 const TABS: CodeTab[] = ['code', 'structure']
+
+function codeTokenStyle(token: CodeToken): CSSProperties {
+  const style: CSSProperties = {}
+  if (token.color) style.color = token.color
+  if (token.italic) style.fontStyle = 'italic'
+  if (token.bold) style.fontWeight = 700
+  if (token.underline) style.textDecoration = 'underline'
+  return style
+}
 
 export function CodePane({
   source,
@@ -28,6 +48,7 @@ export function CodePane({
   activeTab,
   onTabChange,
   structure,
+  theme = 'dark',
 }: CodePaneProps) {
   const baseId = useId()
   const tabRefs = useRef<Record<CodeTab, HTMLButtonElement | null>>({
@@ -35,6 +56,25 @@ export function CodePane({
     structure: null,
   })
   const previousTabRef = useRef<CodeTab>(activeTab)
+  const sourceContent = source?.content ?? null
+  const language = source
+    ? shikiLanguageFor({ path: source.path, language: location?.language ?? null })
+    : null
+  const [syntax, setSyntax] = useState<{
+    content: string
+    language: string
+    theme: Theme
+    lines: CodeLineTokens[]
+  } | null>(null)
+  const tokenLines =
+    source &&
+    syntax &&
+    sourceContent !== null &&
+    syntax.content === sourceContent &&
+    syntax.language === language &&
+    syntax.theme === theme
+      ? syntax.lines
+      : null
   const lines = source ? source.content.split(/\r?\n/) : []
   const fileLevel = location !== null && location.startLine <= 0
   const locationLabel = location
@@ -50,6 +90,23 @@ export function CodePane({
   function panelId(tab: CodeTab) {
     return `${baseId}-${tab}-panel`
   }
+
+  useEffect(() => {
+    if (sourceContent === null || language === null) return
+    let cancelled = false
+    void highlightCode(sourceContent, language, theme)
+      .then((tokenized) => {
+        if (!cancelled && tokenized) {
+          setSyntax({ content: sourceContent, language, theme, lines: tokenized })
+        }
+      })
+      .catch(() => {
+        // Keep the plain-text code view when highlighting is unavailable.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [sourceContent, language, theme])
 
   useEffect(() => {
     const previous = previousTabRef.current
@@ -228,6 +285,7 @@ export function CodePane({
                 const lineNumber = index + 1
                 const highlighted =
                   !fileLevel && lineNumber === location.startLine
+                const tokens = tokenLines?.[index]
                 return (
                   <div
                     key={lineNumber}
@@ -243,7 +301,18 @@ export function CodePane({
                     >
                       {lineNumber}
                     </span>
-                    <code className="line-code">{line}</code>
+                    <code className="line-code">
+                      {tokens
+                        ? tokens.map((token, tokenIndex) => (
+                            <span
+                              key={`${lineNumber}-${tokenIndex}`}
+                              style={codeTokenStyle(token)}
+                            >
+                              {token.text}
+                            </span>
+                          ))
+                        : line}
+                    </code>
                   </div>
                 )
               })}

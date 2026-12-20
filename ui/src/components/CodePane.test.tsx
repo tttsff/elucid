@@ -1,9 +1,15 @@
 import { useState } from 'react'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { CodePane, type CodePaneProps, type CodeTab } from './CodePane'
+import { highlightCode } from '../syntax'
 import type { SourceContent, SourceRef } from '../types'
+
+vi.mock('../syntax', () => ({
+  shikiLanguageFor: vi.fn(() => 'tsx'),
+  highlightCode: vi.fn(async () => null),
+}))
 
 const location: SourceRef = {
   path: 'web/src/App.tsx',
@@ -82,6 +88,33 @@ describe('CodePane', () => {
     expect(
       screen.getByText('export function App() {').closest('[data-highlighted="true"]'),
     ).toBeNull()
+  })
+
+  it('renders Shiki tokens when highlighting resolves for the active theme', async () => {
+    vi.mocked(highlightCode).mockResolvedValueOnce([
+      [
+        { text: 'export', color: '#ff0000' },
+        { text: ' function App() {', color: '#00ff00' },
+      ],
+      [{ text: '}', color: '#0000ff' }],
+    ])
+    renderCodePane({
+      source: { ...source, content: 'export function App() {\n}' },
+      location: { ...location, startLine: 1 },
+      theme: 'light',
+    })
+
+    const line = await waitFor(() => {
+      const node = document.querySelector('[data-line="1"] .line-code')
+      expect(node?.textContent).toBe('export function App() {')
+      return node as HTMLElement
+    })
+    expect(within(line).getByText('export')).toHaveStyle({ color: 'rgb(255, 0, 0)' })
+    expect(highlightCode).toHaveBeenCalledWith(
+      'export function App() {\n}',
+      'tsx',
+      'light',
+    )
   })
 
   it('renders replacement characters without crashing', () => {

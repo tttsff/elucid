@@ -46,6 +46,11 @@ import type {
   UcmNode,
 } from './types'
 
+vi.mock('./syntax', () => ({
+  shikiLanguageFor: vi.fn(() => 'tsx'),
+  highlightCode: vi.fn(async () => null),
+}))
+
 vi.mock('./api', () => ({
   cancelIndex: vi.fn(),
   confirmRunPlan: vi.fn(),
