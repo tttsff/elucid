@@ -21,6 +21,7 @@ export const STANDARD_KEYMAP: Keymap = {
   'view.code': 'Space c',
   'view.structure': 'Space u',
   'view.editor': 'Space b',
+  'view.agent': 'Space g',
   'view.preview': 'Space w',
   'view.terminal': 'Space m',
 }
@@ -49,6 +50,7 @@ export const COMMAND_LABELS: Record<string, string> = {
   'view.code': 'Show the Code tab',
   'view.structure': 'Show the Structure tab',
   'view.editor': 'Show the Editor tab',
+  'view.agent': 'Show the Agent tab',
   'view.preview': 'Show the Preview tab',
   'view.terminal': 'Show the Terminal tab',
 }

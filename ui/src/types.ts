@@ -848,3 +848,82 @@ export type PruneReport = {
 }
 
 export type Diagnostics = Record<string, unknown>
+
+
+export type AgentMode = 'ask' | 'plan' | 'build'
+
+export type AgentSessionView = {
+  id: string
+  projectRoot: string
+  title: string
+  mode: AgentMode
+  providerId: string | null
+  model: string | null
+  createdAtMs: number
+  updatedAtMs: number
+}
+
+export type AgentMessageView = {
+  id: string
+  sessionId: string
+  role: 'user' | 'assistant' | 'tool' | string
+  content: string
+  metadata: unknown
+  createdAtMs: number
+}
+
+export type AgentFileChangeView = {
+  id: string
+  sessionId: string
+  toolCallId: string
+  path: string
+  action: string
+  beforeHash: string | null
+  afterHash: string | null
+  createdAtMs: number
+}
+
+export type AgentSessionDetail = {
+  session: AgentSessionView
+  messages: AgentMessageView[]
+  fileChanges: AgentFileChangeView[]
+}
+
+export type AgentSendRequest = {
+  sessionId: string
+  prompt: string
+  profileId?: string | null
+  consentRemote?: boolean
+}
+
+export type AgentApprovalDecision = 'approve' | 'deny'
+
+export type AgentApprovalDetails =
+  | {
+      kind: 'writeFile'
+      path: string
+      create: boolean
+      beforeHash: string | null
+      afterHash: string
+    }
+  | {
+      kind: 'runCommand'
+      program: string
+      args: string[]
+      cwd: string
+    }
+
+export type AgentStreamEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'message'; message: AgentMessageView }
+  | {
+      type: 'approval_requested'
+      callId: string
+      tool: string
+      summary: string
+      details: AgentApprovalDetails
+      diff: string | null
+    }
+  | { type: 'done'; sessionId: string }
+  | { type: 'cancelled'; sessionId: string }
+  | { type: 'error'; code: string; message: string }

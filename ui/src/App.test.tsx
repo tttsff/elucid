@@ -11,6 +11,8 @@ import {
 } from './test/fixtures'
 import {
   confirmRunPlan,
+  getAgentSessions,
+  getAiProviders,
   getCapabilities,
   getFileOutline,
   getIndexReport,
@@ -82,6 +84,15 @@ vi.mock('./api', () => ({
   confirmRunPlan: vi.fn(),
   deleteIndex: vi.fn(),
   getCapabilities: vi.fn(),
+  getAiProviders: vi.fn().mockResolvedValue([]),
+  getAgentSessions: vi.fn(),
+  getAgentSession: vi.fn(),
+  createAgentSession: vi.fn(),
+  setAgentMode: vi.fn(),
+  deleteAgentSession: vi.fn(),
+  sendAgentMessage: vi.fn(),
+  approveAgentTool: vi.fn(),
+  cancelAgent: vi.fn(),
   getRunPlan: vi.fn(),
   getSessionLogs: vi.fn(),
   getStartupStatus: vi.fn(),
@@ -126,6 +137,8 @@ const mockGetIndexReport = vi.mocked(getIndexReport)
 const mockGetSearchStatus = vi.mocked(getSearchStatus)
 const mockGetSessionStatus = vi.mocked(getSessionStatus)
 const mockGetCapabilities = vi.mocked(getCapabilities)
+const mockGetAgentSessions = vi.mocked(getAgentSessions)
+const mockGetAiProviders = vi.mocked(getAiProviders)
 const mockGetRunPlan = vi.mocked(getRunPlan)
 const mockGetStartupStatus = vi.mocked(getStartupStatus)
 const mockGetSessionLogs = vi.mocked(getSessionLogs)
@@ -849,6 +862,38 @@ describe('editor tab', () => {
       }),
     )
     expect(await screen.findByText('Saved')).toBeInTheDocument()
+  })
+})
+
+describe('agent tab', () => {
+  it('opens the Agent workspace with a clean session view and provider status', async () => {
+    const user = userEvent.setup()
+    mockGetAgentSessions.mockResolvedValue([])
+    mockGetAiProviders.mockResolvedValue([
+      {
+        id: 'local-provider',
+        name: 'Local model',
+        kind: 'open_ai_compatible',
+        baseUrl: 'http://127.0.0.1:1234/v1',
+        model: 'local-model',
+        timeoutMs: 60000,
+        contextTokens: 32000,
+        isDefault: true,
+        local: true,
+        hasKey: false,
+        keyPersisted: false,
+      },
+    ])
+
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+
+    await user.click(screen.getByRole('tab', { name: 'Agent' }))
+    expect(await screen.findByText('Start an agent session')).toBeInTheDocument()
+    expect(await screen.findByText(/Local model/)).toBeInTheDocument()
+    expect(mockGetAgentSessions).toHaveBeenCalled()
   })
 })
 

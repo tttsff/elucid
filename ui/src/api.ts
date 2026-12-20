@@ -1,6 +1,12 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import type {
   Action,
+  AgentApprovalDecision,
+  AgentMode,
+  AgentSendRequest,
+  AgentSessionDetail,
+  AgentSessionView,
+  AgentStreamEvent,
   AiAnswer,
   AiExplainRequest,
   AiKeyStatus,
@@ -304,4 +310,50 @@ export function resizeTerminal(
 
 export function closeTerminal(terminalId: string): Promise<void> {
   return invoke<void>('close_terminal', { terminalId })
+}
+
+
+export function getAgentSessions(): Promise<AgentSessionView[]> {
+  return invoke<AgentSessionView[]>('agent_sessions')
+}
+
+export function getAgentSession(sessionId: string): Promise<AgentSessionDetail> {
+  return invoke<AgentSessionDetail>('agent_session', { sessionId })
+}
+
+export function createAgentSession(mode: AgentMode): Promise<AgentSessionView> {
+  return invoke<AgentSessionView>('agent_create_session', {
+    request: { mode },
+  })
+}
+
+export function setAgentMode(
+  sessionId: string,
+  mode: AgentMode,
+): Promise<AgentSessionView> {
+  return invoke<AgentSessionView>('agent_set_mode', { sessionId, mode })
+}
+
+export function deleteAgentSession(sessionId: string): Promise<boolean> {
+  return invoke<boolean>('agent_delete_session', { sessionId })
+}
+
+export async function sendAgentMessage(
+  request: AgentSendRequest,
+  onEvent: (event: AgentStreamEvent) => void,
+): Promise<void> {
+  const channel = new Channel<AgentStreamEvent>()
+  channel.onmessage = onEvent
+  await invoke<void>('agent_send', { request, channel })
+}
+
+export function approveAgentTool(
+  callId: string,
+  decision: AgentApprovalDecision,
+): Promise<void> {
+  return invoke<void>('agent_approve', { callId, decision })
+}
+
+export function cancelAgent(): Promise<void> {
+  return invoke<void>('agent_cancel')
 }

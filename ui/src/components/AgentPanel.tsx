@@ -1,0 +1,1152 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  Bot,
+  CircleAlert,
+  FilePenLine,
+  FileText,
+  FolderTree,
+  Globe2,
+  LoaderCircle,
+  Monitor,
+  Plus,
+  Search,
+  Send,
+  Settings2,
+  Square,
+  Terminal,
+  Trash2,
+  Wrench,
+} from 'lucide-react'
+import {
+  approveAgentTool,
+  cancelAgent,
+  createAgentSession,
+  deleteAgentSession,
+  getAgentSession,
+  getAgentSessions,
+  getAiProviders,
+  sendAgentMessage,
+  setAgentMode,
+} from '../api'
+import type {
+  AgentApprovalDecision,
+  AgentApprovalDetails,
+  AgentFileChangeView,
+  AgentMessageView,
+  AgentMode,
+  AgentSessionView,
+  AgentStreamEvent,
+  AiProvider,
+} from '../types'
+import { Button } from './ui/button'
+
+export type AgentPanelProps = {
+  projectRoot: string | null
+  active: boolean
+  providerRevision: number
+  onOpenAiSettings: () => void
+}
+
+type ApprovalRequest = Extract<
+  AgentStreamEvent,
+  { type: 'approval_requested' }
+>
+
+type ToolCall = {
+  id: string
+  name: string
+  arguments: unknown
+  summary: string
+}
+
+type ToolResult = {
+  content: string
+  metadata: Record<string, unknown>
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function errorMessage(error: unknown): string {
+  if (typeof error === 'string') return error
+  if (error instanceof Error) return error.message
+  return 'The agent request failed.'
+}
+
+function toolCallOf(message: AgentMessageView): ToolCall | null {
+  const metadata = asRecord(message.metadata)
+  const raw = asRecord(metadata?.toolCall)
+  if (
+    !raw ||
+    typeof raw.id !== 'string' ||
+    typeof raw.name !== 'string'
+  ) {
+    return null
+  }
+  return {
+    id: raw.id,
+    name: raw.name,
+    arguments: raw.arguments,
+    summary: typeof raw.summary === 'string' ? raw.summary : raw.name,
+  }
+}
+
+function toolResultOf(message: AgentMessageView): ToolResult {
+  return {
+    content: message.content,
+    metadata: asRecord(message.metadata) ?? {},
+  }
+}
+
+function toolCallIdOf(message: AgentMessageView): string | null {
+  const metadata = asRecord(message.metadata)
+  return typeof metadata?.toolCallId === 'string' ? metadata.toolCallId : null
+}
+
+function toolLabel(name: string): string {
+  switch (name) {
+    case 'read_file':
+      return 'Read file'
+    case 'list_files':
+      return 'List files'
+    case 'search_project':
+      return 'Search project'
+    case 'write_file':
+      return 'Write file'
+    case 'run_command':
+      return 'Run command'
+    default:
+      return name
+  }
+}
+
+function toolIcon(name: string) {
+  switch (name) {
+    case 'read_file':
+      return <FileText size={13} aria-hidden="true" />
+    case 'list_files':
+      return <FolderTree size={13} aria-hidden="true" />
+    case 'search_project':
+      return <Search size={13} aria-hidden="true" />
+    case 'write_file':
+      return <FilePenLine size={13} aria-hidden="true" />
+    case 'run_command':
+      return <Terminal size={13} aria-hidden="true" />
+    default:
+      return <Wrench size={13} aria-hidden="true" />
+  }
+}
+
+function statusLabel(status: string): string {
+  switch (status) {
+    case 'ok':
+      return 'Done'
+    case 'error':
+      return 'Error'
+    case 'denied':
+      return 'Denied'
+    case 'cancelled':
+      return 'Cancelled'
+    case 'awaiting':
+      return 'Awaiting approval'
+    default:
+      return 'Pending'
+  }
+}
+
+function jsonText(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return String(value)
+  }
+}
+
+function ApprovalDetails({ details }: { details: AgentApprovalDetails }) {
+  if (details.kind === 'writeFile') {
+    return (
+      <p className="agent-approval-summary">
+        <strong>{details.create ? 'Create' : 'Overwrite'}</strong>{' '}
+        <code>{details.path}</code>
+      </p>
+    )
+  }
+  if (details.kind === 'runCommand') {
+    return (
+      <div className="agent-approval-summary">
+        <p>
+          Run in <code>{details.cwd}</code>
+        </p>
+        <pre className="agent-command">
+          {details.program}{' '}
+          {details.args.map((argument) => JSON.stringify(argument)).join(' ')}
+        </pre>
+      </div>
+    )
+  }
+  return <pre className="agent-command">{jsonText(details)}</pre>
+}
+
+function DiffBlock({ diff }: { diff: string }) {
+  const lines = diff.split('\n')
+  return (
+    <pre className="agent-diff">
+      {lines.map((line, index) => {
+        const className =
+          line.startsWith('@@')
+            ? 'is-hunk'
+            : line.startsWith('+') && !line.startsWith('+++')
+              ? 'is-add'
+              : line.startsWith('-') && !line.startsWith('---')
+                ? 'is-remove'
+                : undefined
+        return (
+          <span key={`${index}-${line.slice(0, 8)}`} className={className}>
+            {line}
+            {index < lines.length - 1 ? '\n' : null}
+          </span>
+        )
+      })}
+    </pre>
+  )
+}
+
+function ToolCard({
+  call,
+  result,
+  approval,
+  approvalBusy,
+  onDecision,
+}: {
+  call: ToolCall
+  result: ToolResult | undefined
+  approval: ApprovalRequest | null
+  approvalBusy: boolean
+  onDecision: (decision: AgentApprovalDecision) => void
+}) {
+  const status =
+    typeof result?.metadata.status === 'string'
+      ? result.metadata.status
+      : approval
+        ? 'awaiting'
+        : 'pending'
+  const summary =
+    typeof result?.metadata.summary === 'string'
+      ? result.metadata.summary
+      : approval?.summary ?? call.summary
+  const diff =
+    typeof result?.metadata.diff === 'string'
+      ? result.metadata.diff
+      : approval?.diff ?? null
+  const showApproval = !result && approval !== null
+  const contentAsText =
+    Boolean(result) &&
+    (call.name === 'write_file' ||
+      (status !== 'ok' && (result?.content.length ?? 0) < 500))
+
+  return (
+    <article className={`agent-tool-card is-${status}`} aria-label={`${toolLabel(call.name)} tool call`}>
+      <header className="agent-tool-head">
+        <span className="agent-tool-icon">{toolIcon(call.name)}</span>
+        <div className="agent-tool-heading">
+          <span className="agent-tool-name">{toolLabel(call.name)}</span>
+          <span className="agent-tool-summary">{summary}</span>
+        </div>
+        <span className={`agent-tool-status is-${status}`}>
+          {statusLabel(status)}
+        </span>
+      </header>
+      {showApproval ? (
+        <div className="agent-approval">
+          <ApprovalDetails details={approval.details} />
+          {approval.diff ? (
+            <div className="agent-diff-frame">
+              <p className="agent-diff-label">Proposed change</p>
+              <DiffBlock diff={approval.diff} />
+            </div>
+          ) : null}
+          <div className="agent-approval-actions">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={approvalBusy}
+              aria-label={`Deny ${call.name}`}
+              onClick={() => onDecision('deny')}
+            >
+              Deny
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={approvalBusy}
+              aria-label={`Approve ${call.name}`}
+              onClick={() => onDecision('approve')}
+            >
+              Approve
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {result ? (
+        <>
+          {diff ? (
+            <details className="agent-tool-detail">
+              <summary>Diff</summary>
+              <DiffBlock diff={diff} />
+            </details>
+          ) : null}
+          {result.content ? (
+            contentAsText ? (
+              <p className="agent-tool-result-text">{result.content}</p>
+            ) : (
+              <details className="agent-tool-detail">
+                <summary>
+                  {call.name === 'run_command' ? 'Command output' : 'Result'}
+                </summary>
+                <pre className="agent-tool-output">{result.content}</pre>
+              </details>
+            )
+          ) : null}
+        </>
+      ) : null}
+      {!result && !showApproval ? (
+        <p className="agent-tool-pending">Waiting for the tool result…</p>
+      ) : null}
+    </article>
+  )
+}
+
+function MessageBubble({
+  role,
+  children,
+}: {
+  role: 'user' | 'assistant'
+  children: ReactNode
+}) {
+  return (
+    <div className={`agent-message is-${role}`}>
+      <div className="agent-message-role">
+        {role === 'user' ? 'You' : <><Bot size={12} aria-hidden="true" /> Agent</>}
+      </div>
+      <div className="agent-bubble">{children}</div>
+    </div>
+  )
+}
+
+function modeDescription(mode: AgentMode): string {
+  switch (mode) {
+    case 'ask':
+      return 'Reads and searches the project; cannot edit files or run commands.'
+    case 'plan':
+      return 'Reads and searches, then proposes a plan without making changes.'
+    case 'build':
+      return 'Can edit files and run commands, but every call needs your approval.'
+  }
+}
+
+const MODES: AgentMode[] = ['ask', 'plan', 'build']
+
+export function AgentPanel({
+  projectRoot,
+  active,
+  providerRevision,
+  onOpenAiSettings,
+}: AgentPanelProps) {
+  const [sessions, setSessions] = useState<AgentSessionView[]>([])
+  const [sessionsLoaded, setSessionsLoaded] = useState(false)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [session, setSession] = useState<AgentSessionView | null>(null)
+  const [messages, setMessages] = useState<AgentMessageView[]>([])
+  const [fileChanges, setFileChanges] = useState<AgentFileChangeView[]>([])
+  const [mode, setMode] = useState<AgentMode>('build')
+  const [providers, setProviders] = useState<AiProvider[]>([])
+  const [providersLoaded, setProvidersLoaded] = useState(false)
+  const [providerError, setProviderError] = useState<string | null>(null)
+  const [loadedDetailId, setLoadedDetailId] = useState<string | null>(null)
+  const [running, setRunning] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+  const [prompt, setPrompt] = useState('')
+  const [streamingText, setStreamingText] = useState('')
+  const [pendingApproval, setPendingApproval] = useState<ApprovalRequest | null>(
+    null,
+  )
+  const [approvalBusy, setApprovalBusy] = useState(false)
+  const [consentRemote, setConsentRemote] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [modeBusy, setModeBusy] = useState(false)
+  const [deleteConfirm, setDeleteConfirm] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [sessionListRevision, setSessionListRevision] = useState(0)
+  const detailRequestRef = useRef(0)
+  const messagesEndRef = useRef<HTMLDivElement | null>(null)
+
+  const selectedProvider =
+    providers.find((provider) => provider.isDefault) ?? providers[0] ?? null
+  const providerNeedsKey =
+    selectedProvider !== null &&
+    (selectedProvider.kind === 'anthropic' ||
+      selectedProvider.kind === 'gemini') &&
+    !selectedProvider.hasKey
+  const providerRemote = selectedProvider !== null && !selectedProvider.local
+  const providerReady =
+    providersLoaded &&
+    selectedProvider !== null &&
+    !providerNeedsKey
+  const detailLoading =
+    active &&
+    selectedId !== null &&
+    !running &&
+    loadedDetailId !== selectedId
+
+  useEffect(() => {
+    if (!active || !projectRoot) return
+    let cancelled = false
+    void getAgentSessions()
+      .then((next) => {
+        if (cancelled) return
+        setSessions(next)
+        setSessionsLoaded(true)
+        setSelectedId((current) => {
+          if (current && next.some((item) => item.id === current)) {
+            return current
+          }
+          return next[0]?.id ?? null
+        })
+        if (next.length === 0) {
+          setSession(null)
+          setMessages([])
+          setFileChanges([])
+          setPrompt('')
+          setStreamingText('')
+          setPendingApproval(null)
+        }
+      })
+      .catch((reason: unknown) => {
+        if (cancelled) return
+        setSessionsLoaded(true)
+        setError(errorMessage(reason))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [active, projectRoot, sessionListRevision])
+
+  useEffect(() => {
+    if (!active) return
+    let cancelled = false
+    void getAiProviders()
+      .then((next) => {
+        if (cancelled) return
+        setProviders(next)
+        setProvidersLoaded(true)
+        setProviderError(null)
+        setConsentRemote(false)
+      })
+      .catch((reason: unknown) => {
+        if (cancelled) return
+        setProvidersLoaded(true)
+        setProviderError(errorMessage(reason))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [active, providerRevision])
+
+  useEffect(() => {
+    if (!active || !selectedId || running) return
+    const request = ++detailRequestRef.current
+    void getAgentSession(selectedId)
+      .then((detail) => {
+        if (detailRequestRef.current !== request) return
+        setSession(detail.session)
+        setMessages(detail.messages)
+        setFileChanges(detail.fileChanges)
+        setMode(detail.session.mode)
+        setLoadedDetailId(selectedId)
+        setDeleteConfirm(false)
+      })
+      .catch((reason: unknown) => {
+        if (detailRequestRef.current !== request) return
+        setLoadedDetailId(selectedId)
+        setError(errorMessage(reason))
+      })
+    return () => {
+      if (detailRequestRef.current === request) detailRequestRef.current += 1
+    }
+  }, [active, selectedId, running])
+
+  useEffect(() => {
+    const end = messagesEndRef.current
+    if (end && typeof end.scrollIntoView === 'function') {
+      end.scrollIntoView({ block: 'end' })
+    }
+  }, [messages, streamingText, pendingApproval, fileChanges, session?.id])
+
+  const { resultsByCallId, assistantCallIds } = useMemo(() => {
+    const results = new Map<string, ToolResult>()
+    const callIds = new Set<string>()
+    for (const message of messages) {
+      if (message.role === 'assistant') {
+        const call = toolCallOf(message)
+        if (call) callIds.add(call.id)
+      } else if (message.role === 'tool') {
+        const callId = toolCallIdOf(message)
+        if (callId) results.set(callId, toolResultOf(message))
+      }
+    }
+    return { resultsByCallId: results, assistantCallIds: callIds }
+  }, [messages])
+
+  async function startSession() {
+    if (!projectRoot || creating || running) return
+    setCreating(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const created = await createAgentSession(mode)
+      setSessions((current) => [
+        created,
+        ...current.filter((item) => item.id !== created.id),
+      ])
+      setSelectedId(created.id)
+      setSession(created)
+      setMessages([])
+      setFileChanges([])
+      setPendingApproval(null)
+      setStreamingText('')
+      setPrompt('')
+      setDeleteConfirm(false)
+      setSessionsLoaded(true)
+    } catch (reason: unknown) {
+      setError(errorMessage(reason))
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  function selectSession(id: string) {
+    if (running) return
+    const next = sessions.find((item) => item.id === id) ?? null
+    setSelectedId(id)
+    setSession(next)
+    setMode(next?.mode ?? mode)
+    setMessages([])
+    setFileChanges([])
+    setPendingApproval(null)
+    setStreamingText('')
+    setError(null)
+    setNotice(null)
+    setDeleteConfirm(false)
+  }
+
+  async function chooseMode(nextMode: AgentMode) {
+    if (running || detailLoading || modeBusy || nextMode === mode) return
+    if (!session) {
+      setMode(nextMode)
+      return
+    }
+    const previous = mode
+    setMode(nextMode)
+    setModeBusy(true)
+    setError(null)
+    try {
+      const updated = await setAgentMode(session.id, nextMode)
+      setSession(updated)
+      setSessions((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      )
+    } catch (reason: unknown) {
+      setMode(previous)
+      setError(errorMessage(reason))
+    } finally {
+      setModeBusy(false)
+    }
+  }
+
+  async function sendPrompt() {
+    if (
+      !session ||
+      running ||
+      cancelling ||
+      detailLoading ||
+      !providerReady ||
+      !selectedProvider
+    ) {
+      return
+    }
+    const value = prompt.trim()
+    if (!value) return
+    if (providerRemote && !consentRemote) {
+      setError('Allow remote use for this message before sending it.')
+      return
+    }
+    setRunning(true)
+    setCancelling(false)
+    setError(null)
+    setNotice(null)
+    setStreamingText('')
+    setPendingApproval(null)
+    setApprovalBusy(false)
+    detailRequestRef.current += 1
+    try {
+      let completed = false
+      await sendAgentMessage(
+        {
+          sessionId: session.id,
+          prompt: value,
+          profileId: selectedProvider.id,
+          consentRemote: providerRemote ? consentRemote : false,
+        },
+        (event: AgentStreamEvent) => {
+          if (event.type === 'delta') {
+            setStreamingText((current) => current + event.text)
+          } else if (event.type === 'message') {
+            const message = event.message
+            setMessages((current) => {
+              const index = current.findIndex((item) => item.id === message.id)
+              if (index < 0) return [...current, message]
+              const next = [...current]
+              next[index] = message
+              return next
+            })
+            if (message.role === 'user') setPrompt('')
+            if (message.role === 'assistant' || message.role === 'tool') {
+              setStreamingText('')
+            }
+            if (message.role === 'tool') {
+              const callId = toolCallIdOf(message)
+              if (callId) {
+                setPendingApproval((current) =>
+                  current?.callId === callId ? null : current,
+                )
+              }
+            }
+          } else if (event.type === 'approval_requested') {
+            setPendingApproval(event)
+          } else if (event.type === 'done') {
+            completed = true
+          } else if (event.type === 'cancelled') {
+            completed = true
+            setNotice('The agent turn was cancelled.')
+          } else if (event.type === 'error') {
+            completed = true
+            setError(event.message)
+          }
+        },
+      )
+      if (!completed) {
+        setError('The agent turn ended without a completion event.')
+      }
+    } catch (reason: unknown) {
+      setError(errorMessage(reason))
+    } finally {
+      setRunning(false)
+      setCancelling(false)
+      setStreamingText('')
+      setPendingApproval(null)
+      setApprovalBusy(false)
+      setConsentRemote(false)
+      setSessionListRevision((current) => current + 1)
+    }
+  }
+
+  async function stopAgent() {
+    if (!running || cancelling) return
+    setCancelling(true)
+    setError(null)
+    try {
+      await cancelAgent()
+    } catch (reason: unknown) {
+      setError(errorMessage(reason))
+      setCancelling(false)
+    }
+  }
+
+  async function decideApproval(decision: AgentApprovalDecision) {
+    if (!pendingApproval || approvalBusy) return
+    setApprovalBusy(true)
+    setError(null)
+    try {
+      await approveAgentTool(pendingApproval.callId, decision)
+      setPendingApproval(null)
+    } catch (reason: unknown) {
+      setError(errorMessage(reason))
+    } finally {
+      setApprovalBusy(false)
+    }
+  }
+
+  async function confirmDelete() {
+    if (!session || running || deleting) return
+    setDeleting(true)
+    setError(null)
+    try {
+      await deleteAgentSession(session.id)
+      const remaining = sessions.filter((item) => item.id !== session.id)
+      setSessions(remaining)
+      setDeleteConfirm(false)
+      if (selectedId === session.id) {
+        const next = remaining[0] ?? null
+        setSelectedId(next?.id ?? null)
+        setSession(next)
+        setMode(next?.mode ?? mode)
+        setMessages([])
+        setFileChanges([])
+        setPrompt('')
+        setStreamingText('')
+        setPendingApproval(null)
+      }
+    } catch (reason: unknown) {
+      setError(errorMessage(reason))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  if (!projectRoot) {
+    return (
+      <section className="agent-panel agent-panel-empty" aria-label="Agent">
+        <div className="empty-state">
+          <span className="empty-icon" aria-hidden="true">
+            <Bot size={18} />
+          </span>
+          <h3>No project open</h3>
+          <p>Open a project to start an agent session.</p>
+        </div>
+      </section>
+    )
+  }
+
+  const composerDisabled =
+    !session ||
+    !providerReady ||
+    running ||
+    detailLoading ||
+    creating ||
+    modeBusy ||
+    deleting
+  const sendDisabled =
+    composerDisabled ||
+    prompt.trim().length === 0 ||
+    (providerRemote && !consentRemote)
+
+  return (
+    <section
+      className="agent-panel"
+      aria-label="Agent workspace"
+      aria-busy={running}
+    >
+      <header className="agent-toolbar">
+        <div className="agent-toolbar-row">
+          <label className="agent-session-label" htmlFor="agent-session-select">
+            Session
+          </label>
+          <select
+            id="agent-session-select"
+            className="agent-session-select"
+            aria-label="Agent session"
+            value={selectedId ?? ''}
+            disabled={running || deleting || modeBusy || sessions.length === 0}
+            onChange={(event) => selectSession(event.target.value)}
+          >
+            {sessions.length === 0 ? (
+              <option value="">No sessions yet</option>
+            ) : (
+              sessions.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                </option>
+              ))
+            )}
+          </select>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={running || creating || deleting || modeBusy}
+            aria-label="New agent session"
+            onClick={() => void startSession()}
+          >
+            {creating ? (
+              <LoaderCircle className="spin" size={13} aria-hidden="true" />
+            ) : (
+              <Plus size={13} aria-hidden="true" />
+            )}
+            New
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="agent-delete-button"
+            disabled={!session || running || deleting || modeBusy}
+            aria-label="Delete agent session"
+            onClick={() => setDeleteConfirm(true)}
+          >
+            <Trash2 size={13} aria-hidden="true" />
+          </Button>
+        </div>
+        <div className="agent-toolbar-row agent-toolbar-secondary">
+          <div className="agent-mode-group" role="group" aria-label="Agent mode">
+            {MODES.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={`agent-mode-button${mode === item ? ' is-active' : ''}`}
+                aria-pressed={mode === item}
+                disabled={running || detailLoading || creating || modeBusy}
+                onClick={() => void chooseMode(item)}
+              >
+                {item === 'ask' ? 'Ask' : item === 'plan' ? 'Plan' : 'Build'}
+              </button>
+            ))}
+          </div>
+          <div className="agent-provider">
+            {!providersLoaded ? (
+              <span className="agent-provider-loading">
+                <LoaderCircle className="spin" size={12} aria-hidden="true" />
+                Loading providers…
+              </span>
+            ) : selectedProvider ? (
+              <span
+                className={`agent-provider-name${providerRemote ? ' is-remote' : ''}`}
+                title={`${selectedProvider.name} · ${selectedProvider.model}`}
+              >
+                {providerRemote ? (
+                  <Globe2 size={12} aria-hidden="true" />
+                ) : (
+                  <Monitor size={12} aria-hidden="true" />
+                )}
+                {selectedProvider.name}
+                {providerRemote ? ' · remote' : ' · local'}
+              </span>
+            ) : (
+              <span className="agent-provider-name">No provider</span>
+            )}
+            <button
+              type="button"
+              className="agent-settings-button"
+              aria-label="Open AI settings"
+              title="Open AI settings"
+              onClick={onOpenAiSettings}
+            >
+              <Settings2 size={13} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <p className="agent-mode-help">{modeDescription(mode)}</p>
+        {deleteConfirm ? (
+          <div className="agent-delete-confirm" role="alert">
+            <span>Delete this session and its message history?</span>
+            <div className="agent-delete-confirm-actions">
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+              >
+                Delete
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={deleting}
+                onClick={() => setDeleteConfirm(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </header>
+
+      {providerError ? (
+        <div className="agent-banner is-warning" role="alert">
+          <CircleAlert size={14} aria-hidden="true" />
+          <span>{providerError}</span>
+        </div>
+      ) : !providersLoaded ? null : !selectedProvider ? (
+        <div className="agent-banner is-warning" role="status">
+          <CircleAlert size={14} aria-hidden="true" />
+          <span>
+            No AI provider is configured. Add a local or remote provider before
+            sending an agent message.
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onOpenAiSettings}
+          >
+            AI settings
+          </Button>
+        </div>
+      ) : providerNeedsKey ? (
+        <div className="agent-banner is-warning" role="status">
+          <CircleAlert size={14} aria-hidden="true" />
+          <span>The selected provider needs an API key.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onOpenAiSettings}
+          >
+            AI settings
+          </Button>
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="agent-error" role="alert">
+          <CircleAlert size={14} aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      ) : null}
+      {notice ? (
+        <div className="agent-notice" role="status">
+          {notice}
+        </div>
+      ) : null}
+
+      <div className="agent-messages">
+        {!sessionsLoaded ? (
+          <div className="agent-state" role="status">
+            <LoaderCircle className="spin" size={16} aria-hidden="true" />
+            Loading sessions…
+          </div>
+        ) : sessions.length === 0 ? (
+          <div className="agent-state">
+            <span className="empty-icon" aria-hidden="true">
+              <Bot size={18} />
+            </span>
+            <h3>Start an agent session</h3>
+            <p>
+              Pick Ask, Plan or Build above, then create a session. The agent
+              reads this project through Engine&apos;s tools; Build-mode writes
+              and commands always wait for your approval.
+            </p>
+          </div>
+        ) : !selectedId ? (
+          <div className="agent-state" role="status">
+            <LoaderCircle className="spin" size={16} aria-hidden="true" />
+            Loading session…
+          </div>
+        ) : detailLoading && messages.length === 0 ? (
+          <div className="agent-state" role="status">
+            <LoaderCircle className="spin" size={16} aria-hidden="true" />
+            Loading session…
+          </div>
+        ) : messages.length === 0 ? (
+          <div className="agent-state">
+            <span className="empty-icon" aria-hidden="true">
+              <Bot size={18} />
+            </span>
+            <h3>Ready for a task</h3>
+            <p>
+              Ask the agent to inspect code, explain behavior or make a change.
+              Build mode requires an explicit approval for each file write and
+              command.
+            </p>
+          </div>
+        ) : (
+          <div className="agent-conversation">
+            {messages.map((message) => {
+              if (message.role === 'user') {
+                return (
+                  <MessageBubble key={message.id} role="user">
+                    {message.content}
+                  </MessageBubble>
+                )
+              }
+              if (message.role === 'assistant') {
+                const call = toolCallOf(message)
+                const result = call ? resultsByCallId.get(call.id) : undefined
+                return (
+                  <div key={message.id} className="agent-step">
+                    {message.content.trim() ? (
+                      <MessageBubble role="assistant">
+                        {message.content}
+                      </MessageBubble>
+                    ) : null}
+                    {call ? (
+                      <ToolCard
+                        call={call}
+                        result={result}
+                        approval={
+                          pendingApproval?.callId === call.id
+                            ? pendingApproval
+                            : null
+                        }
+                        approvalBusy={approvalBusy}
+                        onDecision={(decision) => void decideApproval(decision)}
+                      />
+                    ) : null}
+                  </div>
+                )
+              }
+              if (message.role === 'tool') {
+                const callId = toolCallIdOf(message)
+                if (callId && assistantCallIds.has(callId)) return null
+                const metadata = asRecord(message.metadata) ?? {}
+                const name =
+                  typeof metadata.toolName === 'string'
+                    ? metadata.toolName
+                    : 'tool'
+                return (
+                  <div key={message.id} className="agent-step">
+                    <ToolCard
+                      call={{
+                        id: callId ?? message.id,
+                        name,
+                        arguments: null,
+                        summary:
+                          typeof metadata.summary === 'string'
+                            ? metadata.summary
+                            : toolLabel(name),
+                      }}
+                      result={toolResultOf(message)}
+                      approval={null}
+                      approvalBusy={false}
+                      onDecision={() => undefined}
+                    />
+                  </div>
+                )
+              }
+              return null
+            })}
+            {streamingText ? (
+              <MessageBubble role="assistant">
+                {streamingText}
+              </MessageBubble>
+            ) : running ? (
+              <div className="agent-working" role="status">
+                <LoaderCircle className="spin" size={13} aria-hidden="true" />
+                Agent is working…
+              </div>
+            ) : null}
+            {fileChanges.length > 0 ? (
+              <details className="agent-changes">
+                <summary>
+                  {fileChanges.length} file{' '}
+                  {fileChanges.length === 1 ? 'change' : 'changes'} in this
+                  session
+                </summary>
+                <ul>
+                  {fileChanges.map((change) => (
+                    <li key={change.id}>
+                      <span className={`agent-change-action is-${change.action}`}>
+                        {change.action === 'create' ? 'Created' : 'Changed'}
+                      </span>{' '}
+                      <code>{change.path}</code>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </div>
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+
+      <footer className="agent-composer">
+        <label className="agent-composer-label" htmlFor="agent-prompt">
+          Message the agent
+        </label>
+        <div className="agent-composer-box">
+          <textarea
+            id="agent-prompt"
+            className="agent-composer-input"
+            aria-label="Agent message"
+            placeholder={
+              session
+                ? 'Describe what to inspect, change or test…'
+                : 'Start a new session to message the agent.'
+            }
+            value={prompt}
+            rows={3}
+            disabled={composerDisabled}
+            onChange={(event) => setPrompt(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === 'Enter' &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault()
+                if (!sendDisabled) void sendPrompt()
+              }
+            }}
+          />
+          <div className="agent-composer-actions">
+            {running ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={cancelling}
+                aria-label="Stop agent"
+                onClick={() => void stopAgent()}
+              >
+                {cancelling ? (
+                  <LoaderCircle
+                    className="spin"
+                    size={13}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Square size={12} aria-hidden="true" />
+                )}
+                {cancelling ? 'Stopping…' : 'Stop'}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                disabled={sendDisabled}
+                aria-label="Send message"
+                onClick={() => void sendPrompt()}
+              >
+                <Send size={13} aria-hidden="true" />
+                Send
+              </Button>
+            )}
+          </div>
+        </div>
+        {providerRemote && selectedProvider ? (
+          <label className="agent-consent">
+            <input
+              type="checkbox"
+              checked={consentRemote}
+              disabled={running}
+              onChange={(event) => setConsentRemote(event.target.checked)}
+            />
+            Send this message and its workspace context to the remote provider{' '}
+            <strong>{selectedProvider.name}</strong>.
+          </label>
+        ) : null}
+        {!providerReady && providersLoaded ? (
+          <p className="agent-hint">
+            Configure an AI provider before sending an agent message.
+          </p>
+        ) : providerRemote && !consentRemote ? (
+          <p className="agent-hint">
+            Remote use requires consent for each message.
+          </p>
+        ) : (
+          <p className="agent-hint">
+            Enter sends; Shift+Enter adds a new line. Approved writes are
+            checkpointed in this session.
+          </p>
+        )}
+      </footer>
+    </section>
+  )
+}

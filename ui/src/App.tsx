@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Command as CommandIcon,
   Contrast,
@@ -61,6 +61,12 @@ import {
   type Keymap,
 } from './keymap'
 import { applyTheme, cycleTheme, loadTheme, saveTheme, themeLabel, type Theme } from './theme'
+
+const AgentPanel = lazy(() =>
+  import('./components/AgentPanel').then((module) => ({
+    default: module.AgentPanel,
+  })),
+)
 import type {
   Action,
   AiTarget,
@@ -114,6 +120,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchMode, setSearchMode] = useState<'hybrid' | 'literal' | 'regex'>('hybrid')
   const [aiOpen, setAiOpen] = useState(false)
+  const [agentProviderRevision, setAgentProviderRevision] = useState(0)
   const [aiTarget, setAiTarget] = useState<AiTarget | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [screenCommands, setScreenCommands] = useState<AppCommand[]>([])
@@ -992,6 +999,13 @@ export default function App() {
       disabled: summary === null,
     },
     {
+      id: 'view.agent',
+      label: 'Show the Agent tab',
+      shortcut: keymap['view.agent'] ?? '',
+      run: () => setCodeTab('agent'),
+      disabled: summary === null,
+    },
+    {
       id: 'view.preview',
       label: 'Show the Preview tab',
       shortcut: keymap['view.preview'] ?? '',
@@ -1405,6 +1419,26 @@ export default function App() {
               active={codeTab === 'editor'}
             />
           }
+          agent={
+            <Suspense
+              fallback={
+                <div className="agent-loading" role="status">
+                  Loading agent…
+                </div>
+              }
+            >
+              <AgentPanel
+                key={summary?.root ?? 'no-project'}
+                projectRoot={summary?.root ?? null}
+                active={codeTab === 'agent'}
+                providerRevision={agentProviderRevision}
+                onOpenAiSettings={() => {
+                  setAiTarget(null)
+                  setAiOpen(true)
+                }}
+              />
+            </Suspense>
+          }
         />
       </main>
       <SearchOverlay
@@ -1430,6 +1464,7 @@ export default function App() {
         side={aiTarget?.kind === 'search'}
         onOpenSource={handleOpenStructureSource}
         onProvidersChanged={() => {
+          setAgentProviderRevision((current) => current + 1)
           void getCapabilities()
             .then((next) => {
               setCapabilities(next)

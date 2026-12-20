@@ -188,6 +188,20 @@ describe('CodePane', () => {
     expect(screen.getByText('Code workspace')).toBeInTheDocument()
   })
 
+  it('renders an agent tab and panel when an agent is supplied', () => {
+    renderCodePane({
+      activeTab: 'agent',
+      agent: <div>Agent content</div>,
+    })
+
+    expect(screen.getByRole('tab', { name: 'Agent' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    const panel = screen.getByRole('tabpanel', { name: 'Agent' })
+    expect(within(panel).getByText('Agent content')).toBeInTheDocument()
+  })
+
   it('renders structure content in its tab panel and hides the code panel', () => {
     renderCodePane({ activeTab: 'structure' })
 

@@ -26,6 +26,14 @@ import {
   readFile,
   writeFile,
   openTerminal,
+  getAgentSessions,
+  getAgentSession,
+  createAgentSession,
+  setAgentMode,
+  deleteAgentSession,
+  sendAgentMessage,
+  approveAgentTool,
+  cancelAgent,
   writeTerminal,
   resizeTerminal,
   closeTerminal,
@@ -166,6 +174,62 @@ describe('session, capability and terminal API', () => {
     expect(mockedInvoke).toHaveBeenCalledWith('close_terminal', {
       terminalId: 'terminal-1',
     })
+  })
+
+  it('uses the agent command names and wires the stream channel', async () => {
+    await getAgentSessions()
+    await getAgentSession('session-1')
+    await createAgentSession('build')
+    await setAgentMode('session-1', 'plan')
+    await deleteAgentSession('session-1')
+    await approveAgentTool('call-1', 'approve')
+    await cancelAgent()
+
+    const onEvent = vi.fn()
+    mockedInvoke.mockResolvedValueOnce(undefined)
+    await sendAgentMessage(
+      {
+        sessionId: 'session-1',
+        prompt: 'Inspect the project',
+        profileId: 'local',
+        consentRemote: false,
+      },
+      onEvent,
+    )
+
+    expect(mockedInvoke).toHaveBeenCalledWith('agent_sessions')
+    expect(mockedInvoke).toHaveBeenCalledWith('agent_session', {
+      sessionId: 'session-1',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('agent_create_session', {
+      request: { mode: 'build' },
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('agent_set_mode', {
+      sessionId: 'session-1',
+      mode: 'plan',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('agent_delete_session', {
+      sessionId: 'session-1',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('agent_approve', {
+      callId: 'call-1',
+      decision: 'approve',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('agent_cancel')
+    const call = mockedInvoke.mock.calls.find(
+      ([command]) => command === 'agent_send',
+    )
+    const payload = call?.[1] as {
+      request: unknown
+      channel: { onmessage?: (event: unknown) => void }
+    }
+    expect(payload.request).toEqual({
+      sessionId: 'session-1',
+      prompt: 'Inspect the project',
+      profileId: 'local',
+      consentRemote: false,
+    })
+    expect(payload.channel.onmessage).toBe(onEvent)
   })
 
   it('uses the capability, session log, terminal and startup command names', async () => {

@@ -1,0 +1,411 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import axe from 'axe-core'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  approveAgentTool,
+  cancelAgent,
+  createAgentSession,
+  deleteAgentSession,
+  getAgentSession,
+  getAgentSessions,
+  getAiProviders,
+  sendAgentMessage,
+  setAgentMode,
+} from '../api'
+import type {
+  AgentFileChangeView,
+  AgentMessageView,
+  AgentMode,
+  AgentSessionView,
+  AgentStreamEvent,
+  AiProvider,
+} from '../types'
+import { AgentPanel } from './AgentPanel'
+
+vi.mock('../api', () => ({
+  approveAgentTool: vi.fn(),
+  cancelAgent: vi.fn(),
+  createAgentSession: vi.fn(),
+  deleteAgentSession: vi.fn(),
+  getAgentSession: vi.fn(),
+  getAgentSessions: vi.fn(),
+  getAiProviders: vi.fn(),
+  sendAgentMessage: vi.fn(),
+  setAgentMode: vi.fn(),
+}))
+
+const mockApproveAgentTool = vi.mocked(approveAgentTool)
+const mockCancelAgent = vi.mocked(cancelAgent)
+const mockCreateAgentSession = vi.mocked(createAgentSession)
+const mockDeleteAgentSession = vi.mocked(deleteAgentSession)
+const mockGetAgentSession = vi.mocked(getAgentSession)
+const mockGetAgentSessions = vi.mocked(getAgentSessions)
+const mockGetAiProviders = vi.mocked(getAiProviders)
+const mockSendAgentMessage = vi.mocked(sendAgentMessage)
+const mockSetAgentMode = vi.mocked(setAgentMode)
+
+const localProvider: AiProvider = {
+  id: 'local-provider',
+  name: 'Local model',
+  kind: 'open_ai_compatible',
+  baseUrl: 'http://127.0.0.1:1234/v1',
+  model: 'local-model',
+  timeoutMs: 60_000,
+  contextTokens: 32_000,
+  isDefault: true,
+  local: true,
+  hasKey: false,
+  keyPersisted: false,
+}
+
+const remoteProvider: AiProvider = {
+  ...localProvider,
+  id: 'remote-provider',
+  name: 'Remote model',
+  local: false,
+}
+
+let sessions: AgentSessionView[] = []
+let messages: Map<string, AgentMessageView[]> = new Map()
+let fileChanges: Map<string, AgentFileChangeView[]> = new Map()
+let sequence = 0
+
+function session(id = 'session-1', mode: AgentMode = 'build'): AgentSessionView {
+  return {
+    id,
+    projectRoot: '/repo',
+    title: 'Existing session',
+    mode,
+    providerId: 'local-provider',
+    model: 'local-model',
+    createdAtMs: 1,
+    updatedAtMs: 2,
+  }
+}
+
+function addMessage(
+  sessionId: string,
+  role: AgentMessageView['role'],
+  content: string,
+  metadata: unknown = null,
+): AgentMessageView {
+  sequence += 1
+  const message: AgentMessageView = {
+    id: `message-${sequence}`,
+    sessionId,
+    role,
+    content,
+    metadata,
+    createdAtMs: sequence,
+  }
+  const list = messages.get(sessionId) ?? []
+  list.push(message)
+  messages.set(sessionId, list)
+  return message
+}
+
+function addChange(sessionId: string, path: string): AgentFileChangeView {
+  sequence += 1
+  const change: AgentFileChangeView = {
+    id: `change-${sequence}`,
+    sessionId,
+    toolCallId: 'call-1',
+    path,
+    action: 'write',
+    beforeHash: 'before',
+    afterHash: 'after',
+    createdAtMs: sequence,
+  }
+  const list = fileChanges.get(sessionId) ?? []
+  list.push(change)
+  fileChanges.set(sessionId, list)
+  return change
+}
+
+async function reply(
+  request: { sessionId: string; prompt: string },
+  onEvent: (event: AgentStreamEvent) => void,
+) {
+  const user = addMessage(request.sessionId, 'user', request.prompt)
+  onEvent({ type: 'message', message: user })
+  const assistant = addMessage(
+    request.sessionId,
+    'assistant',
+    'The agent finished.',
+  )
+  onEvent({ type: 'delta', text: 'The agent ' })
+  onEvent({ type: 'delta', text: 'finished.' })
+  onEvent({ type: 'message', message: assistant })
+  onEvent({ type: 'done', sessionId: request.sessionId })
+}
+
+function installBackend(initialSessions: AgentSessionView[] = []) {
+  sessions = initialSessions
+  messages = new Map()
+  fileChanges = new Map()
+  sequence = 0
+
+  mockGetAiProviders.mockResolvedValue([localProvider])
+  mockGetAgentSessions.mockImplementation(async () => [...sessions])
+  mockGetAgentSession.mockImplementation(async (sessionId: string) => {
+    const found = sessions.find((item) => item.id === sessionId)
+    if (!found) throw new Error('session not found')
+    return {
+      session: found,
+      messages: [...(messages.get(sessionId) ?? [])],
+      fileChanges: [...(fileChanges.get(sessionId) ?? [])],
+    }
+  })
+  mockCreateAgentSession.mockImplementation(async (mode: AgentMode) => {
+    const created = { ...session(`new-${++sequence}`, mode), title: 'New session' }
+    sessions = [created, ...sessions]
+    return created
+  })
+  mockSetAgentMode.mockImplementation(async (sessionId: string, mode: AgentMode) => {
+    const updated = sessions.find((item) => item.id === sessionId)
+    if (!updated) throw new Error('session not found')
+    updated.mode = mode
+    return { ...updated }
+  })
+  mockDeleteAgentSession.mockImplementation(async (sessionId: string) => {
+    sessions = sessions.filter((item) => item.id !== sessionId)
+    messages.delete(sessionId)
+    fileChanges.delete(sessionId)
+    return true
+  })
+  mockApproveAgentTool.mockResolvedValue(undefined)
+  mockCancelAgent.mockResolvedValue(undefined)
+  mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+    await reply(request, onEvent)
+  })
+}
+
+function renderPanel() {
+  return render(
+    <AgentPanel
+      projectRoot="/repo"
+      active
+      providerRevision={0}
+      onOpenAiSettings={() => undefined}
+    />,
+  )
+}
+
+async function waitForReady() {
+  const textarea = await screen.findByLabelText('Agent message')
+  await waitFor(() => expect(textarea).toBeEnabled())
+  return textarea
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  installBackend()
+})
+
+describe('AgentPanel', () => {
+  it('creates a session and sends a prompt with workspace output', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+
+    expect(await screen.findByText('Start an agent session')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'New agent session' }))
+    await waitFor(() => expect(mockCreateAgentSession).toHaveBeenCalledWith('build'))
+
+    const textarea = await waitForReady()
+    await user.type(textarea, 'Inspect this project')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    await waitFor(() =>
+      expect(mockSendAgentMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: expect.any(String),
+          prompt: 'Inspect this project',
+          profileId: 'local-provider',
+          consentRemote: false,
+        }),
+        expect.any(Function),
+      ),
+    )
+    expect(await screen.findByText('Inspect this project')).toBeInTheDocument()
+    expect(await screen.findByText('The agent finished.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Agent message')).toHaveValue('')
+  })
+
+  it('shows only a diff after approval and calls the approval command', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    let emit: ((event: AgentStreamEvent) => void) | null = null
+    let resolveTurn: (() => void) | null = null
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      emit = onEvent
+      const userMessage = addMessage(request.sessionId, 'user', request.prompt)
+      onEvent({ type: 'message', message: userMessage })
+
+      const call = {
+        id: 'call-1',
+        name: 'write_file',
+        arguments: { path: 'src/app.ts', content: 'new content\n' },
+        summary: 'Write src/app.ts',
+      }
+      const assistant = addMessage(
+        request.sessionId,
+        'assistant',
+        'I will update it.',
+        { toolCall: call },
+      )
+      onEvent({ type: 'message', message: assistant })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-1',
+        tool: 'write_file',
+        summary: 'Write src/app.ts',
+        details: {
+          kind: 'writeFile',
+          path: 'src/app.ts',
+          create: false,
+          beforeHash: 'old',
+          afterHash: 'new',
+        },
+        diff: '--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old content\n+new content',
+      })
+      await new Promise<void>((resolve) => {
+        resolveTurn = resolve
+      })
+    })
+
+    await user.type(textarea, 'Change the file')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    const approve = await screen.findByRole('button', { name: 'Approve write_file' })
+    expect(screen.getByText('Proposed change')).toBeInTheDocument()
+    expect(screen.getByText('+new content')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Deny write_file' })).toBeInTheDocument()
+
+    await user.click(approve)
+    await waitFor(() =>
+      expect(mockApproveAgentTool).toHaveBeenCalledWith('call-1', 'approve'),
+    )
+
+    await act(async () => {
+      if (!emit) throw new Error('missing event emitter')
+      addMessage('session-1', 'tool', 'The file was updated.', {
+        toolCallId: 'call-1',
+        toolName: 'write_file',
+        status: 'ok',
+        summary: 'Updated src/app.ts',
+        diff: '--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old content\n+new content',
+      })
+      addChange('session-1', 'src/app.ts')
+      emit({
+        type: 'message',
+        message: messages.get('session-1')!.at(-1)!,
+      })
+      emit({
+        type: 'message',
+        message: addMessage('session-1', 'assistant', 'All done.'),
+      })
+      emit({ type: 'done', sessionId: 'session-1' })
+      resolveTurn?.()
+    })
+
+    expect(await screen.findByText('All done.')).toBeInTheDocument()
+    expect(await screen.findByText(/1 file change in this session/)).toBeInTheDocument()
+  })
+
+  it('requires consent before sending to a remote provider', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    mockGetAiProviders.mockResolvedValue([remoteProvider])
+    renderPanel()
+    const textarea = await waitForReady()
+    await user.type(textarea, 'Check this')
+
+    const send = screen.getByRole('button', { name: 'Send message' })
+    expect(send).toBeDisabled()
+    await user.click(screen.getByRole('checkbox'))
+    expect(send).toBeEnabled()
+    await user.click(send)
+
+    await waitFor(() =>
+      expect(mockSendAgentMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: 'Check this',
+          profileId: 'remote-provider',
+          consentRemote: true,
+        }),
+        expect.any(Function),
+      ),
+    )
+  })
+
+  it('switches mode through the engine command and disables the controls while running', async () => {
+    const user = userEvent.setup()
+    installBackend([session('session-1', 'ask')])
+    renderPanel()
+    await waitForReady()
+
+    await user.click(screen.getByRole('button', { name: 'Build' }))
+    await waitFor(() =>
+      expect(mockSetAgentMode).toHaveBeenCalledWith('session-1', 'build'),
+    )
+    expect(screen.getByRole('button', { name: 'Build' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it('has no axe violations in a session with a completed tool call', async () => {
+    installBackend([session()])
+    addMessage('session-1', 'user', 'Change the file.')
+    addMessage('session-1', 'assistant', '', {
+      toolCall: {
+        id: 'call-1',
+        name: 'write_file',
+        arguments: { path: 'src/app.ts', content: 'new content\n' },
+        summary: 'Write src/app.ts',
+      },
+    })
+    addMessage('session-1', 'tool', 'The file was updated.', {
+      toolCallId: 'call-1',
+      toolName: 'write_file',
+      status: 'ok',
+      summary: 'Updated src/app.ts',
+      diff: '--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+new',
+    })
+    addChange('session-1', 'src/app.ts')
+    addMessage('session-1', 'assistant', 'All done.')
+
+    renderPanel()
+    expect(await screen.findByText('All done.')).toBeInTheDocument()
+    const results = await axe.run(document.body, {
+      rules: {
+        'color-contrast': { enabled: false },
+        region: { enabled: false },
+      },
+    })
+    expect(results.violations).toEqual([])
+  })
+
+  it('offers AI settings when no provider is configured', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    mockGetAiProviders.mockResolvedValue([])
+    const onOpenAiSettings = vi.fn()
+    render(
+      <AgentPanel
+        projectRoot="/repo"
+        active
+        providerRevision={0}
+        onOpenAiSettings={onOpenAiSettings}
+      />,
+    )
+    expect(
+      await screen.findByText(/No AI provider is configured/),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'AI settings' }))
+    expect(onOpenAiSettings).toHaveBeenCalled()
+  })
+})

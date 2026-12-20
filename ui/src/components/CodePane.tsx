@@ -1,4 +1,5 @@
 import {
+  Bot,
   CircleAlert,
   FileCode2,
   FilePenLine,
@@ -18,7 +19,7 @@ import { highlightCode, shikiLanguageFor, type CodeLineTokens, type CodeToken } 
 import type { Theme } from '../theme'
 import type { SourceContent, SourceRef } from '../types'
 
-export type CodeTab = 'code' | 'structure' | 'editor'
+export type CodeTab = 'code' | 'structure' | 'editor' | 'agent'
 
 export type CodePaneProps = {
   source: SourceContent | null
@@ -31,6 +32,7 @@ export type CodePaneProps = {
   onTabChange: (tab: CodeTab) => void
   structure: ReactNode
   editor?: ReactNode
+  agent?: ReactNode
   theme?: Theme
 }
 
@@ -54,16 +56,19 @@ export function CodePane({
   onTabChange,
   structure,
   editor,
+  agent,
   theme = 'dark',
 }: CodePaneProps) {
-  const tabs: CodeTab[] = editor
-    ? ['code', 'structure', 'editor']
-    : ['code', 'structure']
+  const tabs: CodeTab[] = ['code', 'structure']
+  if (editor) tabs.push('editor')
+  if (agent) tabs.push('agent')
+  const workspace = Boolean(editor || agent)
   const baseId = useId()
   const tabRefs = useRef<Record<CodeTab, HTMLButtonElement | null>>({
     code: null,
     structure: null,
     editor: null,
+    agent: null,
   })
   const previousTabRef = useRef<CodeTab>(activeTab)
   const sourceContent = source?.content ?? null
@@ -158,13 +163,15 @@ export function CodePane({
   return (
     <section
       className="pane code-pane"
-      aria-label={editor ? 'Code workspace' : 'Code and structure'}
+      aria-label={workspace ? 'Code workspace' : 'Code and structure'}
     >
       <header className="pane-header code-header">
         <div>
-          <p className="pane-kicker">{editor ? 'Source & editing' : 'Read-only'}</p>
+          <p className="pane-kicker">
+            {editor ? 'Source & editing' : agent ? 'Agent workspace' : 'Read-only'}
+          </p>
           <h2 className="pane-title">
-            {editor ? 'Code workspace' : 'Code / Structure'}
+            {workspace ? 'Code workspace' : 'Code / Structure'}
           </h2>
         </div>
         <span className="pane-count code-location">
@@ -172,7 +179,9 @@ export function CodePane({
             ? locationLabel
             : activeTab === 'editor'
               ? 'Editable files'
-              : 'Active index'}
+              : activeTab === 'agent'
+                ? 'Agent'
+                : 'Active index'}
         </span>
       </header>
       {activeTab === 'code' && location ? (
@@ -202,7 +211,7 @@ export function CodePane({
       <div
         className="code-tabs"
         role="tablist"
-        aria-label={editor ? 'Code workspace tabs' : 'Code and structure tabs'}
+        aria-label={workspace ? 'Code workspace tabs' : 'Code and structure tabs'}
         onKeyDown={handleTabKeyDown}
       >
         {tabs.map((tab) => {
@@ -226,10 +235,18 @@ export function CodePane({
                 <FileCode2 size={14} aria-hidden="true" />
               ) : tab === 'structure' ? (
                 <ListTree size={14} aria-hidden="true" />
-              ) : (
+              ) : tab === 'editor' ? (
                 <FilePenLine size={14} aria-hidden="true" />
+              ) : (
+                <Bot size={14} aria-hidden="true" />
               )}
-              {tab === 'code' ? 'Code' : tab === 'structure' ? 'Structure' : 'Editor'}
+              {tab === 'code'
+                ? 'Code'
+                : tab === 'structure'
+                  ? 'Structure'
+                  : tab === 'editor'
+                    ? 'Editor'
+                    : 'Agent'}
             </button>
           )
         })}
@@ -364,6 +381,19 @@ export function CodePane({
           hidden={activeTab !== 'editor'}
         >
           {editor}
+        </div>
+      ) : null}
+
+      {agent ? (
+        <div
+          id={panelId('agent')}
+          role="tabpanel"
+          aria-labelledby={tabId('agent')}
+          tabIndex={0}
+          className="agent-panel-host"
+          hidden={activeTab !== 'agent'}
+        >
+          {agent}
         </div>
       ) : null}
     </section>
