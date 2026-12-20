@@ -145,17 +145,17 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   color-contrast and synthetic-region rules, and some components are checked
   standalone.
 - Tauri: command names and channel wiring; real-window debug checks cover the
-  end-to-end path. Packaging and clean-install checks must be repeated for the
-  final artifact.
+  end-to-end path. Packaging and clean-install checks for the final artifact
+  are recorded in the [post-baseline build notes](../../release/2026-12-20-editor-agent-build.md).
 - Real model evaluation is separate from scripted-provider integration tests;
   no real-model quality claim is made from the scripted checks.
 
 ## Open items
 
-- The post-baseline Linux packages (deb, rpm, AppImage, pacman source) are now
-  built and stored in `target/post-0.1-bundle/2026-12-20-5744cf0/`; the `.deb`
-  passed a clean-install check and the AppImage and RPM payload launched. See
-  the [post-baseline build notes](../../release/2026-12-20-editor-agent-build.md).
+- The final post-baseline Linux packages (deb, rpm, AppImage, pacman source)
+  are stored in `target/post-0.1-bundle/2026-12-20-b92d0a8/`; the `.deb` passed
+  the clean-install/CRLF/unsaved-close checks and the AppImage and RPM payload
+  launched. See the [post-baseline build notes](../../release/2026-12-20-editor-agent-build.md).
   macOS packaging and other-distro clean installs remain.
 - A0 Lite ACP integration, MCP/REA tool providers and native provider tool
   calling are optional follow-ups.
@@ -163,6 +163,6 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   ports within a plan are now rejected.
 - In-editor find, folder create/rename/delete, drag-and-drop and session-wide
   restore are not implemented.
-- A whole-app review has not yet been completed beyond the recorded findings.
+- The whole-app range review for `0fcdcec..bba4b71` is complete; findings, fixes and accepted low-risk items are in the [range review](../../research/2026-12-20-post-0.1-range-review.md).
 - Engine's own licence, AUR publication, macOS signing and distribution
   credentials remain external decisions.

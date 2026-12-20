@@ -28,34 +28,44 @@ This plan is prioritized and testable. Status is updated as work lands.
    preferred-port validation and symlink delete/rename guards (`eb1b254`).
 8. **Evidence and docs** — editor/terminal, agent, checkpoint, file-operation
    and motion live checks; X animation-list research; UI/runtime contracts.
-9. **Post-baseline Linux package build** — `.deb`, `.rpm`, AppImage and pacman
-   source built from `5744cf0` in Ubuntu 24.04.5 with refreshed SBOM/notices;
-   the `.deb` passed a clean-install, first-run, Editor, terminal, agent write,
-   approval and restore check; AppImage and RPM payload binaries launched. See
-   the [build notes](../../release/2026-12-20-editor-agent-build.md).
+9. **Post-baseline Linux package build (initial)** — `.deb`, `.rpm`, AppImage
+   and pacman source built from `5744cf0` in Ubuntu 24.04.5 with refreshed
+   SBOM/notices; the `.deb` passed a clean-install, first-run, Editor, terminal,
+   agent write, approval and restore check; AppImage and RPM payload binaries
+   launched. That build remains in
+   `target/post-0.1-bundle/2026-12-20-5744cf0/`.
+10. **Whole-app range review and review-fix rebuild** — every reviewable file
+    in `0fcdcec..bba4b71` was accounted for by delegated backend/frontend
+    reviews and an integration pass. All critical/high and medium findings were
+    fixed in `0d7919b`/`b92d0a8` with regression coverage; accepted low-risk
+    items are recorded. The final `.deb` from `b92d0a8` passed clean-install,
+    first-run, CRLF round-trip and unsaved-close checks; AppImage and RPM
+    payloads launched. See the [range review](../../research/2026-12-20-post-0.1-range-review.md)
+    and [final build notes](../../release/2026-12-20-editor-agent-build.md).
 
 ## Remaining priorities
 
 ### P0 — Package the new workspace (done for Linux; cross-distro checks remain)
 
-The post-baseline Linux build, SBOM/notices refresh, .deb clean-install and
-AppImage/RPM payload launches are complete (see Done item 9 and the
+The Linux packaging, SBOM/notices validation, `.deb` clean-install, first-run,
+CRLF/unsaved-guard checks and AppImage/RPM payload launches are complete for
+the review-fix build (see Done items 9-10 and the
 [build notes](../../release/2026-12-20-editor-agent-build.md)). Remaining:
 - Decide whether a new release version is approved; the build currently keeps
   `0.1.0`.
 - Repeat clean-install lifecycle checks on Fedora/Arch for the new payload and
   add macOS signing/notarization.
 
-### P0 — Close the whole-app review
+### P0 — Whole-app review (closed for this range)
 
-- Finish the end-to-end review of the remaining interactive flows, not only
-  the originally reported failures. Record every finding with evidence,
-  disposition and a regression test where fixed.
+The range review is complete; see
+[the report](../../research/2026-12-20-post-0.1-range-review.md). It records
+every reviewable file and finding, fixes the high/medium issues with tests, and
+explicitly accepts the remaining low-severity limitations. Remaining open
+items are tracked below rather than silently dropped:
 - Resolve or explicitly accept the cross-process port probe/release race.
   Duplicate preferred ports are now rejected; a real reservation or
   EADDRINUSE retry is still open.
-- Acceptance: an updated review report with no unexamined P0 flow and no
-  unreported critical/high issue.
 
 ### P1 — Agent integration depth
 
@@ -102,8 +112,9 @@ AppImage/RPM payload launches are complete (see Done item 9 and the
 ## Current status
 
 The editor, terminal, native agent, approval/restore, motion, first-run
-cleanliness and post-baseline Linux package build increments are implemented
-and tested on `build/engine-0.1`. At the time of writing, the UI suite is
-31 files / 192 tests, the Rust workspace tests and clippy pass, and the main UI
-chunk is 491 kB. A whole-app review sign-off, optional a0lite/ACP, cross-distro
-clean installs and external distribution decisions remain.
+cleanliness, whole-app range review and final post-baseline Linux package build
+are implemented and tested on `build/engine-0.1`. The UI suite is 32 files /
+204 tests, the Rust workspace tests and clippy pass, and the main UI chunk is
+509 kB. Optional a0lite/ACP or MCP, real-model evaluation, cross-distro clean
+installs, accepted low-severity limitations and external distribution decisions
+remain.

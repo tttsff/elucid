@@ -78,9 +78,9 @@ rules.
 
 ## Verification
 
-- UI suite: 31 files / 192 tests, including the motion contract and axe checks.
+- UI suite: 32 files / 204 tests at the final review-fix build, including the motion contract and axe checks.
 - `npm --prefix ui run lint`: 0 errors, 4 pre-existing warnings;
-  `npm --prefix ui run build`: green, main chunk 491 kB.
+  `npm --prefix ui run build`: green, main chunk 509 kB at the final review-fix build.
 - Real-window brand hover captured in
   [this still](screenshots/2026-12-20-brand-hover-motion.png) and
   [its detail crop](screenshots/2026-12-20-brand-hover-motion-detail.png).
