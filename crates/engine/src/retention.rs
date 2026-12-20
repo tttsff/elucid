@@ -118,7 +118,7 @@ impl Engine {
             "platform": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
             "dataDir": self.retention_data_dir().display().to_string(),
-            "schemaVersion": 10,
+            "schemaVersion": engine_store::SCHEMA_VERSION,
             "project": project,
             "sessionActive": session_active,
             "providers": providers,

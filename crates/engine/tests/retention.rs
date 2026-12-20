@@ -36,7 +36,7 @@ async fn retention_defaults_validate_and_diagnostics_exclude_credentials() {
     let usage = engine.evidence_usage().unwrap();
     assert_eq!((usage.actions, usage.steps, usage.payloads), (0, 0, 0));
     let diagnostics = engine.diagnostics().await.unwrap();
-    assert_eq!(diagnostics["schemaVersion"], 10);
+    assert_eq!(diagnostics["schemaVersion"], engine_store::SCHEMA_VERSION);
     assert_eq!(diagnostics["retention"]["days"], 7);
     assert!(!diagnostics.to_string().contains("sk-"));
     assert_eq!(diagnostics["providers"].as_array().unwrap().len(), 0);

@@ -1934,6 +1934,23 @@ impl Engine {
         Ok(self.inner.store.list_actions()?)
     }
 
+    /// Evidence captured while the currently open project was active. With no
+    /// project open there is no project evidence to show, even if older data
+    /// remains in the store.
+    pub async fn project_actions(&self) -> Result<Vec<Action>, EngineError> {
+        let project_root = {
+            let state = self.inner.state.lock().await;
+            state
+                .project
+                .as_ref()
+                .map(|project| project.files.root.clone())
+        };
+        let Some(project_root) = project_root else {
+            return Ok(Vec::new());
+        };
+        Ok(self.inner.store.list_actions_for_project(&project_root)?)
+    }
+
     pub fn story(&self, action_id: &ActionId) -> Result<Option<Story>, EngineError> {
         let Some(action) = self.inner.store.get_action(action_id)? else {
             return Ok(None);

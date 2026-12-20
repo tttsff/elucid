@@ -9,7 +9,7 @@ use engine_languages::ProviderInfo;
 use engine_languages::lsp::LspServerSetting;
 use engine_search::SearchChunk;
 use engine_ucm::{UcmEdge, UcmGraph, UcmNode};
-use rusqlite::{Connection, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -37,7 +37,11 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (8, include_str!("migrations/0008_evidence.sql")),
     (9, include_str!("migrations/0009_ai.sql")),
     (10, include_str!("migrations/0010_retention.sql")),
+    (11, include_str!("migrations/0011_action_project.sql")),
 ];
+
+/// Highest schema migration known to this build.
+pub const SCHEMA_VERSION: i64 = 11;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -899,11 +903,21 @@ impl Store {
 
         let mut conn = self.lock()?;
         let tx = conn.transaction()?;
+        // The session row normally exists before any Action arrives. Resolve the
+        // project at write time so later session pruning cannot detach evidence
+        // from its project; the migration backfills older rows.
+        let project_root: Option<String> = tx
+            .query_row(
+                "SELECT project_root FROM run_sessions WHERE session_id = ?1",
+                params![&action.session_id.0],
+                |row| row.get(0),
+            )
+            .optional()?;
         tx.execute(
             "INSERT INTO actions (
                 id, session_id, kind, label, trigger_text, root_trace_ids, started_at_ms,
-                ended_at_ms, duration_ms, status, source_refs, root_provenance
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                ended_at_ms, duration_ms, status, source_refs, root_provenance, project_root
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 &action.id.0,
                 &action.session_id.0,
@@ -917,6 +931,7 @@ impl Store {
                 &status,
                 &source_refs,
                 &root_provenance,
+                &project_root,
             ],
         )?;
         for trace_id in &action.root_trace_ids {
@@ -1281,6 +1296,24 @@ impl Store {
             format!("SELECT {ACTION_COLUMNS} FROM actions ORDER BY started_at_ms DESC, id DESC");
         let mut statement = conn.prepare(&sql)?;
         let mut rows = statement.query([])?;
+        let mut actions = Vec::new();
+        while let Some(row) = rows.next()? {
+            actions.push(action_from_row(row)?);
+        }
+        Ok(actions)
+    }
+
+    /// Actions captured while the given project root was active. The project
+    /// root is frozen onto each action when it is written, so this remains
+    /// correct even after run-session history is pruned.
+    pub fn list_actions_for_project(&self, project_root: &Path) -> Result<Vec<Action>, StoreError> {
+        let root = path_text(project_root);
+        let conn = self.lock()?;
+        let sql = format!(
+            "SELECT {ACTION_COLUMNS} FROM actions WHERE project_root = ?1 ORDER BY started_at_ms DESC, id DESC"
+        );
+        let mut statement = conn.prepare(&sql)?;
+        let mut rows = statement.query(params![root])?;
         let mut actions = Vec::new();
         while let Some(row) = rows.next()? {
             actions.push(action_from_row(row)?);
@@ -2440,7 +2473,7 @@ mod tests {
                 entry
                     .file_name()
                     .to_string_lossy()
-                    .starts_with("engine.db.pre-migration-v7-to-v10-")
+                    .starts_with("engine.db.pre-migration-v7-to-")
             })
             .count();
         assert_eq!(
@@ -2879,5 +2912,71 @@ mod tests {
             (usage.actions, usage.steps, usage.payloads, usage.answers),
             (0, 0, 0, 0)
         );
+    }
+
+    #[test]
+    fn schema_version_tracks_the_latest_migration() {
+        assert_eq!(
+            super::SCHEMA_VERSION,
+            MIGRATIONS.last().expect("at least one migration").0
+        );
+    }
+
+    #[test]
+    fn migration_eleven_backfills_action_project_roots() {
+        let dir = tempdir().unwrap();
+        let data = dir.path().join("data");
+        fs::create_dir_all(&data).unwrap();
+        let database = data.join("engine.db");
+        let session_id = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
+        let action_id_value = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        {
+            let conn = Connection::open(&database).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY NOT NULL,
+                    applied_at_ms INTEGER NOT NULL
+                );",
+            )
+            .unwrap();
+            for &(version, sql) in MIGRATIONS.iter().filter(|(version, _)| *version <= 10) {
+                conn.execute_batch(sql).unwrap();
+                conn.execute(
+                    "INSERT INTO schema_migrations (version, applied_at_ms) VALUES (?1, 0)",
+                    params![version],
+                )
+                .unwrap();
+            }
+            conn.execute(
+                "INSERT INTO run_sessions (
+                    session_id, project_root, plan_json, state, started_at_ms
+                 ) VALUES (?1, '/tmp/project-a', '{}', 'stopped', 1000)",
+                params![session_id],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO actions (id, session_id, kind, label, trigger_text, root_trace_ids,
+                    started_at_ms, ended_at_ms, duration_ms, status, source_refs)
+                 VALUES (?1, ?2, 'ui', 'legacy action', NULL, '[]', 1000, NULL, NULL, 'completed', '[]')",
+                params![action_id_value, session_id],
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&data).unwrap();
+        let actions = store
+            .list_actions_for_project(Path::new("/tmp/project-a"))
+            .unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].label, "legacy action");
+        let conn = Connection::open(&database).unwrap();
+        let version: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 11",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(version, 1);
     }
 }

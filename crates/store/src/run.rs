@@ -89,6 +89,13 @@ impl Store {
                 session.error.as_deref(),
             ],
         )?;
+        // A process can emit evidence before the Engine persists its session
+        // row. Attach those actions once the project root is known.
+        conn.execute(
+            "UPDATE actions SET project_root = ?1
+             WHERE session_id = ?2 AND project_root IS NULL",
+            params![&session.project_root, &session.session_id],
+        )?;
         Ok(())
     }
 

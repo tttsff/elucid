@@ -522,7 +522,6 @@ describe('App index integration', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    const step = await screen.findByRole('button', { name: /Click checkout/ })
     await user.type(screen.getByLabelText('Project path'), '/repo')
     await user.click(screen.getByRole('button', { name: 'Open project' }))
     await screen.findByRole('button', { name: 'Index ready' })
@@ -543,6 +542,7 @@ describe('App index integration', () => {
     })
 
     await user.click(screen.getByRole('tab', { name: 'Structure' }))
+    const step = await screen.findByRole('button', { name: /Click checkout/ })
     await user.click(step)
 
     expect(screen.getByRole('tab', { name: 'Code' })).toHaveAttribute(
@@ -767,6 +767,36 @@ describe('clean first run', () => {
     expect(within(session).getByLabelText('Port')).toHaveAttribute(
       'placeholder',
       'e.g. 8787',
+    )
+  })
+})
+
+describe('project switching', () => {
+  it('clears old evidence while the next project loads', async () => {
+    const user = userEvent.setup()
+    mockOpenProject.mockImplementation(async (path) => ({
+      root: path,
+      files: 0,
+      ucmNodes: 0,
+      ucmEdges: 0,
+    }))
+    mockListActions.mockResolvedValue([storyAction])
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/project-a')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/project-a'))
+    expect(await screen.findByText('Checkout')).toBeInTheDocument()
+
+    mockListActions.mockImplementation(() => new Promise<Action[]>(() => {}))
+    const projectPath = screen.getByLabelText('Project path')
+    await user.clear(projectPath)
+    await user.type(projectPath, '/project-b')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/project-b'))
+    await waitFor(() =>
+      expect(screen.queryByText('Checkout')).not.toBeInTheDocument(),
     )
   })
 })

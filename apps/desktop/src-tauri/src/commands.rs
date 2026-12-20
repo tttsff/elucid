@@ -127,7 +127,7 @@ pub async fn run_terminal_command(
 
 #[tauri::command]
 pub async fn list_actions(engine: State<'_, Engine>) -> Result<Vec<Action>, String> {
-    list_actions_core(engine.inner())
+    list_actions_core(engine.inner()).await
 }
 
 #[tauri::command]
@@ -350,8 +350,11 @@ async fn stop_session_core(engine: &Engine) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-fn list_actions_core(engine: &Engine) -> Result<Vec<Action>, String> {
-    engine.actions().map_err(|error| error.to_string())
+async fn list_actions_core(engine: &Engine) -> Result<Vec<Action>, String> {
+    engine
+        .project_actions()
+        .await
+        .map_err(|error| error.to_string())
 }
 
 fn get_story_core(engine: &Engine, action_id: String) -> Result<Option<Story>, String> {
@@ -594,7 +597,7 @@ mod tests {
         .await
         .unwrap();
         assert!(session.preview_url.starts_with("http://127.0.0.1:"));
-        assert!(list_actions_core(&engine).unwrap().is_empty());
+        assert!(list_actions_core(&engine).await.unwrap().is_empty());
         assert!(
             get_story_core(&engine, ActionId::generate().to_string())
                 .unwrap()
@@ -1088,7 +1091,7 @@ mod tests {
         assert!(output.contains(&session.session_id.to_string()));
         assert!(output.contains("terminal-core-ok"));
         assert!(!output.contains("ENGINE_OTLP_TOKEN="));
-        let actions = list_actions_core(&engine).unwrap();
+        let actions = list_actions_core(&engine).await.unwrap();
         let action = actions
             .iter()
             .find(|action| action.id == result.action_id)

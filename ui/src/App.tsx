@@ -218,7 +218,7 @@ export default function App() {
       mounted = false
       if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [])
+  }, [summary?.root])
 
   useEffect(() => {
     if (!selectedActionId) return
@@ -528,6 +528,14 @@ export default function App() {
       setRunPlanError(null)
       setCapabilities(null)
       setCapabilitiesError(null)
+      selectedActionRef.current = null
+      selectedStepRef.current = null
+      setActions([])
+      setSelectedActionId(null)
+      setSelectedStepId(null)
+      setStory(null)
+      setActionPollError(null)
+      setStoryPollError(null)
       setSummary(next)
       setProjectPath(next.root)
     } catch (error) {
