@@ -5,7 +5,7 @@ Decision record, 2026-12-20. This closes the three P1 questions in the
 native provider tool calling, an optional Agent Zero Lite ACP backend, and
 MCP/REA tool providers. It builds on the
 [A0 Lite and REA research](2026-12-20-agent-zero-lite-and-rea.md), the
-[workspace design](../specs/2026-12-20-editor-agent-workspace-design.md), and
+[workspace design](../superpowers/specs/2026-12-20-editor-agent-workspace-design.md), and
 the implementation and tests on `build/engine-0.1`.
 
 ## Decision summary
@@ -78,7 +78,7 @@ diff display, durable sessions, snapshots, per-record and session-wide restore,
 cancellation, provider streaming and explicit remote consent. That is a
 functional local equivalent, not a literal a0lite integration, and the UI says
 so. The [editor plan](../superpowers/plans/2026-12-20-editor-agent-workspace.md)
-and [design record](../specs/2026-12-20-editor-agent-workspace-design.md) use
+and [design record](../superpowers/specs/2026-12-20-editor-agent-workspace-design.md) use
 the same distinction.
 
 A future ACP bridge would need all of the following before it could be shipped

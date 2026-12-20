@@ -181,8 +181,10 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
 
 ## Open items
 
-- The final post-baseline Linux packages are recorded in the
-  [post-baseline build notes](../../release/2026-12-20-editor-agent-build.md);
+- The final post-baseline Linux packages are in
+  `target/post-0.1-bundle/2026-12-20-27b25f2/` and recorded in the
+  [final build notes](../../release/2026-12-20-editor-agent-build.md) and
+  [final live-window check](../../research/2026-12-20-editor-agent-final-live-check.md);
   earlier build directories are preserved. macOS packaging, other-distro
   clean-install checks, signing/notarization and distribution credentials
   remain external decisions.

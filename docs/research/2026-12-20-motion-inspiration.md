@@ -78,9 +78,12 @@ rules.
 
 ## Verification
 
-- UI suite: 32 files / 204 tests at the final review-fix build, including the motion contract and axe checks.
+- UI suite: 32 files / 204 tests at the review-fix build, including the motion
+  contract and axe checks; the later final workspace build passes 33 files / 215
+  tests (see the [final build notes](../release/2026-12-20-editor-agent-build.md)).
 - `npm --prefix ui run lint`: 0 errors, 4 pre-existing warnings;
-  `npm --prefix ui run build`: green, main chunk 509 kB at the final review-fix build.
+  `npm --prefix ui run build`: green, main chunk 509.13 kB at the review-fix build
+  and 514.43 kB at the final workspace build.
 - Real-window brand hover captured in
   [this still](screenshots/2026-12-20-brand-hover-motion.png) and
   [its detail crop](screenshots/2026-12-20-brand-hover-motion-detail.png).

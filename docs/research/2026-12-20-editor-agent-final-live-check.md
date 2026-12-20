@@ -29,7 +29,7 @@ separate and recorded in the
 | New folder | The Explorer's **New folder** action opened a form. Creating `src/new-folder` placed an empty folder on disk and showed it in the tree under src ([created folder](screenshots/2026-12-20-final-folder-created.png)). |
 | Rename folder | The per-row rename action opened a form prefilled with `src/new-folder`; changing it to `src/renamed-folder` renamed the directory on disk and updated the tree. |
 | Delete folder | The per-row delete action showed a full-width confirmation naming the folder. Confirming removed the folder; the desktop directory listing no longer contained it ([confirmation](screenshots/2026-12-20-final-folder-delete-confirm.png)). |
-| In-editor find | Opening `src/app.ts` and pressing Ctrl+F opened CodeMirror's find panel in place. Typing `value` highlighted the match. The panel was first checked with the default light controls; the theme was then extended for Engine's dark/light/contrast variables and rechecked with readable dark fields and buttons ([find](screenshots/2026-12-20-final-editor-find.png)). |
+| In-editor find | Opening `src/app.ts` and pressing Ctrl+F opened CodeMirror's find panel in place. Typing `value` highlighted the match. The panel was first checked with the default light controls; the theme was then extended for Engine's dark/light/contrast variables and rechecked with readable dark fields and buttons ([find](screenshots/2026-12-20-final-editor-find.png)). A later packaged light-theme run exposed a missing panel token; see the packaged follow-up below. |
 | Agent two-write turn | In a new Build session, one prompt produced two sequential `write_file` approvals. Both are recorded per call; the provider was called after each decision. Two files were written and the session showed **2 file changes** with **Restore all changes** ([two changes](screenshots/2026-12-20-final-agent-two-files.png)). |
 | Session-wide restore | **Restore all changes** opened the confirmation message. The first run exposed that the confirmation could open below the scroll fold; the auto-scroll dependency was fixed and the final build showed the complete confirmation with its **Restore all** and **Cancel** actions ([final confirmation](screenshots/2026-12-20-final-restore-all-confirm.png)). Confirming the earlier build's same flow restored both files, removed the created file, showed **Restored 2 files to the state before this session.** and listed four change records ([restore result](screenshots/2026-12-20-final-restore-all-done.png)). |
 | Exit | The final debug runs closed through Alt+F4 with exit code 0. |
@@ -40,14 +40,37 @@ busy state and pending-approval clearing are now scoped by call id. The new UI
 regression test keeps the second approval enabled while the first approval
 response is still pending.
 
+## Packaged clean-install follow-up
+
+The final `.deb` from source `27b25f2` was installed in the clean Ubuntu
+24.04.5 root filesystem after the previous package and Engine application data
+were removed. The [final build notes](../release/2026-12-20-editor-agent-build.md)
+hold the commands, hashes and screenshots. In short:
+
+- The empty first run, native **Open project** folder chooser and **Start**, and
+  Explorer folder create/rename/delete were rechecked in the packaged window.
+- The packaged Editor's light-theme find exposed that
+  `:root[data-theme="light"]` and `:root[data-theme="contrast"]` did not define
+  the CodeMirror raised-panel token, leaving a dark panel on a light editor.
+  `27b25f2` defines `--panel-raised` for both palettes and adds
+  `ui/src/theme.test.ts`; the rebuilt package shows a light, readable find
+  panel ([packaged light-theme find](../release/screenshots/engine-0.1-final-packaged-find-light.png)).
+- A packaged agent run used the seeded fixture and a scripted provider, approved
+  one `write_file` call, opened the fully visible **Restore all changes**
+  confirmation and restored one file to its pre-session content (`Restored 1
+  file to the state before this session.`). It was not an empty-agent-database
+  first run.
+- The final AppImage and RPM payload both rendered clean first runs. All final
+  packaged launches closed with exit code 0.
+
 ## Boundaries
 
 - The provider was scripted, not a real model; no real-model tool reliability or
   native provider tool-calling claim is made.
-- Session-wide restore was exercised for a successful two-path restore. The
-  Rust tests cover blocked conflicts, all-path preflight, idempotency and a
-  prior per-change restore; those conflict variants were not replayed in the
-  window.
+- Session-wide restore was exercised for a successful two-path debug restore
+  and a successful one-path packaged restore. The Rust tests cover blocked
+  conflicts, all-path preflight, idempotency and a prior per-change restore;
+  those conflict variants were not replayed in the window.
 - Folder creation/rename/delete and the folder chooser were exercised live;
   drag-and-drop is not implemented (moves use the rename fields).
 - The PTY process-group and background-job cleanup is covered by the Rust

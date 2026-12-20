@@ -38,27 +38,37 @@ This plan is prioritized and testable. Status is updated as work lands.
     in `0fcdcec..bba4b71` was accounted for by delegated backend/frontend
     reviews and an integration pass. All critical/high and medium findings were
     fixed in `0d7919b`/`b92d0a8` with regression coverage; accepted low-risk
-    items are recorded. The final `.deb` from `b92d0a8` passed clean-install,
+    items are recorded. The review-fix `.deb` from `b92d0a8` passed clean-install,
     first-run, CRLF round-trip and unsaved-close checks; AppImage and RPM
     payloads launched. See the [range review](../../research/2026-12-20-post-0.1-range-review.md)
-    and [final build notes](../../release/2026-12-20-editor-agent-build.md).
+    and the [archived `b92d0a8` build notes](../../release/2026-12-20-editor-agent-build-b92d0a8.md).
 11. **Final workspace increment** — `8439666` adds the native folder chooser
     and Start flow; `11ba99b` adds folder create/rename/delete and visible empty
     folders; `a07eb52` adds session-wide checkpoint restore with all-path
     preflight and idempotency; `ceda959` adds cross-process port reservations
     and bind-race retry; `052b67e` adds atomic saves, no-replace renames,
-    hard-link write refusal and PTY session cleanup. The final decisions on
-    native tool calling, A0 Lite ACP, MCP and REA are in the
-    [decision record](../../research/2026-12-20-agent-integration-decisions.md).
+    hard-link write refusal and PTY session cleanup. `ae920cb` themes CodeMirror's
+    find controls, scopes pending approvals by call id and scrolls the restore
+    confirmation into view; `27b25f2` adds the missing light/contrast editor
+    panel tokens with a theme-token regression test. The final package is
+    `target/post-0.1-bundle/2026-12-20-27b25f2/`. The final `.deb` clean-install
+    verified the empty first run, the native **Open project** picker and Start,
+    Explorer folder operations, light-theme find and packaged agent
+    write/approval/session restore; the final AppImage and RPM payload launched.
+    See the [final build notes](../../release/2026-12-20-editor-agent-build.md)
+    and [final live-window check](../../research/2026-12-20-editor-agent-final-live-check.md).
+    The final decisions on native tool calling, A0 Lite ACP, MCP and REA are in
+    the [decision record](../../research/2026-12-20-agent-integration-decisions.md).
 
 ## Remaining priorities
 
 ### P0 — Package the new workspace (Linux complete; external checks remain)
 
-The Linux packaging, SBOM/notices validation, `.deb` clean-install, first-run
-and lifecycle checks, and AppImage/RPM payload launches are recorded in the
-[build notes](../../release/2026-12-20-editor-agent-build.md) (see Done items
-9-11). Remaining external items:
+The final Linux packaging, SBOM/notices validation, `.deb` clean-install
+(first run, native folder picker and Start, Explorer folder operations,
+light-theme find and packaged agent restore) and AppImage/RPM first-run launches
+are recorded in the [final build notes](../../release/2026-12-20-editor-agent-build.md)
+(see Done items 9-11). Remaining external items:
 - Decide whether a new release version is approved; the build currently keeps
   `0.1.0`.
 - Repeat clean-install lifecycle checks on Fedora/Arch and add macOS
@@ -106,17 +116,22 @@ drag-and-drop remains an optional future UI convenience.
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `npm --prefix ui test -- --run`
 - `npm --prefix ui run lint`
+- `npm --prefix ui exec tsc -- --noEmit -p ui/tsconfig.app.json`
 - `npm --prefix ui run build`
 - `npm --prefix ui audit` / `npm --prefix ui audit --omit=dev`
+- `cargo deny check`
 - real-window debug checks and clean-install packaged checks
 - synchronized README, spec/plan, research, live-check and release notes.
 
 ## Current status
 
-The editor, terminal, native agent, approval/restore, motion, first-run
-cleanliness, whole-app range review and final post-baseline Linux package build
-are implemented and tested on `build/engine-0.1`. The UI suite is 32 files /
-204 tests, the Rust workspace tests and clippy pass, and the main UI chunk is
-509 kB. Optional a0lite/ACP or MCP, real-model evaluation, cross-distro clean
-installs, accepted low-severity limitations and external distribution decisions
-remain.
+The editor, terminal, native agent, approval/restore, folder workspace, find,
+motion, first-run cleanliness, whole-app range review and final post-baseline
+Linux package build are implemented and tested on `build/engine-0.1`. The final
+UI suite is 33 files / 215 tests, Rust fmt/tests/clippy pass, cargo-deny and both
+npm audits pass, and the main UI chunk is 514.43 kB with the existing >500 kB
+warning. The final package is `27b25f2` at
+`target/post-0.1-bundle/2026-12-20-27b25f2/`; clean-install, new workspace paths
+and AppImage/RPM launch checks are recorded in the final build notes. Optional
+a0lite/ACP or MCP, real-model evaluation, cross-distro clean installs, accepted
+low-severity limitations and external distribution decisions remain.
