@@ -100,9 +100,11 @@ vi.mock('./api', () => ({
   listActions: vi.fn(),
   openExternal: vi.fn(),
   openProject: vi.fn(),
+  openTerminal: vi.fn(),
   readFile: vi.fn(),
   readSource: vi.fn(),
   rebuildIndex: vi.fn(),
+  resizeTerminal: vi.fn(),
   restartSessionNode: vi.fn(),
   runTerminalCommand: vi.fn(),
   saveRunPlan: vi.fn(),
@@ -113,7 +115,9 @@ vi.mock('./api', () => ({
   startManual: vi.fn(),
   startPlan: vi.fn(),
   stopSession: vi.fn(),
+  closeTerminal: vi.fn(),
   writeFile: vi.fn(),
+  writeTerminal: vi.fn(),
 }))
 
 const mockOpenProject = vi.mocked(openProject)

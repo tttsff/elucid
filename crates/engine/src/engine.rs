@@ -5,6 +5,7 @@ use crate::index::{
     build_index_report,
 };
 use crate::pipeline::run_pipeline;
+use crate::pty::{TerminalEvent, TerminalInfo, TerminalManager, TerminalOpenRequest};
 use crate::run::{
     Capabilities, Capability, LanguageServersCapability, RUN_SESSION_FAILED, RUN_SESSION_RUNNING,
     RUN_SESSION_STOPPED, ReadingCapability, RunPlanView, RunSessionState, SearchCapability,
@@ -158,6 +159,7 @@ struct EngineInner {
     index: Arc<StdMutex<IndexRuntime>>,
     search: Arc<SearchRuntime>,
     ai: Arc<AiRuntime>,
+    terminals: TerminalManager,
     commit_lock: tokio::sync::Mutex<()>,
     adapters: Arc<AdapterRegistry>,
     #[cfg(test)]
@@ -411,6 +413,7 @@ impl Engine {
                 index: Arc::new(StdMutex::new(IndexRuntime::new())),
                 search,
                 ai,
+                terminals: TerminalManager::default(),
                 commit_lock: tokio::sync::Mutex::new(()),
                 adapters,
                 #[cfg(test)]
@@ -581,6 +584,7 @@ impl Engine {
             (job, cache)
         };
         state.project = Some(active);
+        self.inner.terminals.close_all();
         drop(state);
         if let Some(old_lsp) = old_lsp {
             retire_lsp_manager(old_lsp);
@@ -1948,6 +1952,49 @@ impl Engine {
             Some(error) => Err(error),
             None => Ok(()),
         }
+    }
+
+    /// Open an interactive shell in the active project. The event callback is
+    /// called from the terminal reader thread until the shell exits or the
+    /// terminal is closed. A terminal does not require a running session.
+    pub async fn open_terminal<F>(
+        &self,
+        request: TerminalOpenRequest,
+        on_event: F,
+    ) -> Result<TerminalInfo, EngineError>
+    where
+        F: Fn(TerminalEvent) + Send + 'static,
+    {
+        let state = self.inner.state.lock().await;
+        let root = state
+            .project
+            .as_ref()
+            .ok_or(EngineError::ProjectNotOpen)?
+            .files
+            .root
+            .clone();
+        self.inner.terminals.open(&root, request, on_event)
+    }
+
+    pub async fn write_terminal(&self, terminal_id: &str, data: &str) -> Result<(), EngineError> {
+        self.inner.terminals.write(terminal_id, data)
+    }
+
+    pub async fn resize_terminal(
+        &self,
+        terminal_id: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), EngineError> {
+        self.inner.terminals.resize(terminal_id, cols, rows)
+    }
+
+    pub async fn close_terminal(&self, terminal_id: &str) -> Result<(), EngineError> {
+        self.inner.terminals.close(terminal_id)
+    }
+
+    pub fn close_all_terminals(&self) {
+        self.inner.terminals.close_all();
     }
 
     pub fn actions(&self) -> Result<Vec<Action>, EngineError> {

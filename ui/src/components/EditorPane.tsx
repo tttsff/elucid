@@ -16,6 +16,7 @@ import {
   LoaderCircle,
   RefreshCw,
   Save,
+  SquareTerminal,
   X,
 } from 'lucide-react'
 import { getIndexReport, readFile, writeFile } from '../api'
@@ -31,6 +32,12 @@ import { Button } from './ui/button'
 
 const CodeEditor = lazy(() =>
   import('./CodeEditor').then((module) => ({ default: module.CodeEditor })),
+)
+
+const InteractiveTerminal = lazy(() =>
+  import('./InteractiveTerminal').then((module) => ({
+    default: module.InteractiveTerminal,
+  })),
 )
 
 export type EditorPaneProps = {
@@ -157,6 +164,7 @@ export function EditorPane({
   const [activePath, setActivePath] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [pendingClose, setPendingClose] = useState<string | null>(null)
+  const [terminalOpen, setTerminalOpen] = useState(false)
 
   useEffect(() => {
     if (!active || !projectRoot) return
@@ -352,6 +360,16 @@ export function EditorPane({
             </span>
             <button
               type="button"
+              className={`editor-icon-button${terminalOpen ? ' is-active' : ''}`}
+              aria-label="Terminal"
+              aria-pressed={terminalOpen}
+              title={terminalOpen ? 'Hide terminal' : 'Show terminal'}
+              onClick={() => setTerminalOpen((open) => !open)}
+            >
+              <SquareTerminal size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
               className="editor-icon-button"
               aria-label="Refresh files"
               title="Refresh files"
@@ -400,6 +418,7 @@ export function EditorPane({
         </div>
       </aside>
 
+      <div className="editor-work">
       <section className="editor-main" aria-label="Editor">
         {pendingClose ? (
           <div className="editor-confirm" role="alert">
@@ -572,6 +591,27 @@ export function EditorPane({
           </div>
         )}
       </section>
+      {terminalOpen ? (
+        <section
+          className="editor-terminal-drawer"
+          aria-label="Terminal panel"
+        >
+          <Suspense
+            fallback={
+              <div className="editor-terminal-loading" role="status">
+                <LoaderCircle className="spin" size={15} aria-hidden="true" />
+                Loading terminal…
+              </div>
+            }
+          >
+            <InteractiveTerminal
+              theme={theme}
+              onClose={() => setTerminalOpen(false)}
+            />
+          </Suspense>
+        </section>
+      ) : null}
+      </div>
     </section>
   )
 }

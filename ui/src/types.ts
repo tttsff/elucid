@@ -344,6 +344,22 @@ export type TerminalResult = {
   error: string | null
 }
 
+export type TerminalOpenRequest = {
+  cols: number
+  rows: number
+  shell?: string
+}
+
+export type TerminalInfo = {
+  id: string
+  shell: string
+  cwd: string
+}
+
+export type TerminalEvent =
+  | { type: 'output'; data: string }
+  | { type: 'exit'; code: number | null; signal: string | null }
+
 export type StartupStatus = {
   error: string | null
 }

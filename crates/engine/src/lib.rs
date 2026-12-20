@@ -3,6 +3,7 @@ mod engine;
 mod error;
 mod index;
 mod pipeline;
+mod pty;
 mod retention;
 mod run;
 mod search;
@@ -30,6 +31,7 @@ pub use engine_store::{StoreEvidenceUsage as EvidenceUsage, StorePruneReport as 
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use error::EngineError;
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
+pub use pty::{TerminalEvent, TerminalInfo, TerminalOpenRequest};
 pub use retention::RetentionPolicy;
 pub use run::{
     Capabilities, Capability, LanguageServersCapability, PlanDiffEntry, ReadingCapability,

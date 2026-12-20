@@ -38,15 +38,19 @@ vi.mock('./api', () => ({
   openExternal: vi.fn(),
   setValuesMode: vi.fn(),
   openProject: vi.fn(),
+  openTerminal: vi.fn(),
   readFile: vi.fn(),
   readSource: vi.fn(),
+  resizeTerminal: vi.fn(),
   restartSessionNode: vi.fn(),
   runTerminalCommand: vi.fn(),
   saveRunPlan: vi.fn(),
   startManual: vi.fn(),
   startPlan: vi.fn(),
   stopSession: vi.fn(),
+  closeTerminal: vi.fn(),
   writeFile: vi.fn(),
+  writeTerminal: vi.fn(),
 }))
 
 describe('full App accessibility', () => {

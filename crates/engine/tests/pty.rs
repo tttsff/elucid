@@ -1,0 +1,159 @@
+#![cfg(unix)]
+
+use engine::{Engine, EngineError, TerminalEvent, TerminalOpenRequest};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+use tempfile::tempdir;
+
+async fn setup() -> (tempfile::TempDir, Engine, PathBuf) {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("README.md"), "Demo\n").unwrap();
+    let engine = Engine::new(&dir.path().join("data")).unwrap();
+    engine.open_project(&root).await.unwrap();
+    (dir, engine, root.canonicalize().unwrap())
+}
+
+fn open_request() -> TerminalOpenRequest {
+    TerminalOpenRequest {
+        cols: Some(80),
+        rows: Some(24),
+        shell: Some("/bin/sh".into()),
+    }
+}
+
+#[tokio::test]
+async fn terminal_reads_input_resizes_and_reports_exit_on_close() {
+    let (_dir, engine, root) = setup().await;
+    let (sender, receiver) = mpsc::channel();
+    let info = engine
+        .open_terminal(open_request(), move |event| {
+            let _ = sender.send(event);
+        })
+        .await
+        .unwrap();
+    assert!(!info.id.is_empty());
+    assert_eq!(info.shell, "/bin/sh");
+    assert_eq!(PathBuf::from(&info.cwd), root);
+
+    engine
+        .write_terminal(&info.id, "printf 'ENGINE_PTY_READY\\n'\n")
+        .await
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut output = String::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            remaining > Duration::ZERO,
+            "terminal output timed out: {output:?}"
+        );
+        match receiver.recv_timeout(remaining).unwrap() {
+            TerminalEvent::Output { data } => {
+                output.push_str(&data);
+                if output.contains("ENGINE_PTY_READY") {
+                    break;
+                }
+            }
+            TerminalEvent::Exit { code, signal } => {
+                panic!("terminal exited before the marker: code={code:?} signal={signal:?}")
+            }
+        }
+    }
+
+    engine.resize_terminal(&info.id, 100, 30).await.unwrap();
+    engine.close_terminal(&info.id).await.unwrap();
+    assert!(matches!(
+        engine.write_terminal(&info.id, "echo after-close\n").await,
+        Err(EngineError::TerminalNotFound(_))
+    ));
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            remaining > Duration::ZERO,
+            "terminal exit event was not delivered"
+        );
+        if let TerminalEvent::Exit { .. } = receiver.recv_timeout(remaining).unwrap() {
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn terminal_operations_require_a_project_and_a_live_terminal() {
+    let dir = tempdir().unwrap();
+    let engine = Engine::new(&dir.path().join("data")).unwrap();
+    assert!(matches!(
+        engine
+            .open_terminal(
+                TerminalOpenRequest {
+                    cols: None,
+                    rows: None,
+                    shell: None,
+                },
+                |_| {}
+            )
+            .await,
+        Err(EngineError::ProjectNotOpen)
+    ));
+
+    let root = dir.path().join("project");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("README.md"), "Demo\n").unwrap();
+    engine.open_project(&root).await.unwrap();
+    assert!(matches!(
+        engine.write_terminal("missing", "echo no\n").await,
+        Err(EngineError::TerminalNotFound(_))
+    ));
+    assert!(matches!(
+        engine.resize_terminal("missing", 80, 24).await,
+        Err(EngineError::TerminalNotFound(_))
+    ));
+    assert!(matches!(
+        engine.close_terminal("missing").await,
+        Err(EngineError::TerminalNotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn switching_projects_closes_open_terminals() {
+    let dir = tempdir().unwrap();
+    let root_a = dir.path().join("project-a");
+    let root_b = dir.path().join("project-b");
+    fs::create_dir_all(&root_a).unwrap();
+    fs::create_dir_all(&root_b).unwrap();
+    fs::write(root_a.join("README.md"), "Demo A\n").unwrap();
+    fs::write(root_b.join("README.md"), "Demo B\n").unwrap();
+    let engine = Engine::new(&dir.path().join("data")).unwrap();
+    engine.open_project(&root_a).await.unwrap();
+    let info = engine.open_terminal(open_request(), |_| {}).await.unwrap();
+
+    engine.open_project(&root_b).await.unwrap();
+    assert!(matches!(
+        engine.write_terminal(&info.id, "echo after-switch\n").await,
+        Err(EngineError::TerminalNotFound(_))
+    ));
+}
+
+#[test]
+fn terminal_events_serialize_with_a_type_tag() {
+    let output = serde_json::to_value(TerminalEvent::Output {
+        data: "hello".into(),
+    })
+    .unwrap();
+    assert_eq!(output["type"], "output");
+    assert_eq!(output["data"], "hello");
+
+    let exit = serde_json::to_value(TerminalEvent::Exit {
+        code: Some(2),
+        signal: None,
+    })
+    .unwrap();
+    assert_eq!(exit["type"], "exit");
+    assert_eq!(exit["code"], 2);
+}

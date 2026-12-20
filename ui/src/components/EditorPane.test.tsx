@@ -11,6 +11,17 @@ vi.mock('../api', () => ({
   writeFile: vi.fn(),
 }))
 
+vi.mock('./InteractiveTerminal', () => ({
+  InteractiveTerminal: ({ onClose }: { onClose: () => void }) => (
+    <div>
+      <span>Mock terminal session</span>
+      <button type="button" onClick={onClose}>
+        Mock close terminal
+      </button>
+    </div>
+  ),
+}))
+
 vi.mock('./CodeEditor', () => ({
   CodeEditor: ({
     value,
@@ -74,6 +85,23 @@ async function openFile(name = 'src/app.ts') {
 }
 
 describe('EditorPane', () => {
+  it('opens and closes the interactive terminal drawer from the explorer', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    const terminalButton = await screen.findByRole('button', { name: 'Terminal' })
+    expect(terminalButton).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(terminalButton)
+    expect(await screen.findByText('Mock terminal session')).toBeInTheDocument()
+    expect(terminalButton).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Mock close terminal' }))
+    await waitFor(() =>
+      expect(screen.queryByText('Mock terminal session')).not.toBeInTheDocument(),
+    )
+    expect(terminalButton).toHaveAttribute('aria-pressed', 'false')
+  })
+
   it('does not load the file index until its tab is active', async () => {
     const view = renderEditor(false)
     expect(mockGetIndexReport).not.toHaveBeenCalled()

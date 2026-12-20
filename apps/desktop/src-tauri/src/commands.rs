@@ -3,7 +3,8 @@ use engine::{
     Capabilities, Engine, FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus,
     LanguageServerUpdate, ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan,
     RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
-    SourceContent, StructureOverview, SymbolContext, TerminalCommand, TerminalResult, UcmNode,
+    SourceContent, StructureOverview, SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo,
+    TerminalOpenRequest, TerminalResult, UcmNode,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -123,6 +124,53 @@ pub async fn run_terminal_command(
     request: TerminalCommand,
 ) -> Result<TerminalResult, String> {
     run_terminal_command_core(engine.inner(), request).await
+}
+
+#[tauri::command]
+pub async fn open_terminal(
+    engine: State<'_, Engine>,
+    request: TerminalOpenRequest,
+    channel: Channel<TerminalEvent>,
+) -> Result<TerminalInfo, String> {
+    engine
+        .open_terminal(request, move |event| {
+            let _ = channel.send(event);
+        })
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn write_terminal(
+    engine: State<'_, Engine>,
+    terminal_id: String,
+    data: String,
+) -> Result<(), String> {
+    engine
+        .write_terminal(&terminal_id, &data)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn resize_terminal(
+    engine: State<'_, Engine>,
+    terminal_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    engine
+        .resize_terminal(&terminal_id, cols, rows)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn close_terminal(engine: State<'_, Engine>, terminal_id: String) -> Result<(), String> {
+    engine
+        .close_terminal(&terminal_id)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

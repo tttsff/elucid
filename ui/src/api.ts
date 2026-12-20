@@ -25,6 +25,9 @@ import type {
   SavedFile,
   StartupStatus,
   TerminalCommand,
+  TerminalEvent,
+  TerminalInfo,
+  TerminalOpenRequest,
   TerminalResult,
   SearchRequest,
   SearchResponse,
@@ -275,4 +278,30 @@ export function deleteAllEvidence(includePinned: boolean): Promise<void> {
 
 export function getDiagnostics(): Promise<Diagnostics> {
   return invoke<Diagnostics>('diagnostics')
+}
+
+
+export async function openTerminal(
+  request: TerminalOpenRequest,
+  onEvent: (event: TerminalEvent) => void,
+): Promise<TerminalInfo> {
+  const channel = new Channel<TerminalEvent>()
+  channel.onmessage = onEvent
+  return invoke<TerminalInfo>('open_terminal', { request, channel })
+}
+
+export function writeTerminal(terminalId: string, data: string): Promise<void> {
+  return invoke<void>('write_terminal', { terminalId, data })
+}
+
+export function resizeTerminal(
+  terminalId: string,
+  cols: number,
+  rows: number,
+): Promise<void> {
+  return invoke<void>('resize_terminal', { terminalId, cols, rows })
+}
+
+export function closeTerminal(terminalId: string): Promise<void> {
+  return invoke<void>('close_terminal', { terminalId })
 }

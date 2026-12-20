@@ -25,12 +25,21 @@ import {
   getSymbolContext,
   readFile,
   writeFile,
+  openTerminal,
+  writeTerminal,
+  resizeTerminal,
+  closeTerminal,
   rebuildIndex,
   setIncludeExcluded,
   setLanguageServer,
 } from './api'
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(),
+  Channel: class {
+    onmessage?: unknown
+  },
+}))
 
 const mockedInvoke = vi.mocked(invoke)
 
@@ -121,6 +130,42 @@ describe('index and structure API', () => {
 describe('session, capability and terminal API', () => {
   beforeEach(() => {
     mockedInvoke.mockReset()
+  })
+
+  it('uses the PTY terminal commands and wires the output channel', async () => {
+    const onEvent = vi.fn()
+    mockedInvoke.mockResolvedValueOnce({
+      id: 'terminal-1',
+      shell: '/bin/bash',
+      cwd: '/repo',
+    })
+
+    const info = await openTerminal({ cols: 80, rows: 24 }, onEvent)
+    expect(info.id).toBe('terminal-1')
+    const call = mockedInvoke.mock.calls.find(([command]) => command === 'open_terminal')
+    expect(call?.[0]).toBe('open_terminal')
+    const payload = call?.[1] as {
+      request: unknown
+      channel: { onmessage?: unknown }
+    }
+    expect(payload.request).toEqual({ cols: 80, rows: 24 })
+    expect(payload.channel.onmessage).toBe(onEvent)
+
+    await writeTerminal('terminal-1', 'ls\r')
+    await resizeTerminal('terminal-1', 100, 30)
+    await closeTerminal('terminal-1')
+    expect(mockedInvoke).toHaveBeenCalledWith('write_terminal', {
+      terminalId: 'terminal-1',
+      data: 'ls\r',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('resize_terminal', {
+      terminalId: 'terminal-1',
+      cols: 100,
+      rows: 30,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('close_terminal', {
+      terminalId: 'terminal-1',
+    })
   })
 
   it('uses the capability, session log, terminal and startup command names', async () => {

@@ -56,6 +56,10 @@ pub enum EngineError {
     FileNotFound(String),
     #[error("file already exists: {0}")]
     FileAlreadyExists(String),
+    #[error("terminal session is not open: {0}")]
+    TerminalNotFound(String),
+    #[error("terminal failed: {0}")]
+    Terminal(String),
     #[error("UCM node is not present in the active index: {0}")]
     UcmNodeNotFound(String),
     #[error("i/o failed: {0}")]
