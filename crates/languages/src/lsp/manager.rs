@@ -245,7 +245,9 @@ impl LspManager {
                         if state.closed {
                             return contributions;
                         }
-                        state.failures.insert(descriptor.id.to_owned(), reason);
+                        if !transient_lsp_failure(&reason) {
+                            state.failures.insert(descriptor.id.to_owned(), reason);
+                        }
                         continue;
                     }
                 }
@@ -275,9 +277,11 @@ impl LspManager {
                     break;
                 }
                 Err(reason) => {
-                    state
-                        .failures
-                        .insert(descriptor.id.to_owned(), reason.clone());
+                    if !transient_lsp_failure(&reason) {
+                        state
+                            .failures
+                            .insert(descriptor.id.to_owned(), reason.clone());
+                    }
                     drop(state);
                     self.mark_failed(descriptor.id, reason);
                 }
@@ -842,6 +846,13 @@ impl Drop for LspManager {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+fn transient_lsp_failure(reason: &str) -> bool {
+    // A request timeout is commonly load-induced; do not disable the provider
+    // for the manager's whole lifetime. Hard spawn/protocol failures stay
+    // sticky so a broken server cannot be restarted on every collection.
+    reason.contains("timed out")
 }
 
 fn provider_capabilities(capabilities: LspCapabilities) -> ProviderCapabilities {

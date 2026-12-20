@@ -455,6 +455,46 @@ fn hang_mode_fails_quickly_with_a_timeout_reason() {
 }
 
 #[test]
+fn timeout_failures_are_retried_on_the_next_collect() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    write_fixture(&root);
+    let log = dir.path().join("methods.log");
+    let manager = manager(
+        &root,
+        vec![setting(&test_server(), "hang", &log)],
+        LspTimeouts {
+            request: Duration::from_millis(150),
+            ..LspTimeouts::default()
+        },
+    );
+    let graph = grammar_graph(true);
+    let files = source_files();
+    let first = manager.collect(&graph, &files, &|| false);
+    assert!(first.is_empty());
+    let failed = status(&manager, "typescript");
+    assert_eq!(failed.state, LanguageServerState::Failed);
+    assert!(
+        failed
+            .reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains("timed out")),
+        "{:?}",
+        failed.reason
+    );
+
+    let second = manager.collect(&graph, &files, &|| false);
+    assert!(second.is_empty());
+    let logged = fs::read_to_string(&log).unwrap();
+    assert_eq!(
+        logged.lines().filter(|line| *line == "initialize").count(),
+        2,
+        "a transient timeout failure must be retried on the next collection"
+    );
+    manager.close();
+}
+
+#[test]
 fn close_stops_the_process_and_blocks_further_collects() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("project");
