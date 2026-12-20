@@ -1,5 +1,6 @@
 use crate::agent::AgentRuntime;
 use crate::ai::AiRuntime;
+use crate::api::ApiRuntime;
 use crate::error::EngineError;
 use crate::index::{
     IndexReport, IndexRunState, IndexRuntime, IndexStage, IndexStatus, JobObserver, RunningJob,
@@ -171,6 +172,7 @@ struct EngineInner {
     terminals: TerminalManager,
     agent: Arc<AgentRuntime>,
     voice: Arc<VoiceRuntime>,
+    api: Arc<ApiRuntime>,
     commit_lock: tokio::sync::Mutex<()>,
     adapters: Arc<AdapterRegistry>,
     #[cfg(test)]
@@ -427,6 +429,7 @@ impl Engine {
                 terminals: TerminalManager::default(),
                 agent: Arc::new(AgentRuntime::default()),
                 voice: Arc::new(VoiceRuntime::default()),
+                api: Arc::new(ApiRuntime::default()),
                 commit_lock: tokio::sync::Mutex::new(()),
                 adapters,
                 #[cfg(test)]
@@ -466,6 +469,10 @@ impl Engine {
 
     pub(crate) fn inner_voice_runtime(&self) -> Arc<VoiceRuntime> {
         Arc::clone(&self.inner.voice)
+    }
+
+    pub(crate) fn inner_api_runtime(&self) -> Arc<ApiRuntime> {
+        Arc::clone(&self.inner.api)
     }
 
     pub(crate) async fn active_project_root(&self) -> Option<PathBuf> {

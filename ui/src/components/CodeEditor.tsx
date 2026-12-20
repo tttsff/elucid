@@ -13,8 +13,10 @@ export type CodeEditorProps = {
   path: string
   theme: Theme
   ariaLabel?: string
+  focusRequest?: number
   onChange: (value: string) => void
   onSave?: () => void
+  onFocusRequestHandled?: () => void
 }
 
 const highlightStyle = HighlightStyle.define([
@@ -270,8 +272,10 @@ export function CodeEditor({
   path,
   theme,
   ariaLabel = 'Code editor',
+  focusRequest,
   onChange,
   onSave,
+  onFocusRequestHandled,
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -328,6 +332,14 @@ export function CodeEditor({
     // Language/theme updates happen through compartments/extensions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    if (focusRequest === undefined) return
+    const view = viewRef.current
+    if (!view) return
+    view.focus()
+    onFocusRequestHandled?.()
+  }, [focusRequest, onFocusRequestHandled])
 
   useEffect(() => {
     const view = viewRef.current

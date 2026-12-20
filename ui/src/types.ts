@@ -1029,3 +1029,139 @@ export type VoiceAudio = {
   dataBase64: string
   mime: string
 }
+
+export type ApiHttpHeader = {
+  name: string
+  value: string
+}
+
+export type ApiVariable = {
+  name: string
+  value: string | null
+  secret: boolean
+}
+
+export type ApiSavedRequest = {
+  id: string
+  name: string
+  method: string
+  url: string
+  headers: ApiHttpHeader[]
+  body: string | null
+  sourceSpec: string | null
+}
+
+export type ApiCollection = {
+  id: string
+  name: string
+  requests: ApiSavedRequest[]
+}
+
+export type ApiWorkspace = {
+  version: number
+  collections: ApiCollection[]
+  variables: ApiVariable[]
+}
+
+export type ApiWorkspaceSaveInput = {
+  workspace: ApiWorkspace
+  expectedHash: string | null
+}
+
+export type ApiSecretStatus = {
+  name: string
+  present: boolean
+  persisted: boolean
+}
+
+export type ApiWorkspaceView = {
+  workspace: ApiWorkspace
+  fileHash: string | null
+  exists: boolean
+  path: string
+  secrets: ApiSecretStatus[]
+}
+
+export type ApiAddressClass = 'public' | 'private' | 'loopback' | 'shared'
+
+export type ApiRequestInput = {
+  method: string
+  url: string
+  headers: ApiHttpHeader[]
+  body: string | null
+}
+
+export type ApiPrepareInput = {
+  request: ApiRequestInput
+  variables: ApiVariable[]
+  title: string | null
+}
+
+export type ApiDestinationClass = {
+  class: ApiAddressClass
+  label: string
+}
+
+export type ApiPreparedView = {
+  preparedId: string
+  origin: string
+  addressClasses: ApiDestinationClass[]
+  requiresApproval: boolean
+  warnings: string[]
+}
+
+export type ApiHttpResponse = {
+  status: number
+  statusText: string
+  headers: ApiHttpHeader[]
+  bodyText: string | null
+  bodyBase64: string | null
+  bodyBytes: number
+  durationMs: number
+  finalUrl: string
+}
+
+export type ApiHistoryEntry = {
+  id: string
+  title: string | null
+  method: string
+  url: string
+  status: number | null
+  statusText: string | null
+  success: boolean
+  durationMs: number
+  responseBytes: number
+  error: string | null
+  timestampMs: number
+}
+
+export type ApiOriginGrant = {
+  origin: string
+  classes: ApiAddressClass[]
+  approvedAtMs: number
+}
+
+export type ApiSpecView = {
+  path: string
+  title: string
+  specVersion: string
+  kind: 'openapi' | 'swagger' | string
+  operationCount: number
+  spec: unknown
+}
+
+export type ApiImportReport = {
+  title: string
+  operationCount: number
+  requestCount: number
+  skipped: string[]
+  warnings: string[]
+  missingVariables: string[]
+}
+
+export type ApiOpenApiImport = {
+  collectionName: string
+  requests: ApiSavedRequest[]
+  suggestedVariables: ApiVariable[]
+  report: ApiImportReport
+}

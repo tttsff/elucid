@@ -20,6 +20,18 @@ session; visual evidence is taken from the committed screenshots noted below.
 Vendor docs were read directly and are linked; they are a moving target as of
 the access date.
 
+## Implementation update (2026-12-20)
+
+**Quick Open (Mod+P, fuzzy path over the indexed editable files)** is now
+implemented, tested and live-checked; the editor also focuses the opened
+CodeMirror view. See the
+[Quick Open implementation and live check](2026-12-20-quick-open.md). The
+remainder of this report is preserved as the gap snapshot that drove the work.
+Still open from the ranked list are go-to-line and go-to-symbol, explicit
+context attachments, hunk-level review, approval scopes/rules, LSP diagnostics
+and agent access to Story/preview evidence. The workspace focus/onboarding and
+source-navigation gaps were closed before this pass.
+
 ## Bottom line
 
 Engine is not missing an editor or an agent loop: it has both. The biggest gaps

@@ -11,6 +11,7 @@ engine-domain = { path = "../domain" }
 engine-evidence = { path = "../evidence" }
 engine-ai = { path = "../ai" }
 engine-gateway = { path = "../gateway" }
+engine-http = { path = "../http" }
 engine-languages = { path = "../languages" }
 engine-launch = { path = "../launch" }
 engine-search = { path = "../search", default-features = false, features = ["embeddinggemma"] }
@@ -20,12 +21,13 @@ engine-ucm = { path = "../ucm" }
 base64 = "0.23"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_yaml = "0.9"
 sha2 = "0.11"
 thiserror = "2"
 tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "rt-multi-thread", "sync", "time"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
-keyring = "3"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 nix = { version = "0.32", features = ["signal"] }
 portable-pty = "0.9"
 rustix = { version = "1", features = ["fs"] }

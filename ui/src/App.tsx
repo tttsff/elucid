@@ -10,6 +10,7 @@ import {
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
 import {
+  Braces,
   Command as CommandIcon,
   Contrast,
   Database,
@@ -28,10 +29,11 @@ import { CapabilityBadge } from './components/CapabilityBadge'
 import { parseArgs } from './args'
 import { collectScreenControls } from './screenControls'
 import { CodePane, type CodeTab } from './components/CodePane'
-import { EditorPane } from './components/EditorPane'
+import { EditorPane, type EditorOpenRequest } from './components/EditorPane'
 import { IndexDialog } from './components/IndexDialog'
 import { KeymapDialog } from './components/KeymapDialog'
 import { PreviewPane } from './components/PreviewPane'
+import { QuickOpen } from './components/QuickOpen'
 import { PreviewFocusDialog } from './components/PreviewFocusDialog'
 import { RunPlanScreen } from './components/RunPlanScreen'
 import { SessionPanel } from './components/SessionPanel'
@@ -101,6 +103,12 @@ const AgentPanel = lazy(() =>
     default: module.AgentPanel,
   })),
 )
+
+const ApiWorkspace = lazy(() =>
+  import('./components/ApiWorkspace').then((module) => ({
+    default: module.ApiWorkspace,
+  })),
+)
 import type {
   Action,
   AiTarget,
@@ -144,6 +152,19 @@ function sortActions(actions: Action[]): Action[] {
   )
 }
 
+function unsavedPromptParts(editorDirtyTabs: number, apiDirty: boolean): string[] {
+  const parts: string[] = []
+  if (editorDirtyTabs > 0) {
+    parts.push(
+      editorDirtyTabs === 1
+        ? '1 open editor tab has unsaved changes'
+        : `${editorDirtyTabs} open editor tabs have unsaved changes`,
+    )
+  }
+  if (apiDirty) parts.push('The API workspace has unsaved changes')
+  return parts
+}
+
 export default function App() {
   const [projectPath, setProjectPath] = useState('')
   const [program, setProgram] = useState('')
@@ -156,9 +177,16 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false)
   const [agentProviderRevision, setAgentProviderRevision] = useState(0)
   const [workspaceFileRevision, setWorkspaceFileRevision] = useState(0)
+  const [quickOpenOpen, setQuickOpenOpen] = useState(false)
+  const [editorOpenRequest, setEditorOpenRequest] = useState<EditorOpenRequest | null>(null)
+  const editorOpenTokenRef = useRef(0)
   const editorDirtyRef = useRef(0)
   const handleEditorDirtyChange = useCallback((dirtyTabs: number) => {
     editorDirtyRef.current = dirtyTabs
+  }, [])
+  const apiDirtyRef = useRef(false)
+  const handleApiDirtyChange = useCallback((dirtyFlag: boolean) => {
+    apiDirtyRef.current = dirtyFlag
   }, [])
   const handleWorkspaceFilesChanged = useCallback(() => {
     setWorkspaceFileRevision((current) => current + 1)
@@ -241,15 +269,11 @@ export default function App() {
     let unlisten: (() => void) | null = null
     void getCurrentWindow()
       .onCloseRequested((event) => {
-        const dirtyTabs = editorDirtyRef.current
-        if (dirtyTabs === 0) return
-        const files =
-          dirtyTabs === 1
-            ? '1 open editor tab has unsaved changes'
-            : `${dirtyTabs} open editor tabs have unsaved changes`
+        const parts = unsavedPromptParts(editorDirtyRef.current, apiDirtyRef.current)
+        if (parts.length === 0) return
         if (
           !window.confirm(
-            `${files}. Closing Engine will discard them. Save them first if you want to keep the changes. Close anyway?`,
+            `${parts.join(' ')} Closing Engine will discard them. Save them first if you want to keep the changes. Close anyway?`,
           )
         ) {
           event.preventDefault()
@@ -684,6 +708,17 @@ export default function App() {
     }
   }
 
+  function openFileInEditor(path: string, language: string | null) {
+    editorOpenTokenRef.current += 1
+    setEditorOpenRequest({
+      path,
+      language,
+      token: editorOpenTokenRef.current,
+    })
+    if (collapsedPanes.code) expandPane('code')
+    setCodeTab('editor')
+  }
+
   async function handleOpenProject() {
     if (operationRef.current || session) return
     const path = projectPath.trim()
@@ -691,15 +726,11 @@ export default function App() {
       setCommandError('Enter a project path first.')
       return
     }
-    if (editorDirtyRef.current > 0) {
-      const dirtyTabs = editorDirtyRef.current
-      const files =
-        dirtyTabs === 1
-          ? '1 open editor tab has unsaved changes'
-          : `${dirtyTabs} open editor tabs have unsaved changes`
+    const unsaved = unsavedPromptParts(editorDirtyRef.current, apiDirtyRef.current)
+    if (unsaved.length > 0) {
       if (
         !window.confirm(
-          `${files}. Opening another project will discard them. Save them first if you want to keep the changes. Open anyway?`,
+          `${unsaved.join(' ')} Opening another project will discard them. Save them first if you want to keep the changes. Open anyway?`,
         )
       ) {
         return
@@ -715,6 +746,8 @@ export default function App() {
       setIndexPollError(null)
       setStructureLocation(null)
       setCodeTab('code')
+      setQuickOpenOpen(false)
+      setEditorOpenRequest(null)
       setRunPlanView(null)
       setRunPlanError(null)
       setCapabilities(null)
@@ -956,10 +989,17 @@ export default function App() {
 
   function collapsePane(pane: WorkspacePane) {
     if (projectRoot === null && pane !== 'control') return
+    if (pane === 'code' && codeTab === 'api') return
     if (openPaneCount <= 1 && !collapsedPanes[pane]) return
     setWorkspaceLayout((current) =>
       setWorkspacePaneCollapsed(current, pane, true),
     )
+  }
+
+  function openApiWorkspace() {
+    if (summary === null) return
+    if (collapsedPanes.code) expandPane('code')
+    setCodeTab('api')
   }
 
   function expandPane(pane: WorkspacePane) {
@@ -1030,6 +1070,13 @@ export default function App() {
       label: 'Search the project',
       shortcut: keymap['search.open'] ?? 'Mod+K',
       run: () => setSearchOpen(true),
+    },
+    {
+      id: 'quickopen.open',
+      label: 'Quick Open files',
+      shortcut: keymap['quickopen.open'] ?? 'Mod+P',
+      run: () => setQuickOpenOpen(true),
+      disabled: summary === null,
     },
     {
       id: 'search.mode.hybrid',
@@ -1236,6 +1283,13 @@ export default function App() {
       disabled: summary === null,
     },
     {
+      id: 'view.api',
+      label: 'Show the API tab',
+      shortcut: keymap['view.api'] ?? '',
+      run: openApiWorkspace,
+      disabled: summary === null,
+    },
+    {
       id: 'view.preview',
       label: 'Show the Preview tab',
       shortcut: keymap['view.preview'] ?? '',
@@ -1288,6 +1342,7 @@ export default function App() {
       disabled:
         projectRoot === null ||
         zen ||
+        codeTab === 'api' ||
         (!collapsedPanes.code && openPaneCount <= 1),
     },
     ...screenCommands,
@@ -1441,15 +1496,18 @@ export default function App() {
   const stopDisabled = busy !== null && busy !== 'terminal'
   const pollError =
     [actionPollError, storyPollError].filter(Boolean).join(' ') || null
+  const apiExpanded = summary !== null && codeTab === 'api'
   const columns = workspaceColumns({
     projectOpen: summary !== null,
     zen,
     collapsed: collapsedPanes,
+    apiExpanded,
   })
   const workspaceClassName = [
     'workspace',
     summary === null ? 'is-onboarding' : '',
     zen ? 'is-zen' : '',
+    apiExpanded ? 'is-api' : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -1528,6 +1586,18 @@ export default function App() {
             <Sparkles size={14} aria-hidden="true" />
             <span>AI</span>
           </button>
+          {summary !== null ? (
+            <button
+              type="button"
+              className="search-trigger"
+              onClick={openApiWorkspace}
+              aria-label="Open the API workspace"
+              title="API workspace"
+            >
+              <Braces size={14} aria-hidden="true" />
+              <span>API</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className="search-trigger"
@@ -1709,7 +1779,7 @@ export default function App() {
           <>
             <div
               className={`workspace-region story-region${collapsedPanes.story ? ' is-collapsed' : ''}`}
-              hidden={zen}
+              hidden={zen || codeTab === 'api'}
             >
               <StoryPane
                 actions={actions}
@@ -1772,6 +1842,7 @@ export default function App() {
                     fileRevision={workspaceFileRevision}
                     theme={theme}
                     active={codeTab === 'editor'}
+                    openRequest={editorOpenRequest}
                     onDirtyChange={handleEditorDirtyChange}
                     zen={zen}
                   />
@@ -1794,6 +1865,22 @@ export default function App() {
                         setAiTarget(null)
                         setAiOpen(true)
                       }}
+                    />
+                  </Suspense>
+                }
+                api={
+                  <Suspense
+                    fallback={
+                      <div className="api-loading" role="status">
+                        Loading API workspace…
+                      </div>
+                    }
+                  >
+                    <ApiWorkspace
+                      key={summary?.root ?? 'no-project'}
+                      active={codeTab === 'api' && !collapsedPanes.code}
+                      theme={theme}
+                      onDirtyChange={handleApiDirtyChange}
                     />
                   </Suspense>
                 }
@@ -1835,6 +1922,14 @@ export default function App() {
           setAiOpen(true)
         }}
       />
+      {quickOpenOpen ? (
+        <QuickOpen
+          projectOpen={summary !== null}
+          indexRevision={indexStatus?.indexedAtMs ?? null}
+          onClose={() => setQuickOpenOpen(false)}
+          onOpenFile={openFileInEditor}
+        />
+      ) : null}
       <AiSheet
         key={aiTarget ? JSON.stringify(aiTarget) : 'no-ai-target'}
         open={aiOpen}
@@ -1867,6 +1962,9 @@ export default function App() {
         </span>
         <span className="statusbar-hint">
           <kbd>{keymap['search.open'] ?? 'Mod+K'}</kbd> Search
+        </span>
+        <span className="statusbar-hint">
+          <kbd>{keymap['quickopen.open'] ?? 'Mod+P'}</kbd> Quick open
         </span>
         <span className="statusbar-hint">
           <kbd>{keymap['ai.open'] ?? ''}</kbd> AI

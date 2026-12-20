@@ -155,6 +155,24 @@ describe('EditorPane', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('opens a file requested from Quick Open once its tab becomes active', async () => {
+    const view = renderEditor(false)
+    expect(mockReadFile).not.toHaveBeenCalled()
+    view.rerender(
+      <EditorPane
+        projectRoot="/repo"
+        indexRevision={1}
+        theme="dark"
+        active
+        openRequest={{ path: 'src/lib/util.ts', language: 'typescript', token: 1 }}
+      />,
+    )
+    expect(
+      await screen.findByRole('textbox', { name: 'Editing src/lib/util.ts' }),
+    ).toBeInTheDocument()
+    expect(mockReadFile).toHaveBeenCalledWith('src/lib/util.ts')
+  })
+
   it('expands directories, opens a file and marks edits as unsaved', async () => {
     renderEditor()
     const user = await openFile()

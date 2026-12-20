@@ -21,9 +21,10 @@ editor/agent workspace as a local, tested and packaged extension. The original
 0.1 packages do not contain this work; the final separate Linux build is
 recorded in the [post-baseline build notes](docs/release/2026-12-20-editor-agent-build.md).
 The branch now also contains workspace focus/onboarding/source-navigation,
-opt-in Obscura web access and native agent voice after that build. Those
-increments have debug and automated evidence, but the latest packaged artifact is
-still the prior `27b25f2` package.
+opt-in Obscura web access, native agent voice, a native API workspace with
+OpenAPI docs/import and Quick Open after that build. Those increments have
+debug and automated evidence, but the latest packaged artifact is still the
+prior `27b25f2` package.
 
 - **Project selection.** **Open project** opens the native OS folder chooser;
   the selected path is shown before **Start** opens the project. Manual path
@@ -37,6 +38,13 @@ still the prior `27b25f2` package.
   closes and project switches, refresh after external/agent writes and warn on
   disk changes. In-editor find uses CodeMirror search (Ctrl/Cmd+F) and has a
   UI test. Editable files remain bounded, path-checked and hash-guarded.
+- **Quick Open.** `Mod+P` (or **Quick Open files** in the command palette)
+  opens a fuzzy path picker over the indexed editable files. It handles
+  loading, errors, empty projects and no-match states, excludes policy-excluded
+  files, moves with the arrow keys, opens the file in the Editor and focuses
+  CodeMirror. The status bar shows the shortcut. Go-to-line and go-to-symbol
+  remain future work. See the
+  [Quick Open implementation and live check](docs/research/2026-12-20-quick-open.md).
 - **File safety.** Saves now stage into a same-directory scratch file, fsync
   and atomically replace the target; the scan ignores those scratch files.
   Mode, owner and group are preserved, a writable parent folder is required,
@@ -93,6 +101,22 @@ still the prior `27b25f2` package.
   [agent voice record](docs/research/2026-12-20-agent-voice.md) and
   [voice research](docs/research/2026-12-20-voice-research.md).
 
+- **API workspace.** A new **API** tab (and top-bar API button) expands across
+  Story and Code and provides a native Postman-like client: collections and
+  requests, one variable set, keychain-backed secret variables, request/response
+  editing, per-origin destination approvals, redacted metadata-only history,
+  trusted-origin revocation, OpenAPI 3.0/3.1 YAML/JSON import and read-only
+  OpenAPI 3.x/Swagger 2.0 docs. The native runner pins DNS, disables proxies and
+  redirects, rejects URL credentials, credentials in sensitive header literals
+  and external `$ref`s, and applies per-origin address-class approval. RapiDoc
+  15.2.1 is lazy-loaded with Try-it, authentication, mock server and MCP
+  disabled. The workspace file is `.engine/api/workspace.json`; this is Engine
+  JSON, not OpenCollection YAML, and there is one variable set rather than
+  named environments. The OS keychain path was fixed to enable the platform
+  native backends; this also fixes the existing AI-key persistence path. See the
+  [API workspace implementation and live check](docs/research/2026-12-20-api-workspace.md)
+  and the [API/OpenAPI research](docs/research/2026-12-20-api-openapi-research.md).
+
 The agent-integration decisions are final for this branch: the provider-neutral
 text tool protocol remains (native provider tool calling is not claimed), no
 A0 Lite ACP runtime is bundled, no general MCP host or REA integration is
@@ -115,8 +139,10 @@ the [Obscura and Bob REA analysis](docs/research/2026-12-20-obscura-bob-rea.md),
 the [Obscura web implementation record](docs/research/2026-12-20-agent-web-obscura.md),
 the [harness/editor gap research](docs/research/2026-12-20-harness-editor-research.md),
 the [voice capture/STT/TTS research](docs/research/2026-12-20-voice-research.md),
-the [agent voice implementation and live check](docs/research/2026-12-20-agent-voice.md)
-and the [API-client/OpenAPI research](docs/research/2026-12-20-api-openapi-research.md),
+the [agent voice implementation and live check](docs/research/2026-12-20-agent-voice.md),
+the [API-client/OpenAPI research](docs/research/2026-12-20-api-openapi-research.md),
+the [API workspace implementation and live check](docs/research/2026-12-20-api-workspace.md)
+and the [Quick Open implementation and live check](docs/research/2026-12-20-quick-open.md),
 the [post-0.1 code review](docs/research/2026-12-20-post-0.1-code-review.md) and
 the [post-0.1 range review](docs/research/2026-12-20-post-0.1-range-review.md).
 The [motion research](docs/research/2026-12-20-motion-inspiration.md) records
@@ -144,6 +170,7 @@ crates/
   domain                 IDs, Actions, Steps, Stories and source references
   engine                 Engine facade, session and index lifecycle and evidence pipeline
   evidence               OTLP normalization, source maps, action assembly and stories
+  http                   Native API request parsing, policy, DNS-pinned execution and approval boundary
   gateway                Loopback ingest/receiver gateway and preview proxy
   languages              Provider contract, bundled grammar/text pack, optional LSP module and detection
   launch                 Process supervision and crash-safe session records

@@ -87,16 +87,21 @@ export function workspaceColumns({
   projectOpen,
   zen,
   collapsed,
+  apiExpanded = false,
 }: {
   projectOpen: boolean
   zen: boolean
   collapsed: Record<WorkspacePane, boolean>
+  apiExpanded?: boolean
 }): string {
   if (zen) return 'minmax(0, 1fr)'
   const control = collapsed.control
     ? `${PANE_WIDTH_COLLAPSED}px`
     : `${PANE_WIDTH_CONTROL}px`
   if (!projectOpen) {
+    return `${control} minmax(0, 1fr)`
+  }
+  if (apiExpanded) {
     return `${control} minmax(0, 1fr)`
   }
   const story = collapsed.story

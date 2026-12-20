@@ -2,12 +2,14 @@ use engine::{
     AgentApprovalDecision, AgentFileChangeView, AgentMode, AgentSendRequest,
     AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView, AgentStreamEvent,
     AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
-    Capabilities, Engine, FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus,
-    LanguageServerUpdate, ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan,
-    RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
-    SourceContent, StructureOverview, SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo,
-    TerminalOpenRequest, TerminalResult, UcmNode, VoiceAudio, VoiceCaptureInfo, VoiceInputDevice,
-    VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus,
+    ApiHttpResponse, ApiOpenApiImport, ApiOriginGrant, ApiPrepareInput, ApiPreparedView,
+    ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, Engine,
+    FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
+    ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
+    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SourceContent, StructureOverview,
+    SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
+    TerminalResult, UcmNode, VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings,
+    VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -371,6 +373,32 @@ pub async fn symbol_context(
     symbol_context_core(engine.inner(), node_id).await
 }
 
+fn validate_documentation_url(raw: &str) -> Result<Url, String> {
+    if raw.len() > 8192 {
+        return Err("documentation URL is too long".to_owned());
+    }
+    let url = Url::parse(raw).map_err(|error| format!("invalid documentation URL: {error}"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("documentation links must use http or https".to_owned());
+    }
+    if url.host_str().is_none() {
+        return Err("documentation URL has no host".to_owned());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("documentation URL must not contain credentials".to_owned());
+    }
+    Ok(url)
+}
+
+#[tauri::command]
+pub async fn open_documentation_url(url: String) -> Result<(), String> {
+    let url = validate_documentation_url(&url)?;
+    tauri::async_runtime::spawn_blocking(move || open::that_detached(url.as_str()))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("could not open the documentation link: {error}"))
+}
+
 #[tauri::command]
 pub async fn open_external(engine: State<'_, Engine>, url: String) -> Result<(), String> {
     let session = engine
@@ -657,6 +685,30 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+    }
+
+    #[test]
+    fn documentation_links_allow_only_web_urls_without_credentials() {
+        for valid in [
+            "https://example.com/docs",
+            "http://127.0.0.1:8080/docs",
+            "https://example.com/docs?path=/api#section",
+        ] {
+            validate_documentation_url(valid).unwrap();
+        }
+        for invalid in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "mailto:docs@example.com",
+            "https://user:password@example.com/docs",
+        ] {
+            assert!(
+                validate_documentation_url(invalid).is_err(),
+                "unexpectedly accepted {invalid}"
+            );
+        }
+        let too_long = format!("https://example.com/{}", "a".repeat(8_192));
+        assert!(validate_documentation_url(&too_long).is_err());
     }
 
     #[test]
@@ -1519,6 +1571,139 @@ pub fn ai_delete_answer(engine: State<'_, Engine>, id: String) -> Result<bool, S
 #[tauri::command]
 pub fn ai_clear_history(engine: State<'_, Engine>) -> Result<usize, String> {
     engine.ai_clear_history().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_workspace(engine: State<'_, Engine>) -> Result<ApiWorkspaceView, String> {
+    engine
+        .api_workspace()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_save_workspace(
+    engine: State<'_, Engine>,
+    input: ApiWorkspaceSaveInput,
+) -> Result<ApiWorkspaceView, String> {
+    engine
+        .api_save_workspace(input)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_set_secret(
+    engine: State<'_, Engine>,
+    name: String,
+    value: String,
+) -> Result<ApiSecretStatus, String> {
+    engine
+        .api_set_secret(&name, &value)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_clear_secret(
+    engine: State<'_, Engine>,
+    name: String,
+) -> Result<ApiSecretStatus, String> {
+    engine
+        .api_clear_secret(&name)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_prepare_request(
+    engine: State<'_, Engine>,
+    input: ApiPrepareInput,
+) -> Result<ApiPreparedView, String> {
+    engine
+        .api_prepare_request(input)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_approve_prepared(
+    engine: State<'_, Engine>,
+    prepared_id: String,
+) -> Result<ApiPreparedView, String> {
+    engine
+        .api_approve_prepared(&prepared_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_execute_prepared(
+    engine: State<'_, Engine>,
+    prepared_id: String,
+) -> Result<ApiHttpResponse, String> {
+    engine
+        .api_execute_prepared(&prepared_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_spec_view(engine: State<'_, Engine>, path: String) -> Result<ApiSpecView, String> {
+    engine
+        .api_spec_view(&path)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_import_openapi(
+    engine: State<'_, Engine>,
+    path: String,
+) -> Result<ApiOpenApiImport, String> {
+    engine
+        .api_import_openapi(&path)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_history(
+    engine: State<'_, Engine>,
+) -> Result<Vec<engine::ApiHistoryEntry>, String> {
+    engine
+        .api_history()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_clear_history(
+    engine: State<'_, Engine>,
+) -> Result<Vec<engine::ApiHistoryEntry>, String> {
+    engine
+        .api_clear_history()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_trusted_origins(engine: State<'_, Engine>) -> Result<Vec<ApiOriginGrant>, String> {
+    engine
+        .api_trusted_origins()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_revoke_origin(
+    engine: State<'_, Engine>,
+    origin: String,
+) -> Result<Vec<ApiOriginGrant>, String> {
+    engine
+        .api_revoke_origin(&origin)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:84a3399b-269e-4d32-9d19-facda0af3129",
+  "serialNumber": "urn:uuid:62da21fa-8b1d-4f2a-8429-4672826f13be",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-20T16:10:20Z",
+    "timestamp": "2026-12-20T19:37:15Z",
     "tools": [
       {
         "vendor": "npm",
@@ -95,6 +95,14 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:pkg:cargo/engine-http@0.1.0",
+          "name": "engine-http",
+          "version": "0.1.0",
+          "scope": "required",
+          "purl": "pkg:cargo/engine-http@0.1.0"
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:pkg:cargo/engine-languages@0.1.0",
           "name": "engine-languages",
           "version": "0.1.0",
@@ -116,6 +124,14 @@
           "version": "0.1.0",
           "scope": "required",
           "purl": "pkg:cargo/engine-search@0.1.0"
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:pkg:cargo/engine-speech@0.1.0",
+          "name": "engine-speech",
+          "version": "0.1.0",
+          "scope": "required",
+          "purl": "pkg:cargo/engine-speech@0.1.0"
         },
         {
           "type": "library",
@@ -169,6 +185,41 @@
             },
             {
               "url": "https://github.com/oyvindln/adler2",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#aes@0.8.4",
+          "authors": [
+            {
+              "name": "RustCrypto Developers"
+            }
+          ],
+          "name": "aes",
+          "version": "0.8.4",
+          "description": "Pure Rust implementation of the Advanced Encryption Standard (a.k.a. Rijndael)",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "b169f7a6d4742236a0a00c541b845991d0ac43e546831af1249753ab4c3aa3a0"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/aes@0.8.4",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/aes",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/RustCrypto/block-ciphers",
               "type": "vcs"
             }
           ]
@@ -367,6 +418,86 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#alsa-sys@0.4.0",
+          "authors": [
+            {
+              "name": "Pierre Krieger",
+              "email": "pierre.krieger1708@gmail.com"
+            },
+            {
+              "name": "David Henningsson",
+              "email": "coding@diwic.se"
+            }
+          ],
+          "name": "alsa-sys",
+          "version": "0.4.0",
+          "description": "FFI bindings for the ALSA project (Advanced Linux Sound Architecture)",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "ad7569085a265dd3f607ebecce7458eaab2132a84393534c95b18dcbc3f31e04"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/alsa-sys@0.4.0",
+          "externalReferences": [
+            {
+              "url": "http://docs.rs/alsa-sys",
+              "type": "documentation"
+            },
+            {
+              "url": "alsa",
+              "type": "other"
+            },
+            {
+              "url": "https://github.com/diwic/alsa-sys",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#alsa@0.11.0",
+          "authors": [
+            {
+              "name": "David Henningsson",
+              "email": "coding@diwic.se"
+            }
+          ],
+          "name": "alsa",
+          "version": "0.11.0",
+          "description": "Thin but safe wrappers for ALSA (Linux sound API)",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "812947049edcd670a82cd5c73c3661d2e58468577ba8489de58e1a73c04cbd5d"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/alsa@0.11.0",
+          "externalReferences": [
+            {
+              "url": "http://docs.rs/alsa",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/diwic/alsa-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#anes@0.1.6",
           "authors": [
             {
@@ -505,6 +636,50 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-broadcast@0.7.2",
+          "authors": [
+            {
+              "name": "Stjepan Glavina",
+              "email": "stjepang@gmail.com"
+            },
+            {
+              "name": "Yoshua Wuyts",
+              "email": "yoshuawuyts@gmail.com"
+            },
+            {
+              "name": "Zeeshan Ali Khan",
+              "email": "zeeshanak@gnome.org"
+            }
+          ],
+          "name": "async-broadcast",
+          "version": "0.7.2",
+          "description": "Async broadcast channels",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "435a87a52755b8f27fcf321ac4f04b2802e337c8c4872923137471ec39c37532"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/async-broadcast@0.7.2",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/async-broadcast",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/smol-rs/async-broadcast",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-channel@2.5.0",
           "authors": [
             {
@@ -531,6 +706,202 @@
           "externalReferences": [
             {
               "url": "https://github.com/smol-rs/async-channel",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-io@2.6.0",
+          "authors": [
+            {
+              "name": "Stjepan Glavina",
+              "email": "stjepang@gmail.com"
+            }
+          ],
+          "name": "async-io",
+          "version": "2.6.0",
+          "description": "Async I/O and timers",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "456b8a8feb6f42d237746d4b3e9a178494627745c3c56c6ea55d92ba50d026fc"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/async-io@2.6.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/smol-rs/async-io",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-lock@3.5.0",
+          "authors": [
+            {
+              "name": "Stjepan Glavina",
+              "email": "stjepang@gmail.com"
+            }
+          ],
+          "name": "async-lock",
+          "version": "3.5.0",
+          "description": "Async synchronization primitives",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "0876700b0d007ad25d5508865a4259c3af9af6d296bf663a0d586d0bc3369f6f"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/async-lock@3.5.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/smol-rs/async-lock",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-process@2.6.0",
+          "authors": [
+            {
+              "name": "Stjepan Glavina",
+              "email": "stjepang@gmail.com"
+            }
+          ],
+          "name": "async-process",
+          "version": "2.6.0",
+          "description": "Async interface for working with processes",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "9d70bec07044e0c42fcd4189783da1f378c3664e63145570fe43599b76a7dfba"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/async-process@2.6.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/smol-rs/async-process",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-recursion@1.2.0",
+          "authors": [
+            {
+              "name": "Robert Usher",
+              "email": "266585\u002Bdcchut@users.noreply.github.com"
+            }
+          ],
+          "name": "async-recursion",
+          "version": "1.2.0",
+          "description": "Recursion for async functions",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "4f8abc12baad266b1c8cec146854c195b5864b4221d4b2ca7296a7ae82d9e451"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/async-recursion@1.2.0",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/async-recursion",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/dcchut/async-recursion",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-signal@0.2.15",
+          "authors": [
+            {
+              "name": "John Nunley",
+              "email": "dev@notgull.net"
+            }
+          ],
+          "name": "async-signal",
+          "version": "0.2.15",
+          "description": "Async signal handling",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "779776577c3b472c39320a898d999b19e3d31f416bfb5818df71c2f50dc5b17b"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/async-signal@0.2.15",
+          "externalReferences": [
+            {
+              "url": "https://github.com/smol-rs/async-signal",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-task@4.8.0",
+          "authors": [
+            {
+              "name": "Stjepan Glavina",
+              "email": "stjepang@gmail.com"
+            }
+          ],
+          "name": "async-task",
+          "version": "4.8.0",
+          "description": "Task abstraction for building executors",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "ba73fde82d895a41b0f864a3657264424d9804474e343edc5ca2a4a804218736"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/async-task@4.8.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/smol-rs/async-task",
               "type": "vcs"
             }
           ]
@@ -1304,6 +1675,41 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#block-padding@0.3.3",
+          "authors": [
+            {
+              "name": "RustCrypto Developers"
+            }
+          ],
+          "name": "block-padding",
+          "version": "0.3.3",
+          "description": "Padding and unpadding of messages divided into blocks.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "a8894febbff9f758034a5b8e12d87918f56dfc64a8e1fe757d65e29041538d93"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/block-padding@0.3.3",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/block-padding",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/RustCrypto/utils",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#block-pseudorand@0.1.2",
           "name": "block-pseudorand",
           "version": "0.1.2",
@@ -1350,6 +1756,32 @@
           "externalReferences": [
             {
               "url": "https://github.com/madsmtm/objc2",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#blocking@1.7.0",
+          "name": "blocking",
+          "version": "1.7.0",
+          "description": "A thread pool for isolating blocking I/O in async programs",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "a70e4329df6cb94385eed412ec92375c3cdd8a6e502493d1229b6414e4036dfa"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/blocking@1.7.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/smol-rs/blocking",
               "type": "vcs"
             }
           ]
@@ -1842,6 +2274,41 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cbc@0.1.2",
+          "authors": [
+            {
+              "name": "RustCrypto Developers"
+            }
+          ],
+          "name": "cbc",
+          "version": "0.1.2",
+          "description": "Cipher Block Chaining (CBC) block cipher mode of operation",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "26b52a9543ae338f279b96b0b9fed9c8093744685043739079ce85cd58f289a6"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/cbc@0.1.2",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/cbc",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/RustCrypto/block-modes",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cesu8@1.1.0",
           "authors": [
             {
@@ -2145,6 +2612,41 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cipher@0.4.4",
+          "authors": [
+            {
+              "name": "RustCrypto Developers"
+            }
+          ],
+          "name": "cipher",
+          "version": "0.4.4",
+          "description": "Traits for describing block ciphers and stream ciphers",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "773f3b9af64447d2ce9850330c473515014aa235e6a783b02db81ff39e4a3dad"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/cipher@0.4.4",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/cipher",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/RustCrypto/traits",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#clap@4.6.10",
           "name": "clap",
           "version": "4.6.10",
@@ -2414,6 +2916,46 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cookie-factory@0.3.3",
+          "authors": [
+            {
+              "name": "Geoffroy Couprie",
+              "email": "geo.couprie@gmail.com"
+            },
+            {
+              "name": "Pierre Chifflier",
+              "email": "chifflier@wzdftpd.net"
+            }
+          ],
+          "name": "cookie-factory",
+          "version": "0.3.3",
+          "description": "nom inspired serialization library",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "9885fa71e26b8ab7855e2ec7cae6e9b380edff76cd052e07c683a0319d51b3a2"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/cookie-factory@0.3.3",
+          "externalReferences": [
+            {
+              "url": "http://docs.rs/cookie-factory",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/rust-bakery/cookie-factory",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cookie@0.18.4",
           "authors": [
             {
@@ -2512,6 +3054,41 @@
           ],
           "purl": "pkg:cargo/core-foundation@0.10.1",
           "externalReferences": [
+            {
+              "url": "https://github.com/servo/core-foundation-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#core-foundation@0.9.4",
+          "authors": [
+            {
+              "name": "The Servo Project Developers"
+            }
+          ],
+          "name": "core-foundation",
+          "version": "0.9.4",
+          "description": "Bindings to Core Foundation for macOS",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "91e195e091a93c46f7102ec7818a2aa394e1e1771c3ab4825963fa03e45afb8f"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/core-foundation@0.9.4",
+          "externalReferences": [
+            {
+              "url": "https://github.com/servo/core-foundation-rs",
+              "type": "website"
+            },
             {
               "url": "https://github.com/servo/core-foundation-rs",
               "type": "vcs"
@@ -2620,6 +3197,76 @@
             },
             {
               "url": "https://github.com/thomcc/core_detect",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#coreaudio-rs@0.14.2",
+          "authors": [
+            {
+              "name": "mitchmindtree",
+              "email": "mitchell.nordine@gmail.com"
+            },
+            {
+              "name": "yupferris",
+              "email": "jake@fusetools.com"
+            }
+          ],
+          "name": "coreaudio-rs",
+          "version": "0.14.2",
+          "description": "A friendly rust interface for Apple\u0027s CoreAudio API.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "7d5d7dca3ebcf65a035582c9ad4385371a9d9ee6537474d2a278f4e1e475bb58"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/coreaudio-rs@0.14.2",
+          "externalReferences": [
+            {
+              "url": "https://github.com/RustAudio/coreaudio-rs",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/RustAudio/coreaudio-rs.git",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cpal@0.18.2",
+          "name": "cpal",
+          "version": "0.18.2",
+          "description": "Low-level cross-platform audio I/O library.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "6f02e8d0327b42d3e2e4ab2119af397344eb9fc54a34bf0ddeaa1277af8681f1"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/cpal@0.18.2",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/cpal",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/RustAudio/cpal",
               "type": "vcs"
             }
           ]
@@ -3270,6 +3917,42 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dasp_sample@0.11.0",
+          "authors": [
+            {
+              "name": "mitchmindtree",
+              "email": "mitchell.nordine@gmail.com"
+            }
+          ],
+          "name": "dasp_sample",
+          "version": "0.11.0",
+          "description": "An abstraction for audio PCM DSP samples, along with useful conversions and operations.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/dasp_sample@0.11.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/rustaudio/sample",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/rustaudio/sample.git",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#data-encoding@2.11.1",
           "name": "data-encoding",
           "version": "2.11.1",
@@ -3294,6 +3977,42 @@
             },
             {
               "url": "https://github.com/ia0/data-encoding",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dbus-secret-service@4.2.1",
+          "authors": [
+            {
+              "name": "Daniel Brotsky",
+              "email": "dev@brotsky.com"
+            }
+          ],
+          "name": "dbus-secret-service",
+          "version": "4.2.1",
+          "description": "Library to interface with Secret Service API over DBUS",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "e4aff40ab21359b4fa3653707973f8c934e8a504233097ba733b08e878ed1de9"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/dbus-secret-service@4.2.1",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/dbus-secret-service",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/open-source-cooperative/dbus-secret-service.git",
               "type": "vcs"
             }
           ]
@@ -4122,6 +4841,150 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#endi@1.1.1",
+          "authors": [
+            {
+              "name": "Zeeshan Ali Khan",
+              "email": "zeenix@gmail.com"
+            }
+          ],
+          "name": "endi",
+          "version": "1.1.1",
+          "description": "A simple endian-handling library",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/endi@1.1.1",
+          "externalReferences": [
+            {
+              "url": "https://github.com/zeenix/endi",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#enum-primitive-derive@0.3.0",
+          "authors": [
+            {
+              "name": "Doug Goldstein",
+              "email": "cardoe@cardoe.com"
+            }
+          ],
+          "name": "enum-primitive-derive",
+          "version": "0.3.0",
+          "description": "enum_primitive implementation using procedural macros to have a custom derive",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "ba7795da175654fe16979af73f81f26a8ea27638d8d9823d317016888a63dc4c"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/enum-primitive-derive@0.3.0",
+          "externalReferences": [
+            {
+              "url": "https://gitlab.com/cardoe/enum-primitive-derive",
+              "type": "website"
+            },
+            {
+              "url": "https://gitlab.com/cardoe/enum-primitive-derive.git",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#enumflags2@0.7.12",
+          "authors": [
+            {
+              "name": "maik klein",
+              "email": "maikklein@googlemail.com"
+            },
+            {
+              "name": "Maja K\u0105dzio\u0142ka",
+              "email": "maya@compilercrim.es"
+            }
+          ],
+          "name": "enumflags2",
+          "version": "0.7.12",
+          "description": "Enum-based bit flags",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "1027f7680c853e056ebcec683615fb6fbbc07dbaa13b4d5d9442b146ded4ecef"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/enumflags2@0.7.12",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/enumflags2",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/meithecatte/enumflags2",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#enumflags2_derive@0.7.12",
+          "authors": [
+            {
+              "name": "maik klein",
+              "email": "maikklein@googlemail.com"
+            },
+            {
+              "name": "Maja K\u0105dzio\u0142ka",
+              "email": "maya@compilercrim.es"
+            }
+          ],
+          "name": "enumflags2_derive",
+          "version": "0.7.12",
+          "description": "Do not use directly, use the reexport in the \u0060enumflags2\u0060 crate. This allows for better compatibility across versions.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "67c78a4d8fdf9953a5c9d458f9efe940fd97a0cab0941c075a813ac594733827"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/enumflags2_derive@0.7.12",
+          "externalReferences": [
+            {
+              "url": "https://github.com/meithecatte/enumflags2",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#equivalent@1.0.3",
           "name": "equivalent",
           "version": "1.0.3",
@@ -4925,6 +5788,49 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-lite@2.7.0",
+          "authors": [
+            {
+              "name": "Stjepan Glavina",
+              "email": "stjepang@gmail.com"
+            },
+            {
+              "name": "Contributors to futures-rs"
+            }
+          ],
+          "name": "futures-lite",
+          "version": "2.7.0",
+          "description": "Futures, streams, and async I/O combinators",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "28aadd44bf60a243dd4f49b467a5ff30fee9e4dbaed326795d433ffa8a561730"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/futures-lite@2.7.0",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/futures-lite",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/smol-rs/futures-lite",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/smol-rs/futures-lite",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-macro@0.3.34",
           "name": "futures-macro",
           "version": "0.3.34",
@@ -5032,6 +5938,36 @@
             }
           ],
           "purl": "pkg:cargo/futures-util@0.3.34",
+          "externalReferences": [
+            {
+              "url": "https://rust-lang.github.io/futures-rs",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/rust-lang/futures-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures@0.3.34",
+          "name": "futures",
+          "version": "0.3.34",
+          "description": "An implementation of futures and streams featuring zero allocations, composability, and iterator-like interfaces. ",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "9a31d2a3fbaaeb2af2368bbdd904aa8e812d3c04a1ee10d3171f52d556e5d0a3"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/futures@0.3.34",
           "externalReferences": [
             {
               "url": "https://rust-lang.github.io/futures-rs",
@@ -6145,6 +7081,42 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hex@0.4.3",
+          "authors": [
+            {
+              "name": "KokaKiwi",
+              "email": "kokakiwi@kokakiwi.net"
+            }
+          ],
+          "name": "hex",
+          "version": "0.4.3",
+          "description": "Encoding and decoding data into/from hexadecimal representation.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/hex@0.4.3",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/hex/",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/KokaKiwi/rust-hex",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hifijson@0.5.1",
           "authors": [
             {
@@ -6171,6 +7143,116 @@
           "externalReferences": [
             {
               "url": "https://github.com/01mf02/hifijson",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hkdf@0.12.4",
+          "authors": [
+            {
+              "name": "RustCrypto Developers"
+            }
+          ],
+          "name": "hkdf",
+          "version": "0.12.4",
+          "description": "HMAC-based Extract-and-Expand Key Derivation Function (HKDF)",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "7b5f8eb2ad728638ea2c7d47a21db23b7b58a72ed6a38256b8a1849f15fbbdf7"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/hkdf@0.12.4",
+          "externalReferences": [
+            {
+              "url": "https://github.com/RustCrypto/KDFs/",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/RustCrypto/KDFs/",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hmac@0.12.1",
+          "authors": [
+            {
+              "name": "RustCrypto Developers"
+            }
+          ],
+          "name": "hmac",
+          "version": "0.12.1",
+          "description": "Generic implementation of Hash-based Message Authentication Code (HMAC)",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/hmac@0.12.1",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/hmac",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/RustCrypto/MACs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hound@3.5.1",
+          "authors": [
+            {
+              "name": "Ruud van Asseldonk",
+              "email": "dev@veniogames.com"
+            }
+          ],
+          "name": "hound",
+          "version": "3.5.1",
+          "description": "A wav encoding and decoding library",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/hound@3.5.1",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/hound",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/ruuda/hound",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/ruuda/hound",
               "type": "vcs"
             }
           ]
@@ -7222,6 +8304,41 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#inout@0.1.4",
+          "authors": [
+            {
+              "name": "RustCrypto Developers"
+            }
+          ],
+          "name": "inout",
+          "version": "0.1.4",
+          "description": "Custom reference types for code generic over in-place and buffer-to-buffer modes of operation.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "879f10e63c20629ecabbb64a8010319738c66a5cd0c29b02d63d272b03751d01"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/inout@0.1.4",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/inout",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/RustCrypto/utils",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ipnet@2.12.3",
           "authors": [
             {
@@ -8206,6 +9323,98 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa-sys@0.10.1",
+          "authors": [
+            {
+              "name": "Tom Wagner",
+              "email": "tom.a.wagner@protonmail.com"
+            },
+            {
+              "name": "Guillaume Desmottes",
+              "email": "guillaume.desmottes@collabora.com"
+            }
+          ],
+          "name": "libspa-sys",
+          "version": "0.10.1",
+          "description": "Rust FFI bindings for libspa",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "3b6e17bdaf63ed0d5e4144022624032b41fd9733112e8c74ac26fc9bf1291924"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/libspa-sys@0.10.1",
+          "externalReferences": [
+            {
+              "url": "https://pipewire.pages.freedesktop.org/pipewire-rs/libspa_sys/",
+              "type": "documentation"
+            },
+            {
+              "url": "https://pipewire.org",
+              "type": "website"
+            },
+            {
+              "url": "libspa-0.2",
+              "type": "other"
+            },
+            {
+              "url": "https://gitlab.freedesktop.org/pipewire/pipewire-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa@0.10.1",
+          "authors": [
+            {
+              "name": "Tom Wagner",
+              "email": "tom.a.wagner@protonmail.com"
+            },
+            {
+              "name": "Guillaume Desmottes",
+              "email": "guillaume.desmottes@collabora.com"
+            }
+          ],
+          "name": "libspa",
+          "version": "0.10.1",
+          "description": "Rust bindings for libspa",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "882f7427e7989dcc9d388b7f05c4630390a1d7696f9ffa469cd4a7a48f0b4c40"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/libspa@0.10.1",
+          "externalReferences": [
+            {
+              "url": "https://pipewire.pages.freedesktop.org/pipewire-rs/libspa/",
+              "type": "documentation"
+            },
+            {
+              "url": "https://pipewire.org",
+              "type": "website"
+            },
+            {
+              "url": "https://gitlab.freedesktop.org/pipewire/pipewire-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libsqlite3-sys@0.41.0",
           "authors": [
             {
@@ -8477,6 +9686,32 @@
             },
             {
               "url": "https://github.com/gluon-lang/lsp-types",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#mach2@0.6.0",
+          "name": "mach2",
+          "version": "0.6.0",
+          "description": "A Rust interface to the user-space API of the Mach 3.0 kernel that underlies OSX.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "BSD-2-Clause OR MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/mach2@0.6.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/JohnTitor/mach2",
               "type": "vcs"
             }
           ]
@@ -8769,6 +10004,42 @@
             },
             {
               "url": "https://github.com/hyperium/mime",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#mime_guess@2.0.5",
+          "authors": [
+            {
+              "name": "Austin Bonander",
+              "email": "austin.bonander@gmail.com"
+            }
+          ],
+          "name": "mime_guess",
+          "version": "2.0.5",
+          "description": "A simple crate for detection of a file\u0027s MIME type by its extension.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/mime_guess@2.0.5",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/mime_guess/",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/abonander/mime_guess",
               "type": "vcs"
             }
           ]
@@ -9277,6 +10548,37 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nix@0.29.0",
+          "authors": [
+            {
+              "name": "The nix-rust Project Developers"
+            }
+          ],
+          "name": "nix",
+          "version": "0.29.0",
+          "description": "Rust friendly bindings to *nix APIs",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "71e2746dc3a24dd78b3cfcb7be93368c6de9963d30f43a6a73998a9cf4b17b46"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/nix@0.29.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/nix-rust/nix",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nix@0.32.0",
           "name": "nix",
           "version": "0.32.0",
@@ -9332,6 +10634,41 @@
             },
             {
               "url": "https://github.com/Geal/nom",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nom@8.0.0",
+          "authors": [
+            {
+              "name": "contact@geoffroycouprie.com"
+            }
+          ],
+          "name": "nom",
+          "version": "8.0.0",
+          "description": "A byte-oriented, zero-copy, parser combinators library",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/nom@8.0.0",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/nom",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/rust-bakery/nom",
               "type": "vcs"
             }
           ]
@@ -9462,6 +10799,45 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-bigint@0.4.8",
+          "authors": [
+            {
+              "name": "The Rust Project Developers"
+            }
+          ],
+          "name": "num-bigint",
+          "version": "0.4.8",
+          "description": "Big integer implementation for Rust",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/num-bigint@0.4.8",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/num-bigint",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/rust-num/num-bigint",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/rust-num/num-bigint",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-complex@0.4.6",
           "authors": [
             {
@@ -9533,6 +10909,45 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-derive@0.4.2",
+          "authors": [
+            {
+              "name": "The Rust Project Developers"
+            }
+          ],
+          "name": "num-derive",
+          "version": "0.4.2",
+          "description": "Numeric syntax extensions",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "ed3955f1a9c7c0c15e092f9c887db08b1fc683305fdf6eb6684f22555355e202"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/num-derive@0.4.2",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/num-derive",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/rust-num/num-derive",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/rust-num/num-derive",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-integer@0.1.47",
           "authors": [
             {
@@ -9572,6 +10987,84 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-iter@0.1.46",
+          "authors": [
+            {
+              "name": "The Rust Project Developers"
+            }
+          ],
+          "name": "num-iter",
+          "version": "0.1.46",
+          "description": "External iterators for generic mathematics",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "c92800bd69a1eac91786bcfe9da64a897eb72911b8dc3095decbd07429e8048b"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/num-iter@0.1.46",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/num-iter",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/rust-num/num-iter",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/rust-num/num-iter",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-rational@0.4.2",
+          "authors": [
+            {
+              "name": "The Rust Project Developers"
+            }
+          ],
+          "name": "num-rational",
+          "version": "0.4.2",
+          "description": "Rational numbers implementation for Rust",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/num-rational@0.4.2",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/num-rational",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/rust-num/num-rational",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/rust-num/num-rational",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19",
           "authors": [
             {
@@ -9605,6 +11098,45 @@
             },
             {
               "url": "https://github.com/rust-num/num-traits",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num@0.4.3",
+          "authors": [
+            {
+              "name": "The Rust Project Developers"
+            }
+          ],
+          "name": "num",
+          "version": "0.4.3",
+          "description": "A collection of numeric types and traits for Rust, including bigint, complex, rational, range iterators, generic integers, and more! ",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "35bd024e8b2ff75562e5f34e7f4905839deb4b22955ef5e73d2fea1b9813cb23"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/num@0.4.3",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/num",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/rust-num/num",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/rust-num/num",
               "type": "vcs"
             }
           ]
@@ -9717,6 +11249,58 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-audio-toolbox@0.3.2",
+          "name": "objc2-audio-toolbox",
+          "version": "0.3.2",
+          "description": "Bindings to the AudioToolbox framework",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "6948501a91121d6399b79abaa33a8aa4ea7857fe019f341b8c23ad6e81b79b08"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Zlib OR Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/objc2-audio-toolbox@0.3.2",
+          "externalReferences": [
+            {
+              "url": "https://github.com/madsmtm/objc2",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-avf-audio@0.3.2",
+          "name": "objc2-avf-audio",
+          "version": "0.3.2",
+          "description": "Bindings to the AVFAudio framework",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Zlib OR Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/objc2-avf-audio@0.3.2",
+          "externalReferences": [
+            {
+              "url": "https://github.com/madsmtm/objc2",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-cloud-kit@0.3.2",
           "name": "objc2-cloud-kit",
           "version": "0.3.2",
@@ -9734,6 +11318,58 @@
             }
           ],
           "purl": "pkg:cargo/objc2-cloud-kit@0.3.2",
+          "externalReferences": [
+            {
+              "url": "https://github.com/madsmtm/objc2",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-audio-types@0.3.2",
+          "name": "objc2-core-audio-types",
+          "version": "0.3.2",
+          "description": "Bindings to the CoreAudioTypes framework",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Zlib OR Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/objc2-core-audio-types@0.3.2",
+          "externalReferences": [
+            {
+              "url": "https://github.com/madsmtm/objc2",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-audio@0.3.2",
+          "name": "objc2-core-audio",
+          "version": "0.3.2",
+          "description": "Bindings to the CoreAudio framework",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Zlib OR Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/objc2-core-audio@0.3.2",
           "externalReferences": [
             {
               "url": "https://github.com/madsmtm/objc2",
@@ -10525,6 +12161,42 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ordered-stream@0.2.0",
+          "authors": [
+            {
+              "name": "Daniel De Graaf",
+              "email": "code@danieldg.net"
+            },
+            {
+              "name": "Zeeshan Ali Khan",
+              "email": "zeeshanak@gnome.org"
+            }
+          ],
+          "name": "ordered-stream",
+          "version": "0.2.0",
+          "description": "Streams that are ordered relative to external events",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/ordered-stream@0.2.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/danieldg/ordered-stream",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ort-sys@2.0.0-rc.15",
           "authors": [
             {
@@ -11085,6 +12757,134 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#piper@0.2.5",
+          "authors": [
+            {
+              "name": "Stjepan Glavina",
+              "email": "stjepang@gmail.com"
+            },
+            {
+              "name": "John Nunley",
+              "email": "dev@notgull.net"
+            }
+          ],
+          "name": "piper",
+          "version": "0.2.5",
+          "description": "An asynchronous single-consumer single-producer pipe for bytes.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "c835479a4443ded371d6c535cbfd8d31ad92c5d23ae9770a61bc155e4992a3c1"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/piper@0.2.5",
+          "externalReferences": [
+            {
+              "url": "https://github.com/smol-rs/piper",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pipewire-sys@0.10.1",
+          "authors": [
+            {
+              "name": "Tom Wagner",
+              "email": "tom.a.wagner@protonmail.com"
+            },
+            {
+              "name": "Guillaume Desmottes",
+              "email": "guillaume.desmottes@collabora.com"
+            }
+          ],
+          "name": "pipewire-sys",
+          "version": "0.10.1",
+          "description": "Rust FFI bindings for PipeWire",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "9ce653f53e63e5b93853218092ee9a8906a5d082c92f3f1db26316955dd63ce0"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/pipewire-sys@0.10.1",
+          "externalReferences": [
+            {
+              "url": "https://pipewire.pages.freedesktop.org/pipewire-rs/pipewire_sys/",
+              "type": "documentation"
+            },
+            {
+              "url": "https://pipewire.org",
+              "type": "website"
+            },
+            {
+              "url": "pipewire-0.3",
+              "type": "other"
+            },
+            {
+              "url": "https://gitlab.freedesktop.org/pipewire/pipewire-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pipewire@0.10.1",
+          "authors": [
+            {
+              "name": "Tom Wagner",
+              "email": "tom.a.wagner@protonmail.com"
+            },
+            {
+              "name": "Guillaume Desmottes",
+              "email": "guillaume.desmottes@collabora.com"
+            }
+          ],
+          "name": "pipewire",
+          "version": "0.10.1",
+          "description": "Rust bindings for PipeWire",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "bde71084c4e25959d68f1ea54daa75e5ecdb338e5caf0b5510143b79baa32d5c"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/pipewire@0.10.1",
+          "externalReferences": [
+            {
+              "url": "https://pipewire.pages.freedesktop.org/pipewire-rs/pipewire/",
+              "type": "documentation"
+            },
+            {
+              "url": "https://pipewire.org",
+              "type": "website"
+            },
+            {
+              "url": "https://gitlab.freedesktop.org/pipewire/pipewire-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#plist@1.10.5",
           "authors": [
             {
@@ -11254,6 +13054,42 @@
           "externalReferences": [
             {
               "url": "https://github.com/image-rs/image-png",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#polling@3.12.0",
+          "authors": [
+            {
+              "name": "Stjepan Glavina",
+              "email": "stjepang@gmail.com"
+            },
+            {
+              "name": "John Nunley",
+              "email": "dev@notgull.net"
+            }
+          ],
+          "name": "polling",
+          "version": "3.12.0",
+          "description": "Portable interface to epoll, kqueue, event ports, and IOCP",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "7ef68681b8567f8908e84dbaf3e0ca8d6200671d9c4b6b791b6ced20341465bb"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/polling@3.12.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/smol-rs/polling",
               "type": "vcs"
             }
           ]
@@ -11508,6 +13344,46 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#primal-check@0.3.4",
+          "authors": [
+            {
+              "name": "Huon Wilson",
+              "email": "dbau.pp@gmail.com"
+            }
+          ],
+          "name": "primal-check",
+          "version": "0.3.4",
+          "description": "Fast standalone primality testing. ",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "dc0d895b311e3af9902528fbb8f928688abbd95872819320517cc24ca6b2bd08"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/primal-check@0.3.4",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/primal-check/",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/huonw/primal",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/huonw/primal",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro-crate@3.5.0",
           "authors": [
             {
@@ -11740,6 +13616,38 @@
             },
             {
               "url": "https://github.com/RagnarGrootKoerkamp/ptrhash",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pulseaudio@0.3.2",
+          "authors": [
+            {
+              "name": "Colin Marc",
+              "email": "hi@colinmarc.com"
+            }
+          ],
+          "name": "pulseaudio",
+          "version": "0.3.2",
+          "description": "A native rust implementation of the PulseAudio protocol.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "9ba79a4c6904c987cc31fa50e9b750539404511c2dbd9ce95e5e58444177a21e"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/pulseaudio@0.3.2",
+          "externalReferences": [
+            {
+              "url": "https://github.com/colinmarc/pulseaudio-rs",
               "type": "vcs"
             }
           ]
@@ -12036,6 +13944,48 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand@0.8.8",
+          "authors": [
+            {
+              "name": "The Rand Project Developers"
+            },
+            {
+              "name": "The Rust Project Developers"
+            }
+          ],
+          "name": "rand",
+          "version": "0.8.8",
+          "description": "Random number generators and other randomness functionality. ",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/rand@0.8.8",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/rand",
+              "type": "documentation"
+            },
+            {
+              "url": "https://rust-random.github.io/book",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/rust-random/rand",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand@0.9.5",
           "authors": [
             {
@@ -12106,6 +14056,51 @@
             }
           ],
           "purl": "pkg:cargo/rand_chacha@0.10.0",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/rand_chacha",
+              "type": "documentation"
+            },
+            {
+              "url": "https://rust-random.github.io/book",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/rust-random/rand",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand_chacha@0.3.1",
+          "authors": [
+            {
+              "name": "The Rand Project Developers"
+            },
+            {
+              "name": "The Rust Project Developers"
+            },
+            {
+              "name": "The CryptoCorrosion Contributors"
+            }
+          ],
+          "name": "rand_chacha",
+          "version": "0.3.1",
+          "description": "ChaCha random number generator ",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "e6c10a63a0fa32252be49d21e7709d4d4baf8d231c2dbce1eaa8141b9b127d88"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/rand_chacha@0.3.1",
           "externalReferences": [
             {
               "url": "https://docs.rs/rand_chacha",
@@ -12201,6 +14196,48 @@
             },
             {
               "url": "https://github.com/rust-random/rand_core",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand_core@0.6.4",
+          "authors": [
+            {
+              "name": "The Rand Project Developers"
+            },
+            {
+              "name": "The Rust Project Developers"
+            }
+          ],
+          "name": "rand_core",
+          "version": "0.6.4",
+          "description": "Core random number generator traits and tools for implementation. ",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/rand_core@0.6.4",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/rand_core",
+              "type": "documentation"
+            },
+            {
+              "url": "https://rust-random.github.io/book",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/rust-random/rand",
               "type": "vcs"
             }
           ]
@@ -12499,6 +14536,38 @@
             },
             {
               "url": "https://github.com/Nessex/rdst",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#realfft@3.5.1",
+          "authors": [
+            {
+              "name": "HEnquist",
+              "email": "henrik.enquist@gmail.com"
+            }
+          ],
+          "name": "realfft",
+          "version": "3.5.1",
+          "description": "Real-to-complex forward FFT and complex-to-real inverse FFT for Rust",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "538895ccf2006b473aafbe8d72770e21038961ab67aae34f3c577485fc703a7d"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/realfft@3.5.1",
+          "externalReferences": [
+            {
+              "url": "https://github.com/HEnquist/realfft",
               "type": "vcs"
             }
           ]
@@ -12874,6 +14943,38 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rubato@0.16.2",
+          "authors": [
+            {
+              "name": "HEnquist",
+              "email": "henrik.enquist@gmail.com"
+            }
+          ],
+          "name": "rubato",
+          "version": "0.16.2",
+          "description": "Asynchronous resampling library intended for audio data",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "5258099699851cfd0082aeb645feb9c084d9a5e1f1b8d5372086b989fc5e56a1"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/rubato@0.16.2",
+          "externalReferences": [
+            {
+              "url": "https://github.com/HEnquist/rubato",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rusqlite@0.44.0",
           "authors": [
             {
@@ -12934,6 +15035,44 @@
           "externalReferences": [
             {
               "url": "https://github.com/rust-lang/rustc-hash",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustfft@6.4.1",
+          "authors": [
+            {
+              "name": "Allen Welkie \u003Callen.welkie at gmail\u003E"
+            },
+            {
+              "name": "Elliott Mahler \u003Cjoin.together at gmail\u003E"
+            }
+          ],
+          "name": "rustfft",
+          "version": "6.4.1",
+          "description": "High-performance FFT library written in pure Rust.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "21db5f9893e91f41798c88680037dba611ca6674703c1a18601b01a72c8adb89"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/rustfft@6.4.1",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/rustfft/",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/ejmahler/RustFFT",
               "type": "vcs"
             }
           ]
@@ -13411,6 +15550,46 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#secret-service@4.0.0",
+          "authors": [
+            {
+              "name": "Walther Chen",
+              "email": "walther.chen@gmail.com"
+            }
+          ],
+          "name": "secret-service",
+          "version": "4.0.0",
+          "description": "Library to interface with Secret Service API",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "e4d35ad99a181be0a60ffcbe85d680d98f87bdc4d7644ade319b87076b9dbfd4"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/secret-service@4.0.0",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/secret-service",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/hwchen/secret-service-rs.git",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/hwchen/secret-service-rs.git",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#security-framework-sys@2.17.0",
           "authors": [
             {
@@ -13441,6 +15620,50 @@
           "externalReferences": [
             {
               "url": "https://lib.rs/crates/security-framework-sys",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/kornelski/rust-security-framework",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#security-framework@2.11.1",
+          "authors": [
+            {
+              "name": "Steven Fackler",
+              "email": "sfackler@gmail.com"
+            },
+            {
+              "name": "Kornel",
+              "email": "kornel@geekhood.net"
+            }
+          ],
+          "name": "security-framework",
+          "version": "2.11.1",
+          "description": "Security.framework bindings for macOS and iOS",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "897b2245f0b511c87893af39b033e5ca9cce68824c4d7e7630b5a1d339658d02"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/security-framework@2.11.1",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/security_framework",
+              "type": "documentation"
+            },
+            {
+              "url": "https://lib.rs/crates/security_framework",
               "type": "website"
             },
             {
@@ -14219,6 +16442,41 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sha2@0.10.9",
+          "authors": [
+            {
+              "name": "RustCrypto Developers"
+            }
+          ],
+          "name": "sha2",
+          "version": "0.10.9",
+          "description": "Pure Rust implementation of the SHA-2 hash function family including SHA-224, SHA-256, SHA-384, and SHA-512. ",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/sha2@0.10.9",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/sha2",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/RustCrypto/hashes",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sha2@0.11.3",
           "authors": [
             {
@@ -14312,6 +16570,46 @@
           "externalReferences": [
             {
               "url": "https://github.com/tmiasko/shell-words",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#signal-hook-registry@1.4.9",
+          "authors": [
+            {
+              "name": "Michal \u0027vorner\u0027 Vaner",
+              "email": "vorner@vorner.cz"
+            },
+            {
+              "name": "Masaki Hara",
+              "email": "ackie.h.gmai@gmail.com"
+            }
+          ],
+          "name": "signal-hook-registry",
+          "version": "1.4.9",
+          "description": "Backend crate for signal-hook",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/signal-hook-registry@1.4.9",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/signal-hook-registry",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/vorner/signal-hook",
               "type": "vcs"
             }
           ]
@@ -14839,6 +17137,45 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#static_assertions@1.1.0",
+          "authors": [
+            {
+              "name": "Nikolai Vazquez"
+            }
+          ],
+          "name": "static_assertions",
+          "version": "1.1.0",
+          "description": "Compile-time assertions to ensure that invariants are met.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/static_assertions@1.1.0",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/static_assertions/",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/nvzqz/static-assertions-rs",
+              "type": "website"
+            },
+            {
+              "url": "https://github.com/nvzqz/static-assertions-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#streaming-iterator@0.1.9",
           "authors": [
             {
@@ -14865,6 +17202,42 @@
           "externalReferences": [
             {
               "url": "https://github.com/sfackler/streaming-iterator",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#strength_reduce@0.2.4",
+          "authors": [
+            {
+              "name": "Elliott Mahler",
+              "email": "join.together@gmail.com"
+            }
+          ],
+          "name": "strength_reduce",
+          "version": "0.2.4",
+          "description": "Faster integer division and modulus operations",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "fe895eb47f22e2ddd4dabc02bce419d2e643c8e3b585c78158b349195bc24d82"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/strength_reduce@0.2.4",
+          "externalReferences": [
+            {
+              "url": "http://docs.rs/strength_reduce",
+              "type": "documentation"
+            },
+            {
+              "url": "http://github.com/ejmahler/strength_reduce",
               "type": "vcs"
             }
           ]
@@ -17021,6 +19394,42 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#transpose@0.2.3",
+          "authors": [
+            {
+              "name": "Elliott Mahler",
+              "email": "join.together@gmail.com"
+            }
+          ],
+          "name": "transpose",
+          "version": "0.2.3",
+          "description": "Utility for transposing multi-dimensional data",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "1ad61aed86bc3faea4300c7aee358b4c6d0c8d6ccc36524c96e4c92ccf26e77e"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/transpose@0.2.3",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/transpose",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/ejmahler/transpose",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tray-icon@0.27.0",
           "name": "tray-icon",
           "version": "0.27.0",
@@ -17815,6 +20224,41 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#uds_windows@1.2.1",
+          "authors": [
+            {
+              "name": "Azure IoT Edge Devs"
+            },
+            {
+              "name": "Harald Hoyer",
+              "email": "harald@redhat.com"
+            }
+          ],
+          "name": "uds_windows",
+          "version": "1.2.1",
+          "description": "Unix Domain Sockets for Windows!",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/uds_windows@1.2.1",
+          "externalReferences": [
+            {
+              "url": "https://github.com/haraldh/rust_uds_windows",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ulid@1.2.1",
           "authors": [
             {
@@ -17867,6 +20311,42 @@
           "externalReferences": [
             {
               "url": "https://github.com/cameron1024/unarray",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#unicase@2.10.0",
+          "authors": [
+            {
+              "name": "Sean McArthur",
+              "email": "sean@seanmonstar.com"
+            }
+          ],
+          "name": "unicase",
+          "version": "2.10.0",
+          "description": "A case-insensitive wrapper around strings.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/unicase@2.10.0",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/unicase",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/seanmonstar/unicase",
               "type": "vcs"
             }
           ]
@@ -19704,6 +22184,68 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.59.0",
+          "authors": [
+            {
+              "name": "Microsoft"
+            }
+          ],
+          "name": "windows-sys",
+          "version": "0.59.0",
+          "description": "Rust for Windows",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/windows-sys@0.59.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/microsoft/windows-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.60.2",
+          "authors": [
+            {
+              "name": "Microsoft"
+            }
+          ],
+          "name": "windows-sys",
+          "version": "0.60.2",
+          "description": "Rust for Windows",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "f2f500e4d28234f72040990ec9d39e3a6b950f9f22d3dba18416c35882612bcb"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/windows-sys@0.60.2",
+          "externalReferences": [
+            {
+              "url": "https://github.com/microsoft/windows-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.61.2",
           "name": "windows-sys",
           "version": "0.61.2",
@@ -19783,6 +22325,32 @@
             }
           ],
           "purl": "pkg:cargo/windows-targets@0.52.6",
+          "externalReferences": [
+            {
+              "url": "https://github.com/microsoft/windows-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-targets@0.53.5",
+          "name": "windows-targets",
+          "version": "0.53.5",
+          "description": "Import libs for Windows",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "4945f9f551b88e0d65f3db0bc25c33b8acea4d9e41163edf90dcd0b19f9069f3"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/windows-targets@0.53.5",
           "externalReferences": [
             {
               "url": "https://github.com/microsoft/windows-rs",
@@ -19936,6 +22504,32 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_aarch64_gnullvm@0.53.1",
+          "name": "windows_aarch64_gnullvm",
+          "version": "0.53.1",
+          "description": "Import lib for Windows",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "a9d8416fa8b42f5c947f8482c43e7d89e73a173cead56d044f6a56104a6d1b53"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/windows_aarch64_gnullvm@0.53.1",
+          "externalReferences": [
+            {
+              "url": "https://github.com/microsoft/windows-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_aarch64_msvc@0.42.2",
           "authors": [
             {
@@ -19989,6 +22583,32 @@
             }
           ],
           "purl": "pkg:cargo/windows_aarch64_msvc@0.52.6",
+          "externalReferences": [
+            {
+              "url": "https://github.com/microsoft/windows-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_aarch64_msvc@0.53.1",
+          "name": "windows_aarch64_msvc",
+          "version": "0.53.1",
+          "description": "Import lib for Windows",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "b9d782e804c2f632e395708e99a94275910eb9100b2114651e04744e9b125006"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/windows_aarch64_msvc@0.53.1",
           "externalReferences": [
             {
               "url": "https://github.com/microsoft/windows-rs",
@@ -20060,6 +22680,32 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_gnu@0.53.1",
+          "name": "windows_i686_gnu",
+          "version": "0.53.1",
+          "description": "Import lib for Windows",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "960e6da069d81e09becb0ca57a65220ddff016ff2d6af6a223cf372a506593a3"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/windows_i686_gnu@0.53.1",
+          "externalReferences": [
+            {
+              "url": "https://github.com/microsoft/windows-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_gnullvm@0.52.6",
           "authors": [
             {
@@ -20082,6 +22728,32 @@
             }
           ],
           "purl": "pkg:cargo/windows_i686_gnullvm@0.52.6",
+          "externalReferences": [
+            {
+              "url": "https://github.com/microsoft/windows-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_gnullvm@0.53.1",
+          "name": "windows_i686_gnullvm",
+          "version": "0.53.1",
+          "description": "Import lib for Windows",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "fa7359d10048f68ab8b09fa71c3daccfb0e9b559aed648a8f95469c27057180c"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/windows_i686_gnullvm@0.53.1",
           "externalReferences": [
             {
               "url": "https://github.com/microsoft/windows-rs",
@@ -20153,6 +22825,32 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_msvc@0.53.1",
+          "name": "windows_i686_msvc",
+          "version": "0.53.1",
+          "description": "Import lib for Windows",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "1e7ac75179f18232fe9c285163565a57ef8d3c89254a30685b57d83a38d326c2"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/windows_i686_msvc@0.53.1",
+          "externalReferences": [
+            {
+              "url": "https://github.com/microsoft/windows-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_gnu@0.42.2",
           "authors": [
             {
@@ -20206,6 +22904,32 @@
             }
           ],
           "purl": "pkg:cargo/windows_x86_64_gnu@0.52.6",
+          "externalReferences": [
+            {
+              "url": "https://github.com/microsoft/windows-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_gnu@0.53.1",
+          "name": "windows_x86_64_gnu",
+          "version": "0.53.1",
+          "description": "Import lib for Windows",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "9c3842cdd74a865a8066ab39c8a7a473c0778a3f29370b5fd6b4b9aa7df4a499"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/windows_x86_64_gnu@0.53.1",
           "externalReferences": [
             {
               "url": "https://github.com/microsoft/windows-rs",
@@ -20277,6 +23001,32 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_gnullvm@0.53.1",
+          "name": "windows_x86_64_gnullvm",
+          "version": "0.53.1",
+          "description": "Import lib for Windows",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "0ffa179e2d07eee8ad8f57493436566c7cc30ac536a3379fdf008f47f6bb7ae1"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/windows_x86_64_gnullvm@0.53.1",
+          "externalReferences": [
+            {
+              "url": "https://github.com/microsoft/windows-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_msvc@0.42.2",
           "authors": [
             {
@@ -20330,6 +23080,32 @@
             }
           ],
           "purl": "pkg:cargo/windows_x86_64_msvc@0.52.6",
+          "externalReferences": [
+            {
+              "url": "https://github.com/microsoft/windows-rs",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_msvc@0.53.1",
+          "name": "windows_x86_64_msvc",
+          "version": "0.53.1",
+          "description": "Import lib for Windows",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/windows_x86_64_msvc@0.53.1",
           "externalReferences": [
             {
               "url": "https://github.com/microsoft/windows-rs",
@@ -20631,6 +23407,38 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#xdg-home@1.3.0",
+          "authors": [
+            {
+              "name": "Zeeshan Ali Khan",
+              "email": "zeeshanak@gnome.org"
+            }
+          ],
+          "name": "xdg-home",
+          "version": "1.3.0",
+          "description": "The user\u0027s home directory as per XDG Specification",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "ec1cdab258fb55c0da61328dc52c8764709b249011b2cad0454c72f0bf10a1f6"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/xdg-home@1.3.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/zeenix/xdg-home",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#xxhash-rust@0.8.21",
           "authors": [
             {
@@ -20761,6 +23569,106 @@
           "externalReferences": [
             {
               "url": "https://github.com/unicode-org/icu4x",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zbus@4.4.0",
+          "authors": [
+            {
+              "name": "Zeeshan Ali Khan",
+              "email": "zeeshanak@gnome.org"
+            }
+          ],
+          "name": "zbus",
+          "version": "4.4.0",
+          "description": "API for D-Bus communication",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "bb97012beadd29e654708a0fdb4c84bc046f537aecfde2c3ee0a9e4b4d48c725"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/zbus@4.4.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/dbus2/zbus/",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zbus_macros@4.4.0",
+          "authors": [
+            {
+              "name": "Marc-Andr\u00E9 Lureau",
+              "email": "marcandre.lureau@redhat.com"
+            },
+            {
+              "name": "Zeeshan Ali Khan",
+              "email": "zeeshanak@gnome.org"
+            }
+          ],
+          "name": "zbus_macros",
+          "version": "4.4.0",
+          "description": "proc-macros for zbus",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "267db9407081e90bbfa46d841d3cbc60f59c0351838c4bc65199ecd79ab1983e"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/zbus_macros@4.4.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/dbus2/zbus/",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zbus_names@3.0.0",
+          "authors": [
+            {
+              "name": "Zeeshan Ali Khan",
+              "email": "zeeshanak@gnome.org"
+            }
+          ],
+          "name": "zbus_names",
+          "version": "3.0.0",
+          "description": "A collection of D-Bus bus names types",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "4b9b1fef7d021261cc16cba64c351d291b715febe0fa10dc3a443ac5a5022e6c"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/zbus_names@3.0.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/dbus2/zbus/",
               "type": "vcs"
             }
           ]
@@ -20907,6 +23815,41 @@
           "externalReferences": [
             {
               "url": "https://docs.rs/zeroize",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/RustCrypto/utils",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zeroize_derive@1.5.0",
+          "authors": [
+            {
+              "name": "The RustCrypto Project Developers"
+            }
+          ],
+          "name": "zeroize_derive",
+          "version": "1.5.0",
+          "description": "Custom derive support for zeroize",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/zeroize_derive@1.5.0",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/zeroize_derive",
               "type": "documentation"
             },
             {
@@ -21075,6 +24018,106 @@
             },
             {
               "url": "https://github.com/dtolnay/zmij",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zvariant@4.2.0",
+          "authors": [
+            {
+              "name": "Zeeshan Ali Khan",
+              "email": "zeeshanak@gnome.org"
+            }
+          ],
+          "name": "zvariant",
+          "version": "4.2.0",
+          "description": "D-Bus \u0026 GVariant encoding \u0026 decoding",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "2084290ab9a1c471c38fc524945837734fbf124487e105daec2bb57fd48c81fe"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/zvariant@4.2.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/dbus2/zbus/",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zvariant_derive@4.2.0",
+          "authors": [
+            {
+              "name": "Zeeshan Ali Khan",
+              "email": "zeeshanak@gnome.org"
+            }
+          ],
+          "name": "zvariant_derive",
+          "version": "4.2.0",
+          "description": "D-Bus \u0026 GVariant encoding \u0026 decoding",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "73e2ba546bda683a90652bac4a279bc146adad1386f25379cf73200d2002c449"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/zvariant_derive@4.2.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/dbus2/zbus/",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zvariant_utils@2.1.0",
+          "authors": [
+            {
+              "name": "Zeeshan Ali Khan",
+              "email": "zeeshanak@gnome.org"
+            },
+            {
+              "name": "turbocooler",
+              "email": "turbocooler@cocaine.ninja"
+            }
+          ],
+          "name": "zvariant_utils",
+          "version": "2.1.0",
+          "description": "Various utilities used internally by the zvariant crate.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "c51bcff7cc3dbb5055396bcf774748c3dab426b4b8659046963523cee4808340"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/zvariant_utils@2.1.0",
+          "externalReferences": [
+            {
+              "url": "https://github.com/dbus2/zbus/",
               "type": "vcs"
             }
           ]
@@ -27762,6 +30805,33 @@
         },
         {
           "type": "library",
+          "bom-ref": "ui@0.1.0:rapidoc@15.2.1",
+          "name": "rapidoc",
+          "version": "15.2.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "953945be8acf30e04d6d3a95617f4658f9f9c26f42ecb4226d4620bf29d9f1054575e457bcbb92a02e07dffabd2412fdadbea8f2e2f3fc34bd8c5eb80b41c034"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/rapidoc@15.2.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/rapidoc/-/rapidoc-15.2.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "ui@0.1.0:recast@0.23.21",
           "name": "recast",
           "version": "0.23.21",
@@ -31672,15 +34742,18 @@
     {
       "ref": "engine-desktop@0.1.0:pkg:cargo/engine@0.1.0",
       "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#base64@0.23.1",
         "engine-desktop@0.1.0:pkg:cargo/engine-adapter-api@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-ai@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-code@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-domain@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-evidence@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-gateway@0.1.0",
+        "engine-desktop@0.1.0:pkg:cargo/engine-http@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-languages@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-launch@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-search@0.1.0",
+        "engine-desktop@0.1.0:pkg:cargo/engine-speech@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-store@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-ucm@0.1.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#keyring@3.6.3",
@@ -31689,6 +34762,7 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustix@1.1.6",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_yaml@0.9.34\u002Bdeprecated",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sha2@0.11.3",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#similar@3.3.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sysinfo@0.40.5",
@@ -31737,6 +34811,19 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tokio-tungstenite@0.29.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tonic@0.14.11",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tower@0.5.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#url@2.5.9"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:pkg:cargo/engine-http@0.1.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#base64@0.23.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-util@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#http@1.6.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#reqwest@0.13.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#thiserror@2.0.21",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tokio@1.54.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#url@2.5.9"
       ]
     },
@@ -31797,6 +34884,21 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:pkg:cargo/engine-speech@0.1.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cpal@0.18.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-util@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hound@3.5.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#reqwest@0.13.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rubato@0.16.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#thiserror@2.0.21",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tokio@1.54.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#url@2.5.9"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:pkg:cargo/engine-store@0.1.0",
       "dependsOn": [
         "engine-desktop@0.1.0:pkg:cargo/engine-code@0.1.0",
@@ -31820,6 +34922,14 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#adler2@2.0.1"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#aes@0.8.4",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cipher@0.4.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cpufeatures@0.2.17"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ahash@0.8.17",
@@ -31850,6 +34960,21 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#allocator-api2@0.2.22"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#alsa-sys@0.4.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#alsa@0.11.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#alsa-sys@0.4.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#anes@0.1.6"
     },
     {
@@ -31862,6 +34987,15 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#arbitrary-chunks@0.4.1"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-broadcast@0.7.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#event-listener@5.4.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#event-listener-strategy@0.5.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-core@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-channel@2.5.0",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#concurrent-queue@2.5.0",
@@ -31869,6 +35003,69 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-core@0.3.34",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19"
       ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-io@2.6.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#concurrent-queue@2.5.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-io@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-lite@2.7.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#parking@2.2.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#polling@3.12.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustix@1.1.6",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#slab@0.4.12",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.61.2"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-lock@3.5.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#event-listener@5.4.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#event-listener-strategy@0.5.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-process@2.6.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-channel@2.5.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-io@2.6.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-lock@3.5.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-signal@0.2.15",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-task@4.8.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#blocking@1.7.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#event-listener@5.4.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-lite@2.7.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustix@1.1.6"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-recursion@1.2.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#quote@1.0.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#syn@3.0.10"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-signal@0.2.15",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-io@2.6.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-lock@3.5.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#atomic-waker@1.1.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-core@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-io@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustix@1.1.6",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#signal-hook-registry@1.4.9",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#slab@0.4.12",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.101.0"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-task@4.8.0"
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-trait@0.1.92",
@@ -32018,6 +35215,12 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#block-padding@0.3.3",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#generic-array@0.14.7"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#block-pseudorand@0.1.2",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#chiapos-chacha8@0.1.0",
@@ -32028,6 +35231,16 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#block2@0.6.2",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2@0.6.5"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#blocking@1.7.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-channel@2.5.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-task@4.8.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-io@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-lite@2.7.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#piper@0.2.5"
       ]
     },
     {
@@ -32111,6 +35324,12 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cast@0.3.0"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cbc@0.1.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cipher@0.4.4"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cesu8@1.1.0"
     },
     {
@@ -32165,6 +35384,13 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cipher@0.4.4",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#crypto-common@0.1.7",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#inout@0.1.4"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#clap@4.6.10",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#clap_builder@4.6.10"
@@ -32212,6 +35438,9 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#const-oid@0.10.3"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cookie-factory@0.3.3"
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cookie@0.18.4",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#time@0.3.55"
@@ -32222,6 +35451,13 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#core-foundation@0.10.1",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#core-foundation-sys@0.8.7",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#core-foundation@0.9.4",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#core-foundation-sys@0.8.7",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191"
@@ -32247,6 +35483,48 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#core_detect@1.0.0"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#coreaudio-rs@0.14.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-audio-toolbox@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-audio@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-audio-types@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-foundation@0.3.2"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cpal@0.18.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#alsa@0.11.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#block2@0.6.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#coreaudio-rs@0.14.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dasp_sample@0.11.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#jni@0.22.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#js-sys@0.3.107",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#mach2@0.6.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ndk@0.9.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ndk-context@0.1.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-derive@0.4.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2@0.6.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-audio-toolbox@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-avf-audio@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-audio@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-audio-types@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-foundation@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-foundation@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pipewire@0.10.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#portable-atomic@1.15.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pulseaudio@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#web-sys@0.3.107",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows@0.62.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-core@0.62.2"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cpufeatures@0.2.17",
@@ -32386,7 +35664,26 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dary_heap@0.3.9"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dasp_sample@0.11.0"
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#data-encoding@2.11.1"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dbus-secret-service@4.2.1",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#aes@0.8.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#block-padding@0.3.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cbc@0.1.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dbus@0.9.12",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#fastrand@2.5.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hkdf@0.12.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num@0.4.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#once_cell@1.21.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sha2@0.10.9",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zeroize@1.9.2"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dbus@0.9.12",
@@ -32424,7 +35721,8 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#digest@0.10.7",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#block-buffer@0.10.4",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#crypto-common@0.1.7"
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#crypto-common@0.1.7",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#subtle@2.6.1"
       ]
     },
     {
@@ -32534,6 +35832,32 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#multiversion_no_op@1.0.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#scopeguard@1.2.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#simdutf8@0.1.5"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#endi@1.1.1"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#enum-primitive-derive@0.3.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#quote@1.0.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#syn@2.0.119"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#enumflags2@0.7.12",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#enumflags2_derive@0.7.12",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#enumflags2_derive@0.7.12",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#quote@1.0.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#syn@2.0.119"
       ]
     },
     {
@@ -32666,6 +35990,16 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-io@0.3.34"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-lite@2.7.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#fastrand@2.5.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-core@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-io@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#parking@2.2.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-macro@0.3.34",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107",
@@ -32682,6 +36016,7 @@
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-util@0.3.34",
       "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-channel@0.3.34",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-core@0.3.34",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-io@0.3.34",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-macro@0.3.34",
@@ -32690,6 +36025,18 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#memchr@2.8.4",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#slab@0.4.12"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures@0.3.34",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-channel@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-core@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-executor@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-io@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-sink@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-task@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-util@0.3.34"
       ]
     },
     {
@@ -32976,7 +36323,25 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hermit-abi@0.5.3"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hex@0.4.3"
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hifijson@0.5.1"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hkdf@0.12.4",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hmac@0.12.1"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hmac@0.12.1",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#digest@0.10.7"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hound@3.5.1"
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#html5ever@0.40.1",
@@ -33223,6 +36588,13 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#inout@0.1.4",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#block-padding@0.3.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#generic-array@0.14.7"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ipnet@2.12.3"
     },
     {
@@ -33364,7 +36736,13 @@
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#keyring@3.6.3",
       "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#byteorder@1.5.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dbus-secret-service@4.2.1",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#log@0.4.35",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#secret-service@4.0.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#security-framework@2.11.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#security-framework@3.7.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.60.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zeroize@1.9.2"
       ]
     },
@@ -33419,6 +36797,20 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa-sys@0.10.1"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa@0.10.1",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cookie-factory@0.3.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa-sys@0.10.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nom@8.0.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustix@1.1.6"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libsqlite3-sys@0.41.0",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sqlite-wasm-rs@0.7.1"
@@ -33454,6 +36846,9 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_repr@0.1.21"
       ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#mach2@0.6.0"
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#markup5ever@0.40.0",
@@ -33496,6 +36891,13 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#mime@0.3.18"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#mime_guess@2.0.5",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#mime@0.3.18",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#unicase@2.10.0"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#minimal-lexical@0.2.1"
@@ -33594,6 +36996,15 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nix@0.29.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#memoffset@0.9.1"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nix@0.32.0",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
@@ -33606,6 +37017,12 @@
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#memchr@2.8.4",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#minimal-lexical@0.2.1"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nom@8.0.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#memchr@2.8.4"
       ]
     },
     {
@@ -33638,6 +37055,13 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-bigint@0.4.8",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-integer@0.1.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-complex@0.4.6",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19"
@@ -33647,13 +37071,47 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-conv@0.2.2"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-derive@0.4.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#quote@1.0.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#syn@2.0.119"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-integer@0.1.47",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19"
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-iter@0.1.46",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-integer@0.1.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-rational@0.4.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-bigint@0.4.8",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-integer@0.1.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num@0.4.3",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-bigint@0.4.8",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-complex@0.4.6",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-integer@0.1.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-iter@0.1.46",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-rational@0.4.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num_enum@0.7.6",
@@ -33684,10 +37142,47 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-audio-toolbox@0.3.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2@0.6.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-audio@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-audio-types@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-foundation@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-foundation@0.3.2"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-avf-audio@0.3.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2@0.6.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-foundation@0.3.2"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-cloud-kit@0.3.2",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2@0.6.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-foundation@0.3.2"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-audio-types@0.3.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2@0.6.5"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-audio@0.3.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dispatch2@0.3.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2@0.6.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-audio-types@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-foundation@0.3.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-foundation@0.3.2"
       ]
     },
@@ -33702,7 +37197,9 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-foundation@0.3.2",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#block2@0.6.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dispatch2@0.3.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2@0.6.5"
       ]
     },
@@ -33901,6 +37398,13 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#option-ext@0.2.0"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ordered-stream@0.2.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-core@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ort-sys@2.0.0-rc.15"
     },
     {
@@ -34007,6 +37511,31 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#piper@0.2.5",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#atomic-waker@1.1.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#fastrand@2.5.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-io@0.3.34"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pipewire-sys@0.10.1",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa-sys@0.10.1"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pipewire@0.10.1",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa@0.10.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libspa-sys@0.10.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pipewire-sys@0.10.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustix@1.1.6"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#plist@1.10.5",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#base64@0.23.1",
@@ -34043,6 +37572,17 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#fdeflate@0.3.7",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#flate2@1.1.11",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#miniz_oxide@0.8.9"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#polling@3.12.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#concurrent-queue@2.5.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hermit-abi@0.5.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustix@1.1.6",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.101.0"
       ]
     },
     {
@@ -34092,6 +37632,12 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#prefetch-index@0.2.1"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#primal-check@0.3.4",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-integer@0.1.47"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro-crate@3.5.0",
@@ -34151,6 +37697,19 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rdst@0.20.14",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tempfile@3.27.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#xxhash-rust@0.8.21"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pulseaudio@0.3.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#byteorder@1.5.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#enum-primitive-derive@0.3.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#log@0.4.35",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#mio@1.2.6",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#thiserror@1.0.69"
       ]
     },
     {
@@ -34229,6 +37788,14 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand@0.8.8",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand_chacha@0.3.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand_core@0.6.4"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand@0.9.5",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand_chacha@0.9.0",
@@ -34243,6 +37810,13 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand_chacha@0.3.1",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ppv-lite86@0.2.21",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand_core@0.6.4"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand_chacha@0.9.0",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ppv-lite86@0.2.21",
@@ -34251,6 +37825,12 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand_core@0.10.1"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand_core@0.6.4",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#getrandom@0.2.17"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand_core@0.9.5",
@@ -34299,6 +37879,12 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#partition@0.1.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tikv-jemallocator@0.5.4",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#voracious_radix_sort@1.2.2"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#realfft@3.5.1",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustfft@6.4.1"
       ]
     },
     {
@@ -34352,6 +37938,7 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#js-sys@0.3.107",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#log@0.4.35",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#mime@0.3.18",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#mime_guess@2.0.5",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#percent-encoding@2.3.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#quinn@0.11.12",
@@ -34421,6 +38008,15 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rubato@0.16.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-complex@0.4.6",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-integer@0.1.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#realfft@3.5.1"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rusqlite@0.44.0",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
@@ -34433,6 +38029,17 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustc-hash@2.1.5"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustfft@6.4.1",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-complex@0.4.6",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-integer@0.1.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-traits@0.2.19",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#primal-check@0.3.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#strength_reduce@0.2.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#transpose@0.2.3"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustix@1.1.6",
@@ -34542,10 +38149,36 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#scopeguard@1.2.0"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#secret-service@4.0.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#aes@0.8.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cbc@0.1.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-util@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#generic-array@0.14.7",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hkdf@0.12.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num@0.4.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#once_cell@1.21.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand@0.8.8",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sha2@0.10.9",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zbus@4.4.0"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#security-framework-sys@2.17.0",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#core-foundation-sys@0.8.7",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#security-framework@2.11.1",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#core-foundation@0.9.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#core-foundation-sys@0.8.7",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#security-framework-sys@2.17.0"
       ]
     },
     {
@@ -34723,6 +38356,14 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sha2@0.10.9",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cpufeatures@0.2.17",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#digest@0.10.7"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sha2@0.11.3",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
@@ -34739,6 +38380,13 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#shell-words@1.1.1"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#signal-hook-registry@1.4.9",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#errno@0.3.15",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#simd-adler32@0.3.10"
@@ -34827,7 +38475,13 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#stable_deref_trait@1.2.1"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#static_assertions@1.1.0"
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#streaming-iterator@0.1.9"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#strength_reduce@0.2.4"
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#string_cache@0.11.0",
@@ -35321,6 +38975,7 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#mio@1.2.6",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#signal-hook-registry@1.4.9",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#socket2@0.6.7",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tokio-macros@2.7.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.61.2"
@@ -35452,6 +39107,13 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tracing-attributes@0.1.32",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tracing-core@0.1.37"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#transpose@0.2.3",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#num-integer@0.1.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#strength_reduce@0.2.4"
       ]
     },
     {
@@ -35596,6 +39258,14 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#typenum@1.20.1"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#uds_windows@1.2.1",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#memoffset@0.9.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tempfile@3.27.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.61.2"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ulid@1.2.1",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand@0.9.5",
@@ -35604,6 +39274,9 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#unarray@0.1.4"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#unicase@2.10.0"
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#unicode-id-start@1.5.0"
@@ -35986,6 +39659,18 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.59.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-targets@0.52.6"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.60.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-targets@0.53.5"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.61.2",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-link@0.2.1"
@@ -36017,6 +39702,20 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-targets@0.53.5",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-link@0.2.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_aarch64_gnullvm@0.53.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_aarch64_msvc@0.53.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_gnu@0.53.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_gnullvm@0.53.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_msvc@0.53.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_gnu@0.53.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_gnullvm@0.53.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_msvc@0.53.1"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-threading@0.2.1",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-link@0.2.1"
@@ -36044,10 +39743,16 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_aarch64_gnullvm@0.52.6"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_aarch64_gnullvm@0.53.1"
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_aarch64_msvc@0.42.2"
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_aarch64_msvc@0.52.6"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_aarch64_msvc@0.53.1"
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_gnu@0.42.2"
@@ -36056,7 +39761,13 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_gnu@0.52.6"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_gnu@0.53.1"
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_gnullvm@0.52.6"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_gnullvm@0.53.1"
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_msvc@0.42.2"
@@ -36065,10 +39776,16 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_msvc@0.52.6"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_i686_msvc@0.53.1"
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_gnu@0.42.2"
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_gnu@0.52.6"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_gnu@0.53.1"
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_gnullvm@0.42.2"
@@ -36077,10 +39794,16 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_gnullvm@0.52.6"
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_gnullvm@0.53.1"
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_msvc@0.42.2"
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_msvc@0.52.6"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows_x86_64_msvc@0.53.1"
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#winnow@1.0.5",
@@ -36160,6 +39883,13 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#xdg-home@1.3.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.59.0"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#xxhash-rust@0.8.21"
     },
     {
@@ -36180,6 +39910,53 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#stable_deref_trait@1.2.1",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#yoke-derive@0.8.4",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zerofrom@0.1.8"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zbus@4.4.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-broadcast@0.7.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-process@2.6.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-recursion@1.2.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#async-trait@0.1.92",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#enumflags2@0.7.12",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#event-listener@5.4.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-core@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-sink@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#futures-util@0.3.34",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hex@0.4.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nix@0.29.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ordered-stream@0.2.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rand@0.8.8",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_repr@0.1.21",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sha1@0.10.7",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#static_assertions@1.1.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tracing@0.1.45",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#uds_windows@1.2.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.52.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#xdg-home@1.3.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zbus_macros@4.4.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zbus_names@3.0.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zvariant@4.2.0"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zbus_macros@4.4.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro-crate@3.5.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#quote@1.0.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#syn@2.0.119",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zvariant_utils@2.1.0"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zbus_names@3.0.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#static_assertions@1.1.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zvariant@4.2.0"
       ]
     },
     {
@@ -36212,7 +39989,18 @@
       ]
     },
     {
-      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zeroize@1.9.2"
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zeroize@1.9.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zeroize_derive@1.5.0"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zeroize_derive@1.5.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#quote@1.0.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#syn@2.0.119"
+      ]
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zerotrie@0.2.5",
@@ -36243,6 +40031,34 @@
     },
     {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zmij@1.0.23"
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zvariant@4.2.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#endi@1.1.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#enumflags2@0.7.12",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#static_assertions@1.1.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zvariant_derive@4.2.0"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zvariant_derive@4.2.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro-crate@3.5.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#quote@1.0.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#syn@2.0.119",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zvariant_utils@2.1.0"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#zvariant_utils@2.1.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#quote@1.0.47",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#syn@2.0.119"
+      ]
     },
     {
       "ref": "ui@0.1.0:engine-ui@0.1.0",
@@ -36276,6 +40092,7 @@
         "ui@0.1.0:cn@0.5.2",
         "ui@0.1.0:codemirror@6.0.2",
         "ui@0.1.0:lucide-react@1.94.0",
+        "ui@0.1.0:rapidoc@15.2.1",
         "ui@0.1.0:shadcn@4.24.1",
         "ui@0.1.0:shiki@4.6.1",
         "ui@0.1.0:tw-animate-css@1.5.0"
@@ -37701,6 +41518,9 @@
     },
     {
       "ref": "ui@0.1.0:queue-microtask@1.2.3"
+    },
+    {
+      "ref": "ui@0.1.0:rapidoc@15.2.1"
     },
     {
       "ref": "ui@0.1.0:recast@0.23.21",

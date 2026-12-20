@@ -14,6 +14,7 @@ members = [
     "crates/lsp-test-server",
     "crates/search",
     "crates/speech",
+    "crates/http",
     "crates/launch",
     "crates/store",
     "crates/ucm",

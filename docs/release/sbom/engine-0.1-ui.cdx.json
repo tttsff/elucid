@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:d2d5459c-1fd5-415d-a37c-fc76eb61d513",
+  "serialNumber": "urn:uuid:dcabf338-2d7e-4f30-89cb-39a01fbaf3f4",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-20T16:10:16.757Z",
+    "timestamp": "2026-12-20T19:36:58.239Z",
     "lifecycles": [
       {
         "phase": "pre-build"
@@ -6948,6 +6948,34 @@
       ]
     },
     {
+      "bom-ref": "rapidoc@15.2.1",
+      "type": "library",
+      "name": "rapidoc",
+      "version": "15.2.1",
+      "scope": "required",
+      "purl": "pkg:npm/rapidoc@15.2.1",
+      "properties": [],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/rapidoc/-/rapidoc-15.2.1.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "953945be8acf30e04d6d3a95617f4658f9f9c26f42ecb4226d4620bf29d9f1054575e457bcbb92a02e07dffabd2412fdadbea8f2e2f3fc34bd8c5eb80b41c034"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
       "bom-ref": "recast@0.23.21",
       "type": "library",
       "name": "recast",
@@ -8715,6 +8743,7 @@
         "cn@0.5.2",
         "codemirror@6.0.2",
         "lucide-react@1.94.0",
+        "rapidoc@15.2.1",
         "shadcn@4.24.1",
         "shiki@4.6.1",
         "tw-animate-css@1.5.0"
@@ -10256,6 +10285,10 @@
     },
     {
       "ref": "queue-microtask@1.2.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "rapidoc@15.2.1",
       "dependsOn": []
     },
     {

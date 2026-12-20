@@ -202,6 +202,21 @@ describe('CodePane', () => {
     expect(within(panel).getByText('Agent content')).toBeInTheDocument()
   })
 
+  it('renders an API tab and panel when an API workspace is supplied', () => {
+    renderCodePane({
+      activeTab: 'api',
+      api: <div>API content</div>,
+    })
+
+    expect(screen.getByRole('tab', { name: 'API' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    const panel = screen.getByRole('tabpanel', { name: 'API' })
+    expect(within(panel).getByText('API content')).toBeInTheDocument()
+    expect(screen.getByText('API workspace')).toBeInTheDocument()
+  })
+
   it('renders structure content in its tab panel and hides the code panel', () => {
     renderCodePane({ activeTab: 'structure' })
 

@@ -77,6 +77,25 @@ vi.mock('@tauri-apps/api/window', () => ({
   }),
 }))
 
+vi.mock('./components/ApiWorkspace', async () => {
+  const React = await import('react')
+  return {
+    ApiWorkspace: ({
+      onDirtyChange,
+    }: {
+      onDirtyChange: (dirty: boolean) => void
+    }) =>
+      React.createElement(
+        'button',
+        {
+          type: 'button',
+          onClick: () => onDirtyChange(true),
+        },
+        'Mock API dirty',
+      ),
+  }
+})
+
 vi.mock('./syntax', () => ({
   shikiLanguageFor: vi.fn(() => 'tsx'),
   highlightCode: vi.fn(async () => null),
@@ -1218,6 +1237,37 @@ describe('editor tab', () => {
     expect(await screen.findByText('Saved')).toBeInTheDocument()
   })
 
+  it('opens a file through Quick Open with Mod+P', async () => {
+    const user = userEvent.setup()
+    mockGetIndexReport.mockResolvedValue(indexReportFixture())
+    mockReadFile.mockResolvedValue({
+      path: 'src/app.ts',
+      content: 'export const value = 1\n',
+      fileHash: 'hash-app',
+    })
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+    await screen.findByRole('tab', { name: 'Editor' })
+
+    await user.keyboard('{Control>}p{/Control}')
+    await screen.findByRole('dialog', { name: 'Quick open files' })
+    await screen.findByText('README.md')
+    await user.type(screen.getByLabelText('File search'), 'app')
+    await user.keyboard('{Enter}')
+
+    expect(
+      await screen.findByRole('textbox', { name: 'Editing src/app.ts' }),
+    ).toBeInTheDocument()
+    expect(mockReadFile).toHaveBeenCalledWith('src/app.ts')
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Quick open files' }),
+      ).not.toBeInTheDocument(),
+    )
+  })
+
   async function openAndEditFile() {
     const user = userEvent.setup()
     mockGetIndexReport.mockResolvedValue(indexReportFixture())
@@ -1283,6 +1333,28 @@ describe('editor tab', () => {
     const allowed = { preventDefault: vi.fn() }
     handler(allowed)
     expect(allowed.preventDefault).not.toHaveBeenCalled()
+  })
+})
+
+describe('API workspace guard', () => {
+  it('includes API workspace changes in the window close guard', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+    await user.click(screen.getByRole('tab', { name: 'API' }))
+    await user.click(await screen.findByRole('button', { name: 'Mock API dirty' }))
+    await waitFor(() => expect(tauriClose.handlers.length).toBeGreaterThan(0))
+    const handler = tauriClose.handlers.at(-1)!
+    const confirm = vi.mocked(window.confirm)
+    confirm.mockReturnValue(false)
+    const prevented = { preventDefault: vi.fn() }
+    handler(prevented)
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining('The API workspace has unsaved changes'),
+    )
+    expect(prevented.preventDefault).toHaveBeenCalledTimes(1)
   })
 })
 

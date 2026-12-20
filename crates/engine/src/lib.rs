@@ -1,5 +1,6 @@
 mod agent;
 mod ai;
+mod api;
 mod engine;
 mod error;
 mod index;
@@ -20,6 +21,12 @@ pub use ai::{
     AiAnswerView, AiExplainRequest, AiKeyStatus, AiPreview, AiPreviewRequest, AiProviderInput,
     AiProviderView, AiSource, AiStreamEvent, AiTarget, AiTurn,
 };
+pub use api::{
+    ApiCollection, ApiDestinationClass, ApiHistoryEntry, ApiImportReport, ApiOpenApiImport,
+    ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiRequestInput, ApiSavedRequest,
+    ApiSecretStatus, ApiSpecView, ApiVariable, ApiWorkspace, ApiWorkspaceSaveInput,
+    ApiWorkspaceView,
+};
 #[cfg(test)]
 pub(crate) use engine::CommitGate;
 pub use engine::{
@@ -29,6 +36,7 @@ pub use engine::{
 pub use engine_adapter_api::{AdapterRegistry, AgentSummary, RuntimeCapability};
 pub use engine_domain::Payload;
 pub use engine_gateway::RecorderInjection;
+pub use engine_http::{AddressClass, ApiHttpHeader, ApiHttpResponse};
 pub use engine_languages::lsp::{LanguageServerState, LanguageServerStatus};
 pub use engine_launch::{DetectionOutcome, RunPlan};
 pub use engine_search::{

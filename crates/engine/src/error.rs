@@ -124,6 +124,8 @@ pub enum EngineError {
     Web(String),
     #[error("voice: {0}")]
     Voice(String),
+    #[error("API workspace: {0}")]
+    Api(String),
     #[error("speech failed: {0}")]
     Speech(#[from] engine_speech::SpeechError),
 }

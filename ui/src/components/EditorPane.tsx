@@ -56,12 +56,19 @@ const InteractiveTerminal = lazy(() =>
   })),
 )
 
+export type EditorOpenRequest = {
+  path: string
+  language: string | null
+  token: number
+}
+
 export type EditorPaneProps = {
   projectRoot: string | null
   indexRevision: number | null
   fileRevision?: number
   theme: Theme
   active: boolean
+  openRequest?: EditorOpenRequest | null
   onDirtyChange?: (dirtyTabs: number) => void
   zen?: boolean
 }
@@ -224,6 +231,7 @@ export function EditorPane({
   fileRevision = 0,
   theme,
   active,
+  openRequest = null,
   onDirtyChange,
   zen = false,
 }: EditorPaneProps) {
@@ -243,6 +251,7 @@ export function EditorPane({
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [pendingFolderDelete, setPendingFolderDelete] = useState<string | null>(null)
   const tabsRef = useRef(tabs)
+  const editorFocusRequestRef = useRef<{ path: string; token: number } | null>(null)
   const dirtyTabs = tabs.reduce(
     (count, tab) => count + (tab.content !== tab.savedContent ? 1 : 0),
     0,
@@ -341,6 +350,11 @@ export function EditorPane({
     [editableFiles, report],
   )
   const activeTab = tabs.find((tab) => tab.path === activePath) ?? null
+  const editorFocusRequest =
+    editorFocusRequestRef.current &&
+    activeTab?.path === editorFocusRequestRef.current.path
+      ? editorFocusRequestRef.current.token
+      : undefined
   const filesBusy =
     filesLoading ||
     (active && projectRoot !== null && report === null && filesError === null)
@@ -408,6 +422,24 @@ export function EditorPane({
       )
     }
   }
+
+  const lastOpenRequestRef = useRef<number | null>(null)
+  const openFileRef = useRef(openFile)
+  openFileRef.current = openFile
+  const clearEditorFocusRequest = useCallback(() => {
+    editorFocusRequestRef.current = null
+  }, [])
+
+  useEffect(() => {
+    if (!active || !openRequest) return
+    if (lastOpenRequestRef.current === openRequest.token) return
+    lastOpenRequestRef.current = openRequest.token
+    editorFocusRequestRef.current = {
+      path: openRequest.path,
+      token: openRequest.token,
+    }
+    void openFileRef.current(openRequest.path, openRequest.language)
+  }, [active, openRequest])
 
   function toggleDirectory(path: string) {
     setExpanded((previous) => {
@@ -1301,8 +1333,10 @@ export function EditorPane({
                     path={activeTab.path}
                     theme={theme}
                     ariaLabel={`Editing ${activeTab.path}`}
+                    focusRequest={editorFocusRequest}
                     onChange={(value) => updateContent(activeTab.path, value)}
                     onSave={() => void saveActiveTab()}
+                    onFocusRequestHandled={clearEditorFocusRequest}
                   />
                 </Suspense>
               )}

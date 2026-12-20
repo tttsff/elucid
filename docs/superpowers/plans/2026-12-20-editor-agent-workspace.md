@@ -78,6 +78,18 @@ This plan is prioritized and testable. Status is updated as work lands.
     microphone live check, screenshots and limits are in the
     [agent voice record](../../research/2026-12-20-agent-voice.md).
 
+15. **API workspace and OpenAPI docs** — native `engine-http` runner, project
+    `.engine/api/workspace.json`, collections/requests/variables, keychain
+    secrets, prepare/approve/execute, redacted history, trusted origins, OpenAPI
+    3.0/3.1 import and read-only RapiDoc OpenAPI/Swagger docs. The OS-keychain
+    backend was fixed to use native platform stores. The implementation,
+    automated tests, screenshots and live check are in the
+    [API workspace record](../../research/2026-12-20-api-workspace.md).
+16. **Quick Open** — `Mod+P` fuzzy path picker over indexed editable files,
+    arrow/Enter/Escape handling, states, command-palette entry, status-bar hint,
+    Editor open and CodeMirror focus. Tests and the live check are in the
+    [Quick Open record](../../research/2026-12-20-quick-open.md).
+
 ## Remaining priorities
 
 ### P0 — Package the new workspace (Linux complete; external checks remain)
@@ -148,13 +160,15 @@ The editor, terminal, native agent, approval/restore, folder workspace, find,
 motion, first-run cleanliness, whole-app range review and final post-baseline
 Linux package build are implemented and tested on `build/engine-0.1`. The later
 increments add workspace focus/onboarding/source fixes (`4b25105`), opt-in
-Obscura web access (`78bbde8`) and agent voice (native cpal capture plus
-OpenAI-compatible STT/TTS, explicit transcript review and read-aloud). The UI
-suite is now 38 files / 252 tests; Rust web settings, agent web and voice
-integration tests pass, `cargo clippy` for engine/engine-speech passes, and the
-main UI chunk remains near the existing >500 kB warning. The latest packaged
-artifact is still the prior `27b25f2` package at
-`target/post-0.1-bundle/2026-12-20-27b25f2/`; the new increments have not yet
-been repackaged. Optional a0lite/ACP or general MCP, real-model evaluation,
-cross-distro clean installs, accepted low-severity limitations, Obscura
-bundling/search-provider terms and external distribution decisions remain.
+Obscura web access (`78bbde8`), agent voice (native cpal capture plus
+OpenAI-compatible STT/TTS, explicit transcript review and read-aloud), the
+native API workspace/OpenAPI docs (with the keychain backend fix) and Quick
+Open. The UI suite is 41 files / 268 tests; Rust web settings, agent web, API,
+Rust HTTP, voice and desktop command tests pass, full Rust gates cover
+fmt/clippy, and the main UI chunk remains near the existing >500 kB warning.
+The latest packaged artifact is still the prior `27b25f2` package at
+`target/post-0.1-bundle/2026-12-20-27b25f2/`; the new increments are pending a
+final package build in the final build notes. Optional a0lite/ACP or general
+MCP, real-model evaluation, cross-distro clean installs, accepted low-severity
+limitations, Obscura bundling/search-provider terms and external distribution
+decisions remain.

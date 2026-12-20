@@ -101,6 +101,33 @@ describe('workspace column tracks', () => {
     ).toBe('44px minmax(0, 1fr)')
   })
 
+  it('hides the story track when the API workspace is expanded', () => {
+    expect(
+      workspaceColumns({
+        projectOpen: true,
+        zen: false,
+        collapsed: { control: false, story: false, code: false },
+        apiExpanded: true,
+      }),
+    ).toBe('336px minmax(0, 1fr)')
+    expect(
+      workspaceColumns({
+        projectOpen: true,
+        zen: false,
+        collapsed: { control: true, story: false, code: false },
+        apiExpanded: true,
+      }),
+    ).toBe('44px minmax(0, 1fr)')
+    expect(
+      workspaceColumns({
+        projectOpen: true,
+        zen: true,
+        collapsed: { control: false, story: false, code: false },
+        apiExpanded: true,
+      }),
+    ).toBe('minmax(0, 1fr)')
+  })
+
   it('gives the remaining pane the flexible track when others collapse', () => {
     expect(
       workspaceColumns({

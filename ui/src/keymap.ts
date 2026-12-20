@@ -7,6 +7,7 @@ export const LEADER = 'Space'
 export const STANDARD_KEYMAP: Keymap = {
   'palette.open': 'Mod+Shift+P',
   'search.open': 'Mod+K, /, Space f',
+  'quickopen.open': 'Mod+P',
   'ai.open': 'Space a',
   'ai.explain.step': 'Space e',
   'help.open': '?',
@@ -22,6 +23,7 @@ export const STANDARD_KEYMAP: Keymap = {
   'view.structure': 'Space u',
   'view.editor': 'Space b',
   'view.agent': 'Space g',
+  'view.api': '',
   'view.preview': 'Space w',
   'view.terminal': 'Space m',
   'view.zen': 'Space z',
@@ -34,6 +36,7 @@ export const STANDARD_KEYMAP: Keymap = {
 export const COMMAND_LABELS: Record<string, string> = {
   'palette.open': 'Open command palette',
   'search.open': 'Search the project',
+  'quickopen.open': 'Quick Open files',
   'search.mode.hybrid': 'Search with hybrid ranking',
   'search.mode.literal': 'Search literally',
   'search.mode.regex': 'Search with a regular expression',
@@ -56,6 +59,7 @@ export const COMMAND_LABELS: Record<string, string> = {
   'view.structure': 'Show the Structure tab',
   'view.editor': 'Show the Editor tab',
   'view.agent': 'Show the Agent tab',
+  'view.api': 'Show the API tab',
   'view.preview': 'Show the Preview tab',
   'view.terminal': 'Show the Terminal tab',
   'view.zen': 'Toggle zen mode',
@@ -87,7 +91,12 @@ export function isEditableTarget(target: EventTarget | null): boolean {
     return true
   }
   const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  const shadowActive = target.shadowRoot?.activeElement
+  if (shadowActive && shadowActive !== target) {
+    return isEditableTarget(shadowActive)
+  }
+  return false
 }
 
 // Chords are normalized to the produced character. Shift is kept for letters

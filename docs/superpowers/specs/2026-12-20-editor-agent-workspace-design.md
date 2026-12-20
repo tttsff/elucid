@@ -29,8 +29,9 @@ features:
 ```
 React/TypeScript UI (ui/)
   Workspace regions: Local Control | Observed Story | Source & Editing
-  CodePane tabs: Code | Structure | Editor | Agent
+  CodePane tabs: Code | Structure | Editor | Agent | API
   AgentPanel, EditorPane, CodeEditor, InteractiveTerminal
+  ApiWorkspace, ApiHistoryPanel, OpenApiDocs, QuickOpen
   WorkspaceOnboarding, PreviewFocusDialog, WebAccessDialog
   VoiceSettingsDialog, SpeakButton
         │ Tauri commands + channels
@@ -39,11 +40,12 @@ engine-desktop (apps/desktop/src-tauri)
         │
         ▼
 Engine (crates/engine)
-  safe file API ── Store (SQLite, schema 12) ── AgentRuntime, VoiceRuntime
+  safe file API ── Store (SQLite, schema 12) ── AgentRuntime, VoiceRuntime, ApiRuntime
   PTY manager      run plans / sessions / evidence     │
   index/search     AI providers                         ▼
         │                                  native agent tool loop
         ▼                                  optional turn-local Obscura MCP child
+engine-http native API runner: policy, DNS pinning, approvals and redaction
 engine-speech native capture, WAV/resampling and OpenAI-compatible STT/TTS
 engine-launch process supervision, portable-pty, preview gateway
 ```
@@ -102,6 +104,11 @@ engine-launch process supervision, portable-pty, preview gateway
   plain-text editable for unsupported languages.
 - New files are created empty and opened immediately; rename and delete update
   the filesystem and the UI, and the watcher reconciles the explorer.
+- **Quick Open** (`Mod+P`, also a command-palette entry) fuzzy-searches the
+  indexed editable files, excludes policy-excluded files, supports arrow keys
+  and Enter, opens the selected file in the Editor and focuses CodeMirror. The
+  list has loading/error/no-project/no-match states. Go-to-line and
+  go-to-symbol remain future work.
 
 ### Terminal
 
@@ -189,6 +196,38 @@ engine-launch process supervision, portable-pty, preview gateway
   level meter, streaming ASR or automatic read-aloud is included in this
   increment. See the [agent voice record](../../research/2026-12-20-agent-voice.md).
 
+### API workspace
+
+- A native Rust runner in `crates/http` is the only send path. It permits HTTP(S),
+  rejects URL credentials/fragments and transport headers, caps request/response
+  bodies and headers, disables redirects and proxies, pins DNS, and classifies
+  every resolved address. Metadata, link-local, unspecified, multicast,
+  broadcast, reserved and documentation addresses are hard-denied.
+- `.engine/api/workspace.json` holds collections, requests and one variable set.
+  Secret variables are keyed in the OS keychain and never written to the file,
+  history or workspace view. `{{name}}` substitution covers URL, headers and
+  body; unresolved variables fail before sending. Literal sensitive header
+  values are rejected at save time.
+- Send is a prepare/approve/execute sequence. A new origin and address class
+  require explicit trust; grants are stored per project and can be revoked.
+  Prepared requests expire after five minutes. History stores request metadata,
+  a redacted URL, status, duration and byte count only.
+- The **API** tab expands across Story and Code while active. It provides Client,
+  OpenAPI docs and History views plus collections, request/response editing,
+  variable/secret management and trusted origins. The workspace dirty flag feeds
+  the close and project-switch guards.
+- OpenAPI 3.0/3.1 YAML/JSON import resolves local `$ref`s, rejects external
+  `$ref`s and generates saveable requests for parameters, security placeholders
+  and JSON/form/text bodies with a report. Swagger 2.0 is rendered as docs but
+  not imported. Docs are read-only RapiDoc 15.2.1 (lazy, 737 kB minified): Try-it,
+  authentication, server selection, spec URL/file loading, mock server and MCP
+  are disabled. Documentation links open only through a validated HTTP(S)
+  command. RapiDoc is themed from Engine tokens and follows dark/light/contrast.
+- This is Engine JSON, not OpenCollection YAML; there is one variable set, no
+  named environments, no collection runner/scripts/tests, no OAuth2 flows, no
+  multipart uploads and no in-docs Try-it. RapiDoc was the research fallback;
+  Scalar's CSP/isolation spike remains uncompleted.
+
 ### Agent Zero Lite decision
 
 The [A0 Lite and REA research](../../research/2026-12-20-agent-zero-lite-and-rea.md)
@@ -226,6 +265,16 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   or generic MCP tool calls. Obscura runs with the user's OS authority (no OS
   sandbox), so upstream's V8 isolation warning remains a documented residual
   risk. Search queries leave the machine only after the separate search opt-in.
+- API origin approvals are per project and address class; private, loopback,
+  shared and public destinations are classified before the request. History is
+  metadata-only. Request/response bodies and headers are never persisted.
+  API variables marked secret are kept in the OS keychain; the workspace file
+  contains only their names. The keyring crate must use its platform native
+  backends; a session-only fallback is explicit in the UI when unavailable.
+- RapiDoc docs never send requests: Try-it/authentication/mock/network features
+  are disabled, external `$ref`s are rejected, and documentation links are
+  opened through a validated HTTP(S) `open_documentation_url` command. The
+  existing CSP remains unchanged.
 - Remote model use requires per-message consent. Provider credentials stay in
   the Engine provider runtime.
 - Voice audio is captured natively and held only in memory. Remote STT/TTS
@@ -252,6 +301,14 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   restore, workspace focus/onboarding, preview focus, web settings, motion
   contract and accessibility. Axe checks disable only color-contrast and
   synthetic-region rules, and some components are checked standalone.
+- API: `engine-http` policy/execution tests and Engine integration tests for
+  workspace save/secret absorption, origin approval, redacted history, literal
+  sensitive-header refusal, OpenAPI docs/import, Swagger docs, external `$ref`
+  rejection and unresolved variables. UI tests cover the API workspace client,
+  history, CodePane tab and dirty guard; a debug live check verifies keychain
+  persistence, approval/send, history and RapiDoc/Swagger rendering.
+- Quick Open: fuzzy/path/state tests, EditorPane external-open focus, an App
+  Mod+P integration test and a real-window debug check.
 - Voice: Engine/cpal WAV and resampling tests, HTTP request-shape tests,
   settings/consent integration tests, and UI tests for settings, recording,
   transcript review and read-aloud. A real-window virtual-microphone/scripted-
@@ -283,6 +340,13 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
   credentials. Obscura bundling, Keenable terms, OS sandboxing and a configurable
   search provider remain external/open decisions recorded in the
   [agent web record](../../research/2026-12-20-agent-web-obscura.md).
+- API and Quick Open limitations are recorded in the
+  [API workspace record](../../research/2026-12-20-api-workspace.md) and
+  [Quick Open record](../../research/2026-12-20-quick-open.md): no named
+  environments or OpenCollection YAML, no Swagger import, no OAuth2/scripts/
+  multipart/collection runner/docs Try-it, metadata-only history, and no
+  go-to-line/go-to-symbol. RapiDoc is the read-only docs fallback; Scalar's
+  spike remains future.
 - Voice limitations are recorded in the
   [agent voice record](../../research/2026-12-20-agent-voice.md): physical
   microphone/real-model checks, OS-keychain storage for optional remote speech

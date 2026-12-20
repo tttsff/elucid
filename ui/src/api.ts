@@ -14,6 +14,16 @@ import type {
   AiPreview,
   AiPreviewRequest,
   AiProvider,
+  ApiHistoryEntry,
+  ApiHttpResponse,
+  ApiOpenApiImport,
+  ApiOriginGrant,
+  ApiPreparedView,
+  ApiPrepareInput,
+  ApiSecretStatus,
+  ApiSpecView,
+  ApiWorkspaceSaveInput,
+  ApiWorkspaceView,
   AiProviderInput,
   AiStreamEvent,
   Diagnostics,
@@ -168,6 +178,10 @@ export function readPayload(hash: string): Promise<Payload | null> {
 export function openExternal(url: string): Promise<void> {
   return invoke<void>('open_external', { url })
 }
+export function openDocumentationUrl(url: string): Promise<void> {
+  return invoke<void>('open_documentation_url', { url })
+}
+
 
 export function getIndexStatus(): Promise<IndexStatus> {
   return invoke<IndexStatus>('index_status')
@@ -263,6 +277,69 @@ export function cancelVoiceRecording(): Promise<void> {
 
 export function speakText(request: VoiceSpeakRequest): Promise<VoiceAudio> {
   return invoke<VoiceAudio>('voice_speak', { request })
+}
+
+export function getApiWorkspace(): Promise<ApiWorkspaceView> {
+  return invoke<ApiWorkspaceView>('api_workspace')
+}
+
+export function saveApiWorkspace(
+  input: ApiWorkspaceSaveInput,
+): Promise<ApiWorkspaceView> {
+  return invoke<ApiWorkspaceView>('api_save_workspace', { input })
+}
+
+export function setApiSecret(
+  name: string,
+  value: string,
+): Promise<ApiSecretStatus> {
+  return invoke<ApiSecretStatus>('api_set_secret', { name, value })
+}
+
+export function clearApiSecret(name: string): Promise<ApiSecretStatus> {
+  return invoke<ApiSecretStatus>('api_clear_secret', { name })
+}
+
+export function prepareApiRequest(
+  input: ApiPrepareInput,
+): Promise<ApiPreparedView> {
+  return invoke<ApiPreparedView>('api_prepare_request', { input })
+}
+
+export function approveApiPrepared(
+  preparedId: string,
+): Promise<ApiPreparedView> {
+  return invoke<ApiPreparedView>('api_approve_prepared', { preparedId })
+}
+
+export function executeApiPrepared(
+  preparedId: string,
+): Promise<ApiHttpResponse> {
+  return invoke<ApiHttpResponse>('api_execute_prepared', { preparedId })
+}
+
+export function getApiHistory(): Promise<ApiHistoryEntry[]> {
+  return invoke<ApiHistoryEntry[]>('api_history')
+}
+
+export function clearApiHistory(): Promise<ApiHistoryEntry[]> {
+  return invoke<ApiHistoryEntry[]>('api_clear_history')
+}
+
+export function getApiTrustedOrigins(): Promise<ApiOriginGrant[]> {
+  return invoke<ApiOriginGrant[]>('api_trusted_origins')
+}
+
+export function revokeApiOrigin(origin: string): Promise<ApiOriginGrant[]> {
+  return invoke<ApiOriginGrant[]>('api_revoke_origin', { origin })
+}
+
+export function getApiSpecView(path: string): Promise<ApiSpecView> {
+  return invoke<ApiSpecView>('api_spec_view', { path })
+}
+
+export function importOpenApi(path: string): Promise<ApiOpenApiImport> {
+  return invoke<ApiOpenApiImport>('api_import_openapi', { path })
 }
 
 export function getWebStatus(): Promise<WebStatus> {

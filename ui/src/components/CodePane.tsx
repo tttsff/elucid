@@ -1,5 +1,6 @@
 import {
   Bot,
+  Braces,
   CircleAlert,
   FileCode2,
   FilePenLine,
@@ -23,7 +24,7 @@ import { PaneCollapseButton } from './PaneChrome'
 import type { Theme } from '../theme'
 import type { SourceContent, SourceRef } from '../types'
 
-export type CodeTab = 'code' | 'structure' | 'editor' | 'agent'
+export type CodeTab = 'code' | 'structure' | 'editor' | 'agent' | 'api'
 
 export type CodePaneProps = {
   source: SourceContent | null
@@ -37,6 +38,7 @@ export type CodePaneProps = {
   structure: ReactNode
   editor?: ReactNode
   agent?: ReactNode
+  api?: ReactNode
   theme?: Theme
   onCollapse?: () => void
   collapseDisabled?: boolean
@@ -66,6 +68,7 @@ export function CodePane({
   structure,
   editor,
   agent,
+  api,
   theme = 'dark',
   onCollapse,
   collapseDisabled = false,
@@ -76,13 +79,15 @@ export function CodePane({
   const tabs: CodeTab[] = ['code', 'structure']
   if (editor) tabs.push('editor')
   if (agent) tabs.push('agent')
-  const workspace = Boolean(editor || agent)
+  if (api) tabs.push('api')
+  const workspace = Boolean(editor || agent || api)
   const baseId = useId()
   const tabRefs = useRef<Record<CodeTab, HTMLButtonElement | null>>({
     code: null,
     structure: null,
     editor: null,
     agent: null,
+    api: null,
   })
   const previousTabRef = useRef<CodeTab>(activeTab)
   const sourceContent = source?.content ?? null
@@ -183,10 +188,20 @@ export function CodePane({
       <header className="pane-header code-header">
         <div>
           <p className="pane-kicker">
-            {editor ? 'Source & editing' : agent ? 'Agent workspace' : 'Read-only'}
+            {activeTab === 'api'
+              ? 'Source & editing'
+              : editor
+                ? 'Source & editing'
+                : agent
+                  ? 'Agent workspace'
+                  : 'Read-only'}
           </p>
           <h2 className="pane-title">
-            {workspace ? 'Code workspace' : 'Code / Structure'}
+            {activeTab === 'api'
+              ? 'API workspace'
+              : workspace
+                ? 'Code workspace'
+                : 'Code / Structure'}
           </h2>
         </div>
         <div className="pane-header-actions">
@@ -197,7 +212,9 @@ export function CodePane({
                 ? 'Editable files'
                 : activeTab === 'agent'
                   ? 'Agent'
-                  : 'Active index'}
+                  : activeTab === 'api'
+                    ? 'HTTP client'
+                    : 'Active index'}
           </span>
           {onToggleZen ? (
             <button
@@ -278,8 +295,10 @@ export function CodePane({
                 <ListTree size={14} aria-hidden="true" />
               ) : tab === 'editor' ? (
                 <FilePenLine size={14} aria-hidden="true" />
-              ) : (
+              ) : tab === 'agent' ? (
                 <Bot size={14} aria-hidden="true" />
+              ) : (
+                <Braces size={14} aria-hidden="true" />
               )}
               {tab === 'code'
                 ? 'Code'
@@ -287,7 +306,9 @@ export function CodePane({
                   ? 'Structure'
                   : tab === 'editor'
                     ? 'Editor'
-                    : 'Agent'}
+                    : tab === 'agent'
+                      ? 'Agent'
+                      : 'API'}
             </button>
           )
         })}
@@ -435,6 +456,18 @@ export function CodePane({
           hidden={activeTab !== 'agent'}
         >
           {agent}
+        </div>
+      ) : null}
+      {api ? (
+        <div
+          id={panelId('api')}
+          role="tabpanel"
+          aria-labelledby={tabId('api')}
+          tabIndex={0}
+          className="api-panel-host"
+          hidden={activeTab !== 'api'}
+        >
+          {api}
         </div>
       ) : null}
     </section>

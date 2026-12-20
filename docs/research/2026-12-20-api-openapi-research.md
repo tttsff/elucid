@@ -1,5 +1,16 @@
 # API client and OpenAPI workspace research
 
+> **Implementation update (2026-12-20):** The first-party API workspace,
+> native HTTP runner, keychain-backed secret variables, project-scoped origin
+> approvals and read-only OpenAPI/Swagger docs were implemented after this
+> research pass. The shipped implementation differs in three documented ways:
+> the canonical file is Engine JSON at `.engine/api/workspace.json` rather than
+> OpenCollection YAML; the read-only renderer is RapiDoc 15.2.1 rather than
+> Scalar (the Scalar CSP/isolation spike was not completed); and there is one
+> variable set rather than named environments. OpenAPI 3.0/3.1 operations can be
+> imported; Swagger 2.0 is documentation-only. See the
+> [API workspace implementation and live check](2026-12-20-api-workspace.md).
+
 > Status: research basis for the first-party API workspace. No API runner,
 > collection UI or OpenAPI renderer had been implemented at the time of this
 > research pass; the recommendation is subject to the Scalar CSP/isolation spike
