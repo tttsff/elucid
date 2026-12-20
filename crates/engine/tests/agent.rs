@@ -774,6 +774,170 @@ async fn restore_refuses_to_overwrite_a_later_external_edit() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn session_restore_reverts_all_recorded_paths_once_and_is_idempotent() {
+    let answers = vec![
+        tool_answer(
+            "First change.",
+            "write_file",
+            json!({"path": "src/app.js", "content": "console.log('first agent edit')\n"}),
+        ),
+        "First edit done.".to_owned(),
+        tool_answer(
+            "Second change.",
+            "write_file",
+            json!({"path": "src/app.js", "content": "console.log('second agent edit')\n"}),
+        ),
+        "Second edit done.".to_owned(),
+        tool_answer(
+            "Creating a file.",
+            "write_file",
+            json!({"path": "created.txt", "content": "agent-created content\n"}),
+        ),
+        "Created created.txt.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) = setup(AgentMode::Build, answers).await;
+    for prompt in ["First edit.", "Second edit.", "Create the file."] {
+        let (_events, result) = drive_turn(
+            &engine,
+            &session_id,
+            prompt,
+            Some(AgentApprovalDecision::Approve),
+        )
+        .await;
+        result.unwrap();
+    }
+    assert_eq!(
+        read(&root.path().join("project/src/app.js")).await,
+        "console.log('second agent edit')\n"
+    );
+    assert_eq!(
+        read(&root.path().join("project/created.txt")).await,
+        "agent-created content\n"
+    );
+
+    let restored = engine
+        .agent_restore_session_changes(&session_id)
+        .await
+        .unwrap();
+    assert_eq!(restored.len(), 2);
+    assert!(restored.iter().all(|change| change.action == "restore"));
+    assert_eq!(
+        read(&root.path().join("project/src/app.js")).await,
+        "console.log('agent fixture')\n"
+    );
+    assert!(!root.path().join("project/created.txt").exists());
+
+    let repeated = engine
+        .agent_restore_session_changes(&session_id)
+        .await
+        .unwrap();
+    assert!(repeated.is_empty());
+    assert_eq!(
+        read(&root.path().join("project/src/app.js")).await,
+        "console.log('agent fixture')\n"
+    );
+    assert!(!root.path().join("project/created.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_restore_preflights_all_paths_and_refuses_partial_conflicts() {
+    let answers = vec![
+        tool_answer(
+            "Updating the message.",
+            "write_file",
+            json!({"path": "src/app.js", "content": "console.log('updated by agent')\n"}),
+        ),
+        "Updated src/app.js.".to_owned(),
+        tool_answer(
+            "Creating a file.",
+            "write_file",
+            json!({"path": "created.txt", "content": "agent-created content\n"}),
+        ),
+        "Created created.txt.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) = setup(AgentMode::Build, answers).await;
+    for prompt in ["Update the file.", "Create a file."] {
+        let (_events, result) = drive_turn(
+            &engine,
+            &session_id,
+            prompt,
+            Some(AgentApprovalDecision::Approve),
+        )
+        .await;
+        result.unwrap();
+    }
+    std::fs::write(
+        root.path().join("project/src/app.js"),
+        "console.log('external edit')\n",
+    )
+    .unwrap();
+
+    let error = engine
+        .agent_restore_session_changes(&session_id)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        EngineError::AgentRestoreConflict(ref path) if path == "src/app.js"
+    ));
+    assert_eq!(
+        read(&root.path().join("project/src/app.js")).await,
+        "console.log('external edit')\n"
+    );
+    assert_eq!(
+        read(&root.path().join("project/created.txt")).await,
+        "agent-created content\n"
+    );
+    assert_eq!(
+        engine
+            .agent_session(&session_id)
+            .await
+            .unwrap()
+            .file_changes
+            .len(),
+        2
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_restore_treats_existing_per_change_restores_as_already_done() {
+    let answers = vec![
+        tool_answer(
+            "Updating the message.",
+            "write_file",
+            json!({"path": "src/app.js", "content": "console.log('updated by agent')\n"}),
+        ),
+        "Updated src/app.js.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) = setup(AgentMode::Build, answers).await;
+    let (_events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Change the file.",
+        Some(AgentApprovalDecision::Approve),
+    )
+    .await;
+    result.unwrap();
+    let change = engine
+        .agent_session(&session_id)
+        .await
+        .unwrap()
+        .file_changes[0]
+        .clone();
+    engine.agent_restore_file_change(&change.id).await.unwrap();
+
+    let repaired = engine
+        .agent_restore_session_changes(&session_id)
+        .await
+        .unwrap();
+    assert!(repaired.is_empty());
+    assert_eq!(
+        read(&root.path().join("project/src/app.js")).await,
+        "console.log('agent fixture')\n"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn agent_session_api_manages_mode_and_deletion() {
     let (_root, engine, _stub, session_id) = setup(AgentMode::Ask, Vec::new()).await;
     let sessions = engine.agent_sessions().await.unwrap();

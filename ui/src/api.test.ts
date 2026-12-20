@@ -36,6 +36,7 @@ import {
   sendAgentMessage,
   approveAgentTool,
   restoreAgentFileChange,
+  restoreAgentSessionChanges,
   cancelAgent,
   writeTerminal,
   resizeTerminal,
@@ -199,6 +200,7 @@ describe('session, capability and terminal API', () => {
     await deleteAgentSession('session-1')
     await approveAgentTool('call-1', 'approve')
     await restoreAgentFileChange('change-1')
+    await restoreAgentSessionChanges('session-1')
     await cancelAgent()
 
     const onEvent = vi.fn()
@@ -233,6 +235,9 @@ describe('session, capability and terminal API', () => {
     })
     expect(mockedInvoke).toHaveBeenCalledWith('agent_restore_file_change', {
       changeId: 'change-1',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('agent_restore_session_changes', {
+      sessionId: 'session-1',
     })
     expect(mockedInvoke).toHaveBeenCalledWith('agent_cancel')
     const call = mockedInvoke.mock.calls.find(

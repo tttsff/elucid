@@ -11,6 +11,7 @@ import {
   getAgentSessions,
   getAiProviders,
   restoreAgentFileChange,
+  restoreAgentSessionChanges,
   sendAgentMessage,
   setAgentMode,
 } from '../api'
@@ -33,6 +34,7 @@ vi.mock('../api', () => ({
   getAgentSessions: vi.fn(),
   getAiProviders: vi.fn(),
   restoreAgentFileChange: vi.fn(),
+  restoreAgentSessionChanges: vi.fn(),
   sendAgentMessage: vi.fn(),
   setAgentMode: vi.fn(),
 }))
@@ -45,6 +47,7 @@ const mockGetAgentSession = vi.mocked(getAgentSession)
 const mockGetAgentSessions = vi.mocked(getAgentSessions)
 const mockGetAiProviders = vi.mocked(getAiProviders)
 const mockRestoreAgentFileChange = vi.mocked(restoreAgentFileChange)
+const mockRestoreAgentSessionChanges = vi.mocked(restoreAgentSessionChanges)
 const mockSendAgentMessage = vi.mocked(sendAgentMessage)
 const mockSetAgentMode = vi.mocked(setAgentMode)
 
@@ -193,6 +196,25 @@ function installBackend(initialSessions: AgentSessionView[] = []) {
     const list = fileChanges.get(found.sessionId) ?? []
     list.push(restored)
     fileChanges.set(found.sessionId, list)
+    return restored
+  })
+  mockRestoreAgentSessionChanges.mockImplementation(async (sessionId: string) => {
+    const list = fileChanges.get(sessionId) ?? []
+    const paths = [...new Set(list.map((item) => item.path))]
+    const restored = paths.map((path) => {
+      const record: AgentFileChangeView = {
+        id: `restore-all-${++sequence}`,
+        sessionId,
+        toolCallId: 'restore-session',
+        path,
+        action: 'restore',
+        beforeHash: 'after',
+        afterHash: 'before',
+        createdAtMs: sequence,
+      }
+      return record
+    })
+    fileChanges.set(sessionId, [...list, ...restored])
     return restored
   })
   mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
@@ -498,6 +520,38 @@ describe('AgentPanel', () => {
       await screen.findByText(/2 file changes in this session/),
     ).toBeInTheDocument()
     expect(await screen.findByText('Restored src/app.ts.')).toBeInTheDocument()
+  })
+
+  it('restores all recorded file changes after confirmation', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    addMessage('session-1', 'user', 'Change two files.')
+    addMessage('session-1', 'assistant', 'Updated both files.')
+    addChange('session-1', 'src/app.ts')
+    addChange('session-1', 'src/other.ts')
+    renderPanel()
+    await screen.findByText('Updated both files.')
+
+    await user.click(
+      screen.getByRole('button', { name: 'Restore all changes' }),
+    )
+    expect(
+      screen.getByText(/Shell command side effects are not reverted/),
+    ).toBeInTheDocument()
+    expect(mockRestoreAgentSessionChanges).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Restore all' }))
+
+    await waitFor(() =>
+      expect(mockRestoreAgentSessionChanges).toHaveBeenCalledWith('session-1'),
+    )
+    expect(
+      await screen.findByText(
+        'Restored 2 files to the state before this session.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByText(/4 file changes in this session/),
+    ).toBeInTheDocument()
   })
 
   it('offers AI settings when no provider is configured', async () => {

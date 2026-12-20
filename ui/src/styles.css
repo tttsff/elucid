@@ -3832,6 +3832,32 @@
   font-size: 0.68rem;
 }
 
+.agent-changes-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.agent-restore-all-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--secondary);
+  color: var(--ink-warning);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+
+.agent-restore-all-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .agent-changes {
   margin-top: 3px;
   padding-top: 9px;

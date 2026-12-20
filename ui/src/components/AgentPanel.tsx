@@ -24,6 +24,7 @@ import {
   createAgentSession,
   deleteAgentSession,
   restoreAgentFileChange,
+  restoreAgentSessionChanges,
   getAgentSession,
   getAgentSessions,
   getAiProviders,
@@ -373,6 +374,8 @@ export function AgentPanel({
   const [loadedDetailId, setLoadedDetailId] = useState<string | null>(null)
   const [detailRevision, setDetailRevision] = useState(0)
   const [restoreBusyId, setRestoreBusyId] = useState<string | null>(null)
+  const [restoreAllBusy, setRestoreAllBusy] = useState(false)
+  const [restoreAllConfirm, setRestoreAllConfirm] = useState(false)
   const [running, setRunning] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [prompt, setPrompt] = useState('')
@@ -484,6 +487,7 @@ export function AgentPanel({
         if (modeRequestRef.current === modeRequest) setMode(detail.session.mode)
         setLoadedDetailId(selectedId)
         setDeleteConfirm(false)
+        setRestoreAllConfirm(false)
       })
       .catch((reason: unknown) => {
         if (detailRequestRef.current !== request) return
@@ -555,6 +559,7 @@ export function AgentPanel({
       setStreamingText('')
       setPrompt('')
       setDeleteConfirm(false)
+      setRestoreAllConfirm(false)
       setSessionsLoaded(true)
     } catch (reason: unknown) {
       setError(errorMessage(reason))
@@ -728,7 +733,7 @@ export function AgentPanel({
   }
 
   async function restoreChange(changeId: string) {
-    if (running || restoreBusyId) return
+    if (running || restoreBusyId || restoreAllBusy) return
     setRestoreBusyId(changeId)
     setError(null)
     setNotice(null)
@@ -745,6 +750,32 @@ export function AgentPanel({
     }
   }
 
+  async function restoreAllChanges() {
+    if (!session || running || restoreBusyId || restoreAllBusy) return
+    setRestoreAllBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const restored = await restoreAgentSessionChanges(session.id)
+      const paths = new Set(restored.map((change) => change.path))
+      if (paths.size === 0) {
+        setNotice('No recorded file changes needed restoring.')
+      } else {
+        setNotice(
+          `Restored ${paths.size} ${paths.size === 1 ? 'file' : 'files'} to the state before this session.`,
+        )
+        onWorkspaceFilesChanged?.()
+        setDetailRevision((current) => current + 1)
+        setSessionListRevision((current) => current + 1)
+      }
+      setRestoreAllConfirm(false)
+    } catch (reason: unknown) {
+      setError(errorMessage(reason))
+    } finally {
+      setRestoreAllBusy(false)
+    }
+  }
+
   async function confirmDelete() {
     if (!session || running || deleting) return
     setDeleting(true)
@@ -756,6 +787,7 @@ export function AgentPanel({
       listRequestRef.current += 1
       detailRequestRef.current += 1
       setDeleteConfirm(false)
+      setRestoreAllConfirm(false)
       setSelectedId(null)
       setSession(null)
       setMessages([])
@@ -1102,58 +1134,129 @@ export function AgentPanel({
               </div>
             ) : null}
             {fileChanges.length > 0 ? (
-              <details className="agent-changes">
-                <summary>
-                  {fileChanges.length} file{' '}
-                  {fileChanges.length === 1 ? 'change' : 'changes'} in this
-                  session
-                </summary>
-                <ul>
-                  {fileChanges.map((change, index) => {
-                    const action =
-                      change.action === 'create'
-                        ? 'Created'
-                        : change.action === 'restore'
-                          ? change.afterHash === null
-                            ? 'Restored (removed)'
-                            : 'Restored'
-                          : 'Changed'
-                    return (
-                      <li key={change.id} className="agent-change-row">
-                        <span>
-                          <span
-                            className={`agent-change-action is-${change.action}`}
+              <>
+                <div className="agent-changes-toolbar">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="agent-restore-all-button"
+                    disabled={
+                      running ||
+                      deleting ||
+                      restoreBusyId !== null ||
+                      restoreAllBusy
+                    }
+                    onClick={() => setRestoreAllConfirm(true)}
+                  >
+                    {restoreAllBusy ? (
+                      <LoaderCircle
+                        className="spin"
+                        size={12}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <RotateCcw size={12} aria-hidden="true" />
+                    )}
+                    Restore all changes
+                  </Button>
+                </div>
+                {restoreAllConfirm ? (
+                  <div className="agent-restore-all-confirm" role="alert">
+                    <span>
+                      Restore every recorded file change in this session to its
+                      pre-session version? Shell command side effects are not
+                      reverted.
+                    </span>
+                    <div className="agent-restore-all-actions">
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={restoreAllBusy}
+                        onClick={() => void restoreAllChanges()}
+                      >
+                        {restoreAllBusy ? (
+                          <LoaderCircle
+                            className="spin"
+                            size={12}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <RotateCcw size={12} aria-hidden="true" />
+                        )}
+                        Restore all
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={restoreAllBusy}
+                        onClick={() => setRestoreAllConfirm(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+                <details className="agent-changes">
+                  <summary>
+                    {fileChanges.length} file{' '}
+                    {fileChanges.length === 1 ? 'change' : 'changes'} in this
+                    session
+                  </summary>
+                  <ul>
+                    {fileChanges.map((change, index) => {
+                      const action =
+                        change.action === 'create'
+                          ? 'Created'
+                          : change.action === 'restore'
+                            ? change.afterHash === null
+                              ? 'Restored (removed)'
+                              : 'Restored'
+                            : 'Changed'
+                      return (
+                        <li key={change.id} className="agent-change-row">
+                          <span>
+                            <span
+                              className={`agent-change-action is-${change.action}`}
+                            >
+                              {action}
+                            </span>{' '}
+                            <code>{change.path}</code>
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="agent-restore-button"
+                            disabled={
+                              running ||
+                              deleting ||
+                              restoreBusyId !== null ||
+                              restoreAllBusy
+                            }
+                            aria-label={`Restore ${change.path} (change ${index + 1})`}
+                            title="Restore the file to the version before this change"
+                            onClick={() => void restoreChange(change.id)}
                           >
-                            {action}
-                          </span>{' '}
-                          <code>{change.path}</code>
-                        </span>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="agent-restore-button"
-                          disabled={running || deleting || restoreBusyId !== null}
-                          aria-label={`Restore ${change.path} (change ${index + 1})`}
-                          title="Restore the file to the version before this change"
-                          onClick={() => void restoreChange(change.id)}
-                        >
-                          {restoreBusyId === change.id ? (
-                            <LoaderCircle
-                              className="spin"
-                              size={12}
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <RotateCcw size={12} aria-hidden="true" />
-                          )}
-                          Restore
-                        </Button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </details>
+                            {restoreBusyId === change.id ? (
+                              <LoaderCircle
+                                className="spin"
+                                size={12}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <RotateCcw size={12} aria-hidden="true" />
+                            )}
+                            Restore
+                          </Button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </details>
+              </>
             ) : null}
           </div>
         )}

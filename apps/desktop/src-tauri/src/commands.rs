@@ -1377,6 +1377,17 @@ pub async fn agent_restore_file_change(
 }
 
 #[tauri::command]
+pub async fn agent_restore_session_changes(
+    engine: State<'_, Engine>,
+    session_id: String,
+) -> Result<Vec<AgentFileChangeView>, String> {
+    engine
+        .agent_restore_session_changes(&session_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn agent_approve(
     engine: State<'_, Engine>,
     call_id: String,

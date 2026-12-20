@@ -58,6 +58,8 @@ pub enum EngineError {
     FileChanged(String),
     #[error("file does not exist: {0}")]
     FileNotFound(String),
+    #[error("restore blocked because this file changed after its session checkpoint: {0}")]
+    AgentRestoreConflict(String),
     #[error("file already exists: {0}")]
     FileAlreadyExists(String),
     #[error("path already exists: {0}")]

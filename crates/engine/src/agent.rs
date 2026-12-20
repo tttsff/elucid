@@ -2003,6 +2003,139 @@ impl Engine {
 }
 
 impl Engine {
+    /// Restore every recorded file change in one session to the state before
+    /// the session's first recorded change for each path. Files whose current
+    /// state is neither the session's last recorded version nor the desired
+    /// pre-session version block the whole restore before anything is written.
+    /// Shell commands are not checkpointed and are not reversed.
+    pub async fn agent_restore_session_changes(
+        &self,
+        session_id: &str,
+    ) -> Result<Vec<AgentFileChangeView>, EngineError> {
+        if self.agent_runtime().active_session().is_some() {
+            return Err(EngineError::Agent(
+                "stop the running agent before restoring a checkpoint".to_owned(),
+            ));
+        }
+        let root = self.agent_project().await?;
+        let store = self.agent_store();
+        let session = store
+            .agent_session(session_id)?
+            .ok_or_else(|| EngineError::Agent(format!("session not found: {session_id}")))?;
+        if session.project_root != root.to_string_lossy().into_owned() {
+            return Err(EngineError::Agent(
+                "the session belongs to another project".to_owned(),
+            ));
+        }
+        let changes = store.agent_file_changes(session_id)?;
+        if changes.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        struct RestoreTarget {
+            path: String,
+            before_hash: Option<String>,
+            before_content: Option<String>,
+            after_hash: Option<String>,
+            last_change_id: String,
+        }
+
+        let mut targets: Vec<RestoreTarget> = Vec::new();
+        let mut index_by_path: HashMap<String, usize> = HashMap::new();
+        for change in &changes {
+            if let Some(index) = index_by_path.get(&change.path).copied() {
+                targets[index].after_hash = change.after_hash.clone();
+                targets[index].last_change_id = change.id.clone();
+            } else {
+                index_by_path.insert(change.path.clone(), targets.len());
+                targets.push(RestoreTarget {
+                    path: change.path.clone(),
+                    before_hash: change.before_hash.clone(),
+                    before_content: change.before_content.clone(),
+                    after_hash: change.after_hash.clone(),
+                    last_change_id: change.id.clone(),
+                });
+            }
+        }
+
+        let _guard = self.agent_project_guard(&root).await?;
+        let mut plans = Vec::new();
+        for target in targets {
+            if target.before_hash.is_some() != target.before_content.is_some() {
+                return Err(EngineError::Agent(format!(
+                    "cannot restore {}: the stored checkpoint is incomplete",
+                    target.path
+                )));
+            }
+            let current = match self.read_file(&target.path).await {
+                Ok(source) => Some(source),
+                Err(EngineError::FileNotFound(_)) => None,
+                Err(error) => return Err(error),
+            };
+            let current_hash = current.as_ref().map(|source| source.file_hash.as_str());
+            let matches_target = match (&target.before_hash, current_hash) {
+                (Some(expected), Some(current)) => expected.eq_ignore_ascii_case(current),
+                (None, None) => true,
+                _ => false,
+            };
+            if matches_target {
+                continue;
+            }
+            let matches_last = match (&target.after_hash, current_hash) {
+                (Some(expected), Some(current)) => expected.eq_ignore_ascii_case(current),
+                (None, None) => true,
+                _ => false,
+            };
+            if !matches_last {
+                return Err(EngineError::AgentRestoreConflict(target.path));
+            }
+            plans.push((target, current));
+        }
+
+        let mut restored = Vec::new();
+        let now = now_ms();
+        for (target, current) in plans {
+            let (after_hash, after_content, restored_path) = match target.before_content {
+                Some(content) => {
+                    let saved = self
+                        .write_file(FileWriteRequest {
+                            path: target.path.clone(),
+                            content: content.clone(),
+                            expected_hash: current.as_ref().map(|source| source.file_hash.clone()),
+                            create: current.is_none(),
+                        })
+                        .await?;
+                    (Some(saved.file_hash), Some(content), saved.path)
+                }
+                None => {
+                    let Some(current) = &current else {
+                        continue;
+                    };
+                    self.delete_file(&target.path, &current.file_hash).await?;
+                    (None, None, current.path.clone())
+                }
+            };
+            let record = AgentFileChangeRecord {
+                id: Uuid::new_v4().to_string(),
+                session_id: session.id.clone(),
+                tool_call_id: format!("restore-session:{}", target.last_change_id),
+                path: restored_path,
+                action: "restore".to_owned(),
+                before_hash: current.as_ref().map(|source| source.file_hash.clone()),
+                after_hash,
+                before_content: current.map(|source| source.content),
+                after_content,
+                created_at_ms: now,
+            };
+            store.insert_agent_file_change(&record)?;
+            restored.push(file_change_view(record));
+        }
+        if !restored.is_empty() {
+            let _ = store.touch_agent_session(&session.id, now);
+        }
+        Ok(restored)
+    }
+
     /// Restore one recorded file change. The current file must still be the
     /// state that the change recorded; a newer external or agent edit blocks
     /// the restore instead of being overwritten.

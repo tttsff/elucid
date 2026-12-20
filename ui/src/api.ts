@@ -392,3 +392,11 @@ export function restoreAgentFileChange(
     changeId,
   })
 }
+
+export function restoreAgentSessionChanges(
+  sessionId: string,
+): Promise<AgentFileChangeView[]> {
+  return invoke<AgentFileChangeView[]>('agent_restore_session_changes', {
+    sessionId,
+  })
+}

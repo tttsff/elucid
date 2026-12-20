@@ -116,6 +116,7 @@ vi.mock('./api', () => ({
   sendAgentMessage: vi.fn(),
   approveAgentTool: vi.fn(),
   restoreAgentFileChange: vi.fn(),
+  restoreAgentSessionChanges: vi.fn(),
   cancelAgent: vi.fn(),
   getRunPlan: vi.fn(),
   getSessionLogs: vi.fn(),
