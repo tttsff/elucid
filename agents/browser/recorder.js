@@ -34,6 +34,7 @@
   const sameOrigin = (url) => url.origin === window.location.origin;
   const MAX_STEP_NAME = 240;
   const MAX_VALUE_CHARS = 8192;
+  const MAX_TARGET_LABEL = 160;
 
   let activeAction = null;
   let inputSession = null;
@@ -371,12 +372,20 @@
   function describeTarget(target) {
     if (!(target instanceof Element)) return null;
     const tag = target.tagName.toLowerCase();
-    const text = (target.textContent || '').replace(/\s+/g, ' ').trim();
-    const ariaLabel = (target.getAttribute('aria-label') || '').trim();
+    const text = truncate(
+      (target.textContent || '').replace(/\s+/g, ' ').trim(),
+      MAX_TARGET_LABEL,
+    );
+    const ariaLabel = truncate(
+      (target.getAttribute('aria-label') || '').trim(),
+      MAX_TARGET_LABEL,
+    );
     const labelText = text || ariaLabel || tag;
     return {
       label: `Click "${labelText}"`,
-      trigger: target.id ? `${tag}#${target.id}` : labelText,
+      trigger: target.id
+        ? truncate(`${tag}#${target.id}`, MAX_TARGET_LABEL)
+        : labelText,
     };
   }
 
@@ -384,18 +393,22 @@
     const tag = target.tagName.toLowerCase();
     try {
       if (target.labels && target.labels.length > 0) {
-        const label = (target.labels[0].textContent || '').replace(/\s+/g, ' ').trim();
+        const label = truncate(
+          (target.labels[0].textContent || '').replace(/\s+/g, ' ').trim(),
+          MAX_TARGET_LABEL,
+        );
         if (label) return label;
       }
     } catch {
       // Ignore label association failures.
     }
-    return (
+    return truncate(
       (target.getAttribute('aria-label') || '').trim() ||
-      (target.getAttribute('placeholder') || '').trim() ||
-      (target.getAttribute('name') || '').trim() ||
-      target.id ||
-      tag
+        (target.getAttribute('placeholder') || '').trim() ||
+        (target.getAttribute('name') || '').trim() ||
+        target.id ||
+        tag,
+      MAX_TARGET_LABEL,
     );
   }
 
@@ -556,7 +569,16 @@
         inputSession.action === activeAction &&
         isSubmitControl(target)
       ) {
-        touch(activeAction);
+        const targetInfo = describeTarget(target);
+        if (targetInfo) {
+          postUiStep(
+            activeAction,
+            'click',
+            targetInfo.label.replace(/^Click /, 'click '),
+            { 'ui.target': targetInfo.trigger },
+            captureFrames(),
+          );
+        }
         return;
       }
       const targetInfo = describeTarget(target);
@@ -589,7 +611,7 @@
     try {
       const target = event.target;
       if (!isEditableTarget(target)) return;
-      const action = activeAction || startInputSession(target);
+      const action = startInputSession(target);
       postUiStep(
         action,
         'input',
@@ -606,7 +628,7 @@
     try {
       const target = event.target;
       if (!isEditableTarget(target)) return;
-      const action = activeAction || startInputSession(target);
+      const action = startInputSession(target);
       postUiStep(
         action,
         'change',

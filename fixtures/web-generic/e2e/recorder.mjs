@@ -94,6 +94,152 @@ async function main() {
   await page.goto(previewUrl, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#customer');
 
+  // A huge clickable target must not put an unbounded label or trigger into
+  // the evidence stream.
+  clear();
+  await page.evaluate(() => {
+    const button = document.createElement('button');
+    button.dataset.testid = 'large-target';
+    button.textContent = 'A'.repeat(5000);
+    button.style.width = '200px';
+    button.style.overflow = 'hidden';
+    button.style.whiteSpace = 'nowrap';
+    document.body.appendChild(button);
+  });
+  await page.locator('[data-testid="large-target"]').click();
+  const largeAction = await waitFor(
+    () =>
+      events.find(
+        (event) =>
+          event.type === 'action_started' &&
+          typeof event.label === 'string' &&
+          event.label.startsWith('Click "AAAA'),
+      ),
+    'large target action',
+  );
+  if (largeAction.label.length > 220 || largeAction.trigger.length > 220) {
+    throw new Error(
+      `unbounded target metadata: label=${largeAction.label.length} trigger=${largeAction.trigger.length}`,
+    );
+  }
+  await waitFor(
+    () =>
+      events.some(
+        (event) =>
+          event.type === 'action_ended' &&
+          event.trace_id === largeAction.trace_id,
+      ),
+    'large target action ended',
+  );
+  await page.evaluate(() =>
+    document.querySelector('[data-testid="large-target"]')?.remove(),
+  );
+
+  // An input on a different field must not be attributed to the previous
+  // field's Action when no click/focus starts a new Action.
+  clear();
+  await page.evaluate(() => {
+    for (const id of ['First field', 'Second field']) {
+      const input = document.createElement('input');
+      input.setAttribute('aria-label', id);
+      input.dataset.testid = id === 'First field' ? 'first-field' : 'second-field';
+      document.body.appendChild(input);
+    }
+  });
+  await page.locator('[data-testid="first-field"]').click();
+  await page.locator('[data-testid="first-field"]').fill('one');
+  const firstInputAction = await waitFor(
+    () =>
+      events.find(
+        (event) =>
+          event.type === 'action_started' &&
+          event.label === 'Type into "First field"',
+      ),
+    'first field input action',
+  );
+  await page.evaluate(() => {
+    const second = document.querySelector('[data-testid="second-field"]');
+    second.value = 'two';
+    second.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const secondInputAction = await waitFor(
+    () =>
+      events.find(
+        (event) =>
+          event.type === 'action_started' &&
+          event.label === 'Type into "Second field"',
+      ),
+    'second field input action',
+  );
+  if (secondInputAction.trace_id === firstInputAction.trace_id) {
+    throw new Error('an input on a new field reused the previous input Action');
+  }
+  await waitFor(
+    () =>
+      events.some(
+        (event) =>
+          event.type === 'action_ended' &&
+          event.trace_id === secondInputAction.trace_id,
+      ),
+    'second field input action ended',
+  );
+
+  // A submit-like button click inside an input session must be visible even
+  // when it is not inside a form and therefore produces no submit event.
+  clear();
+  await page.evaluate(() => {
+    const field = document.createElement('input');
+    field.setAttribute('aria-label', 'Submit field');
+    field.dataset.testid = 'submit-field';
+    const button = document.createElement('button');
+    button.textContent = 'Loose submit';
+    button.dataset.testid = 'loose-submit';
+    document.body.append(field, button);
+  });
+  await page.locator('[data-testid="submit-field"]').click();
+  await page.locator('[data-testid="submit-field"]').fill('value');
+  const submitInputAction = await waitFor(
+    () =>
+      events.find(
+        (event) =>
+          event.type === 'action_started' &&
+          event.label === 'Type into "Submit field"',
+      ),
+    'submit-style input action',
+  );
+  await page.locator('[data-testid="loose-submit"]').click();
+  await waitFor(
+    () =>
+      events.some(
+        (event) =>
+          event.type === 'step' &&
+          event.trace_id === submitInputAction.trace_id &&
+          event.kind === 'ui.event' &&
+          event.attributes &&
+          event.attributes['engine.event'] === 'click',
+      ),
+    'submit-style click step',
+  );
+  await waitFor(
+    () =>
+      events.some(
+        (event) =>
+          event.type === 'action_ended' &&
+          event.trace_id === submitInputAction.trace_id,
+      ),
+    'submit-style input action ended',
+  );
+  await page.evaluate(() => {
+    for (const selector of [
+      '[data-testid="first-field"]',
+      '[data-testid="second-field"]',
+      '[data-testid="submit-field"]',
+      '[data-testid="loose-submit"]',
+    ]) {
+      document.querySelector(selector)?.remove();
+    }
+  });
+
   // Input sessions: one grouped Action label, focus/input/change/submit steps,
   // and a same-origin fetch carrying traceparent.
   clear();
