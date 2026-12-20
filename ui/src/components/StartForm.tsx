@@ -17,6 +17,7 @@ export type StartFormProps = {
   stopDisabled?: boolean
   error: string | null
   onProjectPathChange: (value: string) => void
+  onChooseProjectFolder: () => void
   onProgramChange: (value: string) => void
   onArgsChange: (value: string) => void
   onPortChange: (value: string) => void
@@ -41,6 +42,7 @@ export function StartForm({
   stopDisabled = false,
   error,
   onProjectPathChange,
+  onChooseProjectFolder,
   onProgramChange,
   onArgsChange,
   onPortChange,
@@ -48,8 +50,13 @@ export function StartForm({
   onStart,
   onStop,
 }: StartFormProps) {
-  const openDisabled =
-    busy || sessionActive || projectPath.trim().length === 0
+  const trimmedProjectPath = projectPath.trim()
+  const chooseDisabled = busy || sessionActive
+  const startProjectDisabled =
+    busy || sessionActive || trimmedProjectPath.length === 0
+  const canStartSelectedProject =
+    trimmedProjectPath.length > 0 &&
+    (summary === null || summary.root !== trimmedProjectPath)
   const startDisabled = busy || sessionActive || summary === null
   const stopDisabledNow = !sessionActive || stopDisabled
 
@@ -64,7 +71,9 @@ export function StartForm({
         className="project-form"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!openDisabled) onOpenProject()
+          if (busy || sessionActive) return
+          if (canStartSelectedProject) onOpenProject()
+          else onChooseProjectFolder()
         }}
       >
         <label className="form-label" htmlFor="project-path">
@@ -100,22 +109,45 @@ export function StartForm({
           ) : (
             <span className="project-summary-empty">No project open</span>
           )}
-          <Button
-            type="submit"
-            variant="secondary"
-            size="sm"
-            className="open-button"
-            disabled={openDisabled}
-            aria-busy={busyAction === 'open'}
-          >
-            {busyAction === 'open' ? (
-              <LoaderCircle className="spin" aria-hidden="true" />
-            ) : (
+          <div className="project-actions">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="open-button"
+              disabled={chooseDisabled}
+              title="Choose a project folder in the file explorer"
+              onClick={onChooseProjectFolder}
+            >
               <FolderOpen aria-hidden="true" />
-            )}
-            {busyAction === 'open' ? 'Opening…' : 'Open project'}
-          </Button>
+              Open project
+            </Button>
+            {canStartSelectedProject ? (
+              <Button
+                type="submit"
+                size="sm"
+                className="open-button start-project-button"
+                disabled={startProjectDisabled}
+                aria-busy={busyAction === 'open'}
+                aria-label="Start project"
+                title="Open the selected project"
+              >
+                {busyAction === 'open' ? (
+                  <LoaderCircle className="spin" aria-hidden="true" />
+                ) : (
+                  <Play aria-hidden="true" />
+                )}
+                {busyAction === 'open' ? 'Starting…' : 'Start'}
+              </Button>
+            ) : null}
+          </div>
         </div>
+        {summary === null ? (
+          <p className="project-picker-hint">
+            Open project opens the file explorer. Choose a folder there (or
+            type a path), then press Start.
+          </p>
+        ) : null}
       </form>
 
       <form

@@ -6,6 +6,10 @@ import App from './App'
 import { getSessionStatus, getStructureOverview, openProject, startManual } from './api'
 import { sessionFixture } from './test/fixtures'
 
+vi.mock('@tauri-apps/plugin-dialog', () => ({
+  open: vi.fn().mockResolvedValue(null),
+}))
+
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
     onCloseRequested: vi.fn(async () => () => {}),
@@ -107,7 +111,7 @@ describe('full App accessibility', () => {
     })
     render(<App />)
     await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await user.click(screen.getByRole('button', { name: 'Start project' }))
     expect(await screen.findByText('2 files')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('No actions yet')).toBeInTheDocument())
     const results = await axe.run(document.body, {
@@ -145,7 +149,7 @@ describe('full App accessibility', () => {
     vi.mocked(getSessionStatus).mockResolvedValue(session)
     render(<App />)
     await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await user.click(screen.getByRole('button', { name: 'Start project' }))
     expect(await screen.findByText('2 files')).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),

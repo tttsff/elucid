@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
 import {
   Command as CommandIcon,
   Contrast,
@@ -567,6 +568,23 @@ export default function App() {
     }
   }, [locationPath, selectedStepId, structureLocation])
 
+  async function handleChooseProjectFolder() {
+    if (operationRef.current || session) return
+    setCommandError(null)
+    try {
+      const selection = await openFolderDialog({
+        directory: true,
+        multiple: false,
+        title: 'Choose project folder',
+        ...(projectPath.trim() ? { defaultPath: projectPath.trim() } : {}),
+      })
+      if (typeof selection !== 'string' || selection.length === 0) return
+      setProjectPath(selection)
+    } catch (error) {
+      setCommandError(errorMessage(error))
+    }
+  }
+
   async function handleOpenProject() {
     if (operationRef.current || session) return
     const path = projectPath.trim()
@@ -956,6 +974,13 @@ export default function App() {
       label: 'Focus the project path',
       shortcut: keymap['project.focus'] ?? '',
       run: () => document.getElementById('project-path')?.focus(),
+    },
+    {
+      id: 'project.choose',
+      label: 'Choose a project folder',
+      shortcut: '',
+      run: () => void handleChooseProjectFolder(),
+      disabled: busy !== null || session !== null,
     },
     {
       id: 'project.open',
@@ -1368,6 +1393,7 @@ export default function App() {
             stopDisabled={stopDisabled}
             error={commandError}
             onProjectPathChange={setProjectPath}
+            onChooseProjectFolder={() => void handleChooseProjectFolder()}
             onProgramChange={setProgram}
             onArgsChange={setArgs}
             onPortChange={setPort}

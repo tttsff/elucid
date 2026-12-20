@@ -13,6 +13,7 @@ static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 pub fn run() -> tauri::Result<()> {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             match initialize_engine(app) {
                 Ok(engine) => {

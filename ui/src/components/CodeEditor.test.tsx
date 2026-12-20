@@ -29,6 +29,26 @@ describe('CodeEditor', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalled())
   })
 
+  it('opens the in-editor find panel with Mod-f', async () => {
+    const user = userEvent.setup()
+    render(
+      <CodeEditor
+        value="const value = 1"
+        language="typescript"
+        path="src/app.ts"
+        theme="dark"
+        ariaLabel="Editing src/app.ts"
+        onChange={() => undefined}
+      />,
+    )
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    editor.focus()
+    await user.keyboard('{Control>}f{/Control}')
+    expect(await screen.findByRole('textbox', { name: 'Find' })).toBeInTheDocument()
+  })
+
   it('reports edited document text through onChange', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
