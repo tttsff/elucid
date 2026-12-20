@@ -154,12 +154,8 @@ final class EngineJvmAgentTest {
                 List.of()
             )) {
             assertEquals(200, app.get("/health"), app.output());
-            Thread.sleep(500);
+            awaitOutput(app, "agent hello skipped: endpoint is not loopback");
             assertTrue(stub.hellos().isEmpty());
-            assertTrue(
-                app.output().contains("agent hello skipped: endpoint is not loopback"),
-                app.output()
-            );
         }
     }
 
@@ -178,12 +174,20 @@ final class EngineJvmAgentTest {
                 assertEquals(200, app.get("/health"), app.output());
                 assertEquals(200, app.get("/method"), app.output());
                 awaitValue(stub::hellos, values -> !values.isEmpty());
-                assertTrue(
-                    app.output().contains("agent hello was rejected with HTTP 426"),
-                    app.output()
-                );
+                awaitOutput(app, "agent hello was rejected with HTTP 426");
             }
         }
+    }
+
+    private static void awaitOutput(AgentApp app, String expected) throws Exception {
+        long deadline = System.nanoTime() + 30_000_000_000L;
+        while (System.nanoTime() < deadline) {
+            if (app.output().contains(expected)) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        assertTrue(app.output().contains(expected), "missing output: " + expected + "\n" + app.output());
     }
 
     private static boolean methodKind(CollectedSpan span) {

@@ -19,7 +19,18 @@ public final class EngineJvmHelloListener implements AgentListener {
     @Override
     public void afterAgent(AutoConfiguredOpenTelemetrySdk configured) {
         try {
-            announce();
+            Thread announcer = new Thread(
+                () -> {
+                    try {
+                        announce();
+                    } catch (Throwable ignored) {
+                        // Agent install must never break the application.
+                    }
+                },
+                "engine-jvm-hello"
+            );
+            announcer.setDaemon(true);
+            announcer.start();
         } catch (Throwable ignored) {
             // Agent install must never break or delay the application.
         }
