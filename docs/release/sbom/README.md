@@ -22,7 +22,7 @@ These are source-level release SBOMs generated for Engine 0.1. The aggregate fil
 
 ## Regeneration
 
-The files were generated on 2026-12-20. In outline:
+The files were generated on 2026-12-20 and the Rust and aggregate BOMs were regenerated for the current package build after `engine-adapters` switched its direct dependencies to tree-sitter; the component counts remain 601 for the Rust BOM and 957 recursively across the aggregate. In outline:
 
 ```sh
 # Rust (cargo-cyclonedx 0.5.10)
