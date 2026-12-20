@@ -383,7 +383,7 @@ export function AgentPanel({
   const [pendingApproval, setPendingApproval] = useState<ApprovalRequest | null>(
     null,
   )
-  const [approvalBusy, setApprovalBusy] = useState(false)
+  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null)
   const [consentRemote, setConsentRemote] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -504,7 +504,14 @@ export function AgentPanel({
     if (end && typeof end.scrollIntoView === 'function') {
       end.scrollIntoView({ block: 'end' })
     }
-  }, [messages, streamingText, pendingApproval, fileChanges, session?.id])
+  }, [
+    messages,
+    streamingText,
+    pendingApproval,
+    fileChanges,
+    session?.id,
+    restoreAllConfirm,
+  ])
 
   useEffect(() => {
     if (!active) {
@@ -631,7 +638,7 @@ export function AgentPanel({
     setNotice(null)
     setStreamingText('')
     setPendingApproval(null)
-    setApprovalBusy(false)
+    setApprovalBusyId(null)
     detailRequestRef.current += 1
     try {
       let completed = false
@@ -700,7 +707,7 @@ export function AgentPanel({
       setCancelling(false)
       setStreamingText('')
       setPendingApproval(null)
-      setApprovalBusy(false)
+      setApprovalBusyId(null)
       setConsentRemote(false)
       setSessionListRevision((current) => current + 1)
     }
@@ -719,16 +726,19 @@ export function AgentPanel({
   }
 
   async function decideApproval(decision: AgentApprovalDecision) {
-    if (!pendingApproval || approvalBusy) return
-    setApprovalBusy(true)
+    if (!pendingApproval || approvalBusyId === pendingApproval.callId) return
+    const callId = pendingApproval.callId
+    setApprovalBusyId(callId)
     setError(null)
     try {
-      await approveAgentTool(pendingApproval.callId, decision)
-      setPendingApproval(null)
+      await approveAgentTool(callId, decision)
+      setPendingApproval((current) =>
+        current?.callId === callId ? null : current,
+      )
     } catch (reason: unknown) {
       setError(errorMessage(reason))
     } finally {
-      setApprovalBusy(false)
+      setApprovalBusyId((current) => (current === callId ? null : current))
     }
   }
 
@@ -1086,7 +1096,7 @@ export function AgentPanel({
                             ? pendingApproval
                             : null
                         }
-                        approvalBusy={approvalBusy}
+                        approvalBusy={approvalBusyId === call.id}
                         onDecision={(decision) => void decideApproval(decision)}
                       />
                     ) : null}

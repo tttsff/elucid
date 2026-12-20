@@ -164,6 +164,30 @@ const editorTheme = EditorView.theme({
     backgroundColor: 'var(--secondary)',
     color: 'var(--ink-primary)',
   },
+  '.cm-panel.cm-search': {
+    padding: '6px 8px',
+    borderTop: '1px solid var(--hairline)',
+  },
+  '.cm-panel.cm-search .cm-textfield, .cm-panel.cm-search .cm-button': {
+    backgroundColor: 'var(--code-bg)',
+    backgroundImage: 'none',
+    color: 'var(--ink-primary)',
+    border: '1px solid var(--hairline)',
+    borderRadius: '6px',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '0.68rem',
+    padding: '4px 6px',
+  },
+  '.cm-panel.cm-search .cm-button:hover': {
+    backgroundColor: 'var(--secondary)',
+  },
+  '.cm-panel.cm-search .cm-textfield:focus, .cm-panel.cm-search .cm-button:focus-visible': {
+    outline: '2px solid var(--signal)',
+    outlineOffset: '1px',
+  },
+  '.cm-panel.cm-search input[type=checkbox]': { accentColor: 'var(--signal)' },
+  '.cm-panel.cm-search label': { color: 'var(--ink-muted)' },
+  '.cm-panel.cm-search [name=close]': { color: 'var(--ink-muted)' },
   '.cm-searchMatch': { backgroundColor: 'var(--editor-search-match)' },
   '.cm-searchMatch.cm-searchMatch-selected': {
     backgroundColor: 'var(--editor-search-match-selected)',

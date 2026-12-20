@@ -800,6 +800,7 @@ fn try_lock_port(port: u16) -> Result<Option<File>, LaunchError> {
     let path = directory.join(format!("port-{port}.lock"));
     let file = OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(&path)

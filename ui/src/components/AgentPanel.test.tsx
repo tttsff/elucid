@@ -500,6 +500,129 @@ describe('AgentPanel', () => {
     expect(results.violations).toEqual([])
   })
 
+  it('keeps a newer approval interactive while an earlier approval response is pending', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    let emit: ((event: AgentStreamEvent) => void) | null = null
+    let resolveTurn: (() => void) | null = null
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      emit = onEvent
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      const call = {
+        id: 'call-1',
+        name: 'write_file',
+        arguments: { path: 'src/app.ts' },
+        summary: 'Write src/app.ts',
+      }
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'assistant', 'Update app.ts.', {
+          toolCall: call,
+        }),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-1',
+        tool: 'write_file',
+        summary: 'Write src/app.ts',
+        details: {
+          kind: 'writeFile',
+          path: 'src/app.ts',
+          create: false,
+          beforeHash: 'old',
+          afterHash: 'new',
+        },
+        diff: '--- a/src/app.ts\n+++ b/src/app.ts',
+      })
+      await new Promise<void>((resolve) => {
+        resolveTurn = resolve
+      })
+    })
+    let resolveFirstApproval: (() => void) | null = null
+    mockApproveAgentTool.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirstApproval = resolve
+        }),
+    )
+
+    await user.type(textarea, 'Change two files')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    const first = await screen.findByRole('button', {
+      name: 'Approve write_file',
+    })
+    await user.click(first)
+    await waitFor(() =>
+      expect(mockApproveAgentTool).toHaveBeenCalledWith('call-1', 'approve'),
+    )
+
+    await act(async () => {
+      if (!emit) throw new Error('missing event emitter')
+      emit({
+        type: 'message',
+        message: addMessage('session-1', 'tool', 'Updated src/app.ts.', {
+          toolCallId: 'call-1',
+          toolName: 'write_file',
+          status: 'ok',
+          summary: 'Updated src/app.ts',
+        }),
+      })
+      const secondCall = {
+        id: 'call-2',
+        name: 'write_file',
+        arguments: { path: 'src/other.ts' },
+        summary: 'Write src/other.ts',
+      }
+      emit({
+        type: 'message',
+        message: addMessage(
+          'session-1',
+          'assistant',
+          'Update other.ts.',
+          { toolCall: secondCall },
+        ),
+      })
+      emit({
+        type: 'approval_requested',
+        callId: 'call-2',
+        tool: 'write_file',
+        summary: 'Write src/other.ts',
+        details: {
+          kind: 'writeFile',
+          path: 'src/other.ts',
+          create: false,
+          beforeHash: 'old',
+          afterHash: 'new',
+        },
+        diff: '--- a/src/other.ts\n+++ b/src/other.ts',
+      })
+    })
+
+    const second = await screen.findByRole('button', {
+      name: 'Approve write_file',
+    })
+    expect(second).toBeEnabled()
+    await act(async () => {
+      resolveFirstApproval?.()
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(second).toBeEnabled())
+    expect(
+      screen.getByRole('button', { name: 'Approve write_file' }),
+    ).toBe(second)
+
+    await act(async () => {
+      if (!emit) throw new Error('missing event emitter')
+      emit({ type: 'done', sessionId: 'session-1' })
+      resolveTurn?.()
+    })
+  })
+
   it('restores a recorded file change and reloads the session history', async () => {
     const user = userEvent.setup()
     installBackend([session()])
