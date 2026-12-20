@@ -6745,6 +6745,7 @@
   --sidebar-accent-foreground: #121822;
   --sidebar-border: rgba(18, 24, 34, 0.13);
   --panel: #f8fafc;
+  --panel-raised: #ffffff;
   --code-bg: #ffffff;
   --signal: #4f7d00;
   --hairline: rgba(18, 24, 34, 0.1);
@@ -6972,6 +6973,7 @@
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: rgba(255, 255, 255, 0.45);
   --panel: #000000;
+  --panel-raised: #050505;
   --code-bg: #000000;
   --signal: #ffe600;
   --hairline: rgba(255, 255, 255, 0.4);
