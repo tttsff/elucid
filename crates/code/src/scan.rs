@@ -454,8 +454,10 @@ fn scan_project_with_registry_cached_with_lsp(
         let failure_detail = provider_failure_detail(&failures);
         let mut grammar_output = false;
         let mut text_output = false;
+        let mut partial_parse = false;
 
         for (info, mut output) in outputs {
+            partial_parse |= output.partial_parse;
             if info.origin == UcmOrigin::Grammar {
                 grammar_output = true;
             }
@@ -488,6 +490,14 @@ fn scan_project_with_registry_cached_with_lsp(
             (
                 FileState::Error,
                 Some(file_reason(FileReasonCode::ParseError, failure_detail)),
+            )
+        } else if partial_parse {
+            (
+                FileState::Error,
+                Some(file_reason(
+                    FileReasonCode::ParseError,
+                    "grammar recovered partial structure from syntax errors",
+                )),
             )
         } else if grammar_output {
             (FileState::Parsed, None)
@@ -2387,6 +2397,32 @@ mod tests {
         assert_eq!(sites.len(), 2);
         assert_ne!(sites[0], sites[1]);
         assert!(!edges[0].attributes.contains_key("ucm.conflicts"));
+    }
+
+    #[test]
+    fn partial_grammar_recovery_retains_valid_symbols_and_marks_the_file_error() {
+        let dir = tempdir().unwrap();
+        write(
+            dir.path(),
+            "src/partial.ts",
+            b"export function kept() { return 1; }\nexport function broken( {\n",
+        );
+
+        let files = scan_project(dir.path(), &ScanPolicy::default()).unwrap();
+        let partial = entry(&files, "src/partial.ts");
+        assert_eq!(partial.state, FileState::Error);
+        assert_eq!(
+            partial.reason.as_ref().map(|reason| reason.code),
+            Some(FileReasonCode::ParseError)
+        );
+        assert!(
+            files.ucm.nodes.iter().any(|node| {
+                node.file == "src/partial.ts"
+                    && node.kind == UcmNodeKind::Function
+                    && node.name == "kept"
+            }),
+            "recovered facts should stay in the UCM"
+        );
     }
 
     #[test]

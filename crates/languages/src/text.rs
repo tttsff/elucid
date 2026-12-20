@@ -41,6 +41,7 @@ impl LanguageProvider for TextProvider {
             nodes: vec![node],
             edges: Vec::new(),
             references: Vec::new(),
+            partial_parse: false,
         })
     }
 }

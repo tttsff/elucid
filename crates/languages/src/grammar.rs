@@ -77,10 +77,7 @@ impl LanguageProvider for GrammarProvider {
         let tree = parser
             .parse(file.text, None)
             .ok_or_else(|| ProviderError::ParseFailed(file.relative_path.to_owned()))?;
-        if tree.root_node().has_error() {
-            return Err(ProviderError::ParseFailed(file.relative_path.to_owned()));
-        }
-
+        let had_errors = tree.root_node().has_error();
         let mut extraction = Extraction::new(file);
         match file.language {
             "yaml" => extraction.visit_yaml(tree.root_node(), None, ""),
@@ -93,11 +90,18 @@ impl LanguageProvider for GrammarProvider {
             "html" => extraction.visit_html(tree.root_node()),
             _ => extraction.visit(tree.root_node(), None, None),
         }
-        Ok(ProviderOutput {
+        let output = ProviderOutput {
             nodes: extraction.nodes,
             edges: extraction.edges,
             references: extraction.references,
-        })
+            partial_parse: had_errors,
+        };
+        // Keep recovered facts from valid subtrees, but still fail when an
+        // error tree produced no structure beyond stray references.
+        if had_errors && output.nodes.is_empty() && output.edges.is_empty() {
+            return Err(ProviderError::ParseFailed(file.relative_path.to_owned()));
+        }
+        Ok(output)
     }
 }
 
@@ -2141,6 +2145,29 @@ func handle(unusedParam Client, other Other) {
             provider.extract(&source),
             Err(ProviderError::ParseFailed(_))
         ));
+    }
+
+    #[test]
+    fn partial_parse_keeps_valid_symbols_from_a_file_with_syntax_errors() {
+        let provider = GrammarProvider::new().unwrap();
+        let source = SourceFile {
+            relative_path: "src/partial.ts",
+            language: "typescript",
+            text: "export function kept() { return 1; }\nexport function broken( {\n",
+            file_hash: "hash",
+        };
+        let output = provider
+            .extract(&source)
+            .expect("valid symbols should survive a syntax error elsewhere");
+        assert!(output.partial_parse);
+        assert!(
+            output
+                .nodes
+                .iter()
+                .any(|node| node.kind == UcmNodeKind::Function && node.name == "kept"),
+            "{:?}",
+            output.nodes
+        );
     }
 }
 

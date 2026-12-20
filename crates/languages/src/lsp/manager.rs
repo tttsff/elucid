@@ -790,6 +790,7 @@ impl LspManager {
             nodes,
             edges: output_edges,
             references: Vec::new(),
+            partial_parse: false,
         }))
     }
 

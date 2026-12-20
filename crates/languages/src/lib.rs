@@ -38,6 +38,10 @@ pub struct ProviderOutput {
     pub nodes: Vec<UcmNode>,
     pub edges: Vec<UcmEdge>,
     pub references: Vec<ProviderReference>,
+    /// True when the provider recovered facts from input that also had
+    /// unparseable regions. The scanner keeps both the recovered facts and an
+    /// error state so the parse failure is still visible.
+    pub partial_parse: bool,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -46,7 +50,7 @@ pub enum ProviderError {
     UnsupportedLanguage(String),
     #[error("tree-sitter language setup failed: {0}")]
     Language(String),
-    #[error("tree-sitter produced no tree for {0}")]
+    #[error("tree-sitter produced no usable tree for {0}")]
     ParseFailed(String),
 }
 
