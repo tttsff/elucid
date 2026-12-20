@@ -877,6 +877,15 @@ export default function App() {
       run: () => void handleStart(),
       disabled: busy !== null || session !== null,
     },
+    ...(runPlanView?.detected?.candidates ?? []).map((candidate, index) => ({
+      id: `plan.use.${index}`,
+      label: `Use detected plan: ${candidate.title}`,
+      shortcut: '',
+      run: () => {
+        void handleSavePlan(candidate).catch(() => undefined)
+      },
+      disabled: busy !== null || session !== null,
+    })),
     {
       id: 'plan.confirm',
       label: 'Confirm the detected plan',

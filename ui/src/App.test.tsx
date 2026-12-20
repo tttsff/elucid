@@ -880,6 +880,52 @@ describe('startup, run plan and terminal integration', () => {
   })
 
 
+  it('uses a detected plan through the command palette', async () => {
+    const user = userEvent.setup()
+    const candidate = planFixture()
+    const unconfirmed = runPlanViewFixture({
+      saved: planFixture({ confirmedFingerprint: null, updatedAtMs: 3 }),
+      confirmationRequired: true,
+    })
+    const confirmed = runPlanViewFixture({
+      saved: planFixture({ confirmedFingerprint: 'confirmed', updatedAtMs: 4 }),
+      confirmationRequired: false,
+    })
+    mockGetRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: null,
+        detected: { fingerprint: 'detected', candidates: [candidate], warnings: [] },
+      }),
+    )
+    mockSaveRunPlan.mockResolvedValue(unconfirmed)
+    mockConfirmRunPlan.mockResolvedValue(confirmed)
+    mockStartPlan.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await screen.findByText('fixture plan')
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(screen.getByLabelText('Command search'), 'use detected plan')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(mockSaveRunPlan).toHaveBeenCalledTimes(1))
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(screen.getByLabelText('Command search'), 'confirm')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(mockConfirmRunPlan).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Start plan' })).toBeEnabled(),
+    )
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(screen.getByLabelText('Command search'), 'confirmed')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(mockStartPlan).toHaveBeenCalledTimes(1))
+    expect(await screen.findByTitle('Application preview')).toBeInTheDocument()
+  })
+
   it('keeps Stop available while a terminal command is pending', async () => {
     const user = userEvent.setup()
     const pending = {
