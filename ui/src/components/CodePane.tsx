@@ -1,4 +1,10 @@
-import { CircleAlert, FileCode2, ListTree, LoaderCircle } from 'lucide-react'
+import {
+  CircleAlert,
+  FileCode2,
+  FilePenLine,
+  ListTree,
+  LoaderCircle,
+} from 'lucide-react'
 import {
   useEffect,
   useId,
@@ -12,7 +18,7 @@ import { highlightCode, shikiLanguageFor, type CodeLineTokens, type CodeToken } 
 import type { Theme } from '../theme'
 import type { SourceContent, SourceRef } from '../types'
 
-export type CodeTab = 'code' | 'structure'
+export type CodeTab = 'code' | 'structure' | 'editor'
 
 export type CodePaneProps = {
   source: SourceContent | null
@@ -24,10 +30,9 @@ export type CodePaneProps = {
   activeTab: CodeTab
   onTabChange: (tab: CodeTab) => void
   structure: ReactNode
+  editor?: ReactNode
   theme?: Theme
 }
-
-const TABS: CodeTab[] = ['code', 'structure']
 
 function codeTokenStyle(token: CodeToken): CSSProperties {
   const style: CSSProperties = {}
@@ -48,12 +53,17 @@ export function CodePane({
   activeTab,
   onTabChange,
   structure,
+  editor,
   theme = 'dark',
 }: CodePaneProps) {
+  const tabs: CodeTab[] = editor
+    ? ['code', 'structure', 'editor']
+    : ['code', 'structure']
   const baseId = useId()
   const tabRefs = useRef<Record<CodeTab, HTMLButtonElement | null>>({
     code: null,
     structure: null,
+    editor: null,
   })
   const previousTabRef = useRef<CodeTab>(activeTab)
   const sourceContent = source?.content ?? null
@@ -127,33 +137,42 @@ export function CodePane({
   }, [activeTab, baseId])
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const currentIndex = TABS.indexOf(activeTab)
+    const currentIndex = tabs.indexOf(activeTab)
     let nextIndex: number | null = null
     if (event.key === 'ArrowRight') {
-      nextIndex = (currentIndex + 1) % TABS.length
+      nextIndex = (currentIndex + 1) % tabs.length
     } else if (event.key === 'ArrowLeft') {
-      nextIndex = (currentIndex - 1 + TABS.length) % TABS.length
+      nextIndex = (currentIndex - 1 + tabs.length) % tabs.length
     } else if (event.key === 'Home') {
       nextIndex = 0
     } else if (event.key === 'End') {
-      nextIndex = TABS.length - 1
+      nextIndex = tabs.length - 1
     }
     if (nextIndex === null) return
     event.preventDefault()
-    const nextTab = TABS[nextIndex] ?? activeTab
+    const nextTab = tabs[nextIndex] ?? activeTab
     onTabChange(nextTab)
     tabRefs.current[nextTab]?.focus()
   }
 
   return (
-    <section className="pane code-pane" aria-label="Code and structure">
+    <section
+      className="pane code-pane"
+      aria-label={editor ? 'Code workspace' : 'Code and structure'}
+    >
       <header className="pane-header code-header">
         <div>
-          <p className="pane-kicker">Read-only</p>
-          <h2 className="pane-title">Code / Structure</h2>
+          <p className="pane-kicker">{editor ? 'Source & editing' : 'Read-only'}</p>
+          <h2 className="pane-title">
+            {editor ? 'Code workspace' : 'Code / Structure'}
+          </h2>
         </div>
         <span className="pane-count code-location">
-          {activeTab === 'code' ? locationLabel : 'Active index'}
+          {activeTab === 'code'
+            ? locationLabel
+            : activeTab === 'editor'
+              ? 'Editable files'
+              : 'Active index'}
         </span>
       </header>
       {activeTab === 'code' && location ? (
@@ -183,10 +202,10 @@ export function CodePane({
       <div
         className="code-tabs"
         role="tablist"
-        aria-label="Code and structure tabs"
+        aria-label={editor ? 'Code workspace tabs' : 'Code and structure tabs'}
         onKeyDown={handleTabKeyDown}
       >
-        {TABS.map((tab) => {
+        {tabs.map((tab) => {
           const selected = activeTab === tab
           return (
             <button
@@ -205,10 +224,12 @@ export function CodePane({
             >
               {tab === 'code' ? (
                 <FileCode2 size={14} aria-hidden="true" />
-              ) : (
+              ) : tab === 'structure' ? (
                 <ListTree size={14} aria-hidden="true" />
+              ) : (
+                <FilePenLine size={14} aria-hidden="true" />
               )}
-              {tab === 'code' ? 'Code' : 'Structure'}
+              {tab === 'code' ? 'Code' : tab === 'structure' ? 'Structure' : 'Editor'}
             </button>
           )
         })}
@@ -332,6 +353,19 @@ export function CodePane({
       >
         {structure}
       </div>
+
+      {editor ? (
+        <div
+          id={panelId('editor')}
+          role="tabpanel"
+          aria-labelledby={tabId('editor')}
+          tabIndex={0}
+          className="editor-panel-host"
+          hidden={activeTab !== 'editor'}
+        >
+          {editor}
+        </div>
+      ) : null}
     </section>
   )
 }

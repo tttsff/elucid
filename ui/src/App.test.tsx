@@ -2,7 +2,13 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { planFixture, runPlanViewFixture, sessionFixture, sessionNodeFixture } from './test/fixtures'
+import {
+  indexReportFixture,
+  planFixture,
+  runPlanViewFixture,
+  sessionFixture,
+  sessionNodeFixture,
+} from './test/fixtures'
 import {
   confirmRunPlan,
   getCapabilities,
@@ -21,11 +27,13 @@ import {
   openExternal,
   openProject,
   prepareSearchModel,
+  readFile,
   readSource,
   restartSessionNode,
   runTerminalCommand,
   saveRunPlan,
   searchProject,
+  writeFile,
   startManual,
   startPlan,
   setValuesMode,
@@ -51,6 +59,24 @@ vi.mock('./syntax', () => ({
   highlightCode: vi.fn(async () => null),
 }))
 
+vi.mock('./components/CodeEditor', () => ({
+  CodeEditor: ({
+    value,
+    onChange,
+    ariaLabel,
+  }: {
+    value: string
+    onChange: (value: string) => void
+    ariaLabel?: string
+  }) => (
+    <textarea
+      aria-label={ariaLabel ?? 'Code editor'}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}))
+
 vi.mock('./api', () => ({
   cancelIndex: vi.fn(),
   confirmRunPlan: vi.fn(),
@@ -74,6 +100,7 @@ vi.mock('./api', () => ({
   listActions: vi.fn(),
   openExternal: vi.fn(),
   openProject: vi.fn(),
+  readFile: vi.fn(),
   readSource: vi.fn(),
   rebuildIndex: vi.fn(),
   restartSessionNode: vi.fn(),
@@ -86,6 +113,7 @@ vi.mock('./api', () => ({
   startManual: vi.fn(),
   startPlan: vi.fn(),
   stopSession: vi.fn(),
+  writeFile: vi.fn(),
 }))
 
 const mockOpenProject = vi.mocked(openProject)
@@ -112,6 +140,8 @@ const mockListActions = vi.mocked(listActions)
 const mockGetStory = vi.mocked(getStory)
 const mockOpenExternal = vi.mocked(openExternal)
 const mockReadSource = vi.mocked(readSource)
+const mockReadFile = vi.mocked(readFile)
+const mockWriteFile = vi.mocked(writeFile)
 const mockSetValuesMode = vi.mocked(setValuesMode)
 const mockStartManual = vi.mocked(startManual)
 const mockStopSession = vi.mocked(stopSession)
@@ -280,6 +310,8 @@ beforeEach(() => {
   mockGetStory.mockResolvedValue(null)
   mockOpenExternal.mockResolvedValue(undefined)
   mockReadSource.mockResolvedValue({ path: 'web/src/App.tsx', content: '', fileHash: 'hash-app' })
+  mockReadFile.mockRejectedValue(new Error('not used'))
+  mockWriteFile.mockRejectedValue(new Error('not used'))
   mockStartManual.mockRejectedValue(new Error('not used'))
   mockStopSession.mockResolvedValue(undefined)
 })
@@ -768,6 +800,51 @@ describe('clean first run', () => {
       'placeholder',
       'e.g. 8787',
     )
+  })
+})
+
+describe('editor tab', () => {
+  it('opens files from the explorer and saves an edited buffer', async () => {
+    const user = userEvent.setup()
+    mockGetIndexReport.mockResolvedValue(indexReportFixture())
+    mockReadFile.mockResolvedValue({
+      path: 'src/app.ts',
+      content: 'export const value = 1\n',
+      fileHash: 'hash-app',
+    })
+    mockWriteFile.mockResolvedValue({
+      path: 'src/app.ts',
+      fileHash: 'hash-saved',
+    })
+
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+    expect(mockGetIndexReport).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('tab', { name: 'Editor' }))
+    await user.click(await screen.findByRole('button', { name: 'src' }))
+    await user.click(await screen.findByRole('button', { name: 'src/app.ts' }))
+    expect(mockReadFile).toHaveBeenCalledWith('src/app.ts')
+
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    expect(editor).toHaveValue('export const value = 1\n')
+    await user.clear(editor)
+    await user.type(editor, 'export const value = 2')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(mockWriteFile).toHaveBeenCalledWith({
+        path: 'src/app.ts',
+        content: 'export const value = 2',
+        expectedHash: 'hash-app',
+        create: false,
+      }),
+    )
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
   })
 })
 

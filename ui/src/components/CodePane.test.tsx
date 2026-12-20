@@ -173,6 +173,21 @@ describe('CodePane', () => {
     expect(structureTab).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('renders an editor tab and panel when an editor is supplied', () => {
+    renderCodePane({
+      activeTab: 'editor',
+      editor: <div>Editor content</div>,
+    })
+
+    expect(screen.getByRole('tab', { name: 'Editor' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    const panel = screen.getByRole('tabpanel', { name: 'Editor' })
+    expect(within(panel).getByText('Editor content')).toBeInTheDocument()
+    expect(screen.getByText('Code workspace')).toBeInTheDocument()
+  })
+
   it('renders structure content in its tab panel and hides the code panel', () => {
     renderCodePane({ activeTab: 'structure' })
 

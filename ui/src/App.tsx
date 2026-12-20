@@ -17,6 +17,7 @@ import { CapabilityBadge } from './components/CapabilityBadge'
 import { parseArgs } from './args'
 import { collectScreenControls } from './screenControls'
 import { CodePane, type CodeTab } from './components/CodePane'
+import { EditorPane } from './components/EditorPane'
 import { IndexDialog } from './components/IndexDialog'
 import { KeymapDialog } from './components/KeymapDialog'
 import { PreviewPane } from './components/PreviewPane'
@@ -984,6 +985,13 @@ export default function App() {
       run: () => setCodeTab('structure'),
     },
     {
+      id: 'view.editor',
+      label: 'Show the Editor tab',
+      shortcut: keymap['view.editor'] ?? '',
+      run: () => setCodeTab('editor'),
+      disabled: summary === null,
+    },
+    {
       id: 'view.preview',
       label: 'Show the Preview tab',
       shortcut: keymap['view.preview'] ?? '',
@@ -1386,6 +1394,15 @@ export default function App() {
               indexRevision={indexStatus?.indexedAtMs ?? null}
               onOpenCode={handleOpenStructureSource}
               focusNode={selectedStepUcm}
+            />
+          }
+          editor={
+            <EditorPane
+              key={summary?.root ?? 'no-project'}
+              projectRoot={summary?.root ?? null}
+              indexRevision={indexStatus?.indexedAtMs ?? null}
+              theme={theme}
+              active={codeTab === 'editor'}
             />
           }
         />

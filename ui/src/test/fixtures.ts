@@ -1,5 +1,7 @@
 import type {
   Capabilities,
+  IndexReport,
+  ProjectFileInfo,
   RunPlan,
   RunPlanView,
   SessionInfo,
@@ -115,6 +117,56 @@ export function sessionFixture(overrides: Partial<SessionInfo> = {}): SessionInf
     capabilities: { ...capabilities, recorder: { state: 'injected', reason: 'recorder injected' } },
     recorderInjection: 'injected',
     valuesMode: false,
+    ...overrides,
+  }
+}
+
+export function projectFileFixture(
+  overrides: Partial<ProjectFileInfo> & Pick<ProjectFileInfo, 'relativePath'>,
+): ProjectFileInfo {
+  return {
+    language: 'typescript',
+    state: 'parsed',
+    reason: null,
+    size: 24,
+    fileHash: `hash-${overrides.relativePath}`,
+    encoding: 'utf-8',
+    ...overrides,
+  }
+}
+
+export function indexReportFixture(
+  overrides: Partial<IndexReport> = {},
+): IndexReport {
+  return {
+    root: '/repo',
+    indexedAtMs: 1_700_000_000_000,
+    includeExcluded: false,
+    files: [
+      projectFileFixture({
+        relativePath: 'README.md',
+        language: 'markdown',
+        state: 'indexed_text',
+        size: 6,
+        fileHash: 'hash-readme',
+      }),
+      projectFileFixture({ relativePath: 'src/app.ts', fileHash: 'hash-app' }),
+      projectFileFixture({
+        relativePath: 'src/lib/util.ts',
+        fileHash: 'hash-util',
+      }),
+      projectFileFixture({
+        relativePath: 'node_modules/pkg/index.js',
+        language: 'javascript',
+        state: 'excluded',
+        reason: { code: 'vendor', detail: 'inside a vendor directory' },
+        fileHash: 'hash-vendor',
+      }),
+    ],
+    errors: [],
+    providers: [],
+    ucmNodes: 0,
+    ucmEdges: 0,
     ...overrides,
   }
 }

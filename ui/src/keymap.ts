@@ -20,6 +20,7 @@ export const STANDARD_KEYMAP: Keymap = {
   'data.open': 'Space d',
   'view.code': 'Space c',
   'view.structure': 'Space u',
+  'view.editor': 'Space b',
   'view.preview': 'Space w',
   'view.terminal': 'Space m',
 }
@@ -47,6 +48,7 @@ export const COMMAND_LABELS: Record<string, string> = {
   'data.open': 'Open data and diagnostics',
   'view.code': 'Show the Code tab',
   'view.structure': 'Show the Structure tab',
+  'view.editor': 'Show the Editor tab',
   'view.preview': 'Show the Preview tab',
   'view.terminal': 'Show the Terminal tab',
 }

@@ -38,6 +38,7 @@ vi.mock('./api', () => ({
   openExternal: vi.fn(),
   setValuesMode: vi.fn(),
   openProject: vi.fn(),
+  readFile: vi.fn(),
   readSource: vi.fn(),
   restartSessionNode: vi.fn(),
   runTerminalCommand: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock('./api', () => ({
   startManual: vi.fn(),
   startPlan: vi.fn(),
   stopSession: vi.fn(),
+  writeFile: vi.fn(),
 }))
 
 describe('full App accessibility', () => {
