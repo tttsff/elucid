@@ -27,8 +27,9 @@ durable history, tool loop, per-call approvals, file snapshots and command
 execution), and `9f36b5f` adds the Agent workspace tab with streaming transcript,
 approval cards and diffs. `7295d1c` adds safe per-checkpoint restore, `6c303cd`
 adds create/rename/delete file controls to the editor, and `65753d7` adds the
-accessible CSS motion system. None of this is included in the existing 0.1
-packages.
+accessible CSS motion system. The original 0.1 packages do not contain this
+work; a separate post-baseline Linux build is described in the
+[post-baseline build notes](docs/release/2026-12-20-editor-agent-build.md).
 
 The current research and review records are the
 [agent-harness research](docs/research/2026-12-20-agent-harness-research.md),
@@ -225,7 +226,9 @@ Linux release artifacts must be built in the target distro/toolchain environment
 ../../ui/node_modules/.bin/tauri build --ci --bundles deb,rpm,appimage,pacman
 ```
 
-These local bundles are unsigned. The current artifacts target glibc 2.39 or newer; the `.deb` and `.rpm` declare `ca-certificates` and `xdg-utils` as well as the GTK/WebKitGTK stack. Build release packages on a supported distro baseline: a binary built only on a newer rolling host can require a newer glibc than the target provides. Current artifact hashes, installation commands and the repeated package-manager clean-install lifecycle are in the [release notes](docs/release/2026-12-19-engine-0.1.md) and [clean-install audit](docs/release/clean-install-audit.md). The artifacts in `target/release/bundle` are the current 2026-12-20 package build from post-review source through `0fcdcec`, with refreshed SBOMs.
+These local bundles are unsigned. The current artifacts target glibc 2.39 or newer; the `.deb` and `.rpm` declare `ca-certificates` and `xdg-utils` as well as the GTK/WebKitGTK stack. Build release packages on a supported distro baseline: a binary built only on a newer rolling host can require a newer glibc than the target provides. Baseline artifact hashes, installation commands and the repeated package-manager clean-install lifecycle are in the [release notes](docs/release/2026-12-19-engine-0.1.md) and [clean-install audit](docs/release/clean-install-audit.md). The artifacts in `target/release/bundle` are the baseline 2026-12-20 package build from post-review source through `0fcdcec`, with refreshed SBOMs.
+
+The post-baseline editor/agent build from commit `5744cf0` keeps the 0.1.0 package version and is in `target/post-0.1-bundle/2026-12-20-5744cf0/` (deb, rpm, AppImage and pacman source). Its `.deb` passed a fresh clean-install and first-run check; the AppImage and RPM payload binary were launched. SBOMs and notices were regenerated for CodeMirror, xterm.js, `portable-pty` and `similar`. See the [post-baseline build notes](docs/release/2026-12-20-editor-agent-build.md).
 
 The `pacman` target emits an Arch source tarball, `PKGBUILD` and `.SRCINFO` for `makepkg`/AUR publication rather than a prebuilt `.pkg.tar.zst`. The generated PKGBUILD currently carries `license=unknown` and an empty source URL because Engine's own license decision is deferred; both must be supplied before AUR publication. The macOS `.app`/`.dmg` bundles are built by the macOS CI job. Release packages also carry `third-party-notices.md`, a validated CycloneDX SBOM and the OpenTelemetry agent licence report under `notices/`.
 

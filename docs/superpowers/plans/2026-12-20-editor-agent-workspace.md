@@ -28,22 +28,23 @@ This plan is prioritized and testable. Status is updated as work lands.
    preferred-port validation and symlink delete/rename guards (`eb1b254`).
 8. **Evidence and docs** — editor/terminal, agent, checkpoint, file-operation
    and motion live checks; X animation-list research; UI/runtime contracts.
+9. **Post-baseline Linux package build** — `.deb`, `.rpm`, AppImage and pacman
+   source built from `5744cf0` in Ubuntu 24.04.5 with refreshed SBOM/notices;
+   the `.deb` passed a clean-install, first-run, Editor, terminal, agent write,
+   approval and restore check; AppImage and RPM payload binaries launched. See
+   the [build notes](../../release/2026-12-20-editor-agent-build.md).
 
 ## Remaining priorities
 
-### P0 — Package the new workspace and verify a clean install
+### P0 — Package the new workspace (done for Linux; cross-distro checks remain)
 
-- Build a new Linux package (deb/rpm/AppImage and pacman source bundle) from
-  the current branch in the Ubuntu 24.04 rootfs, with the new assets and
-  notices. Decide and document the artifact/version label before publishing.
-- Regenerate Rust/npm/OTel SBOMs and third-party notices for CodeMirror,
-  xterm.js, `portable-pty` and `similar`; run `cargo-deny` and both npm audits.
-- Install the new package in a clean rootfs, verify empty first-run state,
-  project open, Editor create/rename/delete, terminal, Agent session/approval,
-  checkpoint restore, close and relaunch, with no prefilled data.
-- Acceptance: clean-install package opens; new controls work; no 0.1 fixture
-  evidence/provider state appears; package resource and hash checks pass;
-  release notes and notices match the artifact.
+The post-baseline Linux build, SBOM/notices refresh, .deb clean-install and
+AppImage/RPM payload launches are complete (see Done item 9 and the
+[build notes](../../release/2026-12-20-editor-agent-build.md)). Remaining:
+- Decide whether a new release version is approved; the build currently keeps
+  `0.1.0`.
+- Repeat clean-install lifecycle checks on Fedora/Arch for the new payload and
+  add macOS signing/notarization.
 
 ### P0 — Close the whole-app review
 
@@ -100,9 +101,9 @@ This plan is prioritized and testable. Status is updated as work lands.
 
 ## Current status
 
-The editor, terminal, native agent, approval/restore, motion and first-run
-cleanliness increments are implemented and tested on `build/engine-0.1`. At
-the time of writing, the UI suite is 31 files / 192 tests, the Rust workspace
-tests and clippy pass, and the main UI chunk is 491 kB. The newest Linux
-packages, SBOM/notices for the post-baseline dependencies, a whole-app review
-sign-off, optional a0lite/ACP and external distribution decisions remain.
+The editor, terminal, native agent, approval/restore, motion, first-run
+cleanliness and post-baseline Linux package build increments are implemented
+and tested on `build/engine-0.1`. At the time of writing, the UI suite is
+31 files / 192 tests, the Rust workspace tests and clippy pass, and the main UI
+chunk is 491 kB. A whole-app review sign-off, optional a0lite/ACP, cross-distro
+clean installs and external distribution decisions remain.

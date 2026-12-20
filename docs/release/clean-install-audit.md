@@ -1,12 +1,14 @@
 # Clean-install and packaging verification — Engine 0.1.0 (2026-12-20)
 
 This audit records the Linux package-manager install and lifecycle check for the
-current 2026-12-20 Engine 0.1 package build (post-review source through code
+baseline 2026-12-20 Engine 0.1 package build (post-review source through code
 commit `0fcdcec` with refreshed release SBOMs), the compatibility fixes
 established in the earlier fresh-rootfs pass, and the repeated package smoke
 checks. Later source changes require another rebuild and repeat of this check.
 The artifact list and hashes are in the
-[release notes](2026-12-19-engine-0.1.md).
+[release notes](2026-12-19-engine-0.1.md). The later post-baseline
+editor/agent rebuild has its own clean-install record in the
+[post-baseline build notes](2026-12-20-editor-agent-build.md).
 
 ## Result
 

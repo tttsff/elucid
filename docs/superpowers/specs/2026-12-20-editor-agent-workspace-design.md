@@ -152,8 +152,11 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
 
 ## Open items
 
-- A new package containing the post-baseline features has not been built or
-  clean-install-tested; the 0.1 artifacts remain the old baseline.
+- The post-baseline Linux packages (deb, rpm, AppImage, pacman source) are now
+  built and stored in `target/post-0.1-bundle/2026-12-20-5744cf0/`; the `.deb`
+  passed a clean-install check and the AppImage and RPM payload launched. See
+  the [post-baseline build notes](../../release/2026-12-20-editor-agent-build.md).
+  macOS packaging and other-distro clean installs remain.
 - A0 Lite ACP integration, MCP/REA tool providers and native provider tool
   calling are optional follow-ups.
 - The cross-process port probe/release race remains open; duplicate preferred
