@@ -38,6 +38,24 @@ pub enum EngineError {
     SourceNotAccounted(String),
     #[error("project file is not present in the active index: {0}")]
     ProjectFileNotFound(String),
+    #[error("file path must be relative and stay inside the project: {0}")]
+    FilePathNotRelative(String),
+    #[error("file path resolves outside the project: {0}")]
+    FileOutsideProject(String),
+    #[error("file path is protected and cannot be edited: {0}")]
+    FilePathProtected(String),
+    #[error("file is not editable UTF-8 text: {0}")]
+    FileNotText(String),
+    #[error("file is too large to edit: {0}")]
+    FileTooLarge(String),
+    #[error("saving this file requires the hash of the version it replaces: {0}")]
+    FileExpectedHashRequired(String),
+    #[error("the file changed since it was opened: {0}")]
+    FileChanged(String),
+    #[error("file does not exist: {0}")]
+    FileNotFound(String),
+    #[error("file already exists: {0}")]
+    FileAlreadyExists(String),
     #[error("UCM node is not present in the active index: {0}")]
     UcmNodeNotFound(String),
     #[error("i/o failed: {0}")]

@@ -11,6 +11,7 @@ import type {
   AiStreamEvent,
   Diagnostics,
   EvidenceUsage,
+  FileWriteRequest,
   IndexReport,
   IndexStatus,
   LanguageServerStatus,
@@ -21,6 +22,7 @@ import type {
   RetentionPolicy,
   RunPlan,
   RunPlanView,
+  SavedFile,
   StartupStatus,
   TerminalCommand,
   TerminalResult,
@@ -101,6 +103,14 @@ export function getStory(actionId: string): Promise<Story | null> {
 
 export function readSource(path: string): Promise<SourceContent> {
   return invoke<SourceContent>('read_source', { path })
+}
+
+export function readFile(path: string): Promise<SourceContent> {
+  return invoke<SourceContent>('read_file', { path })
+}
+
+export function writeFile(request: FileWriteRequest): Promise<SavedFile> {
+  return invoke<SavedFile>('write_file', { request })
 }
 
 export function setValuesMode(enabled: boolean): Promise<SessionInfo> {

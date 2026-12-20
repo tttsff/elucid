@@ -43,6 +43,8 @@ pub fn run() -> tauri::Result<()> {
             commands::list_actions,
             commands::get_story,
             commands::read_source,
+            commands::read_file,
+            commands::write_file,
             commands::set_values_mode,
             commands::read_payload,
             commands::index_status,

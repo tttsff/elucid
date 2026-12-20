@@ -383,6 +383,18 @@ export type SourceContent = {
   fileHash: string
 }
 
+export type FileWriteRequest = {
+  path: string
+  content: string
+  expectedHash: string | null
+  create: boolean
+}
+
+export type SavedFile = {
+  path: string
+  fileHash: string
+}
+
 export type FileState =
   | 'parsed'
   | 'indexed_text'

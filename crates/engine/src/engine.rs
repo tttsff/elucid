@@ -54,6 +54,7 @@ use engine_ucm::{SymbolContext, UcmNode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -74,6 +75,9 @@ const WATCHER_DEBOUNCE: Duration = Duration::from_millis(250);
 const SEARCH_MODEL_DIRECTORY_SETTING: &str = "search_model_directory";
 const EMBEDDING_BATCH_SIZE: usize = 16;
 const EMBEDDING_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Largest file the in-app editor reads or writes (UTF-8 text only).
+pub const MAX_EDITABLE_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,6 +118,22 @@ pub struct ProjectSummary {
 pub struct SourceContent {
     pub path: String,
     pub content: String,
+    pub file_hash: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileWriteRequest {
+    pub path: String,
+    pub content: String,
+    pub expected_hash: Option<String>,
+    pub create: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedFile {
+    pub path: String,
     pub file_hash: String,
 }
 
@@ -2293,6 +2313,190 @@ impl Engine {
             file_hash,
         })
     }
+
+    /// Read a UTF-8 editor buffer from inside the active project. Unlike
+    /// `read_source`, this does not require the file to be in the index, so
+    /// newly created files remain readable while the watcher catches up.
+    pub async fn read_file(&self, relative_path: &str) -> Result<SourceContent, EngineError> {
+        let state = self.inner.state.lock().await;
+        let project = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        let root = project.files.root.canonicalize()?;
+        let data_dir = policy_data_dir(&self.inner);
+        let relative = normalize_edit_relative_path(relative_path)?;
+        let candidate = root.join(&relative);
+        let canonical = candidate
+            .canonicalize()
+            .map_err(|error| map_edit_io(error, relative_path))?;
+        ensure_editable_location(&canonical, &root, &data_dir, relative_path)?;
+        let metadata = std::fs::metadata(&canonical)?;
+        if metadata.is_dir() {
+            return Err(EngineError::FileNotText(relative_path.to_owned()));
+        }
+        if metadata.len() > MAX_EDITABLE_FILE_BYTES {
+            return Err(EngineError::FileTooLarge(relative_path.to_owned()));
+        }
+        let bytes = std::fs::read(&canonical)?;
+        if bytes.len() as u64 > MAX_EDITABLE_FILE_BYTES {
+            return Err(EngineError::FileTooLarge(relative_path.to_owned()));
+        }
+        if bytes.contains(&0) {
+            return Err(EngineError::FileNotText(relative_path.to_owned()));
+        }
+        let file_hash = file_content_hash(&bytes);
+        let content = String::from_utf8(bytes)
+            .map_err(|_| EngineError::FileNotText(relative_path.to_owned()))?;
+        Ok(SourceContent {
+            path: normalized_relative_path(&relative),
+            content,
+            file_hash,
+        })
+    }
+
+    /// Create or overwrite a UTF-8 file inside the active project. Overwrites
+    /// require the hash of the version being replaced; a mismatch is rejected
+    /// instead of silently discarding an external edit.
+    pub async fn write_file(&self, request: FileWriteRequest) -> Result<SavedFile, EngineError> {
+        let state = self.inner.state.lock().await;
+        let project = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        let root = project.files.root.canonicalize()?;
+        let data_dir = policy_data_dir(&self.inner);
+        let relative = normalize_edit_relative_path(&request.path)?;
+        let content_bytes = request.content.as_bytes();
+        if content_bytes.contains(&0) {
+            return Err(EngineError::FileNotText(request.path));
+        }
+        if u64::try_from(content_bytes.len()).unwrap_or(u64::MAX) > MAX_EDITABLE_FILE_BYTES {
+            return Err(EngineError::FileTooLarge(request.path));
+        }
+        let normalized = normalized_relative_path(&relative);
+        let candidate = root.join(&relative);
+
+        if request.create {
+            let file_name = relative
+                .file_name()
+                .ok_or_else(|| EngineError::FilePathNotRelative(request.path.clone()))?;
+            let parent = candidate
+                .parent()
+                .ok_or_else(|| EngineError::FilePathNotRelative(request.path.clone()))?;
+            let parent = parent
+                .canonicalize()
+                .map_err(|error| map_edit_io(error, &request.path))?;
+            ensure_editable_location(&parent, &root, &data_dir, &request.path)?;
+            let destination = parent.join(file_name);
+            ensure_editable_location(&destination, &root, &data_dir, &request.path)?;
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&destination)
+                .map_err(|error| map_edit_io(error, &request.path))?;
+            file.write_all(content_bytes)?;
+            return Ok(SavedFile {
+                path: normalized,
+                file_hash: file_content_hash(content_bytes),
+            });
+        }
+
+        let canonical = candidate
+            .canonicalize()
+            .map_err(|error| map_edit_io(error, &request.path))?;
+        ensure_editable_location(&canonical, &root, &data_dir, &request.path)?;
+        let metadata = std::fs::metadata(&canonical)?;
+        if metadata.is_dir() {
+            return Err(EngineError::FileNotText(request.path));
+        }
+        if metadata.len() > MAX_EDITABLE_FILE_BYTES {
+            return Err(EngineError::FileTooLarge(request.path));
+        }
+        let Some(expected_hash) = request.expected_hash.as_deref() else {
+            return Err(EngineError::FileExpectedHashRequired(request.path));
+        };
+        let current = std::fs::read(&canonical)?;
+        if current.len() as u64 > MAX_EDITABLE_FILE_BYTES {
+            return Err(EngineError::FileTooLarge(request.path));
+        }
+        if !file_content_hash(&current).eq_ignore_ascii_case(expected_hash) {
+            return Err(EngineError::FileChanged(request.path));
+        }
+        std::fs::write(&canonical, content_bytes)?;
+        Ok(SavedFile {
+            path: normalized,
+            file_hash: file_content_hash(content_bytes),
+        })
+    }
+}
+
+fn normalize_edit_relative_path(raw: &str) -> Result<PathBuf, EngineError> {
+    let path = Path::new(raw);
+    if raw.is_empty() || path.is_absolute() {
+        return Err(EngineError::FilePathNotRelative(raw.to_owned()));
+    }
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => normalized.push(part),
+            Component::CurDir => {}
+            _ => return Err(EngineError::FilePathNotRelative(raw.to_owned())),
+        }
+    }
+    if normalized.as_os_str().is_empty() {
+        return Err(EngineError::FilePathNotRelative(raw.to_owned()));
+    }
+    if has_protected_path_component(&normalized) {
+        return Err(EngineError::FilePathProtected(raw.to_owned()));
+    }
+    Ok(normalized)
+}
+
+fn has_protected_path_component(path: &Path) -> bool {
+    path.components().any(|component| match component {
+        Component::Normal(name) => matches!(name.to_str(), Some(".git" | ".hg" | ".svn")),
+        _ => false,
+    })
+}
+
+fn normalized_relative_path(path: &Path) -> String {
+    path.components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn ensure_editable_location(
+    canonical: &Path,
+    root: &Path,
+    data_dir: &Path,
+    raw_path: &str,
+) -> Result<(), EngineError> {
+    if !canonical.starts_with(root) {
+        return Err(EngineError::FileOutsideProject(raw_path.to_owned()));
+    }
+    if canonical.starts_with(data_dir) {
+        return Err(EngineError::FilePathProtected(raw_path.to_owned()));
+    }
+    if let Ok(relative) = canonical.strip_prefix(root)
+        && has_protected_path_component(relative)
+    {
+        return Err(EngineError::FilePathProtected(raw_path.to_owned()));
+    }
+    Ok(())
+}
+
+fn map_edit_io(error: std::io::Error, raw_path: &str) -> EngineError {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => EngineError::FileNotFound(raw_path.to_owned()),
+        std::io::ErrorKind::AlreadyExists => EngineError::FileAlreadyExists(raw_path.to_owned()),
+        _ => EngineError::Io(error),
+    }
+}
+
+fn file_content_hash(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn policy_data_dir(inner: &EngineInner) -> PathBuf {

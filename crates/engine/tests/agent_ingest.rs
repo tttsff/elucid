@@ -56,7 +56,7 @@ async fn session_exposes_grpc_and_agent_env_and_tracks_agent_hello() {
     let info = engine
         .start_manual(ManualStart {
             program: "sh".into(),
-            args: vec!["-c".into(), script.into()],
+            args: vec!["-c".into(), script],
             port: free_port(),
         })
         .await

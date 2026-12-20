@@ -1,0 +1,271 @@
+use engine::{Engine, EngineError, FileWriteRequest, MAX_EDITABLE_FILE_BYTES};
+use std::fs;
+use std::path::PathBuf;
+use tempfile::tempdir;
+
+async fn start() -> (tempfile::TempDir, Engine, PathBuf) {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("README.md"), "Demo\n").unwrap();
+    fs::write(root.join("src/app.ts"), "export const value = 1\n").unwrap();
+    let engine = Engine::new(&dir.path().join("data")).unwrap();
+    engine.open_project(&root).await.unwrap();
+    (dir, engine, root)
+}
+
+fn write(path: &str, content: &str, expected_hash: Option<&str>, create: bool) -> FileWriteRequest {
+    FileWriteRequest {
+        path: path.to_owned(),
+        content: content.to_owned(),
+        expected_hash: expected_hash.map(str::to_owned),
+        create,
+    }
+}
+
+#[tokio::test]
+async fn reads_and_saves_an_existing_file_with_a_matching_hash() {
+    let (_dir, engine, root) = start().await;
+    let original = engine.read_file("src/app.ts").await.unwrap();
+    assert_eq!(original.path, "src/app.ts");
+    assert_eq!(original.content, "export const value = 1\n");
+    assert_eq!(original.file_hash.len(), 64);
+
+    let saved = engine
+        .write_file(write(
+            "src/app.ts",
+            "export const value = 2\n",
+            Some(&original.file_hash),
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(saved.path, "src/app.ts");
+    assert_eq!(saved.file_hash.len(), 64);
+    assert_eq!(
+        fs::read_to_string(root.join("src/app.ts")).unwrap(),
+        "export const value = 2\n"
+    );
+    assert_eq!(
+        engine.read_file("src/app.ts").await.unwrap().content,
+        "export const value = 2\n"
+    );
+}
+
+#[tokio::test]
+async fn stale_overwrite_is_rejected_without_changing_the_file() {
+    let (_dir, engine, root) = start().await;
+    let original = engine.read_file("src/app.ts").await.unwrap();
+    fs::write(root.join("src/app.ts"), "external change\n").unwrap();
+
+    let result = engine
+        .write_file(write(
+            "src/app.ts",
+            "overwrite\n",
+            Some(&original.file_hash),
+            false,
+        ))
+        .await;
+    assert!(matches!(result, Err(EngineError::FileChanged(_))));
+    assert_eq!(
+        fs::read_to_string(root.join("src/app.ts")).unwrap(),
+        "external change\n"
+    );
+
+    let result = engine
+        .write_file(write("src/app.ts", "overwrite\n", None, false))
+        .await;
+    assert!(matches!(
+        result,
+        Err(EngineError::FileExpectedHashRequired(_))
+    ));
+    assert_eq!(
+        fs::read_to_string(root.join("src/app.ts")).unwrap(),
+        "external change\n"
+    );
+}
+
+#[tokio::test]
+async fn creates_new_files_and_rejects_duplicate_or_missing_overwrites() {
+    let (_dir, engine, root) = start().await;
+    let saved = engine
+        .write_file(write(
+            "src/new.ts",
+            "export const fresh = true\n",
+            None,
+            true,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(saved.path, "src/new.ts");
+    assert_eq!(
+        fs::read_to_string(root.join("src/new.ts")).unwrap(),
+        "export const fresh = true\n"
+    );
+    assert!(matches!(
+        engine
+            .write_file(write("src/new.ts", "again\n", None, true))
+            .await,
+        Err(EngineError::FileAlreadyExists(_))
+    ));
+    assert!(matches!(
+        engine
+            .write_file(write("src/missing.ts", "new\n", None, false))
+            .await,
+        Err(EngineError::FileNotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn rejects_unsafe_paths_and_protected_project_locations() {
+    let (_dir, engine, root) = start().await;
+    let outside = root.parent().unwrap().join("outside.txt");
+    fs::write(&outside, "outside\n").unwrap();
+
+    for path in [
+        "",
+        ".",
+        "../outside.txt",
+        "src/../../outside.txt",
+        outside.to_str().unwrap(),
+    ] {
+        assert!(
+            matches!(
+                engine.read_file(path).await,
+                Err(EngineError::FilePathNotRelative(_))
+            ),
+            "path should be rejected: {path:?}"
+        );
+    }
+
+    fs::create_dir_all(root.join(".git")).unwrap();
+    fs::write(root.join(".git/config"), "[core]\n").unwrap();
+    assert!(matches!(
+        engine.read_file(".git/config").await,
+        Err(EngineError::FilePathProtected(_))
+    ));
+    assert!(matches!(
+        engine
+            .write_file(write(".git/config", "[core]\nchanged\n", None, true))
+            .await,
+        Err(EngineError::FilePathProtected(_))
+    ));
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, root.join("leak.txt")).unwrap();
+        assert!(matches!(
+            engine.read_file("leak.txt").await,
+            Err(EngineError::FileOutsideProject(_))
+        ));
+        assert!(matches!(
+            engine
+                .write_file(write("leak.txt", "updated\n", None, true))
+                .await,
+            Err(EngineError::FileAlreadyExists(_))
+        ));
+        let stale = "0".repeat(64);
+        assert!(matches!(
+            engine
+                .write_file(write("leak.txt", "updated\n", Some(&stale), false))
+                .await,
+            Err(EngineError::FileOutsideProject(_))
+        ));
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside\n");
+    }
+}
+
+#[tokio::test]
+async fn rejects_non_utf8_nul_and_oversized_files_and_writes() {
+    let (_dir, engine, root) = start().await;
+    fs::write(root.join("binary.bin"), [0xff, 0xfe, 0xfd]).unwrap();
+    assert!(matches!(
+        engine.read_file("binary.bin").await,
+        Err(EngineError::FileNotText(_))
+    ));
+
+    fs::write(root.join("nul.txt"), [b'a', 0, b'b']).unwrap();
+    assert!(matches!(
+        engine.read_file("nul.txt").await,
+        Err(EngineError::FileNotText(_))
+    ));
+
+    let oversized = vec![b'a'; usize::try_from(MAX_EDITABLE_FILE_BYTES + 1).unwrap()];
+    fs::write(root.join("large.txt"), &oversized).unwrap();
+    assert!(matches!(
+        engine.read_file("large.txt").await,
+        Err(EngineError::FileTooLarge(_))
+    ));
+
+    let original = engine.read_file("src/app.ts").await.unwrap();
+    let request = write(
+        "src/app.ts",
+        &"x".repeat(usize::try_from(MAX_EDITABLE_FILE_BYTES + 1).unwrap()),
+        Some(&original.file_hash),
+        false,
+    );
+    assert!(matches!(
+        engine.write_file(request).await,
+        Err(EngineError::FileTooLarge(_))
+    ));
+    assert_eq!(
+        fs::read_to_string(root.join("src/app.ts")).unwrap(),
+        "export const value = 1\n"
+    );
+}
+
+#[tokio::test]
+async fn protects_the_active_engine_data_directory_inside_the_project() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("README.md"), "Demo\n").unwrap();
+    let data = root.join(".engine-data");
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&root).await.unwrap();
+    let database = data.join("engine.db");
+    assert!(database.is_file());
+
+    assert!(
+        matches!(
+            engine.read_file(".engine-data/engine.db").await,
+            Err(EngineError::FilePathProtected(_))
+        ),
+        "reading the active Engine database must be rejected"
+    );
+    assert!(matches!(
+        engine
+            .write_file(write(".engine-data/engine.db", "corrupt\n", None, false,))
+            .await,
+        Err(EngineError::FilePathProtected(_))
+    ));
+    assert!(database.is_file());
+}
+
+#[tokio::test]
+async fn write_paths_are_checked_against_traversal_and_absolute_locations() {
+    let (_dir, engine, root) = start().await;
+    let outside = root.parent().unwrap().join("outside-created.txt");
+    for path in ["../outside-created.txt", outside.to_str().unwrap()] {
+        assert!(
+            matches!(
+                engine
+                    .write_file(write(path, "created\n", None, true))
+                    .await,
+                Err(EngineError::FilePathNotRelative(_))
+            ),
+            "write path should be rejected: {path:?}"
+        );
+    }
+    assert!(!outside.exists());
+}
+
+#[tokio::test]
+async fn new_files_need_an_existing_parent_directory_inside_the_project() {
+    let (_dir, engine, root) = start().await;
+    let result = engine
+        .write_file(write("missing/new.txt", "new\n", None, true))
+        .await;
+    assert!(result.is_err());
+    assert!(!root.join("missing/new.txt").exists());
+}

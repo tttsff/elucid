@@ -15,7 +15,8 @@ pub use ai::{
 #[cfg(test)]
 pub(crate) use engine::CommitGate;
 pub use engine::{
-    Engine, LanguageServerUpdate, ManualStart, ProjectSummary, SessionInfo, SourceContent,
+    Engine, FileWriteRequest, LanguageServerUpdate, MAX_EDITABLE_FILE_BYTES, ManualStart,
+    ProjectSummary, SavedFile, SessionInfo, SourceContent,
 };
 pub use engine_adapter_api::{AdapterRegistry, AgentSummary, RuntimeCapability};
 pub use engine_domain::Payload;

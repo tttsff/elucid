@@ -1,9 +1,9 @@
 use engine::{
     AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
-    Capabilities, Engine, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
-    ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SearchRequest,
-    SearchResponse, SearchStatus, SessionInfo, SourceContent, StructureOverview, SymbolContext,
-    TerminalCommand, TerminalResult, UcmNode,
+    Capabilities, Engine, FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus,
+    LanguageServerUpdate, ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan,
+    RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
+    SourceContent, StructureOverview, SymbolContext, TerminalCommand, TerminalResult, UcmNode,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -141,6 +141,19 @@ pub async fn get_story(
 #[tauri::command]
 pub async fn read_source(engine: State<'_, Engine>, path: String) -> Result<SourceContent, String> {
     read_source_core(engine.inner(), path).await
+}
+
+#[tauri::command]
+pub async fn read_file(engine: State<'_, Engine>, path: String) -> Result<SourceContent, String> {
+    read_file_core(engine.inner(), path).await
+}
+
+#[tauri::command]
+pub async fn write_file(
+    engine: State<'_, Engine>,
+    request: FileWriteRequest,
+) -> Result<SavedFile, String> {
+    write_file_core(engine.inner(), request).await
 }
 
 #[tauri::command]
@@ -383,6 +396,20 @@ async fn read_source_core(engine: &Engine, path: String) -> Result<SourceContent
         .map_err(|error| error.to_string())
 }
 
+async fn read_file_core(engine: &Engine, path: String) -> Result<SourceContent, String> {
+    engine
+        .read_file(&path)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn write_file_core(engine: &Engine, request: FileWriteRequest) -> Result<SavedFile, String> {
+    engine
+        .write_file(request)
+        .await
+        .map_err(|error| error.to_string())
+}
+
 fn index_status_core(engine: &Engine) -> IndexStatus {
     engine.index_status()
 }
@@ -611,6 +638,37 @@ mod tests {
 
         stop_session_core(&engine).await.unwrap();
         stop_session_core(&engine).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn file_edit_command_cores_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src/app.ts"), "old\n").unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+        open_project_core(&engine, root.to_string_lossy().into_owned())
+            .await
+            .unwrap();
+
+        let read = read_file_core(&engine, "src/app.ts".into()).await.unwrap();
+        assert_eq!(read.content, "old\n");
+        let saved = write_file_core(
+            &engine,
+            FileWriteRequest {
+                path: "src/app.ts".into(),
+                content: "new\n".into(),
+                expected_hash: Some(read.file_hash),
+                create: false,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.path, "src/app.ts");
+        assert_eq!(
+            fs::read_to_string(root.join("src/app.ts")).unwrap(),
+            "new\n"
+        );
     }
 
     #[tokio::test]

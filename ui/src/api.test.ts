@@ -23,6 +23,8 @@ import {
   useSearchModelDirectory,
   getStructureOverview,
   getSymbolContext,
+  readFile,
+  writeFile,
   rebuildIndex,
   setIncludeExcluded,
   setLanguageServer,
@@ -31,6 +33,34 @@ import {
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
 const mockedInvoke = vi.mocked(invoke)
+
+describe('file editing API', () => {
+  beforeEach(() => {
+    mockedInvoke.mockReset()
+  })
+
+  it('uses the file command names and camelCase request fields', async () => {
+    await readFile('src/app.ts')
+    await writeFile({
+      path: 'src/app.ts',
+      content: 'export const value = 2\n',
+      expectedHash: 'abc123',
+      create: false,
+    })
+
+    expect(mockedInvoke).toHaveBeenCalledWith('read_file', {
+      path: 'src/app.ts',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('write_file', {
+      request: {
+        path: 'src/app.ts',
+        content: 'export const value = 2\n',
+        expectedHash: 'abc123',
+        create: false,
+      },
+    })
+  })
+})
 
 describe('index and structure API', () => {
   beforeEach(() => {
