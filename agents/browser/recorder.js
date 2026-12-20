@@ -1039,10 +1039,87 @@
       ) {
         return;
       }
+      const states = new WeakMap();
+
+      function stateFor(xhr) {
+        let state = states.get(xhr);
+        if (!state) {
+          state = { info: null, active: null };
+          states.set(xhr, state);
+        }
+        return state;
+      }
+
+      function removeLoadEndListener(xhr, request) {
+        try {
+          if (request?.listener && typeof xhr.removeEventListener === 'function') {
+            xhr.removeEventListener('loadend', request.listener);
+          }
+        } catch {
+          // Listener cleanup is best-effort.
+        }
+      }
+
+      function completeRequest(xhr, state, request, error) {
+        if (!request || state.active !== request) return;
+        state.active = null;
+        removeLoadEndListener(xhr, request);
+        try {
+          request.action.inFlight = Math.max(0, request.action.inFlight - 1);
+          request.action.lastActivityAt = nowMs();
+          if (!request.spanId) {
+            scheduleIdleEnd(request.action);
+            return;
+          }
+          const responseStatus = error ? 0 : xhr.status;
+          postHttpStep(
+            request.action,
+            request.spanId,
+            request.info.method,
+            request.info.url,
+            request.startedAtMs,
+            responseStatus,
+            error || (responseStatus > 0 ? null : 'network error'),
+            request.frames,
+            request.traceInjected,
+            true,
+          );
+          if (valuesMode) {
+            const values = [...request.requestValues];
+            try {
+              const mediaType = xhr.getResponseHeader('content-type');
+              if (
+                (xhr.responseType === '' || xhr.responseType === 'text') &&
+                isTextMediaType(mediaType)
+              ) {
+                values.push(
+                  captureTextValue('response body', mediaType, xhr.responseText),
+                );
+              } else if (mediaType) {
+                values.push(
+                  captureBinaryValue(
+                    'response body',
+                    mediaType,
+                    Number(xhr.getResponseHeader('content-length')),
+                  ),
+                );
+              }
+            } catch {
+              // Body capture must never affect XHR completion.
+            }
+            postValuesEvent(request.action, request.spanId, values);
+          }
+          scheduleIdleEnd(request.action);
+        } catch {
+          // Never affect the request completion.
+        }
+      }
+
       proto.setRequestHeader = function engineXhrSetRequestHeader(name, value) {
         try {
-          if (this.__engineXhr && String(name).toLowerCase() === 'content-type') {
-            this.__engineXhr.contentType = String(value);
+          const state = states.get(this);
+          if (state?.info && String(name).toLowerCase() === 'content-type') {
+            state.info.contentType = String(value);
           }
         } catch {
           // Ignore value metadata failures.
@@ -1051,6 +1128,7 @@
       };
       proto.open = function engineXhrOpen(method, url, ...rest) {
         let actualUrl = url;
+        let info = null;
         try {
           const resolved = new URL(String(url), window.location.href);
           const action = activeAction;
@@ -1062,7 +1140,7 @@
             actualUrl = tracePrefixedUrl(resolved, traceparent).toString();
             traceInjected = true;
           }
-          this.__engineXhr = {
+          info = {
             method: String(method).toUpperCase(),
             url: resolved,
             action,
@@ -1070,22 +1148,33 @@
             traceInjected,
           };
         } catch {
-          this.__engineXhr = null;
+          info = null;
         }
-        return originalOpen.call(this, method, actualUrl, ...rest);
+        const result = originalOpen.call(this, method, actualUrl, ...rest);
+        const state = stateFor(this);
+        if (state.active) {
+          // open() aborts any in-flight request. Finish it here so its old
+          // loadend closure cannot later record the next request's status.
+          completeRequest(
+            this,
+            state,
+            state.active,
+            new Error('request aborted by XMLHttpRequest.open'),
+          );
+        }
+        state.info = info;
+        return result;
       };
       proto.send = function engineXhrSend(body) {
-        const info = this.__engineXhr;
+        const state = stateFor(this);
+        const info = state.info;
         // open() may happen while one Action is active and send() after that
         // Action has ended. Do not attach the request to an ended Action.
         const storedAction = info && info.action;
-        const action = storedAction && !storedAction.ended ? storedAction : activeAction;
-        let frames = [];
-        let spanId = null;
-        let startedAtMs = 0;
-        let traceInjected = false;
-        let sent = false;
+        const action =
+          storedAction && !storedAction.ended ? storedAction : activeAction;
         let requestValues = [];
+        let request = null;
         try {
           if (valuesMode && info) {
             try {
@@ -1098,80 +1187,47 @@
               requestValues = [];
             }
           }
-          if (action && info) {
-            frames = captureFrames();
-            spanId = info.spanId ?? randomHex(8);
-            startedAtMs = nowMs();
+          if (action && info && !state.active) {
+            const frames = captureFrames();
+            const spanId = info.spanId ?? randomHex(8);
+            const startedAtMs = nowMs();
             action.inFlight += 1;
             action.lastActivityAt = startedAtMs;
-            traceInjected = info.traceInjected === true;
+            const traceInjected = info.traceInjected === true;
+            request = {
+              action,
+              spanId,
+              startedAtMs,
+              frames,
+              traceInjected,
+              info,
+              requestValues,
+              listener: null,
+            };
             if (typeof this.addEventListener === 'function') {
-              this.addEventListener(
-                'loadend',
-                () => {
-                  try {
-                    if (action) {
-                      action.inFlight = Math.max(0, action.inFlight - 1);
-                      action.lastActivityAt = nowMs();
-                      if (!spanId) {
-                        scheduleIdleEnd(action);
-                        return;
-                      }
-                      postHttpStep(
-                        action,
-                        spanId,
-                        info.method,
-                        info.url,
-                        startedAtMs,
-                        this.status,
-                        this.status > 0 ? null : 'network error',
-                        frames,
-                        traceInjected,
-                        true,
-                      );
-                      if (valuesMode) {
-                        const values = [...requestValues];
-                        try {
-                          const mediaType = this.getResponseHeader('content-type');
-                          if (
-                            (this.responseType === '' || this.responseType === 'text') &&
-                            isTextMediaType(mediaType)
-                          ) {
-                            values.push(
-                              captureTextValue('response body', mediaType, this.responseText),
-                            );
-                          } else if (mediaType) {
-                            values.push(
-                              captureBinaryValue(
-                                'response body',
-                                mediaType,
-                                Number(this.getResponseHeader('content-length')),
-                              ),
-                            );
-                          }
-                        } catch {
-                          // Body capture must never affect XHR completion.
-                        }
-                        postValuesEvent(action, spanId, values);
-                      }
-                      scheduleIdleEnd(action);
-                    }
-                  } catch {
-                    // Never affect the request completion.
-                  }
-                },
-                { once: true },
-              );
+              request.listener = () => {
+                try {
+                  completeRequest(this, state, request, null);
+                } catch {
+                  // Never affect the request completion.
+                }
+              };
+              this.addEventListener('loadend', request.listener, { once: true });
+              state.active = request;
+            } else {
+              action.inFlight = Math.max(0, action.inFlight - 1);
+              request = null;
             }
           }
           const result = originalSend.call(this, body);
-          sent = true;
           return result;
         } catch (error) {
-          if (action && !sent) {
-            action.inFlight = Math.max(0, action.inFlight - 1);
+          if (request && state.active === request) {
+            state.active = null;
+            removeLoadEndListener(this, request);
+            request.action.inFlight = Math.max(0, request.action.inFlight - 1);
             try {
-              if (action) touch(action);
+              touch(request.action);
             } catch {
               // Ignore recorder cleanup failures.
             }

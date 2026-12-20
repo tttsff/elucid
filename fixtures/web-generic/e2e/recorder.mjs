@@ -629,6 +629,104 @@ async function main() {
     window.__engineSplitXhr = null;
   });
 
+  // Reusing an XHR while its first request is still in flight must remove the
+  // old completion listener and record the aborted request as an error, not
+  // let the aborted request inherit the new request's successful status.
+  clear();
+  await page.route('**/api/slow-xhr', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    try {
+      await route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: '{"ok":true}',
+      });
+    } catch {
+      // The browser aborted the slow request after the XHR was reused.
+    }
+  });
+  await page.evaluate(() => {
+    const a = document.createElement('button');
+    a.id = 'xhr-reuse-a';
+    a.textContent = 'XHR reuse A';
+    a.addEventListener('click', () => {
+      const xhr = new XMLHttpRequest();
+      window.__engineReuseXhr = xhr;
+      xhr.open('GET', '/api/slow-xhr');
+      xhr.send();
+    });
+    const b = document.createElement('button');
+    b.id = 'xhr-reuse-b';
+    b.textContent = 'XHR reuse B';
+    b.addEventListener('click', () => {
+      window.__engineReuseXhr.open('POST', '/api/customer');
+      window.__engineReuseXhr.setRequestHeader('content-type', 'application/json');
+      window.__engineReuseXhr.send(JSON.stringify({ name: 'reuse-b' }));
+    });
+    document.body.append(a, b);
+  });
+  await page.locator('#xhr-reuse-a').click();
+  const reuseA = await waitFor(
+    () => startedFor('Click "XHR reuse A"'),
+    'XHR reuse A action_started',
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await page.locator('#xhr-reuse-b').click();
+  const reuseB = await waitFor(
+    () => startedFor('Click "XHR reuse B"'),
+    'XHR reuse B action_started',
+  );
+  await waitFor(
+    () =>
+      events.some(
+        (event) =>
+          event.type === 'action_ended' &&
+          event.trace_id === reuseB.trace_id,
+      ),
+    'XHR reuse B action_ended',
+  );
+  const aborted = await waitFor(
+    () =>
+      stepsFor(reuseA.trace_id).find(
+        (step) =>
+          step.kind === 'http.client' &&
+          step.attributes &&
+          step.attributes['engine.xhr'] === true &&
+          String(step.attributes['url.full']).endsWith('/api/slow-xhr'),
+      ),
+    'aborted XHR step',
+  );
+  if (
+    aborted.status !== 'error' ||
+    aborted.attributes['http.response.status_code'] === 200
+  ) {
+    throw new Error(
+      `aborted XHR inherited a successful HTTP status: ${JSON.stringify(aborted)}`,
+    );
+  }
+  const reuseBSteps = stepsFor(reuseB.trace_id).filter(
+    (step) =>
+      step.kind === 'http.client' &&
+      step.attributes &&
+      step.attributes['engine.xhr'] === true,
+  );
+  if (reuseBSteps.length !== 1) {
+    throw new Error(
+      `reused XHR produced ${reuseBSteps.length} HTTP steps for its sending Action`,
+    );
+  }
+  if (
+    reuseBSteps[0].status !== 'ok' ||
+    reuseBSteps[0].attributes['http.response.status_code'] !== 200
+  ) {
+    throw new Error('reused XHR did not record its successful request');
+  }
+  await page.evaluate(() => {
+    document.querySelector('#xhr-reuse-a')?.remove();
+    document.querySelector('#xhr-reuse-b')?.remove();
+    window.__engineReuseXhr = null;
+  });
+
   // Cross-origin fetches never receive traceparent.
   clear();
   await page.route('http://127.0.0.1:9/**', async (route) => {
