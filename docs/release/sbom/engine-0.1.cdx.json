@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:d58589ac-0017-487a-81fc-07721690b740",
+  "serialNumber": "urn:uuid:84a3399b-269e-4d32-9d19-facda0af3129",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-20T14:10:29Z",
+    "timestamp": "2026-12-20T16:10:20Z",
     "tools": [
       {
         "vendor": "npm",
@@ -5973,6 +5973,38 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hashbrown@0.12.3",
+          "authors": [
+            {
+              "name": "Amanieu d\u0027Antras",
+              "email": "amanieu@gmail.com"
+            }
+          ],
+          "name": "hashbrown",
+          "version": "0.12.3",
+          "description": "A Rust port of Google\u0027s SwissTable hash map",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "8a9ee70c43aaf417c914396645a0fa852624801b24ebb7ae78fe8272889ac888"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:cargo/hashbrown@0.12.3",
+          "externalReferences": [
+            {
+              "url": "https://github.com/rust-lang/hashbrown",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hashbrown@0.16.1",
           "authors": [
             {
@@ -7018,6 +7050,36 @@
             },
             {
               "url": "https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#indexmap@1.9.3",
+          "name": "indexmap",
+          "version": "1.9.3",
+          "description": "A hash table with consistent order and fast iteration.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "bd070e393353796e801d209ad339e89596eb4c8d430d18ede6a1cced8fafbd99"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/indexmap@1.9.3",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/indexmap/",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/bluss/indexmap",
               "type": "vcs"
             }
           ]
@@ -10087,6 +10149,32 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-uniform-type-identifiers@0.3.2",
+          "name": "objc2-uniform-type-identifiers",
+          "version": "0.3.2",
+          "description": "Bindings to the UniformTypeIdentifiers framework",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Zlib OR Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/objc2-uniform-type-identifiers@0.3.2",
+          "externalReferences": [
+            {
+              "url": "https://github.com/madsmtm/objc2",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-user-notifications@0.3.2",
           "name": "objc2-user-notifications",
           "version": "0.3.2",
@@ -12652,6 +12740,42 @@
             },
             {
               "url": "https://github.com/seanmonstar/reqwest",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rfd@0.18.0",
+          "authors": [
+            {
+              "name": "Poly",
+              "email": "marynczak.bartlomiej@gmail.com"
+            }
+          ],
+          "name": "rfd",
+          "version": "0.18.0",
+          "description": "Rusty File Dialog",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "c4b9d4857b10297ffb0f64cae711e983a7aeaee561848d56d429d3858bd8ed93"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT"
+            }
+          ],
+          "purl": "pkg:cargo/rfd@0.18.0",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/rfd",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/PolyMeilex/rfd",
               "type": "vcs"
             }
           ]
@@ -15262,6 +15386,76 @@
             },
             {
               "url": "https://github.com/tauri-apps/tauri",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tauri-plugin-dialog@2.9.0",
+          "authors": [
+            {
+              "name": "Tauri Programme within The Commons Conservancy"
+            }
+          ],
+          "name": "tauri-plugin-dialog",
+          "version": "2.9.0",
+          "description": "Native system dialogs for opening and saving files along with message dialogs on your Tauri application.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "96f4dcf1a6c6009f4a58928e8a523b95465e982d12c58db054a1ea7c6c8e1a0f"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/tauri-plugin-dialog@2.9.0",
+          "externalReferences": [
+            {
+              "url": "tauri-plugin-dialog",
+              "type": "other"
+            },
+            {
+              "url": "https://github.com/tauri-apps/plugins-workspace",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tauri-plugin-fs@2.8.0",
+          "authors": [
+            {
+              "name": "Tauri Programme within The Commons Conservancy"
+            }
+          ],
+          "name": "tauri-plugin-fs",
+          "version": "2.8.0",
+          "description": "Access the file system.",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "4a1649dc7e9429b2f32164fb6614abff8bc10ed8802fa186cef72df4276eed20"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/tauri-plugin-fs@2.8.0",
+          "externalReferences": [
+            {
+              "url": "tauri-plugin-fs",
+              "type": "other"
+            },
+            {
+              "url": "https://github.com/tauri-apps/plugins-workspace",
               "type": "vcs"
             }
           ]
@@ -23628,6 +23822,31 @@
         },
         {
           "type": "library",
+          "bom-ref": "ui@0.1.0:@tauri-apps/plugin-dialog@2.9.0",
+          "name": "@tauri-apps/plugin-dialog",
+          "version": "2.9.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d883076dc9c11aeae61047bcf2e3dddffa2451974bf518009107a6ecdd653560e77a0b2742e7c7c9ebbbf6c226f80db419e377e23665c63e4a11c9004085a4eb"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "MIT OR Apache-2.0"
+            }
+          ],
+          "purl": "pkg:npm/%40tauri-apps/plugin-dialog@2.9.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@tauri-apps/plugin-dialog/-/plugin-dialog-2.9.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "ui@0.1.0:@ts-morph/common@0.29.1",
           "name": "@ts-morph/common",
           "version": "0.29.1",
@@ -31381,6 +31600,7 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tauri@2.13.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tauri-plugin-dialog@2.9.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tokio@1.54.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#url@2.5.9"
       ]
@@ -31464,11 +31684,14 @@
         "engine-desktop@0.1.0:pkg:cargo/engine-store@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-ucm@0.1.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#keyring@3.6.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nix@0.32.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#portable-pty@0.9.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rustix@1.1.6",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sha2@0.11.3",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#similar@3.3.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sysinfo@0.40.5",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#thiserror@2.0.21",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tokio@1.54.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#url@2.5.9",
@@ -32724,6 +32947,9 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hashbrown@0.12.3"
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hashbrown@0.16.1",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#allocator-api2@0.2.22",
@@ -32960,6 +33186,13 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#same-file@1.0.6",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#walkdir@2.5.1",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#winapi-util@0.1.11"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#indexmap@1.9.3",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#hashbrown@0.12.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230"
       ]
     },
     {
@@ -33446,7 +33679,8 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2@0.6.5",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-foundation@0.3.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-foundation@0.3.2",
-        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-quartz-core@0.3.2"
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-quartz-core@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-uniform-type-identifiers@0.3.2"
       ]
     },
     {
@@ -33523,6 +33757,7 @@
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#bitflags@2.13.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#block2@0.6.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2@0.6.5",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-foundation@0.3.2"
       ]
@@ -33575,6 +33810,13 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-foundation@0.3.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-quartz-core@0.3.2",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-user-notifications@0.3.2"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-uniform-type-identifiers@0.3.2",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2@0.6.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-foundation@0.3.2"
       ]
     },
     {
@@ -34133,6 +34375,30 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rfd@0.18.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#block2@0.6.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dispatch2@0.3.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#glib-sys@0.22.11",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#gobject-sys@0.22.9",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#gtk-sys@0.19.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#js-sys@0.3.107",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.191",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#log@0.4.35",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2@0.6.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-app-kit@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-core-foundation@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-foundation@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-uniform-type-identifiers@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#percent-encoding@2.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#raw-window-handle@0.6.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#wasm-bindgen@0.2.130",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#wasm-bindgen-futures@0.4.80",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#web-sys@0.3.107",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#windows-sys@0.61.2"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#ring@0.17.14",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
@@ -34255,6 +34521,7 @@
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#schemars@0.8.22",
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dyn-clone@1.0.20",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#indexmap@1.9.3",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#schemars_derive@0.8.22",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
@@ -34706,6 +34973,37 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#syn@2.0.119",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tauri-codegen@2.8.1",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tauri-utils@2.11.1"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tauri-plugin-dialog@2.9.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#log@0.4.35",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#raw-window-handle@0.6.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#rfd@0.18.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tauri@2.13.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tauri-plugin-fs@2.8.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#thiserror@2.0.21",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#url@2.5.9"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tauri-plugin-fs@2.8.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#anyhow@1.0.105",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#dunce@1.0.5",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#glob@0.3.4",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#log@0.4.35",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#objc2-foundation@0.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#percent-encoding@2.3.2",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_repr@0.1.21",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#tauri@2.13.1",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#thiserror@2.0.21",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#url@2.5.9"
       ]
     },
     {
@@ -35971,6 +36269,7 @@
         "ui@0.1.0:@fontsource-variable/geist-mono@5.3.1",
         "ui@0.1.0:@lezer/highlight@1.2.5",
         "ui@0.1.0:@tauri-apps/api@2.13.0",
+        "ui@0.1.0:@tauri-apps/plugin-dialog@2.9.0",
         "ui@0.1.0:@xterm/addon-fit@0.11.0",
         "ui@0.1.0:@xterm/xterm@6.0.0",
         "ui@0.1.0:class-variance-authority@0.7.1",
@@ -36707,6 +37006,12 @@
     },
     {
       "ref": "ui@0.1.0:@tauri-apps/api@2.13.0"
+    },
+    {
+      "ref": "ui@0.1.0:@tauri-apps/plugin-dialog@2.9.0",
+      "dependsOn": [
+        "ui@0.1.0:@tauri-apps/api@2.13.0"
+      ]
     },
     {
       "ref": "ui@0.1.0:@ts-morph/common@0.29.1",

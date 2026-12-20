@@ -1,4 +1,4 @@
-# Engine UI (0.1 development)
+# Engine UI (0.1 and editor/agent workspace)
 
 The desktop web UI for Engine's M0–M2 development. It is a React 19 + Vite + TypeScript app styled with Tailwind CSS v4 and vendored shadcn/ui components on Base UI primitives. Geist and Geist Mono are bundled locally. It includes the M0 Story/Preview/Code flow, the M1B Index report, background status polling and Code/Structure navigation, the M1C Language servers panel in the Index dialog, the M1D keyboard-first search overlay with on-device model setup and coverage status, and the M2 run-plan/confirmation editor, capability summary, supervised session panel with logs/restart/stop, embedded Preview/Terminal tabs, terminal command runner and startup error surface.
 
@@ -20,7 +20,7 @@ npm run dev
 
 The UI calls these Tauri commands through `src/api.ts`:
 
-`open_project`, `start_manual`, `stop_session`, `list_actions`, `get_story`, `read_source`, `open_external`, `index_status`, `index_report`, `rebuild_index`, `cancel_index`, `delete_index`, `set_include_excluded`, `language_servers`, `set_language_server`, `structure_overview`, `file_outline`, `symbol_context`, `search`, `search_status`, `prepare_search_model`, `use_search_model_directory`, `get_run_plan`, `save_run_plan`, `confirm_run_plan`, `start_plan`, `session_status`, `restart_node`, `capabilities`, `session_logs`, `run_terminal_command`, `startup_status`, `read_file`, `write_file`, `open_terminal`, `write_terminal`, `resize_terminal`, `close_terminal`, `agent_sessions`, `agent_session`, `agent_create_session`, `agent_set_mode`, `agent_delete_session`, `agent_send`, `agent_approve`, `agent_cancel`.
+`open_project`, `start_manual`, `stop_session`, `list_actions`, `get_story`, `read_source`, `open_external`, `index_status`, `index_report`, `rebuild_index`, `cancel_index`, `delete_index`, `set_include_excluded`, `language_servers`, `set_language_server`, `structure_overview`, `file_outline`, `symbol_context`, `search`, `search_status`, `prepare_search_model`, `use_search_model_directory`, `get_run_plan`, `save_run_plan`, `confirm_run_plan`, `start_plan`, `session_status`, `restart_node`, `capabilities`, `session_logs`, `run_terminal_command`, `startup_status`, `read_file`, `write_file`, `delete_file`, `rename_file`, `create_folder`, `rename_folder`, `delete_folder`, `open_terminal`, `write_terminal`, `resize_terminal`, `close_terminal`, `agent_sessions`, `agent_session`, `agent_create_session`, `agent_set_mode`, `agent_delete_session`, `agent_send`, `agent_approve`, `agent_cancel`, `agent_restore_file_change`, `agent_restore_session_changes`.
 
 Requests and responses use the camelCase/snake_case shapes in `src/types.ts`. During browser-only development the Tauri invoke bridge is absent, so the UI will report command errors; use the desktop shell for a real session.
 
@@ -34,7 +34,7 @@ The M2 surfaces are:
 - **Preview/Terminal.** The embedded preview iframe uses a sandbox and the exact loopback preview surface; the external browser fallback remains. The Terminal tab runs a program with separate arguments in the active session environment and shows its output, exit status, failure reason, duration and Action id. Stop remains available while a command is running and cancels it through the Engine session; a command has a 600 s bound. The command is recorded as a command/process Action; environment values are not rendered.
 - **Startup.** A data-directory or single-instance initialization failure is shown as an error screen instead of a half-working workspace.
 
-This is still a development UI, not the complete 0.1 product. M2 is complete and its single final whole-branch review found no remaining Important findings after fixes; the M3–M5 work (runtime adapters, AI, full keyboard keymap, final visual design, packaging) remains. The design spec, plans and root README describe the roadmap and current boundaries. Search chunking, the model artifact and the retrieval evaluation are documented in the [search README](../crates/search/README.md).
+This section describes the M2 baseline. M3–M5 and the post-0.1 editor/agent workspace are complete for this branch as documented below and in the [root README](../README.md); search chunking, the model artifact and the retrieval evaluation remain documented in the [search README](../crates/search/README.md).
 
 ## M3 UI additions
 
@@ -43,21 +43,28 @@ This is still a development UI, not the complete 0.1 product. M2 is complete and
 - The Session panel toggles values capture off/on for the active session; the Story pane only shows redacted payloads stored by the Engine.
 - The Code/Story/UCM drift behavior is unchanged; source drift warns while raw evidence remains inspectable.
 
-## Post-0.1 editor additions (in progress)
+## Post-0.1 editor/agent additions (complete for this branch)
 
+- **Open project** opens the native OS folder chooser and shows the selected
+  path before **Start** opens it. A manual path and the typed-path command
+  remain. Folder selection uses `@tauri-apps/plugin-dialog`; the backend
+  registers `tauri-plugin-dialog` and allows `dialog:allow-open`.
 - The Editor workspace also has an interactive **Terminal** drawer, toggled from
   the Explorer header. It starts a real project-root PTY shell without needing a
   running session, streams output through a Tauri channel, forwards input and
-  resize events back, and closes its shell on drawer close, project switch or
-  app exit. The renderer is xterm.js, lazy-loaded with the drawer; the core and
-  xterm.js chunk are separate from the initial UI bundle. See the
-  [editor and PTY terminal manual check](../docs/research/2026-12-20-editor-terminal-manual-check.md).
+  resize events back, queues input/resize during startup, and closes its shell
+  on drawer close, project switch or app exit. A separate waiter removes
+  naturally exited shells and terminates background jobs in the shell session.
+  The renderer is xterm.js, lazy-loaded with the drawer; the core and xterm.js
+  chunk are separate from the initial UI bundle. See the
+  [editor and PTY terminal manual check](../docs/research/2026-12-20-editor-terminal-manual-check.md)
+  and the final [workspace live check](../docs/research/2026-12-20-editor-agent-final-live-check.md).
 
-- The **Editor** tab in the Code workspace provides a collapsible file explorer built from the indexed editable text files, multi-file tabs with dirty markers, guarded close prompts, and save with the hash of the version that was read. The read-only Code and Structure tabs remain available for evidence and UCM navigation.
+- The **Editor** tab in the Code workspace provides a collapsible file explorer built from the indexed editable text files and policy-visible folders (including empty folders), multi-file tabs with dirty markers, guarded close prompts, and save with the hash of the version that was read. Files and folders can be created, renamed and deleted; folder actions have confirmation, per-row rename/delete controls, and open tabs follow renames. The read-only Code and Structure tabs remain available for evidence and UCM navigation. Ctrl/Cmd+F opens CodeMirror find.
 - The editor uses CodeMirror 6. The editor core and each language grammar are loaded on demand, so the main UI bundle does not carry the editor. Dark, light and high-contrast themes use semantic syntax tokens; unsupported languages remain plain-text editable.
-- The file APIs (`read_file`, `write_file`, `delete_file`, `rename_file`) accept project-relative UTF-8 files only, reject traversal/symlink escapes and protected VCS or Engine-data locations, cap files at 2 MiB, and require an expected hash for overwrites, deletes and renames. Create mode requires an existing parent directory. Final symlink paths are refused for delete and rename so a link cannot cause its target to be removed or moved. The Editor can create an empty file, rename the active saved file and delete the active saved file after confirmation; unsaved files and stale hashes are refused.
+- The file APIs (`read_file`, `write_file`, `delete_file`, `rename_file`) accept project-relative UTF-8 files only, reject traversal/symlink escapes and protected VCS or Engine-data locations, cap files at 2 MiB, and require an expected hash for overwrites, deletes and renames. Create mode requires an existing parent directory. Final symlink paths are refused for delete and rename so a link cannot cause its target to be removed or moved. Saves use a fsynced same-directory scratch file and atomic replacement; mode, owner and group are preserved, writable parent folders are required, and writes to multiply hard-linked files are refused. File and folder renames use a no-replace operation. The Editor can create empty files and folders, rename the active saved file or a folder, and delete the active file or a folder after confirmation; empty folders appear in the tree and scratch files never appear. Unsaved files and stale hashes are refused.
 - `view.editor` (default `Space b`) opens the Editor tab. Visible Editor controls are also collected into the command palette through the screen-control path.
-- The **Agent** tab exposes native Engine agent sessions over the active project. Ask and Plan are read-only; Build reads automatically and asks for approval before every file write or command. Messages and tool calls stream over a Tauri channel; write approvals show a diff, and approved writes are snapshotted as file changes. The session file-change summary can restore an individual checkpoint; restores require the current file to match the recorded state and create their own auditable restore entry. Sessions and their message/file-change history persist in the store. Remote providers require per-message consent. `view.agent` defaults to `Space g`. The Agent workspace is not an Agent Zero Lite integration; that remains an optional ACP bridge. The editor, terminal, native agent and motion work are included in the post-baseline packages described in the [build notes](../docs/release/2026-12-20-editor-agent-build.md).
+- The **Agent** tab exposes native Engine agent sessions over the active project. Ask and Plan are read-only; Build reads automatically and asks for approval before every file write or command. Messages and tool calls stream over a Tauri channel; write approvals show a diff, and approved writes are snapshotted as file changes. The session file-change summary can restore an individual checkpoint or **Restore all changes** for the session. Session-wide restore preflights every path, refuses the whole operation on a conflict, is idempotent and records each restored path; shell command side effects are not reverted. Sessions and their message/file-change history persist in the store. Remote providers require per-message consent. `view.agent` defaults to `Space g`. The Agent workspace is a native Engine agent, not an Agent Zero Lite, MCP or REA integration; the [decision record](../docs/research/2026-12-20-agent-integration-decisions.md) explains the choices. The editor, terminal, native agent and motion work are included in the post-baseline packages described in the [build notes](../docs/release/2026-12-20-editor-agent-build.md).
 - The code tab list is an ARIA tablist with roving focus. Motion is CSS-native and honours `prefers-reduced-motion`; see [the motion inspiration note](../docs/research/2026-12-20-motion-inspiration.md). Reduced-motion removes decorative icon travel and panel animation while retaining the active-tab underline and status text.
 
 ## M4 UI additions

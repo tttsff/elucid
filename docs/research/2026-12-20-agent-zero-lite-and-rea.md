@@ -3,7 +3,9 @@
 Research memo for the post-0.1 editor/agent goal, 2026-12-20. External facts
 were checked against the upstream sources below; Engine-internal design points
 are marked as assessment. This is a design input, not an approved specification
-yet.
+yet. The final branch decisions and future acceptance criteria are in the
+[agent integration decision record](2026-12-20-agent-integration-decisions.md);
+the open questions below are retained as research history.
 
 ## Agent Zero Lite (a0lite)
 
@@ -136,11 +138,9 @@ For Engine itself the recommended order is:
 
 ## Open questions before writing the final spec
 
-- Native Engine agent first, or the a0lite ACP bridge first? The recommendation
-  is native first with a0lite as an optional later backend.
-- For the native agent, are mutating tools (file writes, shell commands) gated
-  per action by default, with an opt-in auto-approve mode? The current design
-  proposal is yes.
-- For a future a0lite backend, is a bundled Python runtime acceptable from a
-  package-size/licence standpoint, or should it require a user-installed Python
-  3.12+? The former is more self-contained but materially larger.
+These questions were answered for this branch in the
+[agent integration decision record](2026-12-20-agent-integration-decisions.md):
+native Engine agent first; mutating tools require per-action approval in Build;
+no a0lite runtime is bundled; and a future ACP bridge would need a bundled
+Python runtime or an explicit external-Python requirement plus the documented
+security gates.

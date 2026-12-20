@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:bce7bf7f-4fb8-4788-a6dd-c4e16089c3a7",
+  "serialNumber": "urn:uuid:d2d5459c-1fd5-415d-a37c-fc76eb61d513",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-20T14:10:25.620Z",
+    "timestamp": "2026-12-20T16:10:16.757Z",
     "lifecycles": [
       {
         "phase": "pre-build"
@@ -2858,6 +2858,32 @@
       "licenses": [
         {
           "expression": "Apache-2.0 OR MIT"
+        }
+      ]
+    },
+    {
+      "bom-ref": "@tauri-apps/plugin-dialog@2.9.0",
+      "type": "library",
+      "name": "@tauri-apps/plugin-dialog",
+      "version": "2.9.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40tauri-apps/plugin-dialog@2.9.0",
+      "properties": [],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@tauri-apps/plugin-dialog/-/plugin-dialog-2.9.0.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d883076dc9c11aeae61047bcf2e3dddffa2451974bf518009107a6ecdd653560e77a0b2742e7c7c9ebbbf6c226f80db419e377e23665c63e4a11c9004085a4eb"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
         }
       ]
     },
@@ -8682,6 +8708,7 @@
         "@fontsource-variable/geist-mono@5.3.1",
         "@lezer/highlight@1.2.5",
         "@tauri-apps/api@2.13.0",
+        "@tauri-apps/plugin-dialog@2.9.0",
         "@xterm/addon-fit@0.11.0",
         "@xterm/xterm@6.0.0",
         "class-variance-authority@0.7.1",
@@ -9446,6 +9473,12 @@
     {
       "ref": "@tauri-apps/api@2.13.0",
       "dependsOn": []
+    },
+    {
+      "ref": "@tauri-apps/plugin-dialog@2.9.0",
+      "dependsOn": [
+        "@tauri-apps/api@2.13.0"
+      ]
     },
     {
       "ref": "@ts-morph/common@0.29.1",

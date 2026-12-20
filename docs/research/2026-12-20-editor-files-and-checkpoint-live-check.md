@@ -1,5 +1,7 @@
 # Editor file operations and checkpoint restore live check
 
+> Point-in-time check. Later commits added folder create/rename/delete, visible empty folders, CodeMirror find, session-wide restore, atomic saves and the final packaging. The current state is recorded in the [final workspace live check](2026-12-20-editor-agent-final-live-check.md) and the [build notes](../release/2026-12-20-editor-agent-build.md).
+
 Date: 2026-12-20. Scope: real-window verification of the editor file
 operations and the agent checkpoint restore added on branch
 `build/engine-0.1`. The host debug binary was built after the motion commit

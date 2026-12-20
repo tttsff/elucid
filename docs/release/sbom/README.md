@@ -4,9 +4,9 @@ These are source-level release SBOMs generated for Engine 0.1. The aggregate fil
 
 | File | Scope | Generator |
 | --- | --- | --- |
-| `engine-0.1.cdx.json` | Aggregate `Engine` 0.1.0 with four nested BOMs (1,006 components recursively) | CycloneDX CLI 0.33.1 hierarchical merge |
-| `engine-0.1-rust.cdx.json` | Rust workspace/desktop dependency graph (611 components) | cargo-cyclonedx 0.5.10 + `scripts/normalize-rust-sbom.py` |
-| `engine-0.1-ui.cdx.json` | Production npm dependencies of `ui` (308 components) | `npm sbom` |
+| `engine-0.1.cdx.json` | Aggregate `Engine` 0.1.0 with four nested BOMs (1,013 components recursively) | CycloneDX CLI 0.33.1 hierarchical merge |
+| `engine-0.1-rust.cdx.json` | Rust workspace/desktop dependency graph (617 components) | cargo-cyclonedx 0.5.10 + `scripts/normalize-rust-sbom.py` |
+| `engine-0.1-ui.cdx.json` | Production npm dependencies of `ui` (309 components) | `npm sbom` |
 | `engine-0.1-jvm-extension.cdx.json` | `engine-jvm-agent` with provided compile dependencies (19 components) | cyclonedx-maven-plugin 2.9.3 |
 | `engine-0.1-otel-javaagent.cdx.json` | Bundled OpenTelemetry Java agent 2.34.0 and 64 shaded dependencies | `scripts/generate-otel-agent-sbom.py` |
 
@@ -22,7 +22,7 @@ These are source-level release SBOMs generated for Engine 0.1. The aggregate fil
 
 ## Regeneration
 
-The files were generated on 2026-12-20. The Rust, UI and aggregate BOMs were regenerated for the post-baseline editor/agent package build: the Rust graph adds `portable-pty` and `similar` (611 components), and the production UI graph adds CodeMirror, xterm.js and their packages (308 components). The aggregate now has 1,006 components recursively (611 + 308 + 19 JVM extension + 64 OTel agent + 4 nested root components). In outline:
+The files were generated on 2026-12-20. The Rust, UI and aggregate BOMs were regenerated for the final post-baseline editor/agent package build on 2026-12-20. The Rust graph now has 617 components after the editor/agent and native folder-dialog additions (`portable-pty`, `similar`, `tauri-plugin-dialog`, `tauri-plugin-fs`, `rfd` and their graph), and the production UI graph has 309 components after `@tauri-apps/plugin-dialog`. The JVM extension (19) and OTel agent (64) BOMs are unchanged. The aggregate now has 1,013 components recursively (617 + 309 + 19 JVM extension + 64 OTel agent + 4 nested root components). In outline:
 
 ```sh
 # Rust (cargo-cyclonedx 0.5.10)

@@ -1,5 +1,7 @@
 # Native agent live-window check
 
+> Point-in-time check. Later commits added per-record restore, session-wide restore, the folder picker/Start flow and the final packaging. The current state is recorded in the [final workspace live check](2026-12-20-editor-agent-final-live-check.md) and the [build notes](../release/2026-12-20-editor-agent-build.md).
+
 Date: 2026-12-20. Scope: real-window verification of the native agent backend
 and the Agent workspace introduced in `292bc27` and `9f36b5f`. This is a
 debug-build integration check, not a packaged-release or real-model evaluation.

@@ -14,43 +14,77 @@ Engine is a local-first desktop tool for seeing what actually happens when you u
 
 The app now has the AI explanation layer, command palette/keymap/remapping, themes and local retention/diagnostics. M5 (release packaging, installers, release docs and final 0.1 acceptance) is complete to the extent available; tray and automatic updates were not part of the approved 0.1 scope, and macOS signing/notarization is an external credential dependency. Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md), the [M1B index-lifecycle plan](docs/superpowers/plans/2026-12-19-m1b-index-lifecycle-and-structure.md), the [M1C optional-LSP plan](docs/superpowers/plans/2026-12-19-m1c-optional-lsp-provider.md), the [M1D search plan](docs/superpowers/plans/2026-12-19-m1d-search-and-embeddings.md), the [M2 run-system and preview plan](docs/superpowers/plans/2026-12-19-m2-run-system-and-preview.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs. Release status and limitations are in the [0.1 release notes](docs/release/2026-12-19-engine-0.1.md); the completed accessibility/layout and theme audit is in the [accessibility audit](docs/release/accessibility-audit.md); third-party notices, license reports and SBOMs are in [third-party notices](docs/release/third-party-notices.md).
 
-## Post-0.1 editor/agent work (in progress)
+## Post-0.1 editor/agent workspace (complete for this branch)
 
-Beyond the delivered 0.1 baseline, this branch is adding an in-app editor and
-agent workspace. The first increment is in the source tree: a safe read/write
-file backend (`read_file`/`write_file`, commit `13161f6`) and an editable code
-workspace with a file explorer, CodeMirror editor, multi-file tabs and
-hash-guarded saves (commit `684aa37`). Commit `c19ec25` adds a real interactive
-PTY terminal in the Editor workspace, backed by `portable-pty` and rendered
-with xterm.js. Commit `292bc27` adds the native Engine agent backend (sessions,
-durable history, tool loop, per-call approvals, file snapshots and command
-execution), and `9f36b5f` adds the Agent workspace tab with streaming transcript,
-approval cards and diffs. `7295d1c` adds safe per-checkpoint restore, `6c303cd`
-adds create/rename/delete file controls to the editor, and `65753d7` adds the
-accessible CSS motion system. The original 0.1 packages do not contain this
-work; a separate post-baseline Linux build is described in the
-[post-baseline build notes](docs/release/2026-12-20-editor-agent-build.md).
+Beyond the delivered 0.1 baseline, branch `build/engine-0.1` contains the
+editor/agent workspace as a local, tested and packaged extension. The original
+0.1 packages do not contain this work; the final separate Linux build is
+recorded in the [post-baseline build notes](docs/release/2026-12-20-editor-agent-build.md).
+
+- **Project selection.** **Open project** opens the native OS folder chooser;
+  the selected path is shown before **Start** opens the project. Manual path
+  entry, the typed-path command action and unsaved-buffer checks remain. The
+  folder chooser uses the Tauri dialog plugin and its `dialog:allow-open`
+  capability.
+- **Editor.** The Explorer shows indexed editable files and policy-visible
+  folders, including empty folders. Files and folders can be created, renamed
+  and deleted (folder deletion requires confirmation); moves are available by
+  entering a new path in the rename fields. Tabs keep unsaved buffers, guard
+  closes and project switches, refresh after external/agent writes and warn on
+  disk changes. In-editor find uses CodeMirror search (Ctrl/Cmd+F) and has a
+  UI test. Editable files remain bounded, path-checked and hash-guarded.
+- **File safety.** Saves now stage into a same-directory scratch file, fsync
+  and atomically replace the target; the scan ignores those scratch files.
+  Mode, owner and group are preserved, a writable parent folder is required,
+  and writes to multiply hard-linked files are refused. File and folder
+  renames use a platform no-replace operation, so a concurrent destination
+  cannot be overwritten.
+- **Terminal.** A real interactive project-root PTY (portable-pty + xterm.js)
+  opens from the Explorer. Input and resize are queued during startup. A
+  separate waiter removes naturally exited shells from the manager and
+  terminates the shell session's processes, including background jobs that
+  keep the PTY open; closing a drawer or switching projects also cleans the
+  session.
+- **Agent.** The native Engine agent provides durable sessions, Ask/Plan/Build
+  modes, per-write/command approvals, diffs, cancellation, remote consent,
+  search/read tools and shell commands. Build writes are checkpointed per
+  record and can be restored individually or across the whole session. The
+  session-wide restore preflights every path, blocks on a conflict without
+  changing files, is idempotent, and records each applied path. Shell command
+  side effects are explicitly not reversed.
+- **Run ports.** Preferred and fallback ports are reserved with a loopback
+  probe listener plus a per-user advisory file lock, and a node retries on a
+  fresh allocation if an external process wins the port after release. The
+  preview target follows a reallocated port.
+
+The agent-integration decisions are final for this branch: the provider-neutral
+text tool protocol remains (native provider tool calling is not claimed), no
+A0 Lite ACP runtime is bundled, and no MCP client/server or REA integration is
+included. The reasoning and future acceptance criteria are in the
+[agent integration decision record](docs/research/2026-12-20-agent-integration-decisions.md).
+Real-model quality and native-tool reliability were not evaluated because this
+environment has no real model credentials; see the same record. The explorer
+has no drag-and-drop; files and folders can be moved by entering another parent
+in the rename field. The standalone Tauri command-harness gap and real-model
+evaluation remain documented test limits, not hidden claims.
 
 The current research and review records are the
 [agent-harness research](docs/research/2026-12-20-agent-harness-research.md),
-the [Agent Zero Lite and REA memo](docs/research/2026-12-20-agent-zero-lite-and-rea.md)
-and the [post-0.1 code review](docs/research/2026-12-20-post-0.1-code-review.md). The
-[motion research](docs/research/2026-12-20-motion-inspiration.md) records the X
-animation-list sources and the CSS-native motion decisions. The synchronized
-design and prioritized remaining work are in the
+the [Agent Zero Lite and REA memo](docs/research/2026-12-20-agent-zero-lite-and-rea.md),
+the [post-0.1 code review](docs/research/2026-12-20-post-0.1-code-review.md) and
+the [post-0.1 range review](docs/research/2026-12-20-post-0.1-range-review.md).
+The [motion research](docs/research/2026-12-20-motion-inspiration.md) records
+the animation-list sources and CSS-native motion decisions. The synchronized
+design and prioritized work are in the
 [post-0.1 editor/agent design](docs/superpowers/specs/2026-12-20-editor-agent-workspace-design.md)
 and [workspace plan](docs/superpowers/plans/2026-12-20-editor-agent-workspace.md).
-The current working decisions are: keep the native Engine agent and approval
-model as the foundation; treat a0lite as an optional ACP backend; and preserve
-the evidence-first UCM/Story/Preview loop while adding the editor, PTY terminal,
-agent panel and reviewable changes. The live debug-window check for the editor
-and terminal is recorded in the
-[editor and PTY terminal manual check](docs/research/2026-12-20-editor-terminal-manual-check.md),
-and the native agent check is in the
-[agent live-window check](docs/research/2026-12-20-agent-live-check.md). The
-[editor files and checkpoint live check](docs/research/2026-12-20-editor-files-and-checkpoint-live-check.md)
-records the newer file controls, restore and brand-motion verification.
+Live checks are recorded for the
+[editor and PTY terminal](docs/research/2026-12-20-editor-terminal-manual-check.md),
+[agent](docs/research/2026-12-20-agent-live-check.md),
+[editor files and checkpoint restore](docs/research/2026-12-20-editor-files-and-checkpoint-live-check.md)
+and the final [editor/agent follow-up live check](docs/research/2026-12-20-editor-agent-final-live-check.md).
 
+## Workspace layout
 ## Workspace layout
 
 ```text

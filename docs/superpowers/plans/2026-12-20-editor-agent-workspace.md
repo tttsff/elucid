@@ -42,51 +42,53 @@ This plan is prioritized and testable. Status is updated as work lands.
     first-run, CRLF round-trip and unsaved-close checks; AppImage and RPM
     payloads launched. See the [range review](../../research/2026-12-20-post-0.1-range-review.md)
     and [final build notes](../../release/2026-12-20-editor-agent-build.md).
+11. **Final workspace increment** — `8439666` adds the native folder chooser
+    and Start flow; `11ba99b` adds folder create/rename/delete and visible empty
+    folders; `a07eb52` adds session-wide checkpoint restore with all-path
+    preflight and idempotency; `ceda959` adds cross-process port reservations
+    and bind-race retry; `052b67e` adds atomic saves, no-replace renames,
+    hard-link write refusal and PTY session cleanup. The final decisions on
+    native tool calling, A0 Lite ACP, MCP and REA are in the
+    [decision record](../../research/2026-12-20-agent-integration-decisions.md).
 
 ## Remaining priorities
 
-### P0 — Package the new workspace (done for Linux; cross-distro checks remain)
+### P0 — Package the new workspace (Linux complete; external checks remain)
 
-The Linux packaging, SBOM/notices validation, `.deb` clean-install, first-run,
-CRLF/unsaved-guard checks and AppImage/RPM payload launches are complete for
-the review-fix build (see Done items 9-10 and the
-[build notes](../../release/2026-12-20-editor-agent-build.md)). Remaining:
+The Linux packaging, SBOM/notices validation, `.deb` clean-install, first-run
+and lifecycle checks, and AppImage/RPM payload launches are recorded in the
+[build notes](../../release/2026-12-20-editor-agent-build.md) (see Done items
+9-11). Remaining external items:
 - Decide whether a new release version is approved; the build currently keeps
   `0.1.0`.
-- Repeat clean-install lifecycle checks on Fedora/Arch for the new payload and
-  add macOS signing/notarization.
+- Repeat clean-install lifecycle checks on Fedora/Arch and add macOS
+  packaging/signing/notarization.
 
-### P0 — Whole-app review (closed for this range)
+### P0 — Whole-app review (closed)
 
-The range review is complete; see
-[the report](../../research/2026-12-20-post-0.1-range-review.md). It records
-every reviewable file and finding, fixes the high/medium issues with tests, and
-explicitly accepts the remaining low-severity limitations. Remaining open
-items are tracked below rather than silently dropped:
-- Resolve or explicitly accept the cross-process port probe/release race.
-  Duplicate preferred ports are now rejected; a real reservation or
-  EADDRINUSE retry is still open.
+The range review and its follow-up closure are complete; see
+[the report](../../research/2026-12-20-post-0.1-range-review.md). All four low
+backend items and the cross-process port race were fixed with tests. The
+remaining review limits are the standalone Tauri command harness gap, real-model
+evaluation and external distribution checks; they are documented rather than
+silently dropped.
 
-### P1 — Agent integration depth
+### P1 — Agent integration depth (decided)
 
-- Decide whether to build an optional A0 Lite ACP adapter. If built, it needs
-  a bundled/declared Python 3.12+ runtime, a credential-isolating loopback
-  broker, explicit warnings for the unapproved terminal, transcript capture,
-  session cancellation and packaging notices. Otherwise keep the documented
-  native-equivalent decision and do not claim literal a0lite support.
-- Consider native provider tool calling to replace or complement the
-  provider-neutral text JSON tool protocol; benchmark real models first.
-- Consider MCP/REA as opt-in external tool providers with per-server consent;
-  no REA/IDA/JEB redistribution or auto-install.
-- Acceptance: either a secure, documented, tested ACP bridge or a final
-  documented native-equivalent decision; no secret leakage or approval bypass.
+The final decisions are in the
+[agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md):
+the provider-neutral text tool protocol is retained, no a0lite ACP runtime is
+bundled, and MCP/REA remain opt-in future work with explicit acceptance
+criteria. No feature claims native tool calling, literal a0lite support or
+approval isolation for an ACP child.
 
-### P1 — Editor and checkpoint depth
+### P1 — Editor and checkpoint depth (done)
 
-- In-editor find; folder create/rename/delete; session-wide restore or
-  rollback with clear conflict reporting.
-- Acceptance: tests and a real-window check for each added operation; hashes
-  and path rules remain enforced.
+In-editor find, folder create/rename/delete, and per-record plus session-wide
+restore are implemented. Tests cover the operations, conflict preflights,
+path/hash guards, atomic saves, hard links and PTY lifetime. See Done items
+1-11 and the final live check. Cross-folder moves use the rename fields;
+drag-and-drop remains an optional future UI convenience.
 
 ### P2 — Product polish and external distribution
 

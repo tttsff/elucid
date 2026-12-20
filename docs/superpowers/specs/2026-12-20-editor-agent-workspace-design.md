@@ -1,9 +1,12 @@
 # Engine editor and agent workspace — post-0.1 design
 
-Date: 2026-12-20. Status: implemented design record for the post-0.1 work on
-branch `build/engine-0.1`; it extends, and does not replace, the approved
+Date: 2026-12-20. Status: implemented design record for the completed post-0.1
+editor/agent workspace on branch `build/engine-0.1`; it extends, and does not
+replace, the approved
 [Universal Engine design](2026-12-19-universal-engine-design.md). It is not an
-approved release specification for a new version.
+approved release specification for a new version. The final agent-integration
+decisions are in the
+[agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md).
 
 ## Goals
 
@@ -41,8 +44,12 @@ Engine (crates/engine)
 engine-launch process supervision, portable-pty, preview gateway
 ```
 
-### Editor and files
+### Project selection and editor files
 
+- **Open project** launches the native OS folder chooser through the Tauri
+  dialog plugin; the chosen path is shown before **Start** opens it. A typed
+  path and the typed-path command remain. Switching projects and closing the
+  window guard unsaved editor buffers.
 - `read_file`/`write_file` accept project-relative UTF-8 text only, resolve
   inside the canonical project root, reject protected VCS and Engine-data
   locations, and cap files at 2 MiB. Overwrites require the hash of the version
@@ -51,11 +58,20 @@ engine-launch process supervision, portable-pty, preview gateway
   requires an unoccupied destination; parent directories must already exist.
   Final symlink paths are refused for delete/rename so a link cannot cause its
   target to be removed or moved.
-- The explorer is driven by the indexed editable files; the watcher refreshes
-  it after local edits. Editor buffers are keyed by path and hold the saved
-  content and file hash separately from the live content. Closing a dirty tab
-  requires a confirmed discard. Create, rename and delete are disabled while
-  the active file has unsaved changes.
+- Saves stage into a fsynced same-directory scratch file and atomically replace
+  the target; mode, owner and group are preserved and a writable parent folder
+  is required. Files with multiple hard links are refused for writes. File and
+  folder renames use a no-replace operation, and the scan never accounts the
+  scratch prefix. The index report also returns policy-visible folders, so
+  empty folders remain visible.
+- The explorer is driven by the indexed editable files and folders; the
+  watcher refreshes it after local edits. Editor buffers are keyed by path and
+  hold the saved content and file hash separately from the live content.
+  Closing a dirty tab requires a confirmed discard. Create, rename and delete
+  are disabled while the active file has unsaved changes. Files and folders can
+  be created, renamed (including a new parent path) and deleted; folder
+  deletion requires confirmation and refuses dirty open tabs. In-editor find is
+  provided by CodeMirror search.
 - CodeMirror 6 and each language grammar load lazily. Other editor tabs and
   language grammars are split from the initial bundle. The editor remains
   plain-text editable for unsupported languages.
@@ -66,8 +82,11 @@ engine-launch process supervision, portable-pty, preview gateway
 
 - One PTY per project, opened from the Explorer and backed by project-root
   commands through `portable-pty`; xterm.js is lazy-loaded with the drawer.
-- Input, resize and output flow over a Tauri channel. The shell is closed when
-  the drawer closes, the project changes or the app exits.
+- Input, resize and output flow over a Tauri channel and startup input/resize
+  are queued. A separate waiter removes a naturally exited shell from the
+  manager and terminates the shell session's processes, including background
+  jobs that keep the PTY open; closing the drawer, switching projects or exiting
+  the app also cleans up the session.
 - Terminal commands are separate from the agent's captured `run_command` tool:
   the terminal is interactive and unapproved; the agent command tool runs with
   explicit approval, a process group, a 120 s timeout and bounded output.
@@ -93,8 +112,14 @@ engine-launch process supervision, portable-pty, preview gateway
   profiles require a saved key. Provider keys and environment state are never
   handed to the agent process; the agent calls the Engine's existing provider
   runtime directly. A local provider needs no key.
-- File-change restore is per record. It cannot roll back external effects of
-  commands.
+- File-change restore works per record and across the whole session. A
+  session-wide restore groups changes by path, checks every affected file
+  before writing, refuses all paths on a conflict, is idempotent and records a
+  restore entry for each changed path. Neither restore mode can roll back
+  external effects of shell commands.
+- Native provider tool calling, an optional A0 Lite ACP backend, MCP and REA
+  are deliberately not included; see the
+  [agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md).
 
 ### Agent Zero Lite decision
 
@@ -106,7 +131,9 @@ The post-0.1 implementation therefore takes the **local-equivalent route**: the
 native Engine agent is the in-app agent. A0 Lite remains an optional ACP backend
 and a separate packaging/compatibility project, not the security foundation.
 REA and MCP are likewise optional external tool providers through a future MCP
-client.
+client. The final decisions, including the native tool-calling scope and future
+acceptance criteria, are recorded in the
+[agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md).
 
 ### Motion
 
@@ -137,9 +164,11 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
 
 ## Verification strategy
 
-- Rust: unit and integration tests for file safety, hashes, restore conflict,
-  modes, approvals, denial/cancellation, command execution, legacy plan
-  upgrade, duplicate port validation, PTY lifecycle and store migration.
+- Rust: unit and integration tests for file safety, hashes, atomic saves,
+  hard links, no-replace renames, folder operations, per-record and
+  session-wide restore conflicts, approvals, denial/cancellation, command
+  execution, legacy plan upgrade, duplicate port validation, port reservation
+  and retry, PTY lifetime/background cleanup and store migration.
 - UI: component tests for the editor, terminal drawer, agent panel, approvals,
   restore, motion contract and accessibility. Axe checks disable only
   color-contrast and synthetic-region rules, and some components are checked
@@ -152,17 +181,20 @@ See the [motion research note](../../research/2026-12-20-motion-inspiration.md).
 
 ## Open items
 
-- The final post-baseline Linux packages (deb, rpm, AppImage, pacman source)
-  are stored in `target/post-0.1-bundle/2026-12-20-b92d0a8/`; the `.deb` passed
-  the clean-install/CRLF/unsaved-close checks and the AppImage and RPM payload
-  launched. See the [post-baseline build notes](../../release/2026-12-20-editor-agent-build.md).
-  macOS packaging and other-distro clean installs remain.
-- A0 Lite ACP integration, MCP/REA tool providers and native provider tool
-  calling are optional follow-ups.
-- The cross-process port probe/release race remains open; duplicate preferred
-  ports within a plan are now rejected.
-- In-editor find, folder create/rename/delete, drag-and-drop and session-wide
-  restore are not implemented.
-- The whole-app range review for `0fcdcec..bba4b71` is complete; findings, fixes and accepted low-risk items are in the [range review](../../research/2026-12-20-post-0.1-range-review.md).
-- Engine's own licence, AUR publication, macOS signing and distribution
-  credentials remain external decisions.
+- The final post-baseline Linux packages are recorded in the
+  [post-baseline build notes](../../release/2026-12-20-editor-agent-build.md);
+  earlier build directories are preserved. macOS packaging, other-distro
+  clean-install checks, signing/notarization and distribution credentials
+  remain external decisions.
+- The whole-app range review for `0fcdcec..bba4b71` is complete. Its low
+  backend items and the pre-existing cross-process port race were closed in
+  follow-up commits; see the [range review](../../research/2026-12-20-post-0.1-range-review.md).
+- The native tool protocol, A0 Lite ACP, MCP and REA decisions are final for
+  this branch; the future acceptance criteria are in the
+  [agent integration decision record](../../research/2026-12-20-agent-integration-decisions.md).
+  Real-model quality/native-tool evaluation remains unrun without credentials.
+- Drag-and-drop in the explorer is not implemented; cross-folder moves use the
+  rename fields. It remains an optional future convenience, not part of the
+  requested P1 acceptance.
+- Engine's own licence, AUR publication and signed/attested releases remain
+  external decisions.

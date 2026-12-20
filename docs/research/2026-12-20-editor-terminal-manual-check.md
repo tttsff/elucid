@@ -1,5 +1,7 @@
 # Editor and PTY terminal manual check
 
+> Point-in-time check. Later commits added the native folder picker/Start flow, PTY natural-exit and background-process cleanup, atomic saves and the final packaging. The current state is recorded in the [final workspace live check](2026-12-20-editor-agent-final-live-check.md) and the [build notes](../release/2026-12-20-editor-agent-build.md).
+
 Date: 2026-12-20. Scope: source-tree real-window check of the post-0.1 editor
 and the new integrated PTY terminal (`c19ec25`). This is not a packaged-release
 verification.
