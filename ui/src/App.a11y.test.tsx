@@ -50,6 +50,8 @@ vi.mock('./api', () => ({
   openProject: vi.fn(),
   openTerminal: vi.fn(),
   readFile: vi.fn(),
+  deleteFile: vi.fn(),
+  renameFile: vi.fn(),
   readSource: vi.fn(),
   resizeTerminal: vi.fn(),
   restartSessionNode: vi.fn(),

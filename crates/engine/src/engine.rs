@@ -2530,6 +2530,67 @@ impl Engine {
         std::fs::remove_file(&canonical)?;
         Ok(())
     }
+
+    /// Rename a text file inside the active project after checking that it is
+    /// still the version the caller expects and that the destination is not
+    /// already occupied. Parent directories must already exist.
+    pub async fn rename_file(
+        &self,
+        from: &str,
+        to: &str,
+        expected_hash: &str,
+    ) -> Result<SavedFile, EngineError> {
+        if expected_hash.is_empty() {
+            return Err(EngineError::FileExpectedHashRequired(from.to_owned()));
+        }
+        let state = self.inner.state.lock().await;
+        let project = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        let root = project.files.root.canonicalize()?;
+        let data_dir = policy_data_dir(&self.inner);
+        let from_relative = normalize_edit_relative_path(from)?;
+        let to_relative = normalize_edit_relative_path(to)?;
+        let source = root.join(&from_relative);
+        let source = source
+            .canonicalize()
+            .map_err(|error| map_edit_io(error, from))?;
+        ensure_editable_location(&source, &root, &data_dir, from)?;
+        let metadata = std::fs::metadata(&source)?;
+        if metadata.is_dir() {
+            return Err(EngineError::FileNotText(from.to_owned()));
+        }
+        let current = std::fs::read(&source)?;
+        if current.len() as u64 > MAX_EDITABLE_FILE_BYTES {
+            return Err(EngineError::FileTooLarge(from.to_owned()));
+        }
+        let file_hash = file_content_hash(&current);
+        if !file_hash.eq_ignore_ascii_case(expected_hash) {
+            return Err(EngineError::FileChanged(from.to_owned()));
+        }
+
+        let target_name = to_relative
+            .file_name()
+            .ok_or_else(|| EngineError::FilePathNotRelative(to.to_owned()))?;
+        let target_parent = root.join(&to_relative);
+        let target_parent = target_parent
+            .parent()
+            .ok_or_else(|| EngineError::FilePathNotRelative(to.to_owned()))?;
+        let target_parent = target_parent
+            .canonicalize()
+            .map_err(|error| map_edit_io(error, to))?;
+        ensure_editable_location(&target_parent, &root, &data_dir, to)?;
+        let destination = target_parent.join(target_name);
+        ensure_editable_location(&destination, &root, &data_dir, to)?;
+        match std::fs::symlink_metadata(&destination) {
+            Ok(_) => return Err(EngineError::FileAlreadyExists(to.to_owned())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        std::fs::rename(&source, &destination)?;
+        Ok(SavedFile {
+            path: normalized_relative_path(&to_relative),
+            file_hash,
+        })
+    }
 }
 
 fn normalize_edit_relative_path(raw: &str) -> Result<PathBuf, EngineError> {

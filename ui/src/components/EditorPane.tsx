@@ -5,21 +5,25 @@ import {
   useEffect,
   useMemo,
   useState,
+  type FormEvent,
 } from 'react'
 import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
   FileCode2,
+  FilePlus2,
   Folder,
   FolderOpen,
   LoaderCircle,
+  PencilLine,
   RefreshCw,
   Save,
   SquareTerminal,
+  Trash2,
   X,
 } from 'lucide-react'
-import { getIndexReport, readFile, writeFile } from '../api'
+import { deleteFile, getIndexReport, readFile, renameFile, writeFile } from '../api'
 import {
   buildFileTree,
   editableProjectFiles,
@@ -58,6 +62,8 @@ type EditorTab = {
   loadError: string | null
   saveError: string | null
 }
+
+type FileDialog = { mode: 'create' } | { mode: 'rename'; path: string }
 
 function errorMessage(error: unknown): string {
   if (typeof error === 'string') return error
@@ -165,6 +171,11 @@ export function EditorPane({
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [pendingClose, setPendingClose] = useState<string | null>(null)
   const [terminalOpen, setTerminalOpen] = useState(false)
+  const [fileDialog, setFileDialog] = useState<FileDialog | null>(null)
+  const [fileDialogPath, setFileDialogPath] = useState('')
+  const [fileActionBusy, setFileActionBusy] = useState(false)
+  const [fileActionError, setFileActionError] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null)
 
   useEffect(() => {
     if (!active || !projectRoot) return
@@ -329,8 +340,174 @@ export function EditorPane({
     }
   }
 
+  function cancelFileDialog() {
+    setFileDialog(null)
+    setFileDialogPath('')
+    setFileActionError(null)
+  }
+
+  function startCreateFile() {
+    setPendingDelete(null)
+    setFileActionError(null)
+    setFileDialog({ mode: 'create' })
+    setFileDialogPath('')
+  }
+
+  function startRenameActive() {
+    if (!activeTab) return
+    setPendingDelete(null)
+    setFileActionError(null)
+    setFileDialog({ mode: 'rename', path: activeTab.path })
+    setFileDialogPath(activeTab.path)
+  }
+
+  async function submitFileDialog(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!fileDialog || fileActionBusy) return
+    const nextPath = fileDialogPath.trim()
+    if (!nextPath) {
+      setFileActionError('Enter a relative file path.')
+      return
+    }
+    if (fileDialog.mode === 'rename' && nextPath === fileDialog.path) {
+      setFileActionError('Choose a different file path.')
+      return
+    }
+    setFileActionBusy(true)
+    setFileActionError(null)
+    try {
+      if (fileDialog.mode === 'create') {
+        const saved = await writeFile({
+          path: nextPath,
+          content: '',
+          expectedHash: null,
+          create: true,
+        })
+        setFileDialog(null)
+        setFileDialogPath('')
+        setFilesRefresh((value) => value + 1)
+        await openFile(saved.path, null)
+      } else {
+        const target = tabs.find((tab) => tab.path === fileDialog.path)
+        if (!target) {
+          setFileActionError('The file is no longer open in the editor.')
+          return
+        }
+        if (target.content !== target.savedContent) {
+          setFileActionError('Save or discard unsaved changes before renaming.')
+          return
+        }
+        const saved = await renameFile(
+          target.path,
+          nextPath,
+          target.fileHash,
+        )
+        setTabs((previous) =>
+          previous.map((tab) =>
+            tab.path === target.path
+              ? { ...tab, path: saved.path, language: null }
+              : tab,
+          ),
+        )
+        setActivePath((current) =>
+          current === target.path ? saved.path : current,
+        )
+        setFileDialog(null)
+        setFileDialogPath('')
+        setFilesRefresh((value) => value + 1)
+      }
+    } catch (error: unknown) {
+      setFileActionError(errorMessage(error))
+    } finally {
+      setFileActionBusy(false)
+    }
+  }
+
+  function requestDeleteActive() {
+    if (!activeTab || activeDirty || fileActionBusy) return
+    setFileDialog(null)
+    setFileActionError(null)
+    setPendingDelete(activeTab.path)
+  }
+
+  async function confirmDeleteActive() {
+    if (!pendingDelete || fileActionBusy) return
+    const target = tabs.find((tab) => tab.path === pendingDelete)
+    if (!target) {
+      setPendingDelete(null)
+      return
+    }
+    if (target.content !== target.savedContent) {
+      setFileActionError('Save or discard unsaved changes before deleting.')
+      setPendingDelete(null)
+      return
+    }
+    setFileActionBusy(true)
+    setFileActionError(null)
+    try {
+      await deleteFile(target.path, target.fileHash)
+      closeTab(target.path)
+      setPendingDelete(null)
+      setFilesRefresh((value) => value + 1)
+    } catch (error: unknown) {
+      setFileActionError(errorMessage(error))
+    } finally {
+      setFileActionBusy(false)
+    }
+  }
+
   const activeDirty =
     activeTab !== null && activeTab.content !== activeTab.savedContent
+  const fileOperationsBusy = fileActionBusy || pendingDelete !== null
+  const fileDialogForm = fileDialog ? (
+    <form
+      className="editor-file-form"
+      onSubmit={(event) => void submitFileDialog(event)}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          cancelFileDialog()
+        }
+      }}
+    >
+      <label className="editor-file-form-label" htmlFor="editor-file-path">
+        {fileDialog.mode === 'create'
+          ? 'New file'
+          : `Rename ${fileDialog.path}`}
+      </label>
+      <div className="editor-file-form-row">
+        <input
+          id="editor-file-path"
+          className="editor-file-input"
+          value={fileDialogPath}
+          onChange={(event) => setFileDialogPath(event.target.value)}
+          placeholder={fileDialog.mode === 'create' ? 'src/new-file.ts' : 'src/new-name.ts'}
+          spellCheck={false}
+          autoFocus
+        />
+        <Button
+          type="submit"
+          size="sm"
+          disabled={fileActionBusy}
+          aria-busy={fileActionBusy}
+        >
+          {fileActionBusy ? (
+            <LoaderCircle className="spin" size={13} aria-hidden="true" />
+          ) : null}
+          {fileDialog.mode === 'create' ? 'Create' : 'Rename'}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={cancelFileDialog}
+          disabled={fileActionBusy}
+        >
+          Cancel
+        </Button>
+      </div>
+    </form>
+  ) : null
 
   if (!projectRoot) {
     return (
@@ -348,7 +525,7 @@ export function EditorPane({
 
   return (
     <section className="editor-pane" aria-label="File editor">
-      <aside className="editor-files" aria-label="Explorer">
+      <div className="editor-files" role="group" aria-label="Explorer">
         <header className="editor-files-head">
           <div>
             <p className="pane-kicker">Workspace</p>
@@ -358,6 +535,16 @@ export function EditorPane({
             <span className="editor-file-count" aria-label="Editable files">
               {editableFiles.length}
             </span>
+            <button
+              type="button"
+              className="editor-icon-button"
+              aria-label="New file"
+              title="New file"
+              onClick={startCreateFile}
+              disabled={filesBusy || fileActionBusy || pendingDelete !== null}
+            >
+              <FilePlus2 size={14} aria-hidden="true" />
+            </button>
             <button
               type="button"
               className={`editor-icon-button${terminalOpen ? ' is-active' : ''}`}
@@ -388,6 +575,7 @@ export function EditorPane({
             </button>
           </div>
         </header>
+        {fileDialog?.mode === 'create' ? fileDialogForm : null}
         <div className="editor-files-scroll" aria-busy={filesBusy}>
           {filesError ? (
             <div className="editor-files-state" role="alert">
@@ -416,10 +604,47 @@ export function EditorPane({
             </ul>
           )}
         </div>
-      </aside>
+      </div>
 
       <div className="editor-work">
       <section className="editor-main" aria-label="Editor">
+        {fileActionError ? (
+          <div className="editor-error editor-file-error" role="alert">
+            <CircleAlert size={14} aria-hidden="true" />
+            <span>{fileActionError}</span>
+          </div>
+        ) : null}
+        {fileDialog?.mode === 'rename' ? fileDialogForm : null}
+        {pendingDelete ? (
+          <div className="editor-confirm" role="alert">
+            <span>Delete {pendingDelete} from disk? This cannot be undone.</span>
+            <div className="editor-confirm-actions">
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={fileActionBusy}
+                onClick={() => void confirmDeleteActive()}
+              >
+                {fileActionBusy ? (
+                  <LoaderCircle className="spin" size={13} aria-hidden="true" />
+                ) : (
+                  <Trash2 size={13} aria-hidden="true" />
+                )}
+                Delete file
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={fileActionBusy}
+                onClick={() => setPendingDelete(null)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {pendingClose ? (
           <div className="editor-confirm" role="alert">
             <span>Discard unsaved changes in {pendingClose}?</span>
@@ -527,6 +752,40 @@ export function EditorPane({
                   <Save size={13} aria-hidden="true" />
                 )}
                 Save
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Rename current file"
+                title="Rename current file"
+                disabled={
+                  activeTab.loading ||
+                  activeTab.saving ||
+                  activeTab.loadError !== null ||
+                  activeDirty ||
+                  fileOperationsBusy
+                }
+                onClick={startRenameActive}
+              >
+                <PencilLine size={14} aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Delete current file"
+                title="Delete current file from disk"
+                disabled={
+                  activeTab.loading ||
+                  activeTab.saving ||
+                  activeTab.loadError !== null ||
+                  activeDirty ||
+                  fileOperationsBusy
+                }
+                onClick={requestDeleteActive}
+              >
+                <Trash2 size={14} aria-hidden="true" />
               </Button>
             </div>
             {activeTab.saveError ? (

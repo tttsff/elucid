@@ -1,13 +1,16 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
+import axe from 'axe-core'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getIndexReport, readFile, writeFile } from '../api'
+import { deleteFile, getIndexReport, readFile, renameFile, writeFile } from '../api'
 import { indexReportFixture } from '../test/fixtures'
 import { EditorPane } from './EditorPane'
 
 vi.mock('../api', () => ({
+  deleteFile: vi.fn(),
   getIndexReport: vi.fn(),
   readFile: vi.fn(),
+  renameFile: vi.fn(),
   writeFile: vi.fn(),
 }))
 
@@ -43,6 +46,8 @@ vi.mock('./CodeEditor', () => ({
 const mockGetIndexReport = vi.mocked(getIndexReport)
 const mockReadFile = vi.mocked(readFile)
 const mockWriteFile = vi.mocked(writeFile)
+const mockDeleteFile = vi.mocked(deleteFile)
+const mockRenameFile = vi.mocked(renameFile)
 
 const files = {
   'src/app.ts': 'export const value = 1\n',
@@ -61,6 +66,11 @@ beforeEach(() => {
   mockWriteFile.mockImplementation(async (request) => ({
     path: request.path,
     fileHash: `hash-saved-${request.path}`,
+  }))
+  mockDeleteFile.mockResolvedValue(undefined)
+  mockRenameFile.mockImplementation(async (_from, to, expectedHash) => ({
+    path: to,
+    fileHash: expectedHash,
   }))
 })
 
@@ -208,6 +218,114 @@ describe('EditorPane', () => {
       ).not.toBeInTheDocument(),
     )
     expect(screen.getByText('No file open')).toBeInTheDocument()
+  })
+
+  it('creates an empty file and opens it', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    await screen.findByRole('button', { name: 'README.md' })
+    await user.click(screen.getByRole('button', { name: 'New file' }))
+    const input = await screen.findByRole('textbox', { name: 'New file' })
+    await user.type(input, 'src/new.ts')
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+
+    await waitFor(() =>
+      expect(mockWriteFile).toHaveBeenCalledWith({
+        path: 'src/new.ts',
+        content: '',
+        expectedHash: null,
+        create: true,
+      }),
+    )
+    expect(mockReadFile).toHaveBeenCalledWith('src/new.ts')
+    expect(
+      await screen.findByRole('textbox', { name: 'Editing src/new.ts' }),
+    ).toBeInTheDocument()
+  })
+
+  it('renames the active saved file with its current hash', async () => {
+    renderEditor()
+    const user = await openFile()
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+    await user.click(screen.getByRole('button', { name: 'Rename current file' }))
+    const input = await screen.findByRole('textbox', {
+      name: 'Rename src/app.ts',
+    })
+    await user.clear(input)
+    await user.type(input, 'src/renamed.ts')
+    await user.click(screen.getByRole('button', { name: 'Rename' }))
+
+    await waitFor(() =>
+      expect(mockRenameFile).toHaveBeenCalledWith(
+        'src/app.ts',
+        'src/renamed.ts',
+        'hash-src/app.ts',
+      ),
+    )
+    expect(
+      await screen.findByRole('textbox', { name: 'Editing src/renamed.ts' }),
+    ).toBeInTheDocument()
+    const tabs = screen.getByRole('group', { name: 'Open files' })
+    expect(
+      within(tabs).getByRole('button', { name: 'src/renamed.ts' }),
+    ).toBeInTheDocument()
+  })
+
+  it('deletes the active saved file after confirmation', async () => {
+    renderEditor()
+    const user = await openFile()
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+    await user.click(screen.getByRole('button', { name: 'Delete current file' }))
+    expect(
+      screen.getByText(
+        'Delete src/app.ts from disk? This cannot be undone.',
+      ),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Delete file' }))
+
+    await waitFor(() =>
+      expect(mockDeleteFile).toHaveBeenCalledWith(
+        'src/app.ts',
+        'hash-src/app.ts',
+      ),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('textbox', { name: 'Editing src/app.ts' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(screen.getByText('No file open')).toBeInTheDocument()
+  })
+
+  it('disables rename and delete while the active file has unsaved changes', async () => {
+    renderEditor()
+    const user = await openFile()
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    await user.type(editor, ' changed')
+
+    expect(
+      screen.getByRole('button', { name: 'Rename current file' }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Delete current file' }),
+    ).toBeDisabled()
+  })
+
+  it('has no axe violations with the new-file form open', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    await screen.findByRole('button', { name: 'README.md' })
+    await user.click(screen.getByRole('button', { name: 'New file' }))
+    await screen.findByRole('textbox', { name: 'New file' })
+    const results = await axe.run(document.body, {
+      rules: {
+        'color-contrast': { enabled: false },
+        region: { enabled: false },
+      },
+    })
+    expect(results.violations).toEqual([])
   })
 
   it('shows a readable error when a file cannot be read', async () => {

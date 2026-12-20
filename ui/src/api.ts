@@ -123,6 +123,18 @@ export function writeFile(request: FileWriteRequest): Promise<SavedFile> {
   return invoke<SavedFile>('write_file', { request })
 }
 
+export function deleteFile(path: string, expectedHash: string): Promise<void> {
+  return invoke<void>('delete_file', { path, expectedHash })
+}
+
+export function renameFile(
+  from: string,
+  to: string,
+  expectedHash: string,
+): Promise<SavedFile> {
+  return invoke<SavedFile>('rename_file', { from, to, expectedHash })
+}
+
 export function setValuesMode(enabled: boolean): Promise<SessionInfo> {
   return invoke<SessionInfo>('set_values_mode', { enabled })
 }

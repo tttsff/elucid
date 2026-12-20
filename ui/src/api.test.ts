@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   cancelIndex,
   confirmRunPlan,
+  deleteFile,
   deleteIndex,
   getCapabilities,
   getRunPlan,
@@ -25,6 +26,7 @@ import {
   getSymbolContext,
   readFile,
   writeFile,
+  renameFile,
   openTerminal,
   getAgentSessions,
   getAgentSession,
@@ -69,6 +71,9 @@ describe('file editing API', () => {
     expect(mockedInvoke).toHaveBeenCalledWith('read_file', {
       path: 'src/app.ts',
     })
+    await renameFile('src/app.ts', 'src/renamed.ts', 'abc123')
+    await deleteFile('src/app.ts', 'abc123')
+
     expect(mockedInvoke).toHaveBeenCalledWith('write_file', {
       request: {
         path: 'src/app.ts',
@@ -76,6 +81,15 @@ describe('file editing API', () => {
         expectedHash: 'abc123',
         create: false,
       },
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('rename_file', {
+      from: 'src/app.ts',
+      to: 'src/renamed.ts',
+      expectedHash: 'abc123',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('delete_file', {
+      path: 'src/app.ts',
+      expectedHash: 'abc123',
     })
   })
 })

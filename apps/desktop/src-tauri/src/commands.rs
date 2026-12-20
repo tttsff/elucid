@@ -207,6 +207,31 @@ pub async fn write_file(
 }
 
 #[tauri::command]
+pub async fn delete_file(
+    engine: State<'_, Engine>,
+    path: String,
+    expected_hash: String,
+) -> Result<(), String> {
+    engine
+        .delete_file(&path, &expected_hash)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn rename_file(
+    engine: State<'_, Engine>,
+    from: String,
+    to: String,
+    expected_hash: String,
+) -> Result<SavedFile, String> {
+    engine
+        .rename_file(&from, &to, &expected_hash)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn set_values_mode(
     engine: State<'_, Engine>,
     enabled: bool,

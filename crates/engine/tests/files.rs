@@ -117,6 +117,70 @@ async fn creates_new_files_and_rejects_duplicate_or_missing_overwrites() {
 }
 
 #[tokio::test]
+async fn deletes_an_existing_file_only_with_the_current_hash() {
+    let (_dir, engine, root) = start().await;
+    let original = engine.read_file("src/app.ts").await.unwrap();
+    let stale = engine.read_file("README.md").await.unwrap();
+
+    let result = engine.delete_file("src/app.ts", &stale.file_hash).await;
+    assert!(matches!(result, Err(EngineError::FileChanged(_))));
+    assert!(root.join("src/app.ts").exists());
+
+    engine
+        .delete_file("src/app.ts", &original.file_hash)
+        .await
+        .unwrap();
+    assert!(!root.join("src/app.ts").exists());
+    assert!(matches!(
+        engine.read_file("src/app.ts").await,
+        Err(EngineError::FileNotFound(_))
+    ));
+    assert!(matches!(
+        engine.delete_file(".git/config", "anything").await,
+        Err(EngineError::FilePathProtected(_))
+    ));
+}
+
+#[tokio::test]
+async fn renames_a_file_without_creating_or_overwriting_destinations() {
+    let (_dir, engine, root) = start().await;
+    let original = engine.read_file("src/app.ts").await.unwrap();
+
+    let result = engine
+        .rename_file("src/app.ts", "src/other.ts", "wrong-hash")
+        .await;
+    assert!(matches!(result, Err(EngineError::FileChanged(_))));
+
+    let result = engine
+        .rename_file("src/app.ts", "README.md", &original.file_hash)
+        .await;
+    assert!(matches!(result, Err(EngineError::FileAlreadyExists(_))));
+
+    let result = engine
+        .rename_file("src/app.ts", "../outside.ts", &original.file_hash)
+        .await;
+    assert!(matches!(result, Err(EngineError::FilePathNotRelative(_))));
+
+    let saved = engine
+        .rename_file("src/app.ts", "src/renamed.ts", &original.file_hash)
+        .await
+        .unwrap();
+    assert_eq!(saved.path, "src/renamed.ts");
+    assert_eq!(saved.file_hash, original.file_hash);
+    assert!(!root.join("src/app.ts").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("src/renamed.ts")).unwrap(),
+        "export const value = 1\n"
+    );
+    assert!(matches!(
+        engine
+            .rename_file("src/renamed.ts", ".git/config", &original.file_hash)
+            .await,
+        Err(EngineError::FilePathProtected(_))
+    ));
+}
+
+#[tokio::test]
 async fn rejects_unsafe_paths_and_protected_project_locations() {
     let (_dir, engine, root) = start().await;
     let outside = root.parent().unwrap().join("outside.txt");

@@ -58,6 +58,8 @@ pub fn run() -> tauri::Result<()> {
             commands::read_source,
             commands::read_file,
             commands::write_file,
+            commands::delete_file,
+            commands::rename_file,
             commands::set_values_mode,
             commands::read_payload,
             commands::index_status,

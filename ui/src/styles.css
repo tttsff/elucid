@@ -2685,6 +2685,66 @@
   outline-offset: -2px;
 }
 
+.editor-file-form {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--secondary);
+}
+
+.editor-files .editor-file-form {
+  padding: 7px 8px;
+}
+
+.editor-file-form-label {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.editor-file-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor-file-input {
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+}
+
+.editor-file-input::placeholder {
+  color: var(--ink-faint);
+}
+
+.editor-file-input:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -1px;
+}
+
+.editor-files .editor-file-form-row > button {
+  flex: 0 0 auto;
+}
+
+.editor-file-error {
+  margin: 0;
+}
+
 .editor-files-scroll {
   flex: 1;
   min-height: 0;
