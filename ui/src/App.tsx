@@ -763,7 +763,7 @@ export default function App() {
       endColumn: null,
       symbol: null,
       language: null,
-      resolution: 'unknown',
+      resolution: 'direct',
       resolvedBy: null,
       fileHash,
       ucmNodeId: null,

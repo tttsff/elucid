@@ -497,6 +497,7 @@ describe('App index integration', () => {
     })
     const sourceLine = await screen.findByText('export function App() {}')
     expect(sourceLine.closest('[data-highlighted="true"]')).not.toBeNull()
+    expect(screen.getByText('Source: direct')).toBeInTheDocument()
   })
 
   it('switches to the Code tab and clears the structure target when a Story step is selected', async () => {
@@ -696,6 +697,7 @@ describe('App index integration', () => {
     })
     expect(await screen.findByText('const checkout = true')).toBeInTheDocument()
     expect(await screen.findByText('File changed since capture')).toBeInTheDocument()
+    expect(screen.getByText('Source: direct')).toBeInTheDocument()
   })
 
   it('opens search with Ctrl/Cmd+K and slash when focus is not in an editor', async () => {
