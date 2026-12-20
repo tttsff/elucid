@@ -1,10 +1,32 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { getSessionStatus, getStructureOverview, openProject, startManual } from './api'
+import { sessionFixture } from './test/fixtures'
+
+vi.mock('./syntax', () => ({
+  shikiLanguageFor: vi.fn(() => 'tsx'),
+  highlightCode: vi.fn(async () => null),
+}))
 
 vi.mock('./api', () => ({
+  cancelIndex: vi.fn(),
   confirmRunPlan: vi.fn(),
+  deleteIndex: vi.fn(),
+  getFileOutline: vi.fn(),
+  getIndexReport: vi.fn(),
+  getLanguageServers: vi.fn(),
+  getSearchStatus: vi.fn(),
+  getStructureOverview: vi.fn(),
+  getSymbolContext: vi.fn(),
+  prepareSearchModel: vi.fn(),
+  rebuildIndex: vi.fn(),
+  searchProject: vi.fn(),
+  setIncludeExcluded: vi.fn(),
+  setLanguageServer: vi.fn(),
+  useSearchModelDirectory: vi.fn(),
   getCapabilities: vi.fn().mockResolvedValue(null),
   getIndexStatus: vi.fn().mockResolvedValue(null),
   getRunPlan: vi.fn().mockResolvedValue(null),
@@ -30,6 +52,84 @@ describe('full App accessibility', () => {
     render(<App />)
     expect(await screen.findByText('Open a project to begin')).toBeInTheDocument()
     const results = await axe.run(document.body, {
+      rules: {
+        'color-contrast': { enabled: false },
+        region: { enabled: false },
+      },
+    })
+    const messages = results.violations.map(
+      (violation) =>
+        `${violation.id}: ${violation.help} (${violation.nodes.length} node(s)) ${violation.nodes
+          .slice(0, 2)
+          .map((node) => node.html)
+          .join(' | ')}`,
+    )
+    expect(messages, messages.join('\n')).toEqual([])
+  })
+
+  it('has no axe violations with a project open', async () => {
+    const user = userEvent.setup()
+    vi.mocked(openProject).mockResolvedValue({
+      root: '/repo',
+      files: 2,
+      ucmNodes: 4,
+      ucmEdges: 3,
+    })
+    vi.mocked(getStructureOverview).mockResolvedValue({
+      root: '/repo',
+      architecture: [],
+      files: [],
+      totalSymbols: 0,
+    })
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    expect(await screen.findByText('2 files')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('No actions yet')).toBeInTheDocument())
+    const results = await axe.run(document.body, {
+      rules: {
+        'color-contrast': { enabled: false },
+        region: { enabled: false },
+      },
+    })
+    const messages = results.violations.map(
+      (violation) =>
+        `${violation.id}: ${violation.help} (${violation.nodes.length} node(s)) ${violation.nodes
+          .slice(0, 2)
+          .map((node) => node.html)
+          .join(' | ')}`,
+    )
+    expect(messages, messages.join('\n')).toEqual([])
+  })
+
+  it('has no axe violations while a manual session is live', async () => {
+    const user = userEvent.setup()
+    const session = sessionFixture()
+    vi.mocked(openProject).mockResolvedValue({
+      root: '/repo',
+      files: 2,
+      ucmNodes: 4,
+      ucmEdges: 3,
+    })
+    vi.mocked(getStructureOverview).mockResolvedValue({
+      root: '/repo',
+      architecture: [],
+      files: [],
+      totalSymbols: 0,
+    })
+    vi.mocked(startManual).mockResolvedValue(session)
+    vi.mocked(getSessionStatus).mockResolvedValue(session)
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    expect(await screen.findByText('2 files')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await screen.findByTitle('Application preview')
+    const results = await axe.run(document.body, {
+      iframes: false,
       rules: {
         'color-contrast': { enabled: false },
         region: { enabled: false },
