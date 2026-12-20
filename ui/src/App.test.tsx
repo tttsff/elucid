@@ -743,6 +743,136 @@ describe('App index integration', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows the action-level source when the selected action has no located step', async () => {
+    mockListActions.mockResolvedValue([storyAction])
+    mockGetStory.mockResolvedValue({
+      action: storyAction,
+      steps: [
+        {
+          step: {
+            ...storyStep,
+            source: null,
+            sourceResolution: 'unknown',
+            callSite: null,
+          },
+          title: 'Click checkout',
+          depth: 0,
+        },
+      ],
+    })
+    mockReadSource.mockImplementation(async (path) => ({
+      path,
+      content:
+        path === 'web/src/checkout.tsx'
+          ? 'const checkout = true'
+          : 'export function App() {}',
+      fileHash: `hash-${path}`,
+    }))
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await screen.findByRole('button', { name: 'Index ready' })
+
+    await waitFor(() =>
+      expect(mockReadSource).toHaveBeenCalledWith('web/src/checkout.tsx'),
+    )
+    expect(await screen.findByText('const checkout = true')).toBeInTheDocument()
+    expect(screen.queryByText('No source selected')).not.toBeInTheDocument()
+  })
+
+  it('returns the selected action to Code when it is clicked again', async () => {
+    mockGetListActionsWithStory()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await screen.findByRole('button', { name: 'Index ready' })
+    const storyRegion = await screen.findByRole('region', { name: 'Story' })
+    const action = await within(storyRegion).findByRole('button', {
+      name: /Checkout/,
+    })
+    await user.click(screen.getByRole('tab', { name: 'Structure' }))
+    await user.click(action)
+
+    expect(screen.getByRole('tab', { name: 'Code' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(await screen.findByText('const checkout = true')).toBeInTheDocument()
+  })
+
+  it('opens the selected action source in Code when another Story action is clicked', async () => {
+    const otherRef: SourceRef = {
+      ...stepRef,
+      path: 'web/src/search.tsx',
+      startLine: 4,
+      symbol: 'search',
+    }
+    const otherAction: Action = {
+      ...storyAction,
+      id: 'action-search',
+      label: 'Search',
+      trigger: 'search',
+      rootTraceIds: ['trace-search'],
+      startedAtMs: 2000,
+      endedAtMs: 2100,
+      durationMs: 100,
+      sourceRefs: [otherRef],
+    }
+    const otherStep: Step = {
+      ...storyStep,
+      id: 'step-search',
+      traceId: 'trace-search',
+      actionId: 'action-search',
+      name: 'Click search',
+      source: otherRef,
+      sourceResolution: 'mapped',
+    }
+    const otherStory: Story = {
+      action: otherAction,
+      steps: [{ step: otherStep, title: 'Click search', depth: 0 }],
+    }
+    mockListActions.mockResolvedValue([storyAction, otherAction])
+    mockGetStory.mockImplementation(async (id) =>
+      id === storyAction.id ? story : otherStory,
+    )
+    mockReadSource.mockImplementation(async (path) => ({
+      path,
+      content:
+        path === 'web/src/checkout.tsx'
+          ? 'const checkout = true'
+          : path === 'web/src/search.tsx'
+            ? 'const search = true'
+            : 'export function App() {}',
+      fileHash: `hash-${path}`,
+    }))
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await screen.findByRole('button', { name: 'Index ready' })
+    const storyRegion = await screen.findByRole('region', { name: 'Story' })
+    await within(storyRegion).findByRole('button', { name: /Checkout/ })
+
+    await user.click(screen.getByRole('tab', { name: 'Structure' }))
+    await user.click(
+      within(storyRegion).getByRole('button', { name: /Checkout/ }),
+    )
+
+    expect(screen.getByRole('tab', { name: 'Code' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await waitFor(() =>
+      expect(mockReadSource).toHaveBeenCalledWith('web/src/checkout.tsx'),
+    )
+    expect(await screen.findByText('const checkout = true')).toBeInTheDocument()
+  })
+
   it('replaces the project summary and index status when another project opens', async () => {
     const user = userEvent.setup()
     render(<App />)
@@ -887,6 +1017,119 @@ describe('clean first run', () => {
     expect(within(session).getByLabelText('Port')).toHaveAttribute(
       'placeholder',
       'e.g. 8787',
+    )
+  })
+
+  it('shows the unified project onboarding and opens the folder chooser', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: 'Start with a local project' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Story' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Preview' })).toBeNull()
+    expect(
+      screen.getByRole('region', { name: 'Project and session' }),
+    ).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Choose project folder' }),
+    )
+    await waitFor(() => expect(dialogOpen).toHaveBeenCalledWith({
+      directory: true,
+      multiple: false,
+      title: 'Choose project folder',
+    }))
+  })
+})
+
+describe('workspace focus', () => {
+  it('collapses and restores observed Story without unmounting the app state', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await screen.findByRole('button', { name: 'Index ready' })
+    expect(screen.getByRole('region', { name: 'Story' })).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Hide Observed Story' }),
+    )
+    expect(
+      screen.getByRole('button', { name: 'Show Observed Story' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Story' })).toBeNull()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Show Observed Story' }),
+    )
+    expect(await screen.findByRole('region', { name: 'Story' })).toBeInTheDocument()
+  })
+
+  it('enters and exits zen mode while keeping the code workspace alive', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await screen.findByRole('button', { name: 'Index ready' })
+
+    await user.click(screen.getByRole('button', { name: 'Enter zen mode' }))
+    expect(
+      screen.getByRole('button', { name: 'Exit zen mode' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open command palette' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Story' })).toBeNull()
+    expect(
+      screen.getByRole('region', { name: 'Code workspace' }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Exit zen mode' }))
+    expect(await screen.findByRole('region', { name: 'Story' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Open command palette' }),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps open editor tabs mounted while Source & Editing is collapsed', async () => {
+    const user = userEvent.setup()
+    mockGetIndexReport.mockResolvedValue(indexReportFixture())
+    mockReadFile.mockResolvedValue({
+      path: 'src/app.ts',
+      content: 'export const value = 1\n',
+      fileHash: 'hash-app',
+    })
+    render(<App />)
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await screen.findByRole('button', { name: 'Index ready' })
+    await user.click(screen.getByRole('tab', { name: 'Editor' }))
+    await user.click(await screen.findByRole('button', { name: 'src' }))
+    await user.click(await screen.findByRole('button', { name: 'src/app.ts' }))
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    await user.clear(editor)
+    await user.type(editor, 'export const value = 9')
+    expect(editor).toHaveValue('export const value = 9')
+
+    await user.click(
+      screen.getByRole('button', { name: 'Hide Source & Editing' }),
+    )
+    expect(
+      screen.getByRole('button', { name: 'Show Source & Editing' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('textbox', { name: 'Editing src/app.ts' }),
+    ).toBeNull()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Show Source & Editing' }),
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Editing src/app.ts' }),
+      ).toHaveValue('export const value = 9'),
     )
   })
 })
@@ -1087,6 +1330,41 @@ describe('embedded preview', () => {
     ).toHaveAttribute('src', 'http://127.0.0.1:43123/')
     expect(screen.getByText('Recorder injected')).toBeInTheDocument()
     expect(mockOpenExternal).not.toHaveBeenCalled()
+  })
+
+  it('expands the preview in-app and returns it to the rail', async () => {
+    const user = userEvent.setup()
+    mockStartManual.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
+    render(<App />)
+
+    await user.type(screen.getByLabelText('Project path'), '/repo')
+    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
+    )
+    await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await screen.findByTitle('Application preview')
+
+    await user.click(screen.getByRole('button', { name: 'Expand preview' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Expanded preview',
+    })
+    expect(within(dialog).getByTitle('Application preview')).toBeInTheDocument()
+
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Close expanded preview' }),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Expanded preview' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(screen.getByTitle('Application preview')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Expand preview' }),
+    ).toBeInTheDocument()
   })
 
   it('passes quoted manual arguments as one argv entry', async () => {

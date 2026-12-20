@@ -1,7 +1,8 @@
-import { FolderOpen, LoaderCircle, Play, Square } from 'lucide-react'
+import { FolderOpen, LoaderCircle, PanelLeftClose, Play, Square } from 'lucide-react'
 import type { ProjectSummary } from '../types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PaneCollapseButton } from './PaneChrome'
 
 export type StartFormBusyAction = 'open' | 'start' | 'stop' | null
 
@@ -24,6 +25,8 @@ export type StartFormProps = {
   onOpenProject: () => void
   onStart: () => void
   onStop: () => void
+  onCollapse?: () => void
+  collapseDisabled?: boolean
 }
 
 function countLabel(count: number, singular: string, plural: string): string {
@@ -49,6 +52,8 @@ export function StartForm({
   onOpenProject,
   onStart,
   onStop,
+  onCollapse,
+  collapseDisabled = false,
 }: StartFormProps) {
   const trimmedProjectPath = projectPath.trim()
   const chooseDisabled = busy || sessionActive
@@ -62,9 +67,19 @@ export function StartForm({
 
   return (
     <section className="start-form" aria-label="Project and session">
-      <header className="section-head">
-        <p className="section-kicker">Local control</p>
-        <h2 className="section-title">Project &amp; session</h2>
+      <header className="section-head section-head-with-action">
+        <div>
+          <p className="section-kicker">Local control</p>
+          <h2 className="section-title">Project &amp; session</h2>
+        </div>
+        {onCollapse ? (
+          <PaneCollapseButton
+            label="Local Control"
+            icon={<PanelLeftClose size={14} aria-hidden="true" />}
+            onCollapse={onCollapse}
+            disabled={collapseDisabled}
+          />
+        ) : null}
       </header>
 
       <form

@@ -43,6 +43,11 @@ const order = [
   'view.structure',
   'view.preview',
   'view.terminal',
+  'view.zen',
+  'view.preview.expand',
+  'view.collapse.control',
+  'view.collapse.story',
+  'view.collapse.code',
 ]
 
 export function KeymapDialog({

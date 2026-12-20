@@ -63,6 +63,7 @@ export type EditorPaneProps = {
   theme: Theme
   active: boolean
   onDirtyChange?: (dirtyTabs: number) => void
+  zen?: boolean
 }
 
 type EditorTab = {
@@ -224,6 +225,7 @@ export function EditorPane({
   theme,
   active,
   onDirtyChange,
+  zen = false,
 }: EditorPaneProps) {
   const [report, setReport] = useState<IndexReport | null>(null)
   const [filesError, setFilesError] = useState<string | null>(null)
@@ -901,7 +903,10 @@ export function EditorPane({
 
   if (!projectRoot) {
     return (
-      <section className="editor-pane editor-pane-empty" aria-label="File editor">
+      <section
+        className={`editor-pane editor-pane-empty${zen ? ' is-zen' : ''}`}
+        aria-label="File editor"
+      >
         <div className="empty-state">
           <span className="empty-icon" aria-hidden="true">
             <FileCode2 size={18} />
@@ -914,7 +919,10 @@ export function EditorPane({
   }
 
   return (
-    <section className="editor-pane" aria-label="File editor">
+    <section
+      className={`editor-pane${zen ? ' is-zen' : ''}`}
+      aria-label="File editor"
+    >
       <div className="editor-files" role="group" aria-label="Explorer">
         <header className="editor-files-head">
           <div>
@@ -1313,7 +1321,7 @@ export function EditorPane({
           </div>
         )}
       </section>
-      {terminalOpen ? (
+      {terminalOpen && !zen ? (
         <section
           className="editor-terminal-drawer"
           aria-label="Terminal panel"

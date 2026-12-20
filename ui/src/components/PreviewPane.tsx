@@ -3,6 +3,8 @@ import {
   ExternalLink,
   Globe,
   LoaderCircle,
+  Maximize2,
+  Minimize2,
   RotateCw,
   TriangleAlert,
 } from 'lucide-react'
@@ -15,6 +17,9 @@ export type PreviewPaneProps = {
   disabled: boolean
   error: string | null
   onOpen: (url: string) => void
+  expanded?: boolean
+  onToggleExpanded?: () => void
+  showHeader?: boolean
 }
 
 function previewFrameUrl(session: SessionInfo): string {
@@ -59,6 +64,9 @@ export function PreviewPane({
   disabled,
   error,
   onOpen,
+  expanded = false,
+  onToggleExpanded,
+  showHeader = true,
 }: PreviewPaneProps) {
   const [reloadKey, setReloadKey] = useState(0)
   const previewAvailable =
@@ -67,11 +75,33 @@ export function PreviewPane({
   const injection = injectionLabel(session?.recorderInjection ?? null)
 
   return (
-    <section className="preview-section" aria-label="Preview">
-      <header className="section-head">
-        <p className="section-kicker">Loopback</p>
-        <h2 className="section-title">Preview</h2>
-      </header>
+    <section
+      className={`preview-section${expanded ? ' preview-section-expanded' : ''}`}
+      aria-label="Preview"
+    >
+      {showHeader ? (
+        <header className="section-head section-head-with-action">
+          <div>
+            <p className="section-kicker">Loopback</p>
+            <h2 className="section-title">Preview</h2>
+          </div>
+          {onToggleExpanded && previewAvailable ? (
+            <button
+              type="button"
+              className="pane-header-button"
+              aria-label={expanded ? 'Restore preview' : 'Expand preview'}
+              title={expanded ? 'Restore preview' : 'Expand preview'}
+              onClick={onToggleExpanded}
+            >
+              {expanded ? (
+                <Minimize2 size={14} aria-hidden="true" />
+              ) : (
+                <Maximize2 size={14} aria-hidden="true" />
+              )}
+            </button>
+          ) : null}
+        </header>
+      ) : null}
 
       {!session ? (
         <div className="preview-empty" role="status">

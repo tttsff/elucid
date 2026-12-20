@@ -24,6 +24,11 @@ export const STANDARD_KEYMAP: Keymap = {
   'view.agent': 'Space g',
   'view.preview': 'Space w',
   'view.terminal': 'Space m',
+  'view.zen': 'Space z',
+  'view.preview.expand': '',
+  'view.collapse.control': '',
+  'view.collapse.story': '',
+  'view.collapse.code': '',
 }
 
 export const COMMAND_LABELS: Record<string, string> = {
@@ -53,6 +58,11 @@ export const COMMAND_LABELS: Record<string, string> = {
   'view.agent': 'Show the Agent tab',
   'view.preview': 'Show the Preview tab',
   'view.terminal': 'Show the Terminal tab',
+  'view.zen': 'Toggle zen mode',
+  'view.preview.expand': 'Expand the preview',
+  'view.collapse.control': 'Toggle Local Control',
+  'view.collapse.story': 'Toggle Observed Story',
+  'view.collapse.code': 'Toggle Source & Editing',
 }
 
 export function isMacPlatform(): boolean {

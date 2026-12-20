@@ -5,6 +5,9 @@ import {
   FilePenLine,
   ListTree,
   LoaderCircle,
+  Maximize2,
+  Minimize2,
+  PanelRightClose,
 } from 'lucide-react'
 import {
   useEffect,
@@ -16,6 +19,7 @@ import {
   type ReactNode,
 } from 'react'
 import { highlightCode, shikiLanguageFor, type CodeLineTokens, type CodeToken } from '../syntax'
+import { PaneCollapseButton } from './PaneChrome'
 import type { Theme } from '../theme'
 import type { SourceContent, SourceRef } from '../types'
 
@@ -34,6 +38,11 @@ export type CodePaneProps = {
   editor?: ReactNode
   agent?: ReactNode
   theme?: Theme
+  onCollapse?: () => void
+  collapseDisabled?: boolean
+  zen?: boolean
+  onToggleZen?: () => void
+  hidden?: boolean
 }
 
 function codeTokenStyle(token: CodeToken): CSSProperties {
@@ -58,6 +67,11 @@ export function CodePane({
   editor,
   agent,
   theme = 'dark',
+  onCollapse,
+  collapseDisabled = false,
+  zen = false,
+  onToggleZen,
+  hidden = false,
 }: CodePaneProps) {
   const tabs: CodeTab[] = ['code', 'structure']
   if (editor) tabs.push('editor')
@@ -164,6 +178,7 @@ export function CodePane({
     <section
       className="pane code-pane"
       aria-label={workspace ? 'Code workspace' : 'Code and structure'}
+      hidden={hidden}
     >
       <header className="pane-header code-header">
         <div>
@@ -174,15 +189,41 @@ export function CodePane({
             {workspace ? 'Code workspace' : 'Code / Structure'}
           </h2>
         </div>
-        <span className="pane-count code-location">
-          {activeTab === 'code'
-            ? locationLabel
-            : activeTab === 'editor'
-              ? 'Editable files'
-              : activeTab === 'agent'
-                ? 'Agent'
-                : 'Active index'}
-        </span>
+        <div className="pane-header-actions">
+          <span className="pane-count code-location">
+            {activeTab === 'code'
+              ? locationLabel
+              : activeTab === 'editor'
+                ? 'Editable files'
+                : activeTab === 'agent'
+                  ? 'Agent'
+                  : 'Active index'}
+          </span>
+          {onToggleZen ? (
+            <button
+              type="button"
+              className="pane-header-button pane-zen-button"
+              aria-label={zen ? 'Exit zen mode' : 'Enter zen mode'}
+              title={zen ? 'Exit zen mode' : 'Enter zen mode'}
+              aria-pressed={zen}
+              onClick={onToggleZen}
+            >
+              {zen ? (
+                <Minimize2 size={14} aria-hidden="true" />
+              ) : (
+                <Maximize2 size={14} aria-hidden="true" />
+              )}
+            </button>
+          ) : null}
+          {onCollapse ? (
+            <PaneCollapseButton
+              label="Source & Editing"
+              icon={<PanelRightClose size={14} aria-hidden="true" />}
+              onCollapse={onCollapse}
+              disabled={collapseDisabled}
+            />
+          ) : null}
+        </div>
       </header>
       {activeTab === 'code' && location ? (
         <div className="code-source-meta">

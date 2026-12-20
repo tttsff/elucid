@@ -1,6 +1,7 @@
-import { FolderOpen, LoaderCircle, MousePointerClick } from 'lucide-react'
+import { FolderOpen, LoaderCircle, Minimize2, MousePointerClick } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { readPayload } from '../api'
+import { PaneCollapseButton } from './PaneChrome'
 import type {
   Action,
   ActionKind,
@@ -23,6 +24,9 @@ export type StoryPaneProps = {
   onExplain?: (target: AiTarget) => void
   projectOpen?: boolean
   onFocusProject?: () => void
+  onCollapse?: () => void
+  collapseDisabled?: boolean
+  hidden?: boolean
 }
 
 const actionKindLabel: Record<ActionKind, string> = {
@@ -103,6 +107,9 @@ export function StoryPane({
   onExplain,
   projectOpen = true,
   onFocusProject,
+  onCollapse,
+  collapseDisabled = false,
+  hidden = false,
 }: StoryPaneProps) {
   const selectedAction =
     actions.find((action) => action.id === selectedActionId) ?? null
@@ -163,15 +170,25 @@ export function StoryPane({
     )
 
   return (
-    <section className="pane story-pane" aria-label="Story">
+    <section className="pane story-pane" aria-label="Story" hidden={hidden}>
       <header className="pane-header">
         <div>
           <p className="pane-kicker">Observed</p>
           <h2 className="pane-title">Story</h2>
         </div>
-        <span className="pane-count">
-          {actions.length} {actions.length === 1 ? 'action' : 'actions'}
-        </span>
+        <div className="pane-header-actions">
+          <span className="pane-count">
+            {actions.length} {actions.length === 1 ? 'action' : 'actions'}
+          </span>
+          {onCollapse ? (
+            <PaneCollapseButton
+              label="Observed Story"
+              icon={<Minimize2 size={14} aria-hidden="true" />}
+              onCollapse={onCollapse}
+              disabled={collapseDisabled}
+            />
+          ) : null}
+        </div>
       </header>
 
       <div className="story-scroll">

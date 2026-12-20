@@ -112,6 +112,42 @@ describe('PreviewPane', () => {
     expect(onOpen).toHaveBeenCalledWith('http://127.0.0.1:43123/')
   })
 
+  it('offers the in-app expand action only when the preview is available', async () => {
+    const user = userEvent.setup()
+    const onToggleExpanded = vi.fn()
+    const { rerender } = render(
+      <PreviewPane
+        session={session()}
+        opening={false}
+        disabled={false}
+        error={null}
+        onOpen={vi.fn()}
+        onToggleExpanded={onToggleExpanded}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: 'Expand preview' }))
+    expect(onToggleExpanded).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <PreviewPane
+        session={session({
+          capabilities: {
+            ...session().capabilities,
+            preview: { state: 'unavailable', reason: 'no preview target' },
+          },
+        })}
+        opening={false}
+        disabled={false}
+        error={null}
+        onOpen={vi.fn()}
+        onToggleExpanded={onToggleExpanded}
+      />,
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Expand preview' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('shows the empty state without a session', () => {
     render(
       <PreviewPane
