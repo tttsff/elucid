@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Command as CommandIcon,
   Contrast,
@@ -15,6 +15,7 @@ import { DataDialog } from './components/DataDialog'
 import { DesignDialog } from './components/DesignDialog'
 import { CapabilityBadge } from './components/CapabilityBadge'
 import { parseArgs } from './args'
+import { collectScreenControls } from './screenControls'
 import { CodePane, type CodeTab } from './components/CodePane'
 import { IndexDialog } from './components/IndexDialog'
 import { KeymapDialog } from './components/KeymapDialog'
@@ -49,6 +50,7 @@ import {
 } from './api'
 import {
   assignBinding,
+  bindingUsesLeader,
   findCommandForKey,
   isEditableTarget,
   isMacPlatform,
@@ -113,6 +115,7 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false)
   const [aiTarget, setAiTarget] = useState<AiTarget | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [screenCommands, setScreenCommands] = useState<AppCommand[]>([])
   const [dataOpen, setDataOpen] = useState(false)
   const [designOpen, setDesignOpen] = useState(false)
   const [keymapOpen, setKeymapOpen] = useState(false)
@@ -771,12 +774,17 @@ export default function App() {
     setCodeTab('code')
   }
 
+  const openPalette = useCallback(() => {
+    setScreenCommands(collectScreenControls())
+    setPaletteOpen(true)
+  }, [])
+
   const commands: AppCommand[] = [
     {
       id: 'palette.open',
       label: 'Open command palette',
       shortcut: keymap['palette.open'] ?? 'Mod+Shift+P',
-      run: () => setPaletteOpen(true),
+      run: openPalette,
     },
     {
       id: 'search.open',
@@ -981,6 +989,7 @@ export default function App() {
       run: () => setPaneTab('terminal'),
       disabled: session === null,
     },
+    ...screenCommands,
   ]
 
   useEffect(() => {
@@ -1024,7 +1033,51 @@ export default function App() {
       }
       const modified = event.metaKey || event.ctrlKey || event.altKey
       if (isEditableTarget(event.target) && !modified) return
-      if (paletteOpen || keymapOpen || aiOpen || searchOpen || dataOpen) return
+      if (paletteOpen) return
+      const dialogOpen =
+        keymapOpen ||
+        aiOpen ||
+        searchOpen ||
+        dataOpen ||
+        designOpen ||
+        document.querySelector(
+          '[role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden])',
+        ) !== null
+      if (dialogOpen) {
+        if (leader.current.pending) {
+          const pressed = normalizeKeyEvent(event, mac)
+          clearLeader()
+          if (pressed === 'Escape') {
+            event.preventDefault()
+            return
+          }
+          if (findCommandForKey(keymap, `Space ${pressed}`) === 'palette.open') {
+            event.preventDefault()
+            openPalette()
+          }
+          return
+        }
+        const pressed = normalizeKeyEvent(event, mac)
+        if (findCommandForKey(keymap, pressed) === 'palette.open') {
+          event.preventDefault()
+          openPalette()
+          return
+        }
+        if (
+          event.key === ' ' &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.altKey &&
+          bindingUsesLeader(keymap['palette.open'] ?? '')
+        ) {
+          leader.current.pending = true
+          leader.current.timer = window.setTimeout(() => {
+            leader.current.pending = false
+          }, 1600)
+          event.preventDefault()
+        }
+        return
+      }
       if (leader.current.pending) {
         const pressed = normalizeKeyEvent(event, mac)
         clearLeader()
@@ -1066,7 +1119,17 @@ export default function App() {
       // (and modal checks) manage the pending state.
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [aiOpen, capturingCommand, dataOpen, keymap, keymapOpen, paletteOpen, searchOpen])
+  }, [
+    aiOpen,
+    capturingCommand,
+    dataOpen,
+    designOpen,
+    keymap,
+    keymapOpen,
+    openPalette,
+    paletteOpen,
+    searchOpen,
+  ])
 
   useEffect(() => {
     commandsRef.current = commands
@@ -1177,7 +1240,7 @@ export default function App() {
           <button
             type="button"
             className="search-trigger"
-            onClick={() => setPaletteOpen(true)}
+            onClick={openPalette}
             aria-label="Open command palette"
             title="Command palette"
             aria-keyshortcuts="Control+Shift+P Meta+Shift+P"

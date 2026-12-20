@@ -34,7 +34,8 @@ export function CommandPalette({
       if (!needle) return true
       return (
         command.label.toLowerCase().includes(needle) ||
-        command.id.toLowerCase().includes(needle)
+        command.id.toLowerCase().includes(needle) ||
+        (command.detail?.toLowerCase().includes(needle) ?? false)
       )
     })
   }, [commands, query])
@@ -106,7 +107,9 @@ export function CommandPalette({
                         <span className="palette-detail">{command.detail}</span>
                       ) : null}
                     </span>
-                    <kbd>{keymap[command.id] ?? command.shortcut}</kbd>
+                    {(keymap[command.id] ?? command.shortcut) ? (
+                      <kbd>{keymap[command.id] ?? command.shortcut}</kbd>
+                    ) : null}
                   </button>
                 </li>
               ))

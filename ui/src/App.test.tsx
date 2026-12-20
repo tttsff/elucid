@@ -1054,6 +1054,55 @@ describe('keyboard-first commands', () => {
     expect(window.localStorage.getItem('engine.theme.v1')).toBe('light')
   })
 
+  it('can reset the keymap from the palette while the shortcut dialog stays open', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(document.body)
+    await user.keyboard('?')
+    expect(
+      await screen.findByRole('dialog', { name: 'Keyboard shortcuts' }),
+    ).toBeInTheDocument()
+
+    const row = screen
+      .getByText('Open data and diagnostics')
+      .closest('li') as HTMLElement
+    await user.click(within(row).getByRole('button', { name: 'Rebind' }))
+    await user.keyboard('{Control>}{Alt>}d{/Alt}{/Control}')
+    await waitFor(() =>
+      expect(
+        (JSON.parse(window.localStorage.getItem('engine.keymap.v1') ?? '{}') as Record<string, string>)[
+          'data.open'
+        ],
+      ).toBe('Mod+Alt+D'),
+    )
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    expect(
+      await screen.findByRole('dialog', { name: 'Command palette' }),
+    ).toBeInTheDocument()
+    expect(
+      document.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]'),
+    ).not.toBeNull()
+
+    await user.type(screen.getByLabelText('Command search'), 'reset to standard')
+    await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(
+        (JSON.parse(window.localStorage.getItem('engine.keymap.v1') ?? '{}') as Record<string, string>)[
+          'data.open'
+        ],
+      ).toBe('Space d'),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Command palette' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(
+      screen.getByRole('dialog', { name: 'Keyboard shortcuts' }),
+    ).toBeInTheDocument()
+  })
+
   it('opens the shortcut map with ? and rebinds a chord', async () => {
     const user = userEvent.setup()
     render(<App />)
