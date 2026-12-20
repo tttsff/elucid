@@ -211,6 +211,15 @@ pub struct AiRuntime {
     store: Arc<Store>,
     keys: StdMutex<HashMap<String, String>>,
     cancel: Arc<AtomicBool>,
+    active: Arc<AtomicBool>,
+}
+
+struct ActiveExplain(Arc<AtomicBool>);
+
+impl Drop for ActiveExplain {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 impl AiRuntime {
@@ -219,6 +228,7 @@ impl AiRuntime {
             store,
             keys: StdMutex::new(HashMap::new()),
             cancel: Arc::new(AtomicBool::new(false)),
+            active: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -235,6 +245,13 @@ impl AiRuntime {
 
     fn reset_cancel(&self) {
         self.cancel.store(false, Ordering::SeqCst);
+    }
+
+    fn try_begin_explain(&self) -> Option<ActiveExplain> {
+        self.active
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| ActiveExplain(Arc::clone(&self.active)))
     }
 
     fn cancel(&self) {
@@ -945,6 +962,11 @@ impl Engine {
         request: AiExplainRequest,
         sink: UnboundedSender<AiStreamEvent>,
     ) -> Result<(), EngineError> {
+        let Some(_active) = self.ai_runtime().try_begin_explain() else {
+            return Err(EngineError::Ai(
+                "another AI request is already running".to_owned(),
+            ));
+        };
         let (profile, view) = self.selected_profile(request.profile_id.as_deref()).await?;
         if !profile.is_local() && !request.consent_remote {
             return Err(EngineError::AiConsentRequired);

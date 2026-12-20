@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 use tokio::time::sleep;
 
 async fn wait_for_index(engine: &Engine) {
@@ -86,6 +87,77 @@ async fn stub(answer: &'static str) -> Stub {
     Stub {
         base_url: format!("http://{address}"),
         requests,
+        task,
+    }
+}
+
+struct GatedStub {
+    base_url: String,
+    received: Arc<Notify>,
+    release: Arc<Notify>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+async fn gated_stub(answer: &'static str) -> GatedStub {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let received = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let received_task = Arc::clone(&received);
+    let release_task = Arc::clone(&release);
+    let task = tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            let mut buffer = Vec::new();
+            let mut chunk = [0u8; 4096];
+            let mut header_end = None;
+            while let Ok(read) = socket.read(&mut chunk).await {
+                if read == 0 {
+                    break;
+                }
+                buffer.extend_from_slice(&chunk[..read]);
+                if let Some(position) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+                    header_end = Some(position + 4);
+                    break;
+                }
+            }
+            let Some(header_end) = header_end else {
+                continue;
+            };
+            let headers = String::from_utf8_lossy(&buffer[..header_end]).to_string();
+            let length = headers
+                .lines()
+                .find_map(|line| {
+                    line.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .and_then(|value| value.trim().parse::<usize>().ok())
+                })
+                .unwrap_or(0);
+            while buffer.len() < header_end + length {
+                let Ok(read) = socket.read(&mut chunk).await else {
+                    break;
+                };
+                if read == 0 {
+                    break;
+                }
+                buffer.extend_from_slice(&chunk[..read]);
+            }
+            received_task.notify_one();
+            release_task.notified().await;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{answer}",
+                answer.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+            let _ = socket.shutdown().await;
+        }
+    });
+    GatedStub {
+        base_url: format!("http://{address}"),
+        received,
+        release,
         task,
     }
 }
@@ -266,4 +338,81 @@ async fn remote_provider_requires_consent_before_any_request() {
         .unwrap_err();
     assert!(matches!(error, engine::EngineError::AiConsentRequired));
     assert!(engine.ai_providers().unwrap()[0].is_default);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn concurrent_explain_requests_are_rejected_while_one_is_streaming() {
+    let project = write_project().await;
+    let data = tempdir().unwrap();
+    let engine = Engine::new(data.path()).unwrap();
+    engine.open_project(project.path()).await.unwrap();
+    wait_for_index(&engine).await;
+    let server =
+        gated_stub("data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\ndata: [DONE]\n\n")
+            .await;
+    engine
+        .ai_save_provider(provider("gated-ai", server.base_url.clone()))
+        .unwrap();
+    let _ = engine.ai_set_key("gated-ai", "session-secret").unwrap();
+    let first_engine = engine.clone();
+    let (first_sender, _first_receiver) = tokio::sync::mpsc::unbounded_channel();
+    let first = tokio::spawn(async move {
+        first_engine
+            .ai_explain(
+                AiExplainRequest {
+                    target: AiTarget::File {
+                        path: "src/lib.rs".to_owned(),
+                        start_line: Some(1),
+                        end_line: Some(20),
+                    },
+                    question: "First explanation.".to_owned(),
+                    profile_id: Some("gated-ai".to_owned()),
+                    include_values: false,
+                    consent_remote: false,
+                    history: Vec::new(),
+                },
+                first_sender,
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(5), server.received.notified())
+        .await
+        .expect("first request did not reach the provider");
+
+    let (second_sender, _second_receiver) = tokio::sync::mpsc::unbounded_channel();
+    let second = tokio::time::timeout(
+        Duration::from_millis(500),
+        engine.ai_explain(
+            AiExplainRequest {
+                target: AiTarget::File {
+                    path: "src/lib.rs".to_owned(),
+                    start_line: Some(1),
+                    end_line: Some(20),
+                },
+                question: "Second explanation.".to_owned(),
+                profile_id: Some("gated-ai".to_owned()),
+                include_values: false,
+                consent_remote: false,
+                history: Vec::new(),
+            },
+            second_sender,
+        ),
+    )
+    .await
+    .expect("overlapping request should be rejected immediately");
+    let error = second.expect_err("overlapping request must not start");
+    assert!(
+        error
+            .to_string()
+            .contains("another AI request is already running"),
+        "unexpected error: {error}"
+    );
+
+    server.release.notify_one();
+    let first = tokio::time::timeout(Duration::from_secs(5), first)
+        .await
+        .expect("first request timed out")
+        .expect("first task panicked");
+    assert!(first.is_ok(), "first request failed: {first:?}");
+    server.task.abort();
 }
