@@ -12,6 +12,16 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
 
+const MANUAL_HTTP_SCRIPT: &str = r#"const http=require("node:http");http.createServer((request,response)=>{response.writeHead(200,{"content-type":"text/html"});response.end("<!doctype html><html><head></head><body>ok</body></html>");}).listen(Number(process.env.PORT),"127.0.0.1");"#;
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
 fn project(root: &Path, readme: &str) {
     fs::create_dir_all(root).unwrap();
     fs::write(root.join("README.md"), readme).unwrap();
@@ -188,9 +198,9 @@ async fn manual_start_saves_and_reuses_a_confirmed_manual_plan() {
     let (_dir, engine, _root) = setup().await;
     let info = engine
         .start_manual(ManualStart {
-            program: "sleep".into(),
-            args: vec!["30".into()],
-            port: 8787,
+            program: "node".into(),
+            args: vec!["-e".into(), MANUAL_HTTP_SCRIPT.into()],
+            port: free_port(),
         })
         .await
         .unwrap();
@@ -203,6 +213,41 @@ async fn manual_start_saves_and_reuses_a_confirmed_manual_plan() {
     engine.stop_session().await.unwrap();
     let reused = engine.start_plan().await.unwrap();
     assert_eq!(reused.nodes[0].state, engine_launch::NodeState::Ready);
+    engine.stop_session().await.unwrap();
+}
+
+#[tokio::test]
+async fn manual_start_waits_until_the_preview_target_is_ready() {
+    let (_dir, engine, _root) = setup().await;
+    let script = "const http=require('node:http');setTimeout(()=>{http.createServer((req,res)=>{res.writeHead(200,{'content-type':'text/html'});res.end('<!doctype html><html><head></head><body>ready</body></html>')}).listen(Number(process.env.PORT),'127.0.0.1')},1500);";
+    let info = engine
+        .start_manual(ManualStart {
+            program: "node".into(),
+            args: vec!["-e".into(), script.into()],
+            port: free_port(),
+        })
+        .await
+        .unwrap();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .unwrap();
+    let response = client
+        .get(info.preview_url.clone())
+        .send()
+        .await
+        .expect("preview request after manual start");
+    assert_eq!(
+        response.status(),
+        reqwest::StatusCode::OK,
+        "the preview must be reachable as soon as the manual session is reported"
+    );
+    let body = response.text().await.unwrap();
+    assert!(
+        body.contains("__ENGINE_RECORDER__"),
+        "the first preview response must already contain the recorder injection"
+    );
     engine.stop_session().await.unwrap();
 }
 

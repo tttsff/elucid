@@ -437,7 +437,16 @@ pub(crate) fn manual_plan(program: String, args: Vec<String>, port: u16, now_ms:
                 preferred: port,
                 env: "PORT".to_owned(),
             }],
-            readiness: Vec::<ReadinessCheck>::new(),
+            // A manual session is a preview-capable web process. Do not report
+            // READY (and let the UI mount the preview iframe) until the target
+            // endpoint answers; otherwise the first preview load can latch onto
+            // the gateway's error page while the process is still starting.
+            readiness: vec![ReadinessCheck::Http {
+                port: "http".to_owned(),
+                path: "/".to_owned(),
+                want_status: None,
+                timeout_ms: 20_000,
+            }],
             depends_on: Vec::new(),
             ownership: Ownership::EngineOwned,
             evidence: Vec::new(),

@@ -53,6 +53,16 @@ mod tests {
     use std::time::{Duration, Instant};
     use tempfile::tempdir;
 
+    const MANUAL_HTTP_SCRIPT: &str = r#"const http=require("node:http");http.createServer((request,response)=>{response.writeHead(200,{"content-type":"text/html"});response.end("<!doctype html><html><head></head><body>ok</body></html>");}).listen(Number(process.env.PORT),"127.0.0.1");"#;
+
+    fn free_port() -> u16 {
+        std::net::TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    }
+
     fn write_project(root: &Path) {
         let path = root.join("web/src/App.tsx");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1150,9 +1160,9 @@ mod tests {
 
         let info = engine
             .start_manual(ManualStart {
-                program: "sleep".into(),
-                args: vec!["5".into()],
-                port: 8787,
+                program: "node".into(),
+                args: vec!["-e".into(), MANUAL_HTTP_SCRIPT.into()],
+                port: free_port(),
             })
             .await
             .unwrap();
@@ -1164,9 +1174,9 @@ mod tests {
         assert!(matches!(
             engine
                 .start_manual(ManualStart {
-                    program: "sleep".into(),
-                    args: vec!["5".into()],
-                    port: 8787,
+                    program: "node".into(),
+                    args: vec!["-e".into(), MANUAL_HTTP_SCRIPT.into()],
+                    port: free_port(),
                 })
                 .await,
             Err(EngineError::SessionActive)
@@ -1335,9 +1345,9 @@ mod tests {
 
         let session = engine
             .start_manual(ManualStart {
-                program: "sleep".into(),
-                args: vec!["5".into()],
-                port: 43123,
+                program: "node".into(),
+                args: vec!["-e".into(), MANUAL_HTTP_SCRIPT.into()],
+                port: free_port(),
             })
             .await
             .unwrap();

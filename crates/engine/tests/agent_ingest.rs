@@ -5,6 +5,16 @@ use std::time::{Duration, Instant};
 use tempfile::tempdir;
 use tokio::time::sleep;
 
+const MANUAL_HTTP_SCRIPT: &str = r#"const http=require("node:http");http.createServer((request,response)=>{response.writeHead(200,{"content-type":"text/html"});response.end("<!doctype html><html><head></head><body>ok</body></html>");}).listen(Number(process.env.PORT),"127.0.0.1");"#;
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
 async fn wait_for_file(path: &Path) {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
@@ -39,12 +49,15 @@ async fn session_exposes_grpc_and_agent_env_and_tracks_agent_hello() {
     engine.open_project(&root).await.unwrap();
     wait_for_index(&engine).await;
 
-    let script = "printf '%s\\n%s\\n%s\\n%s\\n%s\\n' \"$ENGINE_OTLP_GRPC_ENDPOINT\" \"$ENGINE_AGENT_ENDPOINT\" \"$ENGINE_AGENT_TOKEN\" \"$ENGINE_OTLP_TOKEN\" \"$ENGINE_SESSION_ID\" > agent-env.txt; echo ready; sleep 30";
+    let script = format!(
+        "printf '%s\\n%s\\n%s\\n%s\\n%s\\n' \"$ENGINE_OTLP_GRPC_ENDPOINT\" \"$ENGINE_AGENT_ENDPOINT\" \"$ENGINE_AGENT_TOKEN\" \"$ENGINE_OTLP_TOKEN\" \"$ENGINE_SESSION_ID\" > agent-env.txt; echo ready; exec node -e '{}'",
+        MANUAL_HTTP_SCRIPT
+    );
     let info = engine
         .start_manual(ManualStart {
             program: "sh".into(),
             args: vec!["-c".into(), script.into()],
-            port: 8787,
+            port: free_port(),
         })
         .await
         .unwrap();

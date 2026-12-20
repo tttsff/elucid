@@ -4,6 +4,16 @@ use std::time::{Duration, Instant};
 use tempfile::tempdir;
 use tokio::time::sleep;
 
+const MANUAL_HTTP_SCRIPT: &str = r#"const http=require("node:http");http.createServer((request,response)=>{response.writeHead(200,{"content-type":"text/html"});response.end("<!doctype html><html><head></head><body>ok</body></html>");}).listen(Number(process.env.PORT),"127.0.0.1");"#;
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
 async fn wait_for_index(engine: &Engine) {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
@@ -36,9 +46,9 @@ async fn values_mode_is_off_by_default_and_toggles_the_session() {
     wait_for_index(&engine).await;
     let info = engine
         .start_manual(ManualStart {
-            program: "sh".into(),
-            args: vec!["-c".into(), "echo ready; sleep 30".into()],
-            port: 8787,
+            program: "node".into(),
+            args: vec!["-e".into(), MANUAL_HTTP_SCRIPT.into()],
+            port: free_port(),
         })
         .await
         .unwrap();
