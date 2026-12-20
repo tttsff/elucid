@@ -25,12 +25,17 @@ PTY terminal in the Editor workspace, backed by `portable-pty` and rendered
 with xterm.js. Commit `292bc27` adds the native Engine agent backend (sessions,
 durable history, tool loop, per-call approvals, file snapshots and command
 execution), and `9f36b5f` adds the Agent workspace tab with streaming transcript,
-approval cards and diffs. None of this is included in the existing 0.1 packages.
+approval cards and diffs. `7295d1c` adds safe per-checkpoint restore, `6c303cd`
+adds create/rename/delete file controls to the editor, and `65753d7` adds the
+accessible CSS motion system. None of this is included in the existing 0.1
+packages.
 
 The current research and review records are the
 [agent-harness research](docs/research/2026-12-20-agent-harness-research.md),
 the [Agent Zero Lite and REA memo](docs/research/2026-12-20-agent-zero-lite-and-rea.md)
-and the [post-0.1 code review](docs/research/2026-12-20-post-0.1-code-review.md).
+and the [post-0.1 code review](docs/research/2026-12-20-post-0.1-code-review.md). The
+[motion research](docs/research/2026-12-20-motion-inspiration.md) records the X
+animation-list sources and the CSS-native motion decisions.
 The current working decisions are: keep the native Engine agent and approval
 model as the foundation; treat a0lite as an optional ACP backend; and preserve
 the evidence-first UCM/Story/Preview loop while adding the editor, PTY terminal,
@@ -38,7 +43,9 @@ agent panel and reviewable changes. The live debug-window check for the editor
 and terminal is recorded in the
 [editor and PTY terminal manual check](docs/research/2026-12-20-editor-terminal-manual-check.md),
 and the native agent check is in the
-[agent live-window check](docs/research/2026-12-20-agent-live-check.md).
+[agent live-window check](docs/research/2026-12-20-agent-live-check.md). The
+[editor files and checkpoint live check](docs/research/2026-12-20-editor-files-and-checkpoint-live-check.md)
+records the newer file controls, restore and brand-motion verification.
 
 ## Workspace layout
 
