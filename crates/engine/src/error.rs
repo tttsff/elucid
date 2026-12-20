@@ -56,8 +56,16 @@ pub enum EngineError {
     FileExpectedHashRequired(String),
     #[error("the file changed since it was opened: {0}")]
     FileChanged(String),
+    #[error("the project path changed while the editor was saving: {0}")]
+    PathChanged(String),
     #[error("file does not exist: {0}")]
     FileNotFound(String),
+    #[error("file has multiple hard links and cannot be modified safely: {0}")]
+    FileHardLinked(String),
+    #[error("the file owner or group could not be preserved for an atomic save: {0}")]
+    FileOwnership(String),
+    #[error("saving this file requires write access to its folder: {0}")]
+    DirectoryWriteRequired(String),
     #[error("restore blocked because this file changed after its session checkpoint: {0}")]
     AgentRestoreConflict(String),
     #[error("file already exists: {0}")]

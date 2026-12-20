@@ -1,5 +1,6 @@
 //! Read-only project accounting, provider assembly and deterministic UCM resolution.
 
+use crate::EDITOR_SCRATCH_PREFIX;
 use crate::accounting::{
     DEFAULT_MAX_TEXT_BYTES, FileReason, FileReasonCode, FileState, binary_reason,
     catalogued_reason, decode_text,
@@ -764,6 +765,13 @@ fn walk_files(
         if name == ".git" {
             return false;
         }
+        if entry
+            .file_type()
+            .is_some_and(|file_type| file_type.is_file())
+            && is_editor_scratch_file(&name)
+        {
+            return false;
+        }
         if apply_exclusions
             && entry
                 .file_type()
@@ -852,6 +860,13 @@ pub fn list_project_directories(
         if matches!(name.as_ref(), ".git" | ".hg" | ".svn") {
             return false;
         }
+        if entry
+            .file_type()
+            .is_some_and(|file_type| file_type.is_file())
+            && is_editor_scratch_file(&name)
+        {
+            return false;
+        }
         if apply_exclusions
             && entry
                 .file_type()
@@ -886,6 +901,10 @@ pub fn list_project_directories(
         directories.insert(display);
     }
     Ok(directories.into_iter().collect())
+}
+
+fn is_editor_scratch_file(name: &str) -> bool {
+    name.starts_with(EDITOR_SCRATCH_PREFIX) && name.ends_with(".tmp")
 }
 
 fn walk_error_path(error: &ignore::Error) -> Option<&Path> {
@@ -1362,6 +1381,23 @@ mod tests {
         files
             .find_any(path)
             .unwrap_or_else(|| panic!("missing accounted file {path}"))
+    }
+
+    #[test]
+    fn engine_editor_scratch_files_are_never_accounted() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        write(root, "src/app.ts", b"export const value = 1;\n");
+        write(root, ".engine-write-deadbeef.tmp", b"partial save");
+
+        let files = scan_project(root, &ScanPolicy::default()).unwrap();
+        assert!(
+            files
+                .files
+                .iter()
+                .all(|file| !file.relative_path.starts_with(".engine-write-"))
+        );
+        assert!(files.find_any(".engine-write-deadbeef.tmp").is_none());
     }
 
     #[test]

@@ -22,8 +22,8 @@ use engine_adapter_api::{
     InstrumentContext, RuntimeCapability,
 };
 use engine_code::{
-    CodeError, DEFAULT_MAX_TEXT_BYTES, ProjectFiles, ProjectWatcher, ScanCache, ScanError,
-    ScanPolicy, read_indexed_sources_detailed, scan_project_cached_with_lsp,
+    CodeError, DEFAULT_MAX_TEXT_BYTES, EDITOR_SCRATCH_PREFIX, ProjectFiles, ProjectWatcher,
+    ScanCache, ScanError, ScanPolicy, read_indexed_sources_detailed, scan_project_cached_with_lsp,
 };
 use engine_domain::{
     Action, ActionId, ActionKind, ActionProvenance, ActionSource, ActionStatus, Payload,
@@ -56,6 +56,7 @@ use engine_ucm::{SymbolContext, UcmNode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -2492,6 +2493,7 @@ impl Engine {
         }
         let normalized = normalized_relative_path(&relative);
         let candidate = root.join(&relative);
+        let file_hash = file_content_hash(content_bytes);
 
         if request.create {
             let file_name = relative
@@ -2506,15 +2508,17 @@ impl Engine {
             ensure_editable_location(&parent, &root, &data_dir, &request.path)?;
             let destination = parent.join(file_name);
             ensure_editable_location(&destination, &root, &data_dir, &request.path)?;
-            let mut file = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&destination)
-                .map_err(|error| map_edit_io(error, &request.path))?;
-            file.write_all(content_bytes)?;
+            let staged = stage_editor_file(&parent, content_bytes, &request.path)?;
+            let latest_parent = parent
+                .canonicalize()
+                .map_err(|_| EngineError::PathChanged(request.path.clone()))?;
+            if latest_parent != parent {
+                return Err(EngineError::PathChanged(request.path));
+            }
+            staged.commit_create(&destination, &request.path)?;
             return Ok(SavedFile {
                 path: normalized,
-                file_hash: file_content_hash(content_bytes),
+                file_hash,
             });
         }
 
@@ -2529,6 +2533,9 @@ impl Engine {
         if metadata.len() > MAX_EDITABLE_FILE_BYTES {
             return Err(EngineError::FileTooLarge(request.path));
         }
+        if has_multiple_hard_links(&metadata) {
+            return Err(EngineError::FileHardLinked(request.path));
+        }
         let Some(expected_hash) = request.expected_hash.as_deref() else {
             return Err(EngineError::FileExpectedHashRequired(request.path));
         };
@@ -2539,10 +2546,40 @@ impl Engine {
         if !file_content_hash(&current).eq_ignore_ascii_case(expected_hash) {
             return Err(EngineError::FileChanged(request.path));
         }
-        std::fs::write(&canonical, content_bytes)?;
+
+        let parent = canonical
+            .parent()
+            .ok_or_else(|| EngineError::FilePathNotRelative(request.path.clone()))?;
+        let staged = stage_editor_file(parent, content_bytes, &request.path)?;
+        let latest_canonical = candidate
+            .canonicalize()
+            .map_err(|_| EngineError::FileChanged(request.path.clone()))?;
+        if latest_canonical != canonical {
+            return Err(EngineError::FileChanged(request.path));
+        }
+        let latest_metadata = std::fs::metadata(&latest_canonical)?;
+        if !latest_metadata.is_file() {
+            return Err(EngineError::FileNotRegular(request.path));
+        }
+        if latest_metadata.len() > MAX_EDITABLE_FILE_BYTES {
+            return Err(EngineError::FileTooLarge(request.path));
+        }
+        if has_multiple_hard_links(&latest_metadata) {
+            return Err(EngineError::FileHardLinked(request.path));
+        }
+        let latest = std::fs::read(&latest_canonical)?;
+        if latest.len() as u64 > MAX_EDITABLE_FILE_BYTES {
+            return Err(EngineError::FileTooLarge(request.path));
+        }
+        if !file_content_hash(&latest).eq_ignore_ascii_case(expected_hash) {
+            return Err(EngineError::FileChanged(request.path));
+        }
+        staged.set_ownership(&latest_metadata, &request.path)?;
+        staged.set_permissions(editor_file_permissions(&latest_metadata), &request.path)?;
+        staged.commit_replace(&canonical, &request.path)?;
         Ok(SavedFile {
             path: normalized,
-            file_hash: file_content_hash(content_bytes),
+            file_hash,
         })
     }
 
@@ -2648,7 +2685,7 @@ impl Engine {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
-        std::fs::rename(&source, &destination)?;
+        rename_no_replace(&source, &destination).map_err(|error| map_edit_io(error, to))?;
         Ok(SavedFile {
             path: normalized_relative_path(&to_relative),
             file_hash,
@@ -2743,7 +2780,8 @@ impl Engine {
             Err(error) => return Err(error.into()),
         }
         ensure_folder_tree_safe(&canonical_source, &root, &data_dir, from)?;
-        std::fs::rename(&canonical_source, &destination).map_err(|error| map_edit_io(error, to))?;
+        rename_no_replace(&canonical_source, &destination)
+            .map_err(|error| map_edit_io(error, to))?;
         Ok(SavedFolder {
             path: normalized_relative_path(&to_relative),
         })
@@ -2819,6 +2857,175 @@ fn normalized_relative_path(path: &Path) -> String {
         })
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// A temporary file in the destination directory. Dropping it without a
+/// successful commit removes it, so failed saves never leave partial files.
+struct StagedFile {
+    path: PathBuf,
+    committed: bool,
+}
+
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+impl StagedFile {
+    fn set_permissions(
+        &self,
+        permissions: std::fs::Permissions,
+        raw_path: &str,
+    ) -> Result<(), EngineError> {
+        std::fs::set_permissions(&self.path, permissions)
+            .map_err(|error| map_edit_io(error, raw_path))
+    }
+
+    #[cfg(unix)]
+    fn set_ownership(
+        &self,
+        metadata: &std::fs::Metadata,
+        raw_path: &str,
+    ) -> Result<(), EngineError> {
+        use std::os::unix::fs::MetadataExt;
+        let current =
+            std::fs::metadata(&self.path).map_err(|error| map_edit_io(error, raw_path))?;
+        if current.uid() == metadata.uid() && current.gid() == metadata.gid() {
+            return Ok(());
+        }
+        rustix::fs::chown(
+            &self.path,
+            Some(rustix::fs::Uid::from_raw(metadata.uid())),
+            Some(rustix::fs::Gid::from_raw(metadata.gid())),
+        )
+        .map_err(|_| EngineError::FileOwnership(raw_path.to_owned()))
+    }
+
+    #[cfg(not(unix))]
+    fn set_ownership(
+        &self,
+        _metadata: &std::fs::Metadata,
+        _raw_path: &str,
+    ) -> Result<(), EngineError> {
+        Ok(())
+    }
+
+    fn commit_replace(mut self, destination: &Path, raw_path: &str) -> Result<(), EngineError> {
+        std::fs::rename(&self.path, destination).map_err(|error| map_edit_io(error, raw_path))?;
+        self.committed = true;
+        if let Some(parent) = destination.parent() {
+            let _ = sync_directory(parent);
+        }
+        Ok(())
+    }
+
+    fn commit_create(mut self, destination: &Path, raw_path: &str) -> Result<(), EngineError> {
+        rename_no_replace(&self.path, destination).map_err(|error| map_edit_io(error, raw_path))?;
+        self.committed = true;
+        if let Some(parent) = destination.parent() {
+            let _ = sync_directory(parent);
+        }
+        Ok(())
+    }
+}
+
+fn stage_editor_file(
+    parent: &Path,
+    bytes: &[u8],
+    raw_path: &str,
+) -> Result<StagedFile, EngineError> {
+    for _ in 0..8 {
+        let path = parent.join(format!(
+            "{EDITOR_SCRATCH_PREFIX}{}.tmp",
+            Uuid::new_v4().simple()
+        ));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                let staged = StagedFile {
+                    path,
+                    committed: false,
+                };
+                file.write_all(bytes)
+                    .map_err(|error| map_edit_io(error, raw_path))?;
+                file.sync_all()
+                    .map_err(|error| map_edit_io(error, raw_path))?;
+                drop(file);
+                return Ok(staged);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                return Err(EngineError::DirectoryWriteRequired(raw_path.to_owned()));
+            }
+            Err(error) => return Err(map_edit_io(error, raw_path)),
+        }
+    }
+    Err(EngineError::Io(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "could not allocate a unique editor temporary file",
+    )))
+}
+
+fn has_multiple_hard_links(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        metadata.nlink() > 1
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        false
+    }
+}
+
+fn editor_file_permissions(metadata: &std::fs::Metadata) -> std::fs::Permissions {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        std::fs::Permissions::from_mode(metadata.mode() & 0o777)
+    }
+    #[cfg(not(unix))]
+    {
+        metadata.permissions()
+    }
+}
+
+fn sync_directory(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        File::open(path)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+fn rename_no_replace(source: &Path, destination: &Path) -> std::io::Result<()> {
+    rustix::fs::renameat_with(
+        rustix::fs::CWD,
+        source,
+        rustix::fs::CWD,
+        destination,
+        rustix::fs::RenameFlags::NOREPLACE,
+    )
+    .map_err(std::io::Error::from)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+fn rename_no_replace(source: &Path, destination: &Path) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(destination).is_ok() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "destination already exists",
+        ));
+    }
+    std::fs::rename(source, destination)
 }
 
 fn ensure_folder_tree_safe(
@@ -3530,6 +3737,28 @@ mod tests {
     use super::*;
     use engine_search::HashingEmbedder;
     use tempfile::tempdir;
+
+    #[test]
+    fn no_replace_rename_refuses_an_existing_destination() {
+        let dir = tempdir().unwrap();
+        let source = dir.path().join("source.txt");
+        let destination = dir.path().join("destination.txt");
+        std::fs::write(&source, "source\n").unwrap();
+        std::fs::write(&destination, "destination\n").unwrap();
+
+        let error = rename_no_replace(&source, &destination).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "source\n");
+        assert_eq!(
+            std::fs::read_to_string(&destination).unwrap(),
+            "destination\n"
+        );
+
+        std::fs::remove_file(&destination).unwrap();
+        rename_no_replace(&source, &destination).unwrap();
+        assert!(!source.exists());
+        assert_eq!(std::fs::read_to_string(&destination).unwrap(), "source\n");
+    }
 
     #[tokio::test]
     async fn embedding_job_clears_running_when_pending_and_no_project() {

@@ -1,13 +1,17 @@
 //! Interactive pseudo-terminal sessions for the in-app shell.
 
 use crate::error::EngineError;
+use nix::sys::signal::{Signal, kill, killpg};
+use nix::unistd::Pid as NixPid;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
+use sysinfo::{Pid as SysPid, ProcessesToUpdate, System};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,19 +46,20 @@ pub enum TerminalEvent {
 }
 
 pub(crate) struct TerminalManager {
-    sessions: Mutex<HashMap<String, TerminalSession>>,
+    sessions: Arc<Mutex<HashMap<String, TerminalSession>>>,
 }
 
 struct TerminalSession {
     master: Box<dyn MasterPty + Send>,
     writer: Mutex<Box<dyn Write + Send>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+    shell_pid: Option<u32>,
 }
 
 impl Default for TerminalManager {
     fn default() -> Self {
         Self {
-            sessions: Mutex::new(HashMap::new()),
+            sessions: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -119,9 +124,58 @@ impl TerminalManager {
         drop(slave);
 
         let id = Uuid::new_v4().simple().to_string();
-        let thread_id = id.clone();
-        let spawned = thread::Builder::new()
-            .name(format!("engine-pty-{thread_id}"))
+        let shell_pid = child.process_id();
+        self.sessions
+            .lock()
+            .map_err(|_| EngineError::Terminal("terminal state is unavailable".into()))?
+            .insert(
+                id.clone(),
+                TerminalSession {
+                    master,
+                    writer: Mutex::new(writer),
+                    killer,
+                    shell_pid,
+                },
+            );
+
+        // Wait for the shell independently of pty EOF. Background jobs can keep
+        // the slave side open after the shell exits; the waiter removes the map
+        // entry and terminates the whole shell session in that case.
+        let (status_sender, status_receiver) = std::sync::mpsc::channel();
+        let wait_thread_id = id.clone();
+        let wait_sessions = Arc::clone(&self.sessions);
+        let spawned_waiter = thread::Builder::new()
+            .name(format!("engine-pty-wait-{wait_thread_id}"))
+            .spawn(move || {
+                let status = child.wait();
+                let finished = match wait_sessions.lock() {
+                    Ok(mut sessions) => sessions.remove(&wait_thread_id),
+                    Err(_) => None,
+                };
+                let (code, signal) = match status {
+                    Ok(status) => (Some(status.exit_code()), status.signal().map(str::to_owned)),
+                    Err(_) => (None, None),
+                };
+                if let Some(mut session) = finished {
+                    let foreground = session.master.process_group_leader();
+                    terminate_terminal_session(
+                        session.shell_pid,
+                        foreground,
+                        session.killer.as_mut(),
+                    );
+                }
+                let _ = status_sender.send((code, signal));
+            });
+        if let Err(error) = spawned_waiter {
+            self.discard_session(&id);
+            return Err(EngineError::Terminal(format!(
+                "could not start the terminal waiter: {error}"
+            )));
+        }
+
+        let read_thread_id = id.clone();
+        let spawned_reader = thread::Builder::new()
+            .name(format!("engine-pty-read-{read_thread_id}"))
             .spawn(move || {
                 let mut decoder = Utf8Decoder::default();
                 let mut buffer = [0u8; 8192];
@@ -142,30 +196,16 @@ impl TerminalManager {
                 if !remaining.is_empty() {
                     on_event(TerminalEvent::Output { data: remaining });
                 }
-                let (code, signal) = match child.wait() {
-                    Ok(status) => (Some(status.exit_code()), status.signal().map(str::to_owned)),
-                    Err(_) => (None, None),
-                };
+                let (code, signal) = status_receiver.recv().unwrap_or((None, None));
                 on_event(TerminalEvent::Exit { code, signal });
             });
-        if let Err(error) = spawned {
-            let _ = killer.kill();
+        if let Err(error) = spawned_reader {
+            self.discard_session(&id);
             return Err(EngineError::Terminal(format!(
                 "could not start the terminal reader: {error}"
             )));
         }
 
-        self.sessions
-            .lock()
-            .map_err(|_| EngineError::Terminal("terminal state is unavailable".into()))?
-            .insert(
-                id.clone(),
-                TerminalSession {
-                    master,
-                    writer: Mutex::new(writer),
-                    killer,
-                },
-            );
         Ok(TerminalInfo {
             id,
             shell,
@@ -209,6 +249,18 @@ impl TerminalManager {
             })
     }
 
+    fn discard_session(&self, id: &str) {
+        let session = self
+            .sessions
+            .lock()
+            .ok()
+            .and_then(|mut sessions| sessions.remove(id));
+        if let Some(mut session) = session {
+            let foreground = session.master.process_group_leader();
+            terminate_terminal_session(session.shell_pid, foreground, session.killer.as_mut());
+        }
+    }
+
     pub(crate) fn close(&self, id: &str) -> Result<(), EngineError> {
         let mut session = self
             .sessions
@@ -216,7 +268,8 @@ impl TerminalManager {
             .map_err(|_| EngineError::Terminal("terminal state is unavailable".into()))?
             .remove(id)
             .ok_or_else(|| EngineError::TerminalNotFound(id.to_owned()))?;
-        let _ = session.killer.kill();
+        let foreground = session.master.process_group_leader();
+        terminate_terminal_session(session.shell_pid, foreground, session.killer.as_mut());
         drop(session);
         Ok(())
     }
@@ -230,10 +283,71 @@ impl TerminalManager {
         });
         if let Ok(mut sessions) = sessions {
             for session in &mut sessions {
-                let _ = session.killer.kill();
+                let foreground = session.master.process_group_leader();
+                terminate_terminal_session(session.shell_pid, foreground, session.killer.as_mut());
             }
         }
     }
+}
+
+fn terminate_terminal_session(
+    shell_pid: Option<u32>,
+    foreground_pgid: Option<i32>,
+    killer: &mut (dyn ChildKiller + Send + Sync),
+) {
+    if let Some(pgid) = foreground_pgid.filter(|pgid| *pgid > 0) {
+        let _ = killpg(NixPid::from_raw(pgid), Signal::SIGHUP);
+    }
+    if let Some(pid) = shell_pid {
+        if let Ok(raw) = i32::try_from(pid) {
+            let _ = killpg(NixPid::from_raw(raw), Signal::SIGHUP);
+        }
+        let mut system = match System::new() {
+            Ok(system) => system,
+            Err(_) => {
+                let _ = killer.kill();
+                return;
+            }
+        };
+        let initial = terminal_session_processes(&mut system, pid);
+        for member in &initial {
+            if let Ok(raw) = i32::try_from(*member) {
+                let _ = kill(NixPid::from_raw(raw), Signal::SIGHUP);
+            }
+        }
+        let _ = killer.kill();
+        let deadline = Instant::now() + Duration::from_millis(150);
+        loop {
+            let remaining = terminal_session_processes(&mut system, pid);
+            if remaining.is_empty() {
+                break;
+            }
+            if Instant::now() >= deadline {
+                for member in remaining {
+                    if let Ok(raw) = i32::try_from(member) {
+                        let _ = kill(NixPid::from_raw(raw), Signal::SIGKILL);
+                    }
+                }
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    } else {
+        let _ = killer.kill();
+    }
+}
+
+fn terminal_session_processes(system: &mut System, session_id: u32) -> Vec<u32> {
+    system.refresh_processes(ProcessesToUpdate::All, true);
+    let mut pids: Vec<u32> = system
+        .processes()
+        .iter()
+        .filter_map(|(pid, process)| {
+            (process.session_id() == Some(SysPid::from_u32(session_id))).then_some(pid.as_u32())
+        })
+        .collect();
+    pids.sort_unstable();
+    pids
 }
 
 fn terminal_size(cols: Option<u16>, rows: Option<u16>) -> PtySize {

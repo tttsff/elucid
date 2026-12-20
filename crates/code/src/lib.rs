@@ -1,3 +1,8 @@
+/// Prefix reserved for Engine editor scratch files. Files with this prefix and
+/// a `.tmp` suffix are never accounted or indexed, even when a scan temporarily
+/// observes one during an atomic save.
+pub const EDITOR_SCRATCH_PREFIX: &str = ".engine-write-";
+
 pub mod accounting;
 pub mod inventory;
 mod lsp;

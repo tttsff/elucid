@@ -24,8 +24,11 @@ tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", 
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 keyring = "3"
+nix = { version = "0.32", features = ["signal"] }
 portable-pty = "0.9"
+rustix = { version = "1", features = ["fs"] }
 similar = "3"
+sysinfo = "0.40"
 
 [dev-dependencies]
 engine-adapters = { path = "../adapters" }

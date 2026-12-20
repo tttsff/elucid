@@ -498,6 +498,119 @@ async fn folder_operations_refuse_the_active_engine_data_directory_subtree() {
     assert!(database.is_file());
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn atomic_save_replaces_the_inode_preserves_mode_and_cleans_scratch_files() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let (_dir, engine, root) = start().await;
+    let path = root.join("src/app.ts");
+    let before = fs::metadata(&path).unwrap();
+    let (before_uid, before_gid) = (before.uid(), before.gid());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    let original = engine.read_file("src/app.ts").await.unwrap();
+    let saved = engine
+        .write_file(write(
+            "src/app.ts",
+            "export const value = 2\n",
+            Some(&original.file_hash),
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(saved.path, "src/app.ts");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "export const value = 2\n"
+    );
+    let after = fs::metadata(&path).unwrap();
+    assert_ne!(
+        after.ino(),
+        before.ino(),
+        "an atomic overwrite must replace the file rather than truncate it"
+    );
+    assert_eq!(after.permissions().mode() & 0o777, 0o640);
+    assert_eq!(after.uid(), before_uid);
+    assert_eq!(after.gid(), before_gid);
+
+    let created = engine
+        .write_file(write(
+            "src/atomic-new.ts",
+            "export const fresh = true\n",
+            None,
+            true,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(created.path, "src/atomic-new.ts");
+    assert_eq!(
+        fs::read_to_string(root.join("src/atomic-new.ts")).unwrap(),
+        "export const fresh = true\n"
+    );
+    assert!(
+        fs::read_dir(root.join("src"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .all(|entry| !entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".engine-write-")),
+        "atomic saves must not leave scratch files behind"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn atomic_saves_reject_hard_links_and_read_only_parent_folders() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_dir, engine, root) = start().await;
+    let outside = root.parent().unwrap().join("outside-hardlink.txt");
+    fs::write(&outside, "outside original\n").unwrap();
+    fs::remove_file(root.join("src/app.ts")).unwrap();
+    fs::hard_link(&outside, root.join("src/app.ts")).unwrap();
+    let linked = engine.read_file("src/app.ts").await.unwrap();
+    assert_eq!(linked.content, "outside original\n");
+    let blocked = engine
+        .write_file(write(
+            "src/app.ts",
+            "changed through the link\n",
+            Some(&linked.file_hash),
+            false,
+        ))
+        .await
+        .unwrap_err();
+    assert!(matches!(blocked, EngineError::FileHardLinked(_)));
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "outside original\n");
+    assert_eq!(
+        fs::read_to_string(root.join("src/app.ts")).unwrap(),
+        "outside original\n"
+    );
+
+    let src = root.join("src");
+    engine
+        .write_file(write("src/read-only-target.ts", "before\n", None, true))
+        .await
+        .unwrap();
+    let target = engine.read_file("src/read-only-target.ts").await.unwrap();
+    fs::set_permissions(&src, fs::Permissions::from_mode(0o555)).unwrap();
+    let blocked = engine
+        .write_file(write(
+            "src/read-only-target.ts",
+            "changed in a read-only folder\n",
+            Some(&target.file_hash),
+            false,
+        ))
+        .await
+        .unwrap_err();
+    fs::set_permissions(&src, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(matches!(blocked, EngineError::DirectoryWriteRequired(_)));
+    assert_eq!(
+        fs::read_to_string(root.join("src/read-only-target.ts")).unwrap(),
+        "before\n"
+    );
+}
+
 #[tokio::test]
 async fn write_paths_are_checked_against_traversal_and_absolute_locations() {
     let (_dir, engine, root) = start().await;
