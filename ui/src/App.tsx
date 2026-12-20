@@ -11,8 +11,6 @@ import {
 } from 'lucide-react'
 import { AiSheet } from './components/AiSheet'
 import { CommandPalette, type AppCommand } from './components/CommandPalette'
-import { DataDialog } from './components/DataDialog'
-import { DesignDialog } from './components/DesignDialog'
 import { CapabilityBadge } from './components/CapabilityBadge'
 import { parseArgs } from './args'
 import { collectScreenControls } from './screenControls'
@@ -61,6 +59,18 @@ import {
   type Keymap,
 } from './keymap'
 import { applyTheme, cycleTheme, loadTheme, saveTheme, themeLabel, type Theme } from './theme'
+
+const DataDialog = lazy(() =>
+  import('./components/DataDialog').then((module) => ({
+    default: module.DataDialog,
+  })),
+)
+
+const DesignDialog = lazy(() =>
+  import('./components/DesignDialog').then((module) => ({
+    default: module.DesignDialog,
+  })),
+)
 
 const AgentPanel = lazy(() =>
   import('./components/AgentPanel').then((module) => ({
@@ -1502,15 +1512,19 @@ export default function App() {
         />
       ) : null}
       {dataOpen ? (
-        <DataDialog open onOpenChange={setDataOpen} />
+        <Suspense fallback={null}>
+          <DataDialog open onOpenChange={setDataOpen} />
+        </Suspense>
       ) : null}
       {designOpen ? (
-        <DesignDialog
-          open
-          onOpenChange={setDesignOpen}
-          theme={theme}
-          onCycleTheme={() => cycleThemeNow()}
-        />
+        <Suspense fallback={null}>
+          <DesignDialog
+            open
+            onOpenChange={setDesignOpen}
+            theme={theme}
+            onCycleTheme={() => cycleThemeNow()}
+          />
+        </Suspense>
       ) : null}
       {keymapOpen ? (
         <KeymapDialog
