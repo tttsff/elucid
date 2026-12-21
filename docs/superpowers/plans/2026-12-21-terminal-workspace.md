@@ -15,7 +15,7 @@
 ## Global Constraints
 
 - Work only on existing branch `build/engine-0.1` in the existing worktree. Do not create branches or worktrees; do not push, merge, sign or publish.
-- Phase 2A only. Do not implement the session daemon (phase 6) or remote access (phase 9, deferred). A terminal does not survive closing the app or switching projects.
+- Phase 2A only. Do not implement the session daemon (phase 6), NVIDIA NOCA (phase 8) or remote access (phase 10, deferred). A terminal does not survive closing the app or switching projects.
 - Never edit the user's real shell rc files. Shell integration must fall back to an ordinary shell and must be disableable. No Windows/PowerShell integration in this phase.
 - A live PTY must not be closed by panel close, zen mode, Code/Structure/Agent tab switching, or a hidden/collapsed editor. Only explicit tab close, confirmed project switch/close, or app teardown may end it.
 - Keep `.editor-main`/Explorer editor behavior and phase-1 launcher behavior intact. The right-rail session command runner is renamed **Commands**; it remains a command runner, not an interactive shell.

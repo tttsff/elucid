@@ -11,8 +11,8 @@ phase 2A of the
 
 The visible product name is Elucid; package identity remains Engine; the
 package version remains `0.1.0` until a release version is approved. Remote
-access is phase 9 and is deferred at the user's request until after the
-program's other phases.
+access is phase 10 and is deferred at the user's request until after the
+program's other phases, including NVIDIA NOCA.
 
 ## Purpose and success criteria
 
@@ -43,7 +43,7 @@ Phase 2A success means:
 ## Non-goals
 
 - Session daemon and process survival across window close/restart: phase 6.
-- Remote access/SSH/mobile: phase 9, deferred.
+- Remote access/SSH/mobile: phase 10, deferred.
 - Terminal command blocks, command lenses, AI command suggestions or pane
   splits: Tern local/plugin phases.
 - Terminal profiles beyond the user's default shell, or a full settings
@@ -347,7 +347,7 @@ AI command suggestions remain later work.
 ## Out of scope
 
 - Session daemon/reattach or process survival across window close (`phase 6`).
-- Remote access (`phase 9`, deferred).
+- Remote access (`phase 10`, deferred).
 - Command lenses/blocks, clickable command output, fuzzy command history,
   splits and AI suggestions (later Tern/plugin phases).
 - Windows/PowerShell shell-integration helpers.

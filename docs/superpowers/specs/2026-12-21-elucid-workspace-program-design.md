@@ -1,7 +1,7 @@
 # Elucid workspace program — post-0.1 follow-up design
 
 Date: 2026-12-21. Status: architecture approved; phase 1 delivered; phase 2
-specs approved and implementation plans in review. Branch
+implementation in progress; NVIDIA NOCA added as phase 8. Branch
 `build/engine-0.1`, existing worktree only. This
 program extends the delivered
 [post-0.1 editor/agent design](2026-12-20-editor-agent-workspace-design.md) and
@@ -10,9 +10,11 @@ an approved new release version.
 
 The approved phase order is still followed. A 2026-12-21 user decision splits
 phase 2 into two independently specified sub-phases (2A terminal workspace and
-2B Test Explorer) and defers remote access until after phase 8. The session
-daemon remains phase 6; remote access becomes the deferred phase 9 and needs
-its own spec, security review and verification.
+2B Test Explorer). A later 2026-12-21 directive adds NVIDIA NOCA (Open Computer
+Agent) integration as phase 8, with its own dedicated spec, before the final
+local package; final hardening/package becomes phase 9 and remote access becomes
+the deferred phase 10 after it. The session daemon remains phase 6. NOCA and
+remote each need their own spec, security review and verification.
 
 The visible product name is Elucid. Package and binary names, the app
 identifier, `.engine/` data, desktop-entry filenames, the AppImage file name
@@ -43,6 +45,12 @@ before final packaging.
    [program research record](../../research/2026-12-21-elucid-workspace-program-research.md).
 8. Verify every phase with Rust/UI tests, live windows and package evidence,
    and keep README, plans, designs, SBOM/notices and release notes in sync.
+9. Add NVIDIA NOCA (Open Computer Agent) computer-use capability to Elucid's
+   agent/editor: isolated target machines and sandbox, model-provider routing,
+   planner/executor/assessor roles, desktop/browser/terminal tools, explicit
+   tool approvals, auditable traces/evidence and security boundaries. This is
+   phase 8, before the final local package, and requires its own approved spec
+   and license/security review.
 
 ## Decisions already made
 
@@ -56,9 +64,19 @@ before final packaging.
 - **Tern:** The program includes the Tern-inspired session daemon, remote
   access and plugin SDK, staged and separately specified. It does not promise
   that existing Tern plugins or native Tern mobile clients work unchanged.
-  Remote access is deferred to phase 9 after the local program at the user's
+  Remote access is deferred to phase 10 after the local program at the user's
   request (2026-12-21); the session daemon remains phase 6 and the plugin SDK
   remains phase 7.
+- **NOCA:** At the user's direction (2026-12-21), the program adds NVIDIA NOCA
+  (Open Computer Agent) as phase 8, before final local verification/packaging.
+  NOCA is an Apache-2.0 NVIDIA research toolkit for computer-use agents: a Go
+  CLI, a Python agent in an OpenShell sandbox, HTTPS VM services for
+  desktop/browser/terminal control, and model-provider routing. NVIDIA-authored
+  code is Apache-2.0; third-party components and retrieved images/releases retain
+  other terms. Elucid's integration boundary (an optional external NOCA runtime,
+  a native/hybrid adapter, or selected capabilities) must be decided in a
+  dedicated approved spec, with license/SBOM and security review. No NOCA code,
+  images, models or credentials are bundled before that decision.
 - **Agent skills:** Use the Agent Skills specification (`SKILL.md`, progressive
   disclosure, project/user/bundled scopes, optional cross-client directories).
   Obsidian-skills, Hermes and DSH are references. Hermes memory is not imported
@@ -83,8 +101,9 @@ minimizes rework and gets the user-facing launch improvement first.
 | **5. Tern local workspace features + continuous discovery** | Tabs/workspace restore, terminal scrollback/restore work, read-only Git status/diff/gutter, Markdown/media previews, project-wide replace, agent context attachments/targeted patch/hunk review, session restore and other ranked gaps. | Phases 2–4 | Feature-specific tests, UI tests, live checks; research record for newly selected features. |
 | **6. Session daemon** | A single-instance session daemon owns persistent terminals and supervised run sessions (and later feasible agent work), restores state after window close, serves authenticated local IPC; optional at-login service. | Phase 2 terminal abstraction and Phase 5 restore; must settle DB/evidence ownership | Lifecycle/cleanup tests, reconnect tests, IPC permission tests, cross-window live checks, security review. |
 | **7. Tern-inspired plugin SDK** | Manifest (`plugin.toml`-like), host/window split, commands/keybindings, status, command lenses, custom blocks/views, hooks, plugin manager/trust/capabilities, plugin data; integration points for tests/editor/terminal. | Phase 6 daemon; Phase 4 editor; Phase 2 terminal; Phase 3 skills for discovery if needed | Runtime feasibility spike, manifest/loader tests, sandbox/budget tests, capability tests, live plugin examples, security review. |
-| **8. Final hardening and package (local program)** | Full regression, accessibility, security review, docs, SBOM/notices, release notes and clean-install package checks for the local program (phases 1–7). | Phases 1–7 | Full Rust/UI gates, live checks, package/clean-install evidence. |
-| **9. Remote access (deferred)** | Engine desktop clients paired with a remote session daemon over SSH with pinned host keys; no public listener or cloud relay by default; native mobile/relay decisions remain separate. | Phase 6 daemon and after phase 8, at the user's 2026-12-21 request | Own spec, security review, cross-host live pairing/package evidence. |
+| **8. NVIDIA NOCA computer-use integration** | Add NOCA's computer-use capability to Elucid's Agent/editor: isolated target machines/sandbox, model-provider routing, planner/executor/assessor roles, desktop/browser/terminal tools, explicit tool approvals, auditable traces/evidence, and MCP/Lite modes where feasible. The dedicated NOCA spec decides external-runtime vs native/hybrid integration; no bundled model weights/credentials and no host control by default. | Phases 3–7 (agent/editor/daemon/plugin surfaces); dedicated NOCA spec; phase 6 daemon for long-lived target/session work | NOCA spec/feasibility, license/SBOM review, isolation/security review, model-router/approval/audit tests, live task on an isolated target, package evidence. |
+| **9. Final hardening and package (local program)** | Full regression, accessibility, security review, docs, SBOM/notices, release notes and clean-install package checks for the local program (phases 1–8). | Phases 1–8 | Full Rust/UI gates, live checks, package/clean-install evidence. |
+| **10. Remote access (deferred)** | Engine desktop clients paired with a remote session daemon over SSH with pinned host keys; no public listener or cloud relay by default; native mobile/relay decisions remain separate. | Phase 6 daemon and after phase 9, at the user's 2026-12-21 request | Own spec, security review, cross-host live pairing/package evidence. |
 
 ### Phase 6 session-daemon target architecture
 
@@ -106,7 +125,7 @@ The daemon phase spec must resolve, before implementation:
 - how a window reconnects and restores tabs, scrollback, working directories
   and the current session without duplicating or losing a process;
 - a transport-ready authenticated local IPC boundary; remote pairing and
-  transport belong to the deferred phase 9 and must not be added implicitly
+  transport belong to the deferred phase 10 and must not be added implicitly
   to this phase.
 
 ### Phase 7 target architecture
@@ -127,9 +146,60 @@ Luau runtime with an Engine-native TypeScript/window runtime (and a hybrid) on
 sandboxing, packaging, cross-platform support, developer experience and
 capability enforcement before any plugin API is frozen.
 
-### Phase 9 remote-access target architecture (deferred)
+### Phase 8 NVIDIA NOCA computer-use target (spec pending)
 
-Remote access is deferred to phase 9, after the local phase 8 package, at the
+The 2026-12-21 user directive adds NVIDIA NOCA (Open Computer Agent) to the
+program as phase 8, before final local verification/packaging. This is a new
+subsystem, not a phase-2 terminal/test extension. No NOCA product code, image,
+model or credential is bundled before a dedicated NOCA spec is approved. The
+[NOCA research note](../../research/2026-12-21-noca-research.md) records the
+source/license facts and unresolved integration decisions.
+
+NOCA is an Apache-2.0 NVIDIA research toolkit for computer-use agents. Its
+repository has a Go operator CLI, a Python agent (Pydantic AI) that runs in an
+[OpenShell](https://github.com/NVIDIA/OpenShell) sandbox, HTTPS services on an
+isolated target machine for screen/browser/terminal control, and a model router
+that keeps provider credentials outside the sandbox. It supports planner,
+executor and assessor roles, tool approvals/input, MCP tools, a Lite/direct
+mode and recorded task events. It is an experimental research toolkit requiring
+target VMs (Multipass or SSH), external images/releases and model endpoints; it
+is not an editor UI and does not bundle model weights. NVIDIA-authored code is
+Apache-2.0; third-party components and retrieved images/releases retain other
+terms.
+
+The phase 8 spec must resolve before implementation:
+
+- **Integration boundary:** an optional external NOCA runtime/CLI/protocol
+  adapter, a native/hybrid reimplementation of selected capabilities, or a
+  combination. The default is not to vendor or reimplement the whole stack; the
+  choice must weigh capability, packaging (Go/Python/containers), offline use,
+  licensing and security.
+- **Isolation and targets:** how Elucid manages target machines, OpenShell
+  sandboxes, filesystem/network controls, credential separation, task cleanup
+  and target lifecycle (including the relation to the phase 6 session daemon);
+  no control of the user's own desktop/host by default and no silent public
+  listener or cloud relay.
+- **Editor/agent UX:** the Computer Use/NOCA mode in the Agent, target and
+  model configuration, planner/executor/assessor progress, explicit per-action
+  approvals and input requests, live task traces, cancellation, and how NOCA
+  relates to Elucid's existing Agent tools, skills/memory, story/evidence and
+  plugin SDK. NOCA must not bypass the existing approval policy or project path
+  guards.
+- **Models and secrets:** OpenAI-compatible provider routing, local-model
+  support where practical, credentials staying outside sandboxed code, redaction,
+  budgets and audit.
+- **Security and supply chain:** threat model for computer-use agents,
+  least-privilege capabilities, approval/audit requirements, evidence
+  retention, target/image verification, third-party notices/SBOM, and how
+  remote access (phase 10) remains distinct and deferred.
+- **Validation:** mocked protocol/adapter tests, approval/audit tests, a live
+  task against an isolated target, license/SBOM evidence and package checks.
+  Any required external tools/models must be explicit optional user
+  prerequisites, not silently downloaded.
+
+### Phase 10 remote-access target architecture (deferred)
+
+Remote access is deferred to phase 10, after the phase 9 package, at the
 user's request (2026-12-21). It will be specified separately and must inherit
 the phase 6 authenticated daemon seam. The retained requirements are:
 
@@ -199,7 +269,7 @@ tests, not merely provide a "run tests" terminal button:
 
 ## Security and trust requirements
 
-- Local-first remains the default. For the deferred phase 9, remote access is
+- Local-first remains the default. For the deferred phase 10, remote access is
   off by default; it is explicit, paired and authenticated, uses pinned host
   keys and does not open a public listener or cloud relay by default.
 - Plugin installation is an explicit trust decision. Capabilities are declared
