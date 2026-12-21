@@ -142,6 +142,9 @@ describe('RunPlanEditor', () => {
     })
     const saved = planFixture({
       confirmedFingerprint: 'confirmed-fingerprint',
+      // A distinct updatedAtMs changes the ArgsInput key so the uncontrolled
+      // input remounts from the saved plan's formatted arguments.
+      updatedAtMs: 3,
     })
     saved.nodes[0]!.command.args = ['run', '--greeting=two words']
     const onSave = vi
@@ -161,7 +164,9 @@ describe('RunPlanEditor', () => {
     const argsInput = screen.getByLabelText('Arguments')
     expect(argsInput).toHaveValue("run '--greeting=hello world'")
     await user.clear(argsInput)
-    await user.type(argsInput, "run '--greeting=two words'")
+    // Double quotes parse to the same argv but formatArgs normalizes to
+    // single quotes, so the post-save value proves the remount reset.
+    await user.type(argsInput, 'run "--greeting=two words"')
     await user.click(screen.getByRole('button', { name: 'Save plan' }))
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
     expect(onSave.mock.calls[0]![0].nodes[0].command.args).toEqual([
