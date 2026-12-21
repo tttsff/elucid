@@ -10027,3 +10027,129 @@
 .quick-open-state-error {
   color: var(--ink-danger);
 }
+
+/* Shared bottom panel (reusable; used by the terminal workspace) */
+.bottom-panel {
+  flex: 0 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--code-bg);
+  border-top: 1px solid var(--border);
+}
+
+.bottom-panel[hidden] {
+  display: none;
+}
+
+.bottom-panel.is-maximized {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.bottom-panel-separator {
+  flex: 0 0 auto;
+  height: 6px;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.bottom-panel-separator[hidden] {
+  display: none;
+}
+
+.bottom-panel-separator:hover {
+  background: var(--signal-soft);
+}
+
+.bottom-panel-separator:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -3px;
+}
+
+.bottom-panel-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--secondary);
+}
+
+.bottom-panel-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.bottom-panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.bottom-panel-tab:hover {
+  color: var(--ink-primary);
+}
+
+.bottom-panel-tab.is-active {
+  border-bottom-color: var(--signal);
+  color: var(--signal);
+}
+
+.bottom-panel-tab:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -4px;
+}
+
+.bottom-panel-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bottom-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bottom-panel-tabpanel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bottom-panel-tabpanel[hidden] {
+  display: none;
+}
+
+.bottom-panel-tabpanel:focus-visible {
+  outline: 2px solid rgba(199, 245, 107, 0.35);
+  outline-offset: -2px;
+}
