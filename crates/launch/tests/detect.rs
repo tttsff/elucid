@@ -85,6 +85,50 @@ fn detect_package_script_finds_web_sql_start_with_readme_port_evidence() {
 }
 
 #[test]
+fn detect_dev_candidate_skips_build_prep_but_production_start_keeps_it() {
+    let package = r#"{
+      "name": "prep-matrix",
+      "scripts": { "dev": "vite", "start": "node server.js", "build": "vite build" }
+    }"#;
+    let input = DetectionInput {
+        files: BTreeMap::from([("package.json".to_owned(), package.to_owned())]),
+        has_node_modules: false,
+        has_dist: false,
+        kiri_available: false,
+    };
+    let outcome = detect_run_plans(&input);
+    let prep_for = |script: &str| -> Vec<String> {
+        outcome
+            .candidates
+            .iter()
+            .find(|plan| {
+                plan.nodes.iter().any(|node| {
+                    node.command.program == "npm"
+                        && node.command.args.last().map(String::as_str) == Some(script)
+                })
+            })
+            .unwrap_or_else(|| panic!("npm run {script} candidate"))
+            .prep
+            .iter()
+            .map(|step| format!("{} {}", step.command.program, step.command.args.join(" ")))
+            .collect()
+    };
+    let dev = prep_for("dev");
+    assert!(dev.contains(&"npm install".to_owned()));
+    assert!(!dev.contains(&"npm run build".to_owned()));
+    let start = prep_for("start");
+    assert!(start.contains(&"npm install".to_owned()));
+    assert!(start.contains(&"npm run build".to_owned()));
+    let titles = outcome
+        .candidates
+        .iter()
+        .map(|plan| plan.title.as_str())
+        .collect::<Vec<_>>();
+    assert!(titles.contains(&"Run package script dev with npm"));
+    assert!(titles.contains(&"Run package script start with npm"));
+}
+
+#[test]
 fn detect_returns_every_package_script_candidate_instead_of_silently_picking_one() {
     let package = r#"{
       "name": "ambiguous",

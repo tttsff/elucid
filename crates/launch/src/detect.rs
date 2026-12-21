@@ -261,18 +261,7 @@ fn package_plans(
             env: BTreeMap::new(),
         });
     }
-    let wants_build = scripts.contains_key("build") && !input.has_dist;
-    if wants_build {
-        prep.push(PrepStep {
-            label: format!("Build ({manager} run build)"),
-            command: RunCommand {
-                program: manager.to_owned(),
-                args: vec![run_word.to_owned(), "build".to_owned()],
-            },
-            cwd: ".".into(),
-            env: BTreeMap::new(),
-        });
-    }
+    let has_build = scripts.contains_key("build");
 
     let mut candidates = Vec::new();
     for script in ["dev", "start", "serve"] {
@@ -364,6 +353,18 @@ fn package_plans(
             ownership: Ownership::EngineOwned,
             evidence: node_evidence,
         };
+        let mut candidate_prep = prep.clone();
+        if script != "dev" && has_build && !input.has_dist {
+            candidate_prep.push(PrepStep {
+                label: format!("Build ({manager} run build)"),
+                command: RunCommand {
+                    program: manager.to_owned(),
+                    args: vec![run_word.to_owned(), "build".to_owned()],
+                },
+                cwd: ".".into(),
+                env: BTreeMap::new(),
+            });
+        }
         let plan = plan(
             &format!("Run package script {script} with {manager}"),
             PlanSource::GenericLauncher,
@@ -373,7 +374,7 @@ fn package_plans(
                 port: "http".into(),
                 path: "/".into(),
             }),
-            prep.clone(),
+            candidate_prep,
             fingerprint,
             now,
         );
