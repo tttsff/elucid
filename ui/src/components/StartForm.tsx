@@ -79,7 +79,7 @@ export function StartForm({
     (summary === null || summary.root !== trimmedProjectPath)
   const startDisabled =
     launchLoading || busy || summary === null || !launch.startEnabled
-  const stopDisabledNow = !sessionActive || stopDisabled || busy
+  const stopDisabledNow = !sessionActive || stopDisabled
 
   return (
     <section className="start-form" aria-label="Project and session">

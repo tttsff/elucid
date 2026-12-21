@@ -822,6 +822,7 @@ export default function App() {
       setSession(next)
       setPaneTab(next.capabilities.preview.state === 'available' ? 'preview' : 'terminal')
       setTerminalResult(null)
+      setLaunchSettingsOpen(false)
       void refreshRunPlan()
       void refreshCapabilities()
     } catch (error) {
@@ -869,6 +870,7 @@ export default function App() {
       setPaneTab(next.capabilities.preview.state === 'available' ? 'preview' : 'terminal')
       setTerminalResult(null)
       setPreferDetectedLaunch(false)
+      setLaunchSettingsOpen(false)
       void refreshRunPlan()
       void refreshCapabilities()
     } catch (error) {
@@ -1088,6 +1090,19 @@ export default function App() {
     setPaletteOpen(true)
   }, [])
 
+  const launch = selectLaunch({
+    view: runPlanView,
+    mode: launchMode,
+    preferDetected: preferDetectedLaunch,
+    program,
+    args,
+    port,
+  })
+  const launchLoading =
+    summary !== null && runPlanView === null && runPlanError === null
+  const launchError =
+    commandError ?? (runPlanView === null ? runPlanError : null)
+
   const commands: AppCommand[] = [
     {
       id: 'palette.open',
@@ -1210,7 +1225,11 @@ export default function App() {
       label: 'Start the project',
       shortcut: keymap['session.start'] ?? '',
       run: () => void handleLaunchProject(),
-      disabled: busy !== null || session !== null,
+      disabled:
+        busy !== null ||
+        session !== null ||
+        summary === null ||
+        !launch.startEnabled,
     },
     {
       id: 'launch.customize',
@@ -1505,18 +1524,6 @@ export default function App() {
     commandsRef.current = commands
   })
 
-  const launch = selectLaunch({
-    view: runPlanView,
-    mode: launchMode,
-    preferDetected: preferDetectedLaunch,
-    program,
-    args,
-    port,
-  })
-  const launchLoading =
-    summary !== null && runPlanView === null && runPlanError === null
-  const launchError =
-    commandError ?? (runPlanView === null ? runPlanError : null)
   const formBusyAction =
     busy === 'open' || busy === 'start' || busy === 'stop' ? busy : null
   const stopDisabled = busy !== null && busy !== 'terminal'
@@ -1706,7 +1713,7 @@ export default function App() {
               onCollapse={() => collapsePane('control')}
               collapseDisabled={openPaneCount <= 1}
             />
-            {summary !== null ? (
+            {session !== null ? (
               <>
                 <SessionPanel
                   session={session}

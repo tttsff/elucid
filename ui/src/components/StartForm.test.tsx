@@ -199,9 +199,19 @@ describe('StartForm launcher', () => {
     expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled()
   })
 
-  it('keeps Stop disabled while stopping', () => {
-    renderForm({ sessionActive: true, busy: true, busyAction: 'stop' })
+  it('keeps Stop disabled while stopping when the App reports overlapping session work', () => {
+    renderForm({
+      sessionActive: true,
+      busy: true,
+      busyAction: 'stop',
+      stopDisabled: true,
+    })
     expect(screen.getByRole('button', { name: 'Stopping…' })).toBeDisabled()
+  })
+
+  it('keeps Stop available while stopping unless stopDisabled is set', () => {
+    renderForm({ sessionActive: true, busy: true, busyAction: 'stop' })
+    expect(screen.getByRole('button', { name: 'Stopping…' })).toBeEnabled()
   })
 
   it('shows the launch error in an alert', () => {

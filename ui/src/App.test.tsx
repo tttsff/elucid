@@ -1597,6 +1597,10 @@ describe('startup, run plan and terminal integration', () => {
     expect(
       within(dialog).getByRole('tabpanel', { name: 'Manual command' }),
     ).toBeInTheDocument()
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(screen.getByLabelText('Command search'), 'start the project')
+    expect(await screen.findByText('No command matches.')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
     await user.click(within(dialog).getByRole('button', { name: 'Done' }))
     await waitFor(() =>
       expect(
@@ -1605,6 +1609,35 @@ describe('startup, run plan and terminal integration', () => {
     )
     expect(mockStartPlan).not.toHaveBeenCalled()
     expect(mockStartManual).not.toHaveBeenCalled()
+  })
+
+  it('shows only the launcher before the first session and the session panes after Start', async () => {
+    const user = userEvent.setup()
+    mockGetRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture(),
+        detected: { fingerprint: 'detected', candidates: [], warnings: [] },
+        confirmationRequired: false,
+      }),
+    )
+    mockConfirmRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture({ confirmedFingerprint: 'confirmed' }),
+        confirmationRequired: false,
+      }),
+    )
+    mockStartPlan.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    expect(await screen.findByRole('region', { name: 'Launch' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Session' })).toBeNull()
+    expect(screen.queryByRole('tablist', { name: 'App pane' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await screen.findByTitle('Application preview')
+    expect(screen.getByRole('region', { name: 'Session' })).toBeInTheDocument()
+    expect(screen.getByRole('tablist', { name: 'App pane' })).toBeInTheDocument()
   })
 
   it('one Start on a saved plan confirms and starts without saving', async () => {
@@ -1818,6 +1851,47 @@ describe('startup, run plan and terminal integration', () => {
     )
   })
 
+  it('hides Start the project from the palette before a project is open', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(screen.getByLabelText('Command search'), 'start the project')
+    expect(await screen.findByText('No command matches.')).toBeInTheDocument()
+  })
+
+  it('closes the Customize launch dialog after a successful palette start', async () => {
+    const user = userEvent.setup()
+    mockGetRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture(),
+        detected: { fingerprint: 'detected', candidates: [], warnings: [] },
+        confirmationRequired: false,
+      }),
+    )
+    mockConfirmRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture({ confirmedFingerprint: 'confirmed' }),
+        confirmationRequired: false,
+      }),
+    )
+    mockStartPlan.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await screen.findByText('Saved plan')
+    await user.click(screen.getByRole('button', { name: 'Customize launch' }))
+    await screen.findByRole('dialog', { name: 'Customize launch' })
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(screen.getByLabelText('Command search'), 'start the project')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(mockStartPlan).toHaveBeenCalledTimes(1))
+    expect(await screen.findByTitle('Application preview')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('dialog', { name: 'Customize launch' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('runs the one-click start from the command palette', async () => {
     const user = userEvent.setup()
     mockGetRunPlan.mockResolvedValue(
@@ -1923,6 +1997,11 @@ describe('startup, run plan and terminal integration', () => {
     await user.click(within(terminal).getByRole('button', { name: 'Run command' }))
     await waitFor(() => expect(mockRunTerminalCommand).toHaveBeenCalled())
 
+    expect(
+      within(
+        screen.getByRole('region', { name: 'Project and session' }),
+      ).getByRole('button', { name: 'Stop' }),
+    ).toBeEnabled()
     const stop = within(terminal).getByRole('button', { name: 'Stop session' })
     expect(stop).toBeEnabled()
     await user.click(stop)
