@@ -361,6 +361,52 @@ describe('TerminalWorkspace', () => {
     )
   })
 
+  it('restores focus to the next tab when the middle active tab closes', async () => {
+    render(<Harness />)
+    await addTwoTerminals()
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 3/ })
+    fireEvent.click(tabStrip('Terminal 2'))
+    expect(tabStrip('Terminal 2')).toHaveAttribute('aria-selected', 'true')
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Close Terminal 2' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('tab', { name: /Terminal 2/ })).toBeNull(),
+    )
+    await waitFor(() =>
+      expect(tabStrip('Terminal 3')).toHaveAttribute('aria-selected', 'true'),
+    )
+    expect(document.activeElement).toBe(tabStrip('Terminal 3'))
+  })
+
+  it('restores focus to the previous tab when the last active tab closes', async () => {
+    render(<Harness />)
+    await addTwoTerminals()
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Close Terminal 2' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('tab', { name: /Terminal 2/ })).toBeNull(),
+    )
+    await waitFor(() =>
+      expect(tabStrip('Terminal 1')).toHaveAttribute('aria-selected', 'true'),
+    )
+    expect(document.activeElement).toBe(tabStrip('Terminal 1'))
+  })
+
+  it('does not steal focus on output or exit changes', async () => {
+    render(<Harness />)
+    await addTwoTerminals()
+    tabStrip('Terminal 1').focus()
+    expect(document.activeElement).toBe(tabStrip('Terminal 1'))
+
+    emit(1, { type: 'output', data: 'noise' })
+    expect(document.activeElement).toBe(tabStrip('Terminal 1'))
+
+    emit(0, { type: 'exit', code: 0, signal: null })
+    await screen.findByRole('tab', { name: /Terminal 1 — exited/ })
+    expect(document.activeElement).toBe(tabStrip('Terminal 1'))
+  })
+
   it('renames via double-click, commits on Enter and cancels on Escape', async () => {
     render(<Harness />)
     addTerminal()

@@ -152,15 +152,25 @@ export function TerminalWorkspace({
         }
       }
     }
+    let removed = false
     for (const [id, was] of previous) {
-      if (!next.has(id)) message = `${was.title} closed`
+      if (!next.has(id)) {
+        message = `${was.title} closed`
+        removed = true
+      }
     }
     for (const id of handlesRef.current.keys()) {
       if (!next.has(id)) handlesRef.current.delete(id)
     }
     snapshotRef.current = next
     if (message !== null) setAnnouncement(message)
-  }, [tabs])
+    // Return focus to the new active tab when a tab closed and others
+    // remain; the empty-state effect below covers the zero-tabs case.
+    // Adds, exits, renames and search changes never move focus here.
+    if (removed && next.size > 0 && activeId) {
+      document.getElementById(terminalTabDomId(activeId))?.focus()
+    }
+  }, [tabs, activeId])
 
   // Focus the empty state's action once the last tab has closed.
   useEffect(() => {
