@@ -155,7 +155,7 @@ export function selectLaunch(input: LaunchChoiceInput): LaunchChoice
   - `primaryPort`: find the preview node and its preview port name; fall back to the first node's first port; return `preferred` or null.
 - [ ] **Step 4: Re-run the focused tests and typecheck.**
   `npm --prefix ui test -- --run src/launch.test.ts`
-  `npm --prefix ui exec tsc -b`
+  `(cd ui && npm exec tsc -- -b)`
 - [ ] **Step 5: Commit.**
   `git add ui/src/launch.ts ui/src/launch.test.ts && git commit -m "feat(ui): add the launch selection model"`
 
@@ -201,7 +201,7 @@ export type RunPlanEditorProps = {
 - [ ] **Step 3: Implement the editor.** Copy the existing editor pieces from `RunPlanScreen.tsx`, delete the launch actions/state and implement the draft refresh after Save and the dirty callback.
 - [ ] **Step 4: Run the focused tests and typecheck.**
   `npm --prefix ui test -- --run src/components/RunPlanEditor.test.tsx`
-  `npm --prefix ui exec tsc -b`
+  `(cd ui && npm exec tsc -- -b)`
 - [ ] **Step 5: Commit.**
   `git add ui/src/components/RunPlanEditor.tsx ui/src/components/RunPlanEditor.test.tsx && git commit -m "refactor(ui): add a save-only run plan editor"`
 
@@ -255,7 +255,7 @@ export type LaunchSettingsDialogProps = {
 - [ ] **Step 3: Implement the dialog.** Use the tabpanel-scoped fields so tests and assistive technology can distinguish plan fields from manual fields. Keep the dialog free of any launch action.
 - [ ] **Step 4: Run the focused tests and typecheck.**
   `npm --prefix ui test -- --run src/components/LaunchSettingsDialog.test.tsx`
-  `npm --prefix ui exec tsc -b`
+  `(cd ui && npm exec tsc -- -b)`
 - [ ] **Step 5: Commit.**
   `git add ui/src/components/LaunchSettingsDialog.tsx ui/src/components/LaunchSettingsDialog.test.tsx && git commit -m "feat(ui): add the customize launch dialog"`
 
@@ -387,7 +387,7 @@ export type StartFormProps = {
   `npm --prefix ui test -- --run src/components/StartForm.test.tsx src/App.test.tsx src/App.a11y.test.tsx`
 - [ ] **Step 8: Run focused component tests and typecheck/lint.**
   `npm --prefix ui test -- --run src/launch.test.ts src/components/RunPlanEditor.test.tsx src/components/LaunchSettingsDialog.test.tsx src/components/StartForm.test.tsx`
-  `npm --prefix ui exec tsc -b`
+  `(cd ui && npm exec tsc -- -b)`
   `npm --prefix ui run lint`
 - [ ] **Step 9: Commit.**
   `git add ...` (all files listed for this task) and commit with `feat(ui): start projects with one action`.
