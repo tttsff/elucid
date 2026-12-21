@@ -117,7 +117,9 @@ export function BottomPanel({
       aria-label={ariaLabel}
       hidden={!layout.open}
       style={
-        layout.maximized ? undefined : { height: Math.max(BOTTOM_PANEL_MIN_HEIGHT, layout.height) }
+        layout.maximized
+          ? undefined
+          : { height: clampBottomPanelHeight(layout.height, containerHeight) }
       }
     >
       <div
