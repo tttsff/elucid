@@ -271,6 +271,7 @@ This is the switchover task: the compact launcher, one-click orchestration, dial
 - Create: `ui/src/components/StartForm.test.tsx`
 - Modify: `ui/src/App.test.tsx`, `ui/src/App.a11y.test.tsx`
 - Modify: `ui/src/keymap.ts`, `ui/src/components/KeymapDialog.tsx`
+- Modify: `ui/src/components/IndexDialog.tsx`, `ui/src/components/IndexDialog.test.tsx`
 - Modify: `ui/src/components/WorkspaceOnboarding.tsx`
 - Modify: `ui/src/styles.css`
 - Delete: `ui/src/components/RunPlanScreen.tsx`, `ui/src/components/RunPlanScreen.test.tsx`
@@ -346,6 +347,9 @@ export type StartFormProps = {
 - Remove `plan.confirm`/`plan.start` from `STANDARD_KEYMAP` labels, `COMMAND_LABELS`, and the `KeymapDialog` order. Keep `session.start` with the label `Start the project`.
 - The project chooser command uses the new immediate-open behavior.
 
+**Statistics relocation:**
+- The launcher no longer renders project file/UCM/edge counts. Add those three totals to the Index dialog's report summary using the existing `IndexReport`/`IndexStatus` fields, and cover them in `IndexDialog.test.tsx`. This keeps the totals available after they leave Local Control.
+
 **Onboarding and CSS:**
 - Update the onboarding session step to say the detected launch starts with Start and can be customized, rather than confirming a plan or starting manually first. Keep the existing Elucid lead phrase used by the brand test.
 - Add launch-card and launch-settings-dialog styles using existing tokens and the existing dialog/backdrop classes. The dialog needs a bounded height with internal scrolling; the tab list and manual fields must be operable by keyboard.
@@ -360,7 +364,8 @@ export type StartFormProps = {
   - backend rejection shows an error and does not set a session;
   - manual mode through Customize launch uses `start_manual`.
 - Project tests: selecting a folder calls `openProject` immediately; typed path opens on Enter; cancelled folder selection and unsaved-buffer/session guards remain.
-- Command-palette test: `Start the project` performs the same one-click path; no plan confirm/start commands remain.
+- Command-palette test: `Start the project` performs the same one-click path and `Customize launch` opens the dialog; no plan confirm/start commands remain.
+- `IndexDialog.test.tsx`: the report summary shows the file, UCM node and UCM edge totals.
 - Update `App.test.tsx` helper usage:
   - replace `Start project` clicks with a typed-path Enter helper;
   - rename `Open project` folder-button expectations to `Choose project`;
