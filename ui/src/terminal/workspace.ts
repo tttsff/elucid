@@ -69,10 +69,14 @@ function errorMessage(error: unknown): string {
   return 'The terminal could not be started.'
 }
 
-function initialRequest(shellIntegration: boolean): TerminalOpenRequest {
+function initialRequest(
+  cwd: string,
+  shellIntegration: boolean,
+): TerminalOpenRequest {
   return {
     cols: TERMINAL_INITIAL_COLS,
     rows: TERMINAL_INITIAL_ROWS,
+    cwd,
     shellIntegration,
   }
 }
@@ -207,6 +211,7 @@ export function useTerminalWorkspace({
     const active = tabsRef.current.find(
       (tab) => tab.id === activeIdRef.current,
     )
+    const inheritedCwd = active ? active.cwd : projectRootRef.current
     titleSeqRef.current += 1
     const autoTitle = `Terminal ${titleSeqRef.current}`
     autoTitlesRef.current.set(id, autoTitle)
@@ -217,7 +222,7 @@ export function useTerminalWorkspace({
       title: autoTitle,
       customTitle: null,
       shell: '',
-      cwd: active ? active.cwd : projectRootRef.current,
+      cwd: inheritedCwd,
       shellIntegration: shellIntegrationRef.current,
       status: 'starting',
       exit: null,
@@ -229,7 +234,7 @@ export function useTerminalWorkspace({
     setActiveId(id)
     try {
       const info = await clientRef.current.open(
-        initialRequest(tab.shellIntegration),
+        initialRequest(inheritedCwd, tab.shellIntegration),
         (event) => handleEvent(id, generation, event),
       )
       applyOpenResult(id, generation, info)
@@ -259,7 +264,7 @@ export function useTerminalWorkspace({
       })
       try {
         const info = await clientRef.current.open(
-          initialRequest(tab.shellIntegration),
+          initialRequest(tab.cwd, tab.shellIntegration),
           (event) => handleEvent(id, generation, event),
         )
         applyOpenResult(id, generation, info)

@@ -348,6 +348,7 @@ export type TerminalOpenRequest = {
   cols: number
   rows: number
   shell?: string
+  cwd?: string
   shellIntegration?: boolean
 }
 

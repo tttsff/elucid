@@ -115,6 +115,7 @@ describe('useTerminalWorkspace', () => {
     expect(fake.opens[0].request).toEqual({
       cols: 80,
       rows: 24,
+      cwd: '/project',
       shellIntegration: true,
     })
     expect(result.current.tabs).toHaveLength(1)
@@ -186,6 +187,7 @@ describe('useTerminalWorkspace', () => {
     expect(fake.opens[0].request).toEqual({
       cols: 80,
       rows: 24,
+      cwd: '/project',
       shellIntegration: false,
     })
     expect(result.current.tabs[0].shellIntegration).toBe(false)
@@ -274,6 +276,7 @@ describe('useTerminalWorkspace', () => {
     const id = await addRunningTab(result, fake, 'pty-1')
     act(() => {
       result.current.renameTab(id, 'build')
+      result.current.setCwd(id, '/outside/repo')
     })
 
     let promise: Promise<void> | undefined
@@ -285,6 +288,7 @@ describe('useTerminalWorkspace', () => {
     expect(fake.opens[1].request).toEqual({
       cols: 80,
       rows: 24,
+      cwd: '/outside/repo',
       shellIntegration: true,
     })
     expect(result.current.tabs[0]).toMatchObject({
@@ -312,6 +316,9 @@ describe('useTerminalWorkspace', () => {
       ptyId: 'pty-2',
       status: 'running',
       title: 'build',
+      // TerminalInfo.cwd stays authoritative after open even though the
+      // restart request asked for the tab's last known cwd.
+      cwd: '/home/project',
     })
   })
 
@@ -397,6 +404,12 @@ describe('useTerminalWorkspace', () => {
 
     act(() => {
       void result.current.addTab()
+    })
+    expect(fake.opens[1].request).toEqual({
+      cols: 80,
+      rows: 24,
+      cwd: '/outside/repo',
+      shellIntegration: true,
     })
     expect(result.current.tabs[1]).toMatchObject({
       id: 'tab-2',
