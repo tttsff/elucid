@@ -131,18 +131,18 @@ git commit -m "feat: add the reusable resizable bottom panel"
   and `tauriTerminalClient` implementing it via `openTerminal/writeTerminal/resizeTerminal/closeTerminal`.
 - `TerminalTab` fields: `id`, `ptyId: string | null`, `generation: number`, `title`, `customTitle: string | null`, `shell`, `cwd`, `shellIntegration: boolean`, `status: 'starting'|'running'|'exited'|'failed'`, `exit: {code:number|null; signal:string|null}|null`, `error: string|null`, `promptState: 'idle'|'running'|'unknown'`.
 - `useTerminalWorkspace({ client, projectRoot, shellIntegration, createId? }): TerminalWorkspaceController`, where the controller exposes `tabs`, `activeId`, `activeTab`, `addTab(): Promise<void>`, `closeTab(id): Promise<void>`, `restartTab(id): Promise<void>`, `activateTab(id): void`, `renameTab(id, title: string | null): void`, `write(id, data): void`, `resize(id, cols, rows): void`, `setTitle(id, title): void`, `setCwd(id, cwd): void`, `setPromptState(id, state): void`, `attach(id, listener: (event: TerminalEvent) => void): () => void`, `liveCount: number`, and `closeAll(): Promise<void>`.
-- `openTab` opens with an initial 80x24 PTY and default shell; new tabs inherit the active tab's `cwd` when known, else `projectRoot`. Default titles are `Terminal 1`, `Terminal 2`, …; custom names win over OSC titles. The controller buffers terminal events per tab until a view attaches, so early output is never dropped. `generation` increments on restart so views can reset their xterm buffer.
+- `openTab` opens with an initial 80x24 PTY and default shell; new tabs inherit the active tab's `cwd` when known, else `projectRoot`. The inherited/last cwd is sent in the open request as optional `TerminalOpenRequest.cwd`; Task 5's Engine honors it. Default titles are `Terminal 1`, `Terminal 2`, …; custom names win over OSC titles. The controller buffers terminal events per tab until a view attaches, so early output is never dropped. `generation` increments on restart so views can reset their xterm buffer.
 - `settings.ts` exports `TerminalSettings = { shellIntegration: boolean }`, `DEFAULT_TERMINAL_SETTINGS = { shellIntegration: true }`, `loadTerminalSettings()`, `saveTerminalSettings(settings)`, and `useTerminalSettings(): { settings: TerminalSettings; setShellIntegration(value: boolean): void }`, stored under a versioned localStorage key with defensive parsing.
 
 - [ ] **Step 1: Write failing controller tests**
 
 Use `renderHook` with a fake `TerminalClient` whose `open` promises are controlled by the test. Assert:
-- `addTab` opens a PTY with `{cols:80, rows:24, shellIntegration:true}`, sets the tab running from the returned `TerminalInfo`, and makes it active; two tabs have distinct ids and default titles.
+- `addTab` opens a PTY with `{cols:80, rows:24, cwd:projectRoot, shellIntegration:true}`, sets the tab running from the returned `TerminalInfo`, and makes it active; two tabs have distinct ids and default titles.
 - output delivered before `attach` is flushed to the listener in order after attach; output for one tab never reaches another tab's listener.
-- an exit event updates `status`, `exit` and that tab's listener; `restartTab` closes the old PTY, increments the same tab id's `generation`, opens a new PTY and keeps the title.
+- an exit event updates `status`, `exit` and that tab's listener; `restartTab` closes the old PTY, increments the same tab id's `generation`, opens a new PTY with that tab's last known cwd and keeps the title.
 - `closeTab` calls `close` only for that PTY, removes only that tab and activates a neighbor; closing the last tab leaves no active tab; `closeAll` closes every live PTY.
 - `renameTab(id, 'build')` prevents later `setTitle` from changing the title; `renameTab(id, null)` restores automatic title behavior.
-- `setCwd` updates the tab and a subsequent new tab uses that cwd even when it is outside `projectRoot`.
+- `setCwd` updates the tab and a subsequent new tab uses that cwd in its open request even when it is outside `projectRoot`.
 - `shellIntegration:false` is sent when the setting is disabled.
 - disposing the hook closes open PTYs (the unmount cleanup).
 
@@ -158,7 +158,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Add the API request/result fields**
 
-Add optional `shellIntegration?: boolean` to `TerminalOpenRequest` and optional `shellIntegration?: boolean` to `TerminalInfo` in `ui/src/types.ts` (the Engine returns it). Do not change the existing output/exit event shape.
+Add optional `cwd?: string` and `shellIntegration?: boolean` to `TerminalOpenRequest`, and optional `shellIntegration?: boolean` to `TerminalInfo` in `ui/src/types.ts` (the Engine returns it). Do not change the existing output/exit event shape.
 
 - [ ] **Step 4: Implement `TerminalClient`, settings and the controller**
 
@@ -324,6 +324,7 @@ git commit -m "feat: integrate the terminal workspace into the editor"
 
 **Interfaces:**
 - Add `shellIntegration: bool` to the UI `TerminalOpenRequest` (default sent as the current setting) and `TerminalInfo` (Engine reports whether integration was actually launched). The Engine's `TerminalOpenRequest` gets the same field, defaulting to false for existing callers unless the launcher opts in.
+- The Engine's `TerminalOpenRequest` also accepts `cwd: Option<PathBuf>` (serde-optional; omitted means the project root). `TerminalManager::open` starts the shell in that directory after verifying it is an existing directory; an invalid/missing requested cwd falls back deterministically to the project root (and is visible to tests), while the project root remains the default for existing callers. New terminals/restarts therefore launch in the last known cwd, including a cwd outside the project.
 - `shell_integration::prepare(shell: &str, data_dir: &Path, enabled: bool) -> PreparedShellIntegration` returns the shell args/env and `active` flag; unsupported shells/disabled return no args/env and `active=false`. `PreparedShellIntegration` has `args: Vec<String>`, `env: Vec<(String, String)>`, and `active: bool`.
 - The three helpers are static embedded assets; first use writes them into the app data directory (never into the project) and returns the path. Bash uses a bootstrap that sources the user's normal startup and then the helper; zsh uses a bootstrap `ZDOTDIR` that sources the user's normal startup and helper; fish appends via `--init-command`. The helpers emit OSC 7 and OSC 133 A/B/C/D and preserve pre-existing prompt hooks. If anything cannot be safely prepared, return inactive and launch the plain shell.
 
@@ -331,6 +332,7 @@ git commit -m "feat: integrate the terminal workspace into the editor"
 
 In `shell_integration.rs`, create an isolated temporary data dir and a temporary HOME with `.bashrc`/`.zshrc` that set a custom prompt hook writing a sentinel file. Open a terminal through `Engine::open_terminal` with integration enabled and a shell name. Assert:
 - the shell runs, a simple command produces output, OSC 7 reports the cwd and OSC 133 A/B/C/D arrives;
+- a request `cwd` outside the project is honored for the initial shell cwd; an invalid requested path falls back to the project root without an error panic;
 - the user's prompt hook sentinel runs (hooks were preserved, not replaced);
 - opening with integration disabled or an unsupported shell still produces a working plain shell and reports inactive;
 - no file under the temporary project is modified; helper files are under the data dir;
@@ -341,7 +343,7 @@ Expected: FAIL because the module/assets/field do not exist.
 
 - [ ] **Step 2: Implement the module and launch plumbing**
 
-Embed the three helpers with `include_str!`. Use a stable, versioned data-dir subpath and atomic write (temp + rename) so a concurrent terminal cannot read a partial helper. Prepare the shell args/env in `TerminalManager::open`; add a boolean to `TerminalOpenRequest`/`TerminalInfo` and pass it through `Engine::open_terminal` and Tauri commands. For an unrecognized/unsupported shell, launch the normal shell. Keep existing session env behavior unchanged. Ensure the helper path is passed via environment/arguments without shell interpolation.
+Embed the three helpers with `include_str!`. Use a stable, versioned data-dir subpath and atomic write (temp + rename) so a concurrent terminal cannot read a partial helper. Prepare the shell args/env in `TerminalManager::open`; add a boolean to `TerminalOpenRequest`/`TerminalInfo` and pass it through `Engine::open_terminal` and Tauri commands. Accept the optional `cwd` request field and set the child's working directory/starting path to the validated existing directory; fall back to the project root when invalid. For an unrecognized/unsupported shell, launch the normal shell. Keep existing session env behavior unchanged. Ensure the helper path is passed via environment/arguments without shell interpolation.
 
 Implement helpers with the exact observable contract above and tests for hook chaining. Bash may use `--rcfile` with a bootstrap that sources the user's `.bashrc`, `PROMPT_COMMAND` chaining for D/OSC7/A and `PS0` for B/C; zsh uses `precmd`/`preexec` hooks through the bootstrap; fish uses `fish_prompt`/`fish_preexec`/`fish_postexec` event handlers. Do not modify rc files. When a shell cannot support the needed hook safely, leave it inactive.
 
