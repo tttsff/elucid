@@ -154,8 +154,10 @@ sudo pacman -U ./engine-bin-0.1.0-1-x86_64.pkg.tar.zst
 
 - **Phase 1 only.** The launcher simplification ships; the
   [program](../superpowers/specs/2026-12-21-elucid-workspace-program-design.md)'s
-  phases 2–6 (among them the deeper session/Story integration planned next)
-  are **not** complete and the whole Elucid program is not marked done.
+  phases 2–8 (terminal workspace and Test Explorer, agent skills and global
+  memory, CodeMirror/LSP editor, Tern local workspace features, session daemon
+  and remote access, Tern-inspired plugin SDK and final hardening) are **not**
+  complete and the whole Elucid program is not marked done.
 - **Live check depth.** The one-click path, dev-candidate prep rules,
   session readiness, preview panel, Story source mapping and Stop were
   verified on the installed `.deb`. The manual `MANUAL COMMAND` tab, plan
@@ -169,3 +171,24 @@ sudo pacman -U ./engine-bin-0.1.0-1-x86_64.pkg.tar.zst
   remain external. The artifacts are unsigned local builds.
 - **The package version remains `0.1.0`.** No new release version was
   declared and nothing was published, signed or pushed.
+
+## Final whole-branch review
+
+An independent final review covered `8f42132..ea9dfc6`: the phase-1 code,
+plan amendments, tests and documentation (package source remains `883b5a6`).
+It found **no Critical issues**. Its one Important finding was a
+documentation overstatement: the README attributed `start`/`serve`
+production-build-prep retention to the live check even though the live check
+expanded only the dev candidate. The README was corrected in `0ff1a1d` to
+attribute the live-check evidence to the dev candidate and the production
+retention to the detection code change (the Rust tests cover dev/start;
+`serve` follows the same per-candidate gate). A scoped re-review confirmed the
+finding was addressed with no new breakage. All remaining findings are
+non-blocking follow-ups: add an explicit `serve` assertion, remove the dead
+`.start-project-button` rule, pin the `Detecting launch…` and palette
+busy/active-session states, surface a launch failure inside an open
+`Customize launch` dialog, guard a zero-node plan's `startEnabled`, replace
+the blank-manual-command string heuristic, handle a same-millisecond
+`updatedAtMs` reload, and confirm before a palette project switch discards a
+dirty dialog draft. The final review also accepted the earlier task-level
+deferred minors and the environment/package limits above.
