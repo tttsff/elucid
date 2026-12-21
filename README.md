@@ -39,7 +39,7 @@ is recorded in the
 the [Story-source-fallback build notes](docs/release/2026-12-20-elucid-story-fallback-build.md)
 remain the record for the earlier `89b347d` package.
 
-- **Project selection.** **Open project** opens the native OS folder chooser;
+- **Project selection.** **Choose project** opens the native OS folder chooser;
   the selected path is shown before **Start** opens the project. Manual path
   entry, the typed-path command action and unsaved-buffer checks remain. The
   folder chooser uses the Tauri dialog plugin and its `dialog:allow-open`
@@ -416,7 +416,7 @@ The Tauri app stores its Engine data under the platform application data directo
 
 ### Manual walkthrough (M0–M2)
 
-1. In the Engine window, enter the absolute path to `fixtures/web-sql` and choose **Open project**. The summary starts at zero while indexing runs in the background. Wait for the top-bar trigger to read **Index ready**, then open **Index** to inspect the file states, reasons, providers, diagnostics and every accounted file.
+1. In the Engine window, enter the absolute path to `fixtures/web-sql` and select **Choose project**. The summary starts at zero while indexing runs in the background. Wait for the top-bar trigger to read **Index ready**, then open **Index** to inspect the file states, reasons, providers, diagnostics and every accounted file.
 2. Choose **Search project**, press `Ctrl/Cmd+K`, or press `/` outside a text field. Try a natural-language question in Swedish or English, an identifier in Literal mode, or a `/regex/` in Regex mode. Results open the Code tab at the matching path and line. A missing model keeps BM25/literal/regex search available and offers download, retry and a local-directory path.
 3. Switch to the **Structure** tab, select a file, then a symbol, and inspect its definitions, callers, callees and impact with provider/confidence labels. Choose **Open source** to read and highlight its line in the **Code** tab.
 4. **Choose project → Start.** Entering the absolute path and pressing Enter (or picking a folder with **Choose project**) opens the project and shows the detected plan on the launch card: `Run package script dev with npm`, `npm run dev` and `Port 3000` — no Program, Port or Arguments fields and no Run plan panel. Press **Start**; it confirms the detected plan and launches the session in one action. **Customize launch** opens a dialog with the full plan editor (title, program, arguments, working directory, environment, ports, readiness and evidence) and the detected candidates, or the **Manual command** tab; edits are saved with **Save plan** and the card's **Start** then confirms the saved plan. The Session panel (`READY dev (npm) … http:3000`, logs, Restart/Stop) and the **Preview**/**Terminal** tabs appear only after the start.

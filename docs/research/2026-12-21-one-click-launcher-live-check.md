@@ -9,7 +9,7 @@ a phase 1 launcher check, not a whole-program completion.
 
 The check ran the installed `Engine_0.1.0_amd64.deb` (`/usr/bin/engine-desktop`,
 SHA-256 `6d596d69…`) from the [clean Ubuntu 24.04.5 root
-filesystem](2026-12-20-engine-0.1-final-build.md) inside `bwrap
+filesystem](../release/2026-12-20-engine-0.1-final-build.md) inside `bwrap
 --unshare-user --uid 0 --gid 0` with WebKitGTK 2.52.6 (`2.52.6-0ubuntu0.24.04.2`),
 software rendering (`LIBGL_ALWAYS_SOFTWARE=1`, `GALLIUM_DRIVER=llvmpipe`,
 `WEBKIT_DISABLE_COMPOSITING_MODE=1`, `WEBKIT_DISABLE_DMABUF_RENDERER=1`,
@@ -99,7 +99,7 @@ verified separately (below) and is the supported shutdown path. No panic or
    [`2026-12-21-one-click-preview-panel.png`](screenshots/2026-12-21-one-click-preview-panel.png).
 7. **Story followed the preview.** The preview load was recorded: Story shows
    `Load "/"` (UI event 876 ms) with `UI NAVIGATION Load / observed · inferred
-   src/app/page.tsx:35` opening the inferred UCM node, `WEBSocket close/error
+   src/app/page.tsx:35` opening the inferred UCM node, `WebSocket close/error
    /_next/webpack-hmr` network steps, and the Code tab reading
    `src/app/page.tsx` with the metadata facts. Screenshot:
    [`2026-12-21-one-click-story-recorded.png`](screenshots/2026-12-21-one-click-story-recorded.png).
