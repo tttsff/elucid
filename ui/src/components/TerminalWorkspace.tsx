@@ -1,0 +1,270 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Search } from 'lucide-react'
+import type { Theme } from '../theme'
+import type {
+  TerminalTab,
+  TerminalWorkspaceController,
+} from '../terminal/workspace'
+import { TerminalTabs } from './TerminalTabs'
+import {
+  TerminalView,
+  type TerminalSearchHandle,
+  type TerminalSearchOptions,
+} from './TerminalView'
+import { TerminalSearchBar } from './TerminalSearchBar'
+
+export type TerminalCommandRequest = {
+  id: 'toggle' | 'new' | 'search'
+  token: number
+}
+
+export type TerminalWorkspaceProps = {
+  controller: TerminalWorkspaceController
+  theme: Theme
+  commands?: TerminalCommandRequest | null
+}
+
+const DEFAULT_SEARCH_OPTIONS: TerminalSearchOptions = {
+  caseSensitive: false,
+  wholeWord: false,
+  regex: false,
+}
+
+function isLive(tab: TerminalTab): boolean {
+  return tab.status === 'starting' || tab.status === 'running'
+}
+
+// Must stay in sync with the tab strip's internal ids in TerminalTabs.tsx.
+function terminalTabDomId(id: string): string {
+  return `terminal-tab-${id}`
+}
+
+function terminalPanelDomId(id: string): string {
+  return `terminal-panel-${id}`
+}
+
+/**
+ * Presents the controller's tabs with search and safe links. All PTY
+ * lifetime stays in the controller: hiding a view, closing the search bar
+ * or switching tabs never touches the PTY.
+ */
+export function TerminalWorkspace({
+  controller,
+  theme,
+  commands = null,
+}: TerminalWorkspaceProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const panelRefs = useRef(new Map<string, HTMLDivElement | null>())
+  const handlesRef = useRef(new Map<string, TerminalSearchHandle>())
+  const controllerRef = useRef(controller)
+  const tokensRef = useRef(new Map<string, number>())
+  const snapshotRef = useRef(
+    new Map<string, { status: string; title: string }>(),
+  )
+  const hadTabsRef = useRef(false)
+  useEffect(() => {
+    controllerRef.current = controller
+  })
+
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [options, setOptions] = useState<TerminalSearchOptions>(
+    DEFAULT_SEARCH_OPTIONS,
+  )
+  const [announcement, setAnnouncement] = useState('')
+
+  const { tabs, activeId } = controller
+  const activeTab = tabs.find((tab) => tab.id === activeId) ?? null
+
+  const handleAdd = useCallback(() => {
+    void controllerRef.current.addTab()
+  }, [])
+
+  const requestClose = useCallback((id: string) => {
+    const tab = controllerRef.current.tabs.find((tab) => tab.id === id)
+    if (!tab) return
+    if (
+      isLive(tab) &&
+      !window.confirm(
+        `Close ${tab.title}? The running shell and its processes will be terminated.`,
+      )
+    ) {
+      return
+    }
+    void controllerRef.current.closeTab(id)
+  }, [])
+
+  const requestRestart = useCallback((id: string) => {
+    const tab = controllerRef.current.tabs.find((tab) => tab.id === id)
+    if (!tab) return
+    if (
+      isLive(tab) &&
+      !window.confirm(
+        `Restart ${tab.title}? The running shell and its processes will be terminated.`,
+      )
+    ) {
+      return
+    }
+    void controllerRef.current.restartTab(id)
+  }, [])
+
+  const handleSelect = useCallback((id: string) => {
+    controllerRef.current.activateTab(id)
+  }, [])
+
+  const handleRename = useCallback((id: string, title: string | null) => {
+    controllerRef.current.renameTab(id, title)
+  }, [])
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false)
+    const panel = panelRefs.current.get(controllerRef.current.activeId ?? '')
+    panel?.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')?.focus()
+  }, [])
+
+  const runSearch = useCallback(
+    (direction: 'next' | 'previous') => {
+      const id = controllerRef.current.activeId
+      const handle = id ? handlesRef.current.get(id) : null
+      if (!handle || query === '') return
+      if (direction === 'next') handle.searchNext(query, options)
+      else handle.searchPrevious(query, options)
+    },
+    [query, options],
+  )
+
+  // Announce adds, closes, exits and failures through the live region by
+  // diffing the controller's tab snapshots between renders, and drop
+  // search handles of views that unmounted with their tab.
+  useEffect(() => {
+    const previous = snapshotRef.current
+    const next = new Map<string, { status: string; title: string }>()
+    let message: string | null = null
+    for (const tab of tabs) {
+      next.set(tab.id, { status: tab.status, title: tab.title })
+      const was = previous.get(tab.id)
+      if (!was) {
+        message = `${tab.title} added`
+      } else if (was.status !== tab.status) {
+        if (tab.status === 'exited') message = `${tab.title} exited`
+        else if (tab.status === 'failed') {
+          message = `${tab.title} failed: ${tab.error ?? 'unknown error'}`
+        }
+      }
+    }
+    for (const [id, was] of previous) {
+      if (!next.has(id)) message = `${was.title} closed`
+    }
+    for (const id of handlesRef.current.keys()) {
+      if (!next.has(id)) handlesRef.current.delete(id)
+    }
+    snapshotRef.current = next
+    if (message !== null) setAnnouncement(message)
+  }, [tabs])
+
+  // Focus the empty state's action once the last tab has closed.
+  useEffect(() => {
+    if (tabs.length > 0) {
+      hadTabsRef.current = true
+      return
+    }
+    if (hadTabsRef.current) {
+      hadTabsRef.current = false
+      rootRef.current
+        ?.querySelector<HTMLButtonElement>('.terminal-empty-button')
+        ?.focus()
+    }
+  }, [tabs.length])
+
+  useEffect(() => {
+    if (!commands) return
+    if (tokensRef.current.get(commands.id) === commands.token) return
+    tokensRef.current.set(commands.id, commands.token)
+    if (commands.id === 'new') {
+      handleAdd()
+    } else if (commands.id === 'search') {
+      if (controllerRef.current.activeId) setSearchOpen(true)
+    }
+    // 'toggle' targets the bottom panel, which the editor owns (Task 4).
+  }, [commands, handleAdd])
+
+  return (
+    <div className="terminal-workspace" ref={rootRef}>
+      {tabs.length > 0 ? (
+        <div className="terminal-tabs-row">
+          <TerminalTabs
+            tabs={tabs}
+            activeId={activeId}
+            onSelect={handleSelect}
+            onAdd={handleAdd}
+            onClose={requestClose}
+            onRename={handleRename}
+            onRestart={requestRestart}
+          />
+          <button
+            type="button"
+            className="terminal-search-open"
+            aria-label="Search terminal"
+            aria-pressed={searchOpen}
+            onClick={() => setSearchOpen((open) => !open)}
+          >
+            <Search size={13} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+      <div className="terminal-workspace-body">
+        {tabs.length === 0 ? (
+          <div className="terminal-empty">
+            <p>No terminals are open.</p>
+            <button
+              type="button"
+              className="terminal-empty-button"
+              onClick={handleAdd}
+            >
+              New terminal
+            </button>
+          </div>
+        ) : (
+          tabs.map((tab) => (
+            <div
+              key={tab.id}
+              id={terminalPanelDomId(tab.id)}
+              role="tabpanel"
+              aria-labelledby={terminalTabDomId(tab.id)}
+              className="terminal-tabpanel"
+              hidden={tab.id !== activeId}
+              ref={(el) => {
+                if (el) panelRefs.current.set(tab.id, el)
+                else panelRefs.current.delete(tab.id)
+              }}
+            >
+              <TerminalView
+                tab={tab}
+                controller={controller}
+                theme={theme}
+                active={tab.id === activeId}
+                onSearchReady={(handle) => {
+                  handlesRef.current.set(tab.id, handle)
+                }}
+              />
+            </div>
+          ))
+        )}
+        {searchOpen && activeTab ? (
+          <TerminalSearchBar
+            query={query}
+            options={options}
+            onQueryChange={setQuery}
+            onOptionsChange={setOptions}
+            onNext={() => runSearch('next')}
+            onPrevious={() => runSearch('previous')}
+            onClose={closeSearch}
+          />
+        ) : null}
+      </div>
+      <div className="terminal-live" role="status" aria-live="polite">
+        {announcement}
+      </div>
+    </div>
+  )
+}

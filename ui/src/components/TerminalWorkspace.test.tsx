@@ -1,0 +1,553 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MockInstance } from 'vitest'
+import { openExternal } from '../api'
+import type { Theme } from '../theme'
+import type {
+  TerminalClient,
+} from '../terminal/terminalClient'
+import type {
+  TerminalEvent,
+  TerminalInfo,
+  TerminalOpenRequest,
+} from '../types'
+import {
+  useTerminalWorkspace,
+  type TerminalWorkspaceController,
+} from '../terminal/workspace'
+import {
+  TerminalWorkspace,
+  type TerminalCommandRequest,
+} from './TerminalWorkspace'
+
+const xterm = vi.hoisted(() => ({
+  terminals: [] as MockTerminal[],
+  fitAddons: [] as MockFitAddon[],
+  searchAddons: [] as MockSearchAddon[],
+  webLinksAddons: [] as MockWebLinksAddon[],
+}))
+
+type MockTerminal = {
+  cols: number
+  rows: number
+  options: Record<string, unknown>
+  addons: unknown[]
+  dataHandlers: Array<(data: string) => void>
+  resizeHandlers: Array<(size: { cols: number; rows: number }) => void>
+  oscHandlers: Map<number, (data: string) => boolean>
+  writes: string[]
+  focusCalls: number
+  resetCalls: number
+  disposed: boolean
+  loadAddon: (addon: unknown) => void
+  open: (container: HTMLElement) => void
+  onData: (handler: (data: string) => void) => { dispose: () => void }
+  onResize: (
+    handler: (size: { cols: number; rows: number }) => void,
+  ) => { dispose: () => void }
+  write: (data: string) => void
+  reset: () => void
+  focus: () => void
+  dispose: () => void
+  parser: {
+    registerOscHandler: (
+      id: number,
+      handler: (data: string) => boolean,
+    ) => { dispose: () => void }
+  }
+}
+
+type MockFitAddon = { fitCalls: number; fit: () => void }
+type MockSearchAddon = {
+  findNext: ReturnType<typeof vi.fn>
+  findPrevious: ReturnType<typeof vi.fn>
+  clearDecorations: ReturnType<typeof vi.fn>
+}
+type MockWebLinksAddon = {
+  handler: (event: { preventDefault: () => void }, uri: string) => void
+}
+
+vi.mock('@xterm/xterm', () => {
+  class MockTerminal {
+    cols = 80
+    rows = 24
+    options: Record<string, unknown> = {}
+    addons: unknown[] = []
+    dataHandlers: Array<(data: string) => void> = []
+    resizeHandlers: Array<(size: { cols: number; rows: number }) => void> = []
+    oscHandlers = new Map<number, (data: string) => boolean>()
+    writes: string[] = []
+    focusCalls = 0
+    resetCalls = 0
+    disposed = false
+
+    constructor(options: Record<string, unknown> = {}) {
+      this.options = { ...options }
+      xterm.terminals.push(this as unknown as MockTerminal)
+    }
+
+    loadAddon(addon: unknown) {
+      this.addons.push(addon)
+    }
+
+    open(container: HTMLElement) {
+      const textarea = document.createElement('textarea')
+      textarea.className = 'xterm-helper-textarea'
+      container.appendChild(textarea)
+      Object.defineProperty(container, 'clientWidth', {
+        configurable: true,
+        get: () => 800,
+      })
+      Object.defineProperty(container, 'clientHeight', {
+        configurable: true,
+        get: () => 600,
+      })
+    }
+
+    onData(handler: (data: string) => void) {
+      this.dataHandlers.push(handler)
+      return { dispose: vi.fn() }
+    }
+
+    onResize(handler: (size: { cols: number; rows: number }) => void) {
+      this.resizeHandlers.push(handler)
+      return { dispose: vi.fn() }
+    }
+
+    write(data: string) {
+      this.writes.push(data)
+    }
+
+    reset() {
+      this.resetCalls += 1
+    }
+
+    focus() {
+      this.focusCalls += 1
+    }
+
+    dispose() {
+      this.disposed = true
+    }
+
+    parser = {
+      registerOscHandler: (
+        id: number,
+        handler: (data: string) => boolean,
+      ): { dispose: () => void } => {
+        this.oscHandlers.set(id, handler)
+        return { dispose: vi.fn() }
+      },
+    }
+  }
+
+  return { Terminal: MockTerminal }
+})
+
+vi.mock('@xterm/addon-fit', () => ({
+  FitAddon: class {
+    fitCalls = 0
+    constructor() {
+      xterm.fitAddons.push(this as unknown as MockFitAddon)
+    }
+    fit() {
+      this.fitCalls += 1
+    }
+  },
+}))
+
+vi.mock('@xterm/addon-search', () => ({
+  SearchAddon: class {
+    findNext = vi.fn()
+    findPrevious = vi.fn()
+    clearDecorations = vi.fn()
+    constructor() {
+      xterm.searchAddons.push(this as unknown as MockSearchAddon)
+    }
+  },
+}))
+
+vi.mock('@xterm/addon-web-links', () => ({
+  WebLinksAddon: class {
+    handler: (event: { preventDefault: () => void }, uri: string) => void
+    constructor(
+      handler: (event: { preventDefault: () => void }, uri: string) => void,
+    ) {
+      this.handler = handler
+      xterm.webLinksAddons.push(this as unknown as MockWebLinksAddon)
+    }
+  },
+}))
+
+vi.mock('../api', () => ({
+  openExternal: vi.fn(async () => {}),
+}))
+
+const mockOpenExternal = vi.mocked(openExternal)
+let confirmSpy: MockInstance
+
+type FakeOpen = {
+  request: TerminalOpenRequest
+  onEvent: (event: TerminalEvent) => void
+}
+
+let opens: FakeOpen[]
+let seq: number
+let client: TerminalClient
+
+function createFakeClient(): TerminalClient {
+  return {
+    open: vi.fn(
+      async (
+        request: TerminalOpenRequest,
+        onEvent: (event: TerminalEvent) => void,
+      ): Promise<TerminalInfo> => {
+        opens.push({ request, onEvent })
+        return {
+          id: `pty-${opens.length}`,
+          shell: '/bin/bash',
+          cwd: '/repo',
+        }
+      },
+    ),
+    write: vi.fn(async () => {}),
+    resize: vi.fn(async () => {}),
+    close: vi.fn(async () => {}),
+  }
+}
+
+function Harness({
+  theme = 'dark',
+  commands = null,
+}: {
+  theme?: Theme
+  commands?: TerminalCommandRequest | null
+}) {
+  const controller: TerminalWorkspaceController = useTerminalWorkspace({
+    client,
+    projectRoot: '/repo',
+    shellIntegration: true,
+    createId: () => `tab-${(seq += 1)}`,
+  })
+  return (
+    <TerminalWorkspace
+      controller={controller}
+      theme={theme}
+      commands={commands}
+    />
+  )
+}
+
+function tabStrip(name: string): HTMLElement {
+  return screen.getByRole('tab', { name: new RegExp(name) })
+}
+
+function panel(id: string): HTMLElement | null {
+  return document.getElementById(`terminal-panel-${id}`)
+}
+
+function addTerminal(): void {
+  fireEvent.click(screen.getByRole('button', { name: 'New terminal' }))
+}
+
+async function addTwoTerminals(): Promise<void> {
+  addTerminal()
+  await screen.findByRole('tab', { name: /Terminal 1/ })
+  addTerminal()
+  await screen.findByRole('tab', { name: /Terminal 2/ })
+}
+
+function emit(index: number, event: TerminalEvent): void {
+  act(() => opens[index]?.onEvent(event))
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  xterm.terminals.length = 0
+  xterm.fitAddons.length = 0
+  xterm.searchAddons.length = 0
+  xterm.webLinksAddons.length = 0
+  opens = []
+  seq = 0
+  client = createFakeClient()
+  confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+})
+
+describe('TerminalWorkspace', () => {
+  it('shows an empty state offering a new terminal', async () => {
+    render(<Harness />)
+    expect(
+      await screen.findByRole('button', { name: 'New terminal' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(xterm.terminals).toHaveLength(0)
+  })
+
+  it('adds a tab and focuses its xterm while keeping views mounted', async () => {
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    expect(opens[0]?.request).toEqual({
+      cols: 80,
+      rows: 24,
+      cwd: '/repo',
+      shellIntegration: true,
+    })
+    expect(xterm.terminals).toHaveLength(1)
+    expect(xterm.terminals[0]?.focusCalls).toBeGreaterThan(0)
+
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 2/ })
+    expect(xterm.terminals).toHaveLength(2)
+    // Both views stay mounted; only the inactive tabpanel is hidden.
+    expect(panel('tab-1')).toHaveAttribute('hidden')
+    expect(panel('tab-2')).not.toHaveAttribute('hidden')
+    expect(xterm.terminals[0]?.disposed).toBe(false)
+    expect(xterm.terminals[1]?.focusCalls).toBeGreaterThan(0)
+
+    // Writing to the first tab still reaches its mounted xterm.
+    emit(0, { type: 'output', data: 'first\r\n' })
+    emit(1, { type: 'output', data: 'second\r\n' })
+    expect(xterm.terminals[0]?.writes).toContain('first\r\n')
+    expect(xterm.terminals[1]?.writes).toContain('second\r\n')
+  })
+
+  it('fits and focuses the newly active view when switching tabs', async () => {
+    render(<Harness />)
+    await addTwoTerminals()
+    const first = xterm.terminals[0] as MockTerminal
+    const second = xterm.terminals[1] as MockTerminal
+    const firstFit = xterm.fitAddons[0] as MockFitAddon
+    const firstFocusBefore = first.focusCalls
+    const secondFocusBefore = second.focusCalls
+    const firstFitBefore = firstFit.fitCalls
+
+    fireEvent.click(tabStrip('Terminal 1'))
+    await waitFor(() =>
+      expect(first.focusCalls).toBeGreaterThan(firstFocusBefore),
+    )
+    expect(firstFit.fitCalls).toBeGreaterThan(firstFitBefore)
+    expect(second.focusCalls).toBe(secondFocusBefore)
+    expect(second.disposed).toBe(false)
+    expect(xterm.terminals).toHaveLength(2)
+  })
+
+  it('prompts before closing a live tab and keeps it on cancel', async () => {
+    render(<Harness />)
+    await addTwoTerminals()
+    fireEvent.click(screen.getByRole('button', { name: 'Close Terminal 2' }))
+    expect(confirmSpy).toHaveBeenCalled()
+    expect(screen.getByRole('tab', { name: /Terminal 2/ })).toBeInTheDocument()
+    expect(client.close).not.toHaveBeenCalled()
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Close Terminal 2' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('tab', { name: /Terminal 2/ })).toBeNull(),
+    )
+    await waitFor(() => expect(client.close).toHaveBeenCalledWith('pty-2'))
+  })
+
+  it('closes an exited tab without a prompt', async () => {
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    emit(0, { type: 'exit', code: 0, signal: null })
+    await screen.findByRole('tab', { name: /exited/i })
+    fireEvent.click(screen.getByRole('button', { name: 'Close Terminal 1' }))
+    expect(confirmSpy).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.queryByRole('tab', { name: /Terminal 1/ })).toBeNull(),
+    )
+  })
+
+  it('renames via double-click, commits on Enter and cancels on Escape', async () => {
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    fireEvent.doubleClick(screen.getByText('Terminal 1'))
+    const input = screen.getByLabelText('Terminal name')
+    fireEvent.change(input, { target: { value: 'build' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByRole('tab', { name: /build/ })).toBeInTheDocument()
+
+    fireEvent.doubleClick(screen.getByText('build'))
+    const again = screen.getByLabelText('Terminal name')
+    fireEvent.change(again, { target: { value: 'other' } })
+    fireEvent.keyDown(again, { key: 'Escape' })
+    expect(screen.getByRole('tab', { name: /build/ })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Terminal name')).not.toBeInTheDocument()
+  })
+
+  it('offers Restart for exited tabs and restarts the same tab', async () => {
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    emit(0, { type: 'exit', code: 1, signal: null })
+    await screen.findByRole('tab', { name: /exited/i })
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal 1 options' }))
+    const restart = screen.getByRole('menuitem', { name: 'Restart' })
+    fireEvent.click(restart)
+    await waitFor(() => expect(opens).toHaveLength(2))
+    expect(screen.getByRole('tab', { name: /Terminal 1/ })).toBeInTheDocument()
+    expect(opens[1]?.request.cwd).toBe('/repo')
+    // The same view resets its xterm instead of remounting.
+    expect(xterm.terminals).toHaveLength(1)
+    expect(xterm.terminals[0]?.resetCalls).toBe(1)
+  })
+
+  it('opens the search bar for the active tab and returns focus on Escape', async () => {
+    render(<Harness />)
+    await addTwoTerminals()
+    fireEvent.click(screen.getByRole('button', { name: 'Search terminal' }))
+    const query = screen.getByLabelText('Search query')
+    fireEvent.change(query, { target: { value: 'foo' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(xterm.searchAddons[1]?.findNext).toHaveBeenCalledWith('foo', {
+      caseSensitive: false,
+      wholeWord: false,
+      regex: false,
+    })
+    expect(xterm.searchAddons[0]?.findNext).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous match' }))
+    expect(xterm.searchAddons[1]?.findPrevious).toHaveBeenCalledWith(
+      'foo',
+      expect.objectContaining({ caseSensitive: false }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Match case' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(xterm.searchAddons[1]?.findNext).toHaveBeenLastCalledWith('foo', {
+      caseSensitive: true,
+      wholeWord: false,
+      regex: false,
+    })
+
+    const activeTextarea = panel('tab-2')?.querySelector(
+      '.xterm-helper-textarea',
+    )
+    fireEvent.keyDown(query, { key: 'Escape' })
+    expect(screen.queryByLabelText('Search query')).toBeNull()
+    expect(document.activeElement).toBe(activeTextarea)
+  })
+
+  it('opens safe URLs only through the external opener', async () => {
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    const webLinks = xterm.webLinksAddons[0] as MockWebLinksAddon
+
+    const safe = { preventDefault: vi.fn() }
+    webLinks.handler(safe, 'https://example.com')
+    expect(safe.preventDefault).toHaveBeenCalled()
+    expect(mockOpenExternal).toHaveBeenCalledWith('https://example.com')
+
+    const unsafe = { preventDefault: vi.fn() }
+    webLinks.handler(unsafe, 'file:///etc/passwd')
+    expect(unsafe.preventDefault).not.toHaveBeenCalled()
+    expect(mockOpenExternal).toHaveBeenCalledTimes(1)
+  })
+
+  it('exposes tablist/tabpanel semantics with Arrow/Home/End navigation', async () => {
+    render(<Harness />)
+    await addTwoTerminals()
+    const first = tabStrip('Terminal 1')
+    const second = tabStrip('Terminal 2')
+    expect(first.getAttribute('aria-selected')).toBe('false')
+    expect(second.getAttribute('aria-selected')).toBe('true')
+    expect(second.getAttribute('aria-controls')).toBe('terminal-panel-tab-2')
+    expect(panel('tab-2')?.getAttribute('role')).toBe('tabpanel')
+    expect(panel('tab-2')?.getAttribute('aria-labelledby')).toBe(
+      'terminal-tab-tab-2',
+    )
+
+    second.focus()
+    fireEvent.keyDown(second, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(first, { key: 'End' })
+    expect(document.activeElement).toBe(second)
+    fireEvent.keyDown(second, { key: 'Home' })
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(first, { key: 'Enter' })
+    await waitFor(() =>
+      expect(first.getAttribute('aria-selected')).toBe('true'),
+    )
+  })
+
+  it('routes shell-integration OSC updates through the controller', async () => {
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    const term = xterm.terminals[0] as MockTerminal
+    act(() => term.oscHandlers.get(0)?.('deploy'))
+    expect(screen.getByRole('tab', { name: /deploy/ })).toBeInTheDocument()
+    act(() => term.oscHandlers.get(7)?.('file://host/tmp/deploy'))
+    expect(
+      tabStrip('deploy').getAttribute('title'),
+    ).toBe('/bin/bash in /tmp/deploy')
+    act(() => term.oscHandlers.get(133)?.('C'))
+    expect(screen.getByRole('tab', { name: /deploy/ })).toHaveAccessibleName(
+      /running/,
+    )
+    act(() => term.oscHandlers.get(133)?.('A'))
+    expect(screen.getByRole('tab', { name: /deploy/ })).toHaveAccessibleName(
+      /idle/,
+    )
+
+    // A manual rename remains authoritative over later OSC titles.
+    fireEvent.doubleClick(screen.getByText('deploy'))
+    fireEvent.change(screen.getByLabelText('Terminal name'), {
+      target: { value: 'release' },
+    })
+    fireEvent.keyDown(screen.getByLabelText('Terminal name'), {
+      key: 'Enter',
+    })
+    act(() => term.oscHandlers.get(0)?.('another'))
+    expect(screen.getByRole('tab', { name: /release/ })).toBeInTheDocument()
+  })
+
+  it('handles command requests for new and search without repeating', async () => {
+    const { rerender } = render(<Harness commands={null} />)
+    rerender(<Harness commands={{ id: 'new', token: 1 }} />)
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    rerender(<Harness commands={{ id: 'new', token: 1 }} />)
+    expect(opens).toHaveLength(1)
+
+    rerender(<Harness commands={{ id: 'search', token: 1 }} />)
+    expect(
+      await screen.findByLabelText('Search query'),
+    ).toBeInTheDocument()
+
+    rerender(<Harness commands={{ id: 'new', token: 2 }} />)
+    await screen.findByRole('tab', { name: /Terminal 2/ })
+    expect(opens).toHaveLength(2)
+  })
+
+  it('announces add and close in a live region', async () => {
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    const live = document.querySelector('.terminal-live')
+    expect(live?.textContent).toContain('Terminal 1 added')
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Close Terminal 1' }))
+    await waitFor(() =>
+      expect(live?.textContent).toContain('Terminal 1 closed'),
+    )
+  })
+
+  it('focuses the New terminal button when the last tab closes', async () => {
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Close Terminal 1' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('tab')).toBeNull(),
+    )
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'New terminal' }),
+    )
+  })
+})
