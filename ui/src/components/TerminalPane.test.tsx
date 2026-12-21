@@ -5,7 +5,7 @@ import { TerminalPane } from './TerminalPane'
 import { sessionFixture } from '../test/fixtures'
 
 describe('TerminalPane', () => {
-  it('labels the session command runner as Commands', () => {
+  it('labels the terminal session command runner as Commands', () => {
     render(
       <TerminalPane
         session={sessionFixture()}

@@ -472,6 +472,7 @@ beforeEach(() => {
     ucmEdges: 0,
   })
   mockGetIndexStatus.mockResolvedValue(status)
+  mockGetIndexReport.mockResolvedValue(indexReportFixture())
   mockGetSearchStatus.mockResolvedValue(searchStatus)
   mockGetSessionStatus.mockResolvedValue(null)
   mockGetStartupStatus.mockResolvedValue({ error: null })
