@@ -31,8 +31,6 @@ const order = [
   'theme.cycle',
   'values.toggle',
   'session.start',
-  'plan.start',
-  'plan.confirm',
   'project.open',
   'session.stop',
   'preview.open',

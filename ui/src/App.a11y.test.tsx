@@ -41,7 +41,13 @@ vi.mock('./api', () => ({
   useSearchModelDirectory: vi.fn(),
   getCapabilities: vi.fn().mockResolvedValue(null),
   getIndexStatus: vi.fn().mockResolvedValue(null),
-  getRunPlan: vi.fn().mockResolvedValue(null),
+  getRunPlan: vi.fn().mockResolvedValue({
+    saved: null,
+    detected: { fingerprint: 'detected', candidates: [], warnings: [] },
+    changed: false,
+    confirmationRequired: false,
+    diff: [],
+  }),
   getSessionLogs: vi.fn().mockResolvedValue([]),
   getSessionStatus: vi.fn().mockResolvedValue(null),
   getStartupStatus: vi.fn().mockResolvedValue({ error: null }),
@@ -154,9 +160,9 @@ describe('full App accessibility', () => {
       totalSymbols: 0,
     })
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
-    expect(await screen.findByText('2 files')).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Project path'), '/repo{Enter}')
+    expect(await screen.findByTitle('/repo')).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Launch' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('No actions yet')).toBeInTheDocument())
     const results = await axe.run(document.body, {
       rules: {
@@ -192,16 +198,21 @@ describe('full App accessibility', () => {
     vi.mocked(startManual).mockResolvedValue(session)
     vi.mocked(getSessionStatus).mockResolvedValue(session)
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
-    expect(await screen.findByText('2 files')).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Project path'), '/repo{Enter}')
+    expect(await screen.findByTitle('/repo')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Set up launch' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Customize launch' })
+    await user.click(within(dialog).getByRole('tab', { name: 'Manual command' }))
+    const panel = within(dialog).getByRole('tabpanel', { name: 'Manual command' })
+    await user.type(within(panel).getByLabelText('Program'), 'node')
+    await user.type(within(panel).getByLabelText('Arguments'), 'server.mjs')
+    await user.type(within(panel).getByLabelText('Port'), '8787')
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }))
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
+      expect(
+        screen.queryByRole('dialog', { name: 'Customize launch' }),
+      ).not.toBeInTheDocument(),
     )
-    const sessionPanel = screen.getByRole('region', { name: 'Project and session' })
-    await user.type(within(sessionPanel).getByLabelText('Program'), 'node')
-    await user.type(within(sessionPanel).getByLabelText('Arguments'), 'server.mjs')
-    await user.type(within(sessionPanel).getByLabelText('Port'), '8787')
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await screen.findByTitle('Application preview')
     const results = await axe.run(document.body, {

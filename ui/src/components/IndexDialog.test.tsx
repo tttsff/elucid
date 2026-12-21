@@ -201,6 +201,17 @@ describe('IndexDialog', () => {
     expect(screen.getByRole('button', { name: 'Index' })).toBeDisabled()
   })
 
+  it('shows file, UCM node and UCM edge totals in the report summary', async () => {
+    renderDialog()
+    const { dialog } = await openDialog()
+    const summary = await within(dialog).findByRole('region', {
+      name: 'Report summary',
+    })
+    expect(within(summary).getByRole('listitem', { name: 'Files: 5' })).toBeInTheDocument()
+    expect(within(summary).getByRole('listitem', { name: 'UCM nodes: 12' })).toBeInTheDocument()
+    expect(within(summary).getByRole('listitem', { name: 'UCM edges: 9' })).toBeInTheDocument()
+  })
+
   it('has no axe violations in the index report dialog', async () => {
     renderDialog()
     const { dialog } = await openDialog()

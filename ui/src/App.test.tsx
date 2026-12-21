@@ -535,20 +535,47 @@ function mockGetListActionsWithStory() {
 }
 
 
+async function openProjectViaPath(
+  user: ReturnType<typeof userEvent.setup>,
+  path: string,
+) {
+  await user.type(screen.getByLabelText('Project path'), path)
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith(path))
+}
+
 async function fillManualSession(
   user: ReturnType<typeof userEvent.setup>,
   values: Partial<{ program: string; args: string; port: string }> = {},
+  trigger?: 'Set up launch' | 'Customize launch',
 ) {
-  const session = screen.getByRole('region', { name: 'Project and session' })
+  let triggerButton: HTMLElement
+  if (trigger) {
+    triggerButton = await screen.findByRole('button', { name: trigger })
+  } else {
+    triggerButton =
+      screen.queryByRole('button', { name: 'Customize launch' }) ??
+      (await screen.findByRole('button', { name: 'Set up launch' }))
+  }
+  await user.click(triggerButton)
+  const dialog = await screen.findByRole('dialog', { name: 'Customize launch' })
+  await user.click(within(dialog).getByRole('tab', { name: 'Manual command' }))
+  const panel = within(dialog).getByRole('tabpanel', { name: 'Manual command' })
   if (values.program) {
-    await user.type(within(session).getByLabelText('Program'), values.program)
+    await user.type(within(panel).getByLabelText('Program'), values.program)
   }
   if (values.args) {
-    await user.type(within(session).getByLabelText('Arguments'), values.args)
+    await user.type(within(panel).getByLabelText('Arguments'), values.args)
   }
   if (values.port) {
-    await user.type(within(session).getByLabelText('Port'), values.port)
+    await user.type(within(panel).getByLabelText('Port'), values.port)
   }
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }))
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'Customize launch' }),
+    ).not.toBeInTheDocument(),
+  )
 }
 
 describe('App index integration', () => {
@@ -557,8 +584,7 @@ describe('App index integration', () => {
     render(<App />)
 
     expect(screen.getByText('0.1')).toBeInTheDocument()
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
 
     await waitFor(() => {
       expect(mockOpenProject).toHaveBeenCalledWith('/repo')
@@ -569,16 +595,21 @@ describe('App index integration', () => {
     expect(
       await screen.findByRole('button', { name: 'Index ready' }),
     ).toBeInTheDocument()
-    expect(await screen.findByText('2 files')).toBeInTheDocument()
-    expect(screen.getByText('18 UCM nodes')).toBeInTheDocument()
+    expect(await screen.findByTitle('/repo')).toBeInTheDocument()
     expect(mockGetIndexReport).not.toHaveBeenCalled()
   })
-  it('opens the native folder picker and waits for Start before opening a project', async () => {
+  it('opens the native folder picker and opens the chosen project immediately', async () => {
     const user = userEvent.setup()
     dialogOpen.mockResolvedValue('/picked')
+    mockOpenProject.mockImplementation(async (path) => ({
+      root: path,
+      files: 0,
+      ucmNodes: 0,
+      ucmEdges: 0,
+    }))
     render(<App />)
 
-    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await user.click(screen.getByRole('button', { name: 'Choose project' }))
     await waitFor(() =>
       expect(dialogOpen).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -588,25 +619,21 @@ describe('App index integration', () => {
         }),
       ),
     )
-    expect(screen.getByLabelText('Project path')).toHaveValue('/picked')
-    expect(mockOpenProject).not.toHaveBeenCalled()
-    expect(
-      screen.getByRole('button', { name: 'Start project' }),
-    ).toBeEnabled()
-
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
     await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/picked'))
+    expect(screen.getByLabelText('Project path')).toHaveValue('/picked')
+    expect(
+      await screen.findByRole('region', { name: 'Launch' }),
+    ).toBeInTheDocument()
   })
 
   it('keeps the previous path when the folder picker is cancelled', async () => {
     const user = userEvent.setup()
+    dialogOpen.mockResolvedValue(null)
     render(<App />)
     await user.type(screen.getByLabelText('Project path'), '/typed')
-    expect(
-      screen.getByRole('button', { name: 'Start project' }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Choose project' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Open project' }))
+    await user.click(screen.getByRole('button', { name: 'Choose project' }))
     await waitFor(() => expect(dialogOpen).toHaveBeenCalled())
     expect(screen.getByLabelText('Project path')).toHaveValue('/typed')
     expect(mockOpenProject).not.toHaveBeenCalled()
@@ -625,8 +652,7 @@ describe('App index integration', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
 
     await waitFor(
       () => {
@@ -637,7 +663,7 @@ describe('App index integration', () => {
     expect(
       await screen.findByRole('button', { name: 'Index ready' }),
     ).toBeInTheDocument()
-    expect(await screen.findByText('2 files')).toBeInTheDocument()
+    expect(await screen.findByTitle('/repo')).toBeInTheDocument()
   })
 
   it('opens a Structure symbol in the Code tab with its selected line', async () => {
@@ -665,8 +691,7 @@ describe('App index integration', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await screen.findByRole('button', { name: 'Index ready' })
     await user.click(screen.getByRole('tab', { name: 'Structure' }))
 
@@ -701,8 +726,7 @@ describe('App index integration', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await screen.findByRole('button', { name: 'Index ready' })
 
     await user.click(screen.getByRole('tab', { name: 'Structure' }))
@@ -781,8 +805,7 @@ describe('App index integration', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await screen.findByRole('button', { name: 'Index ready' })
     await user.click(
       await screen.findByRole('button', { name: /Click checkout/ }),
@@ -830,8 +853,7 @@ describe('App index integration', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await screen.findByRole('button', { name: 'Index ready' })
 
     await waitFor(() =>
@@ -846,8 +868,7 @@ describe('App index integration', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await screen.findByRole('button', { name: 'Index ready' })
     const storyRegion = await screen.findByRole('region', { name: 'Story' })
     const action = await within(storyRegion).findByRole('button', {
@@ -911,8 +932,7 @@ describe('App index integration', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await screen.findByRole('button', { name: 'Index ready' })
     const storyRegion = await screen.findByRole('region', { name: 'Story' })
     await within(storyRegion).findByRole('button', { name: /Checkout/ })
@@ -936,10 +956,9 @@ describe('App index integration', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
-    expect(await screen.findByText('2 files')).toBeInTheDocument()
+    await openProjectViaPath(user, '/repo')
     expect(await screen.findByTitle('/repo')).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Launch' })).toBeInTheDocument()
 
     mockGetIndexStatus.mockResolvedValue({
       ...status,
@@ -963,13 +982,11 @@ describe('App index integration', () => {
     })
     const input = screen.getByLabelText('Project path')
     await user.clear(input)
-    await user.type(input, '/other')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await user.type(input, '/other{Enter}')
 
     expect(await screen.findByTitle('/other')).toBeInTheDocument()
-    expect(await screen.findByText('1 file')).toBeInTheDocument()
-    expect(screen.getByText('3 UCM nodes')).toBeInTheDocument()
-    expect(screen.queryByText('2 files')).toBeNull()
+    expect(mockOpenProject).toHaveBeenLastCalledWith('/other')
+    expect(screen.queryByTitle('/repo')).toBeNull()
     expect(
       await screen.findByRole('button', { name: 'Index ready' }),
     ).toBeInTheDocument()
@@ -994,8 +1011,7 @@ describe('App index integration', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await screen.findByRole('button', { name: 'Index ready' })
     await user.click(screen.getByRole('button', { name: 'Search project' }))
     const dialog = await screen.findByRole('dialog', { name: 'Search project' })
@@ -1057,26 +1073,16 @@ describe('App index integration', () => {
 })
 
 describe('clean first run', () => {
-  it('starts with empty manual session fields', () => {
+  it('starts with an empty project path and no manual fields in the launcher', () => {
     render(<App />)
 
     const session = screen.getByRole('region', { name: 'Project and session' })
     expect(within(session).getByLabelText('Project path')).toHaveValue('')
-    expect(within(session).getByLabelText('Program')).toHaveValue('')
-    expect(within(session).getByLabelText('Arguments')).toHaveValue('')
-    expect(within(session).getByLabelText('Port')).toHaveValue('')
-    expect(within(session).getByLabelText('Program')).toHaveAttribute(
-      'placeholder',
-      'e.g. node',
-    )
-    expect(within(session).getByLabelText('Arguments')).toHaveAttribute(
-      'placeholder',
-      'e.g. server.mjs',
-    )
-    expect(within(session).getByLabelText('Port')).toHaveAttribute(
-      'placeholder',
-      'e.g. 8787',
-    )
+    expect(within(session).queryByLabelText('Program')).toBeNull()
+    expect(within(session).queryByLabelText('Arguments')).toBeNull()
+    expect(within(session).queryByLabelText('Port')).toBeNull()
+    expect(within(session).queryByRole('region', { name: 'Launch' })).toBeNull()
+    expect(within(session).getByRole('button', { name: 'Start' })).toBeDisabled()
   })
 
   it('uses the Elucid product name in the workspace and onboarding', async () => {
@@ -1117,8 +1123,7 @@ describe('workspace focus', () => {
   it('collapses and restores observed Story without unmounting the app state', async () => {
     const user = userEvent.setup()
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await screen.findByRole('button', { name: 'Index ready' })
     expect(screen.getByRole('region', { name: 'Story' })).toBeInTheDocument()
 
@@ -1139,8 +1144,7 @@ describe('workspace focus', () => {
   it('enters and exits zen mode while keeping the code workspace alive', async () => {
     const user = userEvent.setup()
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await screen.findByRole('button', { name: 'Index ready' })
 
     await user.click(screen.getByRole('button', { name: 'Enter zen mode' }))
@@ -1169,8 +1173,7 @@ describe('workspace focus', () => {
       fileHash: 'hash-app',
     })
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await screen.findByRole('button', { name: 'Index ready' })
     await user.click(screen.getByRole('tab', { name: 'Editor' }))
     await user.click(await screen.findByRole('button', { name: 'src' }))
@@ -1218,8 +1221,7 @@ describe('editor tab', () => {
     })
 
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
     expect(mockGetIndexReport).not.toHaveBeenCalled()
 
@@ -1256,8 +1258,7 @@ describe('editor tab', () => {
       fileHash: 'hash-app',
     })
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
     await screen.findByRole('tab', { name: 'Editor' })
 
@@ -1291,8 +1292,7 @@ describe('editor tab', () => {
       fileHash: 'hash-saved',
     })
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
     await user.click(screen.getByRole('tab', { name: 'Editor' }))
     await user.click(await screen.findByRole('button', { name: 'src' }))
@@ -1319,13 +1319,12 @@ describe('editor tab', () => {
 
     const projectPath = screen.getByLabelText('Project path')
     await user.clear(projectPath)
-    await user.type(projectPath, '/other')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await user.type(projectPath, '/other{Enter}')
     await waitFor(() => expect(confirm).toHaveBeenCalled())
     expect(mockOpenProject).toHaveBeenCalledTimes(1)
 
     confirm.mockReturnValue(true)
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await user.type(projectPath, '{Enter}')
     await waitFor(() => expect(mockOpenProject).toHaveBeenLastCalledWith('/other'))
   })
 
@@ -1350,8 +1349,7 @@ describe('API workspace guard', () => {
   it('includes API workspace changes in the window close guard', async () => {
     const user = userEvent.setup()
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
     await user.click(screen.getByRole('tab', { name: 'API' }))
     await user.click(await screen.findByRole('button', { name: 'Mock API dirty' }))
@@ -1389,8 +1387,7 @@ describe('agent tab', () => {
     ])
 
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
 
     await user.click(screen.getByRole('tab', { name: 'Agent' }))
@@ -1412,16 +1409,13 @@ describe('project switching', () => {
     mockListActions.mockResolvedValue([storyAction])
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/project-a')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
-    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/project-a'))
+    await openProjectViaPath(user, '/project-a')
     expect(await screen.findByText('Checkout')).toBeInTheDocument()
 
     mockListActions.mockImplementation(() => new Promise<Action[]>(() => {}))
     const projectPath = screen.getByLabelText('Project path')
     await user.clear(projectPath)
-    await user.type(projectPath, '/project-b')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await user.type(projectPath, '/project-b{Enter}')
 
     await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/project-b'))
     await waitFor(() =>
@@ -1437,12 +1431,8 @@ describe('embedded preview', () => {
     mockGetSessionStatus.mockResolvedValue(previewSession)
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     await waitFor(() => expect(mockOpenProject).toHaveBeenCalledTimes(1))
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
-    )
     await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
 
@@ -1460,11 +1450,7 @@ describe('embedded preview', () => {
     mockGetSessionStatus.mockResolvedValue(previewSession)
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
-    )
+    await openProjectViaPath(user, '/repo')
     await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await screen.findByTitle('Application preview')
@@ -1495,11 +1481,7 @@ describe('embedded preview', () => {
     mockGetSessionStatus.mockResolvedValue(previewSession)
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
-    )
+    await openProjectViaPath(user, '/repo')
     await fillManualSession(user, {
       program: 'node',
       args: `server.mjs --greeting="hello world"`,
@@ -1522,11 +1504,7 @@ describe('embedded preview', () => {
     mockSetValuesMode.mockResolvedValue({ ...previewSession, valuesMode: true })
     render(<App />)
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
-    )
+    await openProjectViaPath(user, '/repo')
     await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await user.click(await screen.findByRole('button', { name: 'Values off' }))
@@ -1572,8 +1550,7 @@ describe('startup, run plan and terminal integration', () => {
       }),
     )
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
+    await openProjectViaPath(user, '/repo')
     expect(await screen.findByText(/No runnable commands detected/)).toBeInTheDocument()
     expect(mockGetRunPlan).toHaveBeenCalled()
 
@@ -1584,92 +1561,314 @@ describe('startup, run plan and terminal integration', () => {
     expect(mockGetRunPlan.mock.calls.length).toBeGreaterThan(1)
   })
 
-  it('saves a detected plan, requires confirmation and starts it from the App', async () => {
+  it('opening a project does not call any start API until Start is pressed', async () => {
+    const user = userEvent.setup()
+    mockGetRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture(),
+        detected: { fingerprint: 'detected', candidates: [], warnings: [] },
+        confirmationRequired: false,
+      }),
+    )
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    expect(await screen.findByText('Saved plan')).toBeInTheDocument()
+    expect(mockStartPlan).not.toHaveBeenCalled()
+    expect(mockStartManual).not.toHaveBeenCalled()
+    expect(mockSaveRunPlan).not.toHaveBeenCalled()
+    expect(mockConfirmRunPlan).not.toHaveBeenCalled()
+  })
+
+  it('shows no runnable commands and disables Start when nothing is saved or detected', async () => {
+    const user = userEvent.setup()
+    mockGetRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: null,
+        detected: { fingerprint: 'detected', candidates: [], warnings: [] },
+      }),
+    )
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    expect(await screen.findByText('No runnable commands detected.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'Set up launch' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Customize launch' })
+    expect(
+      within(dialog).getByRole('tabpanel', { name: 'Manual command' }),
+    ).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Customize launch' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(mockStartPlan).not.toHaveBeenCalled()
+    expect(mockStartManual).not.toHaveBeenCalled()
+  })
+
+  it('one Start on a saved plan confirms and starts without saving', async () => {
+    const user = userEvent.setup()
+    mockGetRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture(),
+        detected: { fingerprint: 'detected', candidates: [], warnings: [] },
+        confirmationRequired: false,
+      }),
+    )
+    mockConfirmRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture({ confirmedFingerprint: 'confirmed' }),
+        confirmationRequired: false,
+      }),
+    )
+    mockStartPlan.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await screen.findByText('Saved plan')
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+
+    await waitFor(() => expect(mockConfirmRunPlan).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mockStartPlan).toHaveBeenCalledTimes(1))
+    expect(mockSaveRunPlan).not.toHaveBeenCalled()
+    expect(await screen.findByTitle('Application preview')).toBeInTheDocument()
+  })
+
+  it('one Start on a detected plan saves, confirms and starts in order', async () => {
     const user = userEvent.setup()
     const candidate = planFixture()
-    const unconfirmed = runPlanViewFixture({
-      saved: planFixture({ confirmedFingerprint: null, updatedAtMs: 3 }),
-      confirmationRequired: true,
-    })
-    const confirmed = runPlanViewFixture({
-      saved: planFixture({ confirmedFingerprint: 'confirmed', updatedAtMs: 4 }),
-      confirmationRequired: false,
-    })
     mockGetRunPlan.mockResolvedValue(
       runPlanViewFixture({
         saved: null,
         detected: { fingerprint: 'detected', candidates: [candidate], warnings: [] },
       }),
     )
-    mockSaveRunPlan.mockResolvedValue(unconfirmed)
-    mockConfirmRunPlan.mockResolvedValue(confirmed)
+    mockSaveRunPlan.mockResolvedValue(
+      runPlanViewFixture({ saved: candidate, confirmationRequired: true }),
+    )
+    mockConfirmRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture({ confirmedFingerprint: 'confirmed' }),
+        confirmationRequired: false,
+      }),
+    )
     mockStartPlan.mockResolvedValue(previewSession)
     mockGetSessionStatus.mockResolvedValue(previewSession)
     render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await screen.findByText('Detected plan')
+    await user.click(screen.getByRole('button', { name: 'Start' }))
 
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
-    await screen.findByText('fixture plan')
-    await user.click(screen.getByRole('button', { name: 'Use this plan' }))
-    await waitFor(() => expect(mockSaveRunPlan).toHaveBeenCalledTimes(1))
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Start plan' })).toBeDisabled(),
+    await waitFor(() => expect(mockStartPlan).toHaveBeenCalledTimes(1))
+    expect(mockSaveRunPlan).toHaveBeenCalledTimes(1)
+    expect(mockSaveRunPlan).toHaveBeenCalledWith(candidate)
+    expect(mockConfirmRunPlan).toHaveBeenCalledTimes(1)
+    expect(mockSaveRunPlan.mock.invocationCallOrder[0]).toBeLessThan(
+      mockConfirmRunPlan.mock.invocationCallOrder[0],
     )
-    await user.click(screen.getByRole('button', { name: 'Confirm' }))
-    await waitFor(() => expect(mockConfirmRunPlan).toHaveBeenCalledTimes(1))
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Start plan' })).toBeEnabled(),
+    expect(mockConfirmRunPlan.mock.invocationCallOrder[0]).toBeLessThan(
+      mockStartPlan.mock.invocationCallOrder[0],
     )
-    await user.click(screen.getByRole('button', { name: 'Start plan' }))
+    expect(await screen.findByTitle('Application preview')).toBeInTheDocument()
+  })
+
+  it('a saved plan with changed detection shows Use detected launch and Start saves the detected candidate', async () => {
+    const user = userEvent.setup()
+    const saved = planFixture({
+      title: 'saved plan',
+      confirmedFingerprint: 'confirmed',
+    })
+    const detected = planFixture({ title: 'detected plan' })
+    mockGetRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved,
+        detected: { fingerprint: 'changed', candidates: [detected], warnings: [] },
+        changed: true,
+        confirmationRequired: false,
+      }),
+    )
+    mockConfirmRunPlan.mockResolvedValue(
+      runPlanViewFixture({ saved: detected, confirmationRequired: false }),
+    )
+    mockSaveRunPlan.mockResolvedValue(
+      runPlanViewFixture({ saved: detected, confirmationRequired: true }),
+    )
+    mockStartPlan.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+
+    const card = await screen.findByRole('region', { name: 'Launch' })
+    expect(within(card).getByText('Saved plan')).toBeInTheDocument()
+    expect(within(card).getByText('saved plan')).toBeInTheDocument()
+    await user.click(within(card).getByRole('button', { name: 'Use detected launch' }))
+    await waitFor(() => expect(within(card).getByText('Detected plan')).toBeInTheDocument())
+    expect(within(card).getByText('detected plan')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await waitFor(() => expect(mockSaveRunPlan).toHaveBeenCalledWith(detected))
+    expect(mockConfirmRunPlan).toHaveBeenCalledTimes(1)
+    expect(mockStartPlan).toHaveBeenCalledTimes(1)
+    expect(await screen.findByTitle('Application preview')).toBeInTheDocument()
+  })
+
+  it('a backend rejection shows an error and keeps the session unset', async () => {
+    const user = userEvent.setup()
+    mockGetRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture(),
+        detected: { fingerprint: 'detected', candidates: [], warnings: [] },
+        confirmationRequired: false,
+      }),
+    )
+    mockConfirmRunPlan.mockRejectedValue('confirmation denied')
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await screen.findByText('Saved plan')
+    const planCalls = mockGetRunPlan.mock.calls.length
+
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('confirmation denied')
+    expect(mockStartPlan).not.toHaveBeenCalled()
+    expect(screen.queryByTitle('Application preview')).toBeNull()
+    expect(screen.getAllByText('No session').length).toBeGreaterThan(0)
+    await waitFor(() =>
+      expect(mockGetRunPlan.mock.calls.length).toBeGreaterThan(planCalls),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled(),
+    )
+  })
+
+  it('manual mode selected in Customize launch starts through start_manual', async () => {
+    const user = userEvent.setup()
+    mockGetRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: null,
+        detected: { fingerprint: 'detected', candidates: [], warnings: [] },
+      }),
+    )
+    mockStartManual.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await screen.findByText('No runnable commands detected.')
+
+    await fillManualSession(
+      user,
+      { program: 'node', args: 'server.mjs', port: '8787' },
+      'Set up launch',
+    )
+    const card = screen.getByRole('region', { name: 'Launch' })
+    expect(within(card).getByText('Manual command')).toBeInTheDocument()
+    expect(within(card).getByText('node server.mjs')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await waitFor(() =>
+      expect(mockStartManual).toHaveBeenCalledWith({
+        program: 'node',
+        args: ['server.mjs'],
+        port: 8787,
+      }),
+    )
+    expect(mockStartPlan).not.toHaveBeenCalled()
+    expect(await screen.findByTitle('Application preview')).toBeInTheDocument()
+  })
+
+  it('clears session, logs and run plan state after Stop', async () => {
+    const user = userEvent.setup()
+    mockGetRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture(),
+        detected: { fingerprint: 'detected', candidates: [], warnings: [] },
+        confirmationRequired: false,
+      }),
+    )
+    mockConfirmRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture({ confirmedFingerprint: 'confirmed' }),
+        confirmationRequired: false,
+      }),
+    )
+    mockStartPlan.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await user.click(
+      within(screen.getByRole('region', { name: 'Project and session' })).getByRole('button', {
+        name: 'Start',
+      }),
+    )
+    await screen.findByTitle('Application preview')
+    const planCallsBeforeStop = mockGetRunPlan.mock.calls.length
+    const launcher = screen.getByRole('region', { name: 'Project and session' })
+
+    await user.click(within(launcher).getByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(mockStopSession).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(within(launcher).getByRole('button', { name: 'Start' })).toBeEnabled(),
+    )
+    expect(screen.queryByTitle('Application preview')).toBeNull()
+    expect(screen.getAllByText('No session').length).toBeGreaterThan(0)
+    await waitFor(() =>
+      expect(mockGetRunPlan.mock.calls.length).toBeGreaterThan(
+        planCallsBeforeStop,
+      ),
+    )
+  })
+
+  it('runs the one-click start from the command palette', async () => {
+    const user = userEvent.setup()
+    mockGetRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture(),
+        detected: { fingerprint: 'detected', candidates: [], warnings: [] },
+        confirmationRequired: false,
+      }),
+    )
+    mockConfirmRunPlan.mockResolvedValue(
+      runPlanViewFixture({
+        saved: planFixture({ confirmedFingerprint: 'confirmed' }),
+        confirmationRequired: false,
+      }),
+    )
+    mockStartPlan.mockResolvedValue(previewSession)
+    mockGetSessionStatus.mockResolvedValue(previewSession)
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await screen.findByText('Saved plan')
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(screen.getByLabelText('Command search'), 'start the project')
+    await user.keyboard('{Enter}')
     await waitFor(() => expect(mockStartPlan).toHaveBeenCalledTimes(1))
     expect(await screen.findByTitle('Application preview')).toBeInTheDocument()
   })
 
-
-  it('uses a detected plan through the command palette', async () => {
+  it('opens Customize launch from the command palette without a two-step plan flow', async () => {
     const user = userEvent.setup()
-    const candidate = planFixture()
-    const unconfirmed = runPlanViewFixture({
-      saved: planFixture({ confirmedFingerprint: null, updatedAtMs: 3 }),
-      confirmationRequired: true,
-    })
-    const confirmed = runPlanViewFixture({
-      saved: planFixture({ confirmedFingerprint: 'confirmed', updatedAtMs: 4 }),
-      confirmationRequired: false,
-    })
-    mockGetRunPlan.mockResolvedValue(
-      runPlanViewFixture({
-        saved: null,
-        detected: { fingerprint: 'detected', candidates: [candidate], warnings: [] },
-      }),
-    )
-    mockSaveRunPlan.mockResolvedValue(unconfirmed)
-    mockConfirmRunPlan.mockResolvedValue(confirmed)
-    mockStartPlan.mockResolvedValue(previewSession)
-    mockGetSessionStatus.mockResolvedValue(previewSession)
     render(<App />)
-
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
-    await screen.findByText('fixture plan')
-    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
-    await user.type(screen.getByLabelText('Command search'), 'use detected plan')
-    await user.keyboard('{Enter}')
-    await waitFor(() => expect(mockSaveRunPlan).toHaveBeenCalledTimes(1))
+    await openProjectViaPath(user, '/repo')
+    await screen.findByRole('region', { name: 'Launch' })
 
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
-    await user.type(screen.getByLabelText('Command search'), 'confirm')
+    await user.type(screen.getByLabelText('Command search'), 'customize launch')
     await user.keyboard('{Enter}')
-    await waitFor(() => expect(mockConfirmRunPlan).toHaveBeenCalledTimes(1))
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Start plan' })).toBeEnabled(),
+    expect(
+      await screen.findByRole('dialog', { name: 'Customize launch' }),
+    ).toBeInTheDocument()
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(
+      screen.getByLabelText('Command search'),
+      'start the confirmed plan',
     )
-
-    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
-    await user.type(screen.getByLabelText('Command search'), 'confirmed')
     await user.keyboard('{Enter}')
-    await waitFor(() => expect(mockStartPlan).toHaveBeenCalledTimes(1))
-    expect(await screen.findByTitle('Application preview')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Start plan' }),
+    ).not.toBeInTheDocument()
+    expect(mockStartPlan).not.toHaveBeenCalled()
   })
 
   it('restarts a crashed session node from the command palette', async () => {
@@ -1689,9 +1888,7 @@ describe('startup, run plan and terminal integration', () => {
     mockStartManual.mockResolvedValue(crashed)
     mockGetSessionStatus.mockResolvedValue(crashed)
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+    await openProjectViaPath(user, '/repo')
     await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await screen.findByTitle('Application preview')
@@ -1715,9 +1912,7 @@ describe('startup, run plan and terminal integration', () => {
         }),
     )
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+    await openProjectViaPath(user, '/repo')
     await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await screen.findByTitle('Application preview')
@@ -1755,9 +1950,7 @@ describe('startup, run plan and terminal integration', () => {
       error: null,
     })
     render(<App />)
-    await user.type(screen.getByLabelText('Project path'), '/repo')
-    await user.click(screen.getByRole('button', { name: 'Start project' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
+    await openProjectViaPath(user, '/repo')
     await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await screen.findByTitle('Application preview')

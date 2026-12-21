@@ -571,6 +571,26 @@ export function IndexDialog({
 
               {report && !reportIsEmpty ? (
                 <>
+                  <section className="index-section" aria-label="Report summary">
+                    <div className="index-section-heading">
+                      <h3>Summary</h3>
+                    </div>
+                    <ul className="index-counts">
+                      <li aria-label={`Files: ${report.files.length}`}>
+                        <span>Files</span>
+                        <strong>{report.files.length}</strong>
+                      </li>
+                      <li aria-label={`UCM nodes: ${report.ucmNodes}`}>
+                        <span>UCM nodes</span>
+                        <strong>{report.ucmNodes}</strong>
+                      </li>
+                      <li aria-label={`UCM edges: ${report.ucmEdges}`}>
+                        <span>UCM edges</span>
+                        <strong>{report.ucmEdges}</strong>
+                      </li>
+                    </ul>
+                  </section>
+
                   <section className="index-section" aria-label="File counts">
                     <div className="index-section-heading">
                       <h3>File counts</h3>

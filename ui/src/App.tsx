@@ -35,7 +35,8 @@ import { KeymapDialog } from './components/KeymapDialog'
 import { PreviewPane } from './components/PreviewPane'
 import { QuickOpen } from './components/QuickOpen'
 import { PreviewFocusDialog } from './components/PreviewFocusDialog'
-import { RunPlanScreen } from './components/RunPlanScreen'
+import { LaunchSettingsDialog } from './components/LaunchSettingsDialog'
+import { selectLaunch, type LaunchMode } from './launch'
 import { SessionPanel } from './components/SessionPanel'
 import { TerminalPane } from './components/TerminalPane'
 import { SearchOverlay } from './components/SearchOverlay'
@@ -131,7 +132,6 @@ type BusyAction =
   | 'stop'
   | 'preview'
   | 'plan'
-  | 'confirm'
   | 'terminal'
   | 'restart'
   | 'values'
@@ -170,6 +170,9 @@ export default function App() {
   const [program, setProgram] = useState('')
   const [args, setArgs] = useState('')
   const [port, setPort] = useState('')
+  const [launchMode, setLaunchMode] = useState<LaunchMode>('plan')
+  const [preferDetectedLaunch, setPreferDetectedLaunch] = useState(false)
+  const [launchSettingsOpen, setLaunchSettingsOpen] = useState(false)
   const [summary, setSummary] = useState<ProjectSummary | null>(null)
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -703,6 +706,7 @@ export default function App() {
       })
       if (typeof selection !== 'string' || selection.length === 0) return
       setProjectPath(selection)
+      await openProjectAt(selection)
     } catch (error) {
       setCommandError(errorMessage(error))
     }
@@ -719,13 +723,8 @@ export default function App() {
     setCodeTab('editor')
   }
 
-  async function handleOpenProject() {
+  async function openProjectAt(path: string) {
     if (operationRef.current || session) return
-    const path = projectPath.trim()
-    if (!path) {
-      setCommandError('Enter a project path first.')
-      return
-    }
     const unsaved = unsavedPromptParts(editorDirtyRef.current, apiDirtyRef.current)
     if (unsaved.length > 0) {
       if (
@@ -760,6 +759,9 @@ export default function App() {
       setStory(null)
       setActionPollError(null)
       setStoryPollError(null)
+      setLaunchMode('plan')
+      setPreferDetectedLaunch(false)
+      setLaunchSettingsOpen(false)
       setSummary(next)
       setProjectPath(next.root)
     } catch (error) {
@@ -770,8 +772,27 @@ export default function App() {
     }
   }
 
+  async function handleOpenProject() {
+    const path = projectPath.trim()
+    if (!path) {
+      setCommandError('Enter a project path first.')
+      return
+    }
+    await openProjectAt(path)
+  }
+
+  function openLaunchSettings(mode?: LaunchMode) {
+    if (operationRef.current || session || summary === null) return
+    if (mode) setLaunchMode(mode)
+    setLaunchSettingsOpen(true)
+  }
+
   async function handleStart() {
-    if (operationRef.current || session || !summary) return
+    if (operationRef.current || session) return
+    if (!summary) {
+      setCommandError('Enter a project path first.')
+      return
+    }
     const programValue = program.trim()
     if (!programValue) {
       setCommandError('Enter a program to run.')
@@ -805,6 +826,54 @@ export default function App() {
       void refreshCapabilities()
     } catch (error) {
       setCommandError(errorMessage(error))
+    } finally {
+      operationRef.current = false
+      setBusy(null)
+    }
+  }
+
+  async function handleLaunchProject() {
+    if (operationRef.current || session) return
+    if (!summary) {
+      setCommandError('Enter a project path first.')
+      return
+    }
+    if (launchMode === 'manual') {
+      await handleStart()
+      return
+    }
+    const choice = selectLaunch({
+      view: runPlanView,
+      mode: 'plan',
+      preferDetected: preferDetectedLaunch,
+      program,
+      args,
+      port,
+    })
+    if (choice.plan === null) {
+      setCommandError('No runnable commands detected.')
+      return
+    }
+
+    operationRef.current = true
+    setBusy('start')
+    setCommandError(null)
+    setPreviewError(null)
+    try {
+      if (choice.source === 'detected') {
+        setRunPlanView(await saveRunPlan(choice.plan))
+      }
+      setRunPlanView(await confirmRunPlan())
+      const next = await startPlan()
+      setSession(next)
+      setPaneTab(next.capabilities.preview.state === 'available' ? 'preview' : 'terminal')
+      setTerminalResult(null)
+      setPreferDetectedLaunch(false)
+      void refreshRunPlan()
+      void refreshCapabilities()
+    } catch (error) {
+      setCommandError(errorMessage(error))
+      void refreshRunPlan()
     } finally {
       operationRef.current = false
       setBusy(null)
@@ -883,45 +952,6 @@ export default function App() {
       setRunPlanView(next)
       void refreshCapabilities()
       return next
-    } catch (error) {
-      setRunPlanError(errorMessage(error))
-      throw error
-    } finally {
-      operationRef.current = false
-      setBusy(null)
-    }
-  }
-
-  async function handleConfirmPlan(): Promise<RunPlanView> {
-    if (operationRef.current) throw new Error('Another operation is running.')
-    operationRef.current = true
-    setBusy('confirm')
-    setRunPlanError(null)
-    try {
-      const next = await confirmRunPlan()
-      setRunPlanView(next)
-      void refreshCapabilities()
-      return next
-    } catch (error) {
-      setRunPlanError(errorMessage(error))
-      throw error
-    } finally {
-      operationRef.current = false
-      setBusy(null)
-    }
-  }
-
-  async function handleStartPlan() {
-    if (operationRef.current || !runPlanView) return
-    operationRef.current = true
-    setBusy('plan')
-    setRunPlanError(null)
-    try {
-      const next = await startPlan()
-      setSession(next)
-      setPaneTab(next.capabilities.preview.state === 'available' ? 'preview' : 'terminal')
-      setTerminalResult(null)
-      void refreshCapabilities()
     } catch (error) {
       setRunPlanError(errorMessage(error))
       throw error
@@ -1177,33 +1207,17 @@ export default function App() {
     },
     {
       id: 'session.start',
-      label: 'Start the manual run',
+      label: 'Start the project',
       shortcut: keymap['session.start'] ?? '',
-      run: () => void handleStart(),
+      run: () => void handleLaunchProject(),
       disabled: busy !== null || session !== null,
     },
-    ...(runPlanView?.detected?.candidates ?? []).map((candidate, index) => ({
-      id: `plan.use.${index}`,
-      label: `Use detected plan: ${candidate.title}`,
+    {
+      id: 'launch.customize',
+      label: 'Customize launch',
       shortcut: '',
-      run: () => {
-        void handleSavePlan(candidate).catch(() => undefined)
-      },
-      disabled: busy !== null || session !== null,
-    })),
-    {
-      id: 'plan.confirm',
-      label: 'Confirm the detected plan',
-      shortcut: keymap['plan.confirm'] ?? '',
-      run: () => void handleConfirmPlan(),
-      disabled: busy !== null || runPlanView?.detected == null,
-    },
-    {
-      id: 'plan.start',
-      label: 'Start the confirmed plan',
-      shortcut: keymap['plan.start'] ?? '',
-      run: () => void handleStartPlan(),
-      disabled: busy !== null || session !== null || runPlanView?.saved == null,
+      run: () => openLaunchSettings(),
+      disabled: busy !== null || session !== null || summary === null,
     },
     {
       id: 'session.stop',
@@ -1491,6 +1505,18 @@ export default function App() {
     commandsRef.current = commands
   })
 
+  const launch = selectLaunch({
+    view: runPlanView,
+    mode: launchMode,
+    preferDetected: preferDetectedLaunch,
+    program,
+    args,
+    port,
+  })
+  const launchLoading =
+    summary !== null && runPlanView === null && runPlanError === null
+  const launchError =
+    commandError ?? (runPlanView === null ? runPlanError : null)
   const formBusyAction =
     busy === 'open' || busy === 'start' || busy === 'stop' ? busy : null
   const stopDisabled = busy !== null && busy !== 'terminal'
@@ -1660,40 +1686,28 @@ export default function App() {
           >
             <StartForm
               projectPath={projectPath}
-              program={program}
-              args={args}
-              port={port}
               summary={summary}
+              launch={launch}
+              launchLoading={launchLoading}
               sessionActive={session !== null}
               busy={busy !== null}
               busyAction={formBusyAction}
               stopDisabled={stopDisabled}
-              error={commandError}
+              error={launchError}
               onProjectPathChange={setProjectPath}
               onChooseProjectFolder={() => void handleChooseProjectFolder()}
-              onProgramChange={setProgram}
-              onArgsChange={setArgs}
-              onPortChange={setPort}
-              onOpenProject={handleOpenProject}
-              onStart={handleStart}
+              onOpenProject={() => void handleOpenProject()}
+              onStart={() => void handleLaunchProject()}
               onStop={handleStop}
+              onCustomize={() => openLaunchSettings()}
+              onSetUpLaunch={() => openLaunchSettings('manual')}
+              onUseDetected={() => setPreferDetectedLaunch(true)}
+              onUseSaved={() => setPreferDetectedLaunch(false)}
               onCollapse={() => collapsePane('control')}
               collapseDisabled={openPaneCount <= 1}
             />
             {summary !== null ? (
               <>
-                <RunPlanScreen
-                  key={`${runPlanView?.saved?.updatedAtMs ?? 'no-saved-plan'}:${runPlanView?.changed ?? false}:${runPlanView?.confirmationRequired ?? false}:${runPlanView?.detected?.fingerprint ?? ''}`}
-                  view={runPlanView}
-                  session={session}
-                  busy={busy !== null}
-                  stopDisabled={stopDisabled}
-                  error={runPlanError}
-                  onSave={handleSavePlan}
-                  onConfirm={handleConfirmPlan}
-                  onStart={handleStartPlan}
-                  onStop={handleStop}
-                />
                 <SessionPanel
                   session={session}
                   logs={nodeLogs}
@@ -1897,6 +1911,22 @@ export default function App() {
           </>
         )}
       </main>
+      <LaunchSettingsDialog
+        open={launchSettingsOpen}
+        onOpenChange={setLaunchSettingsOpen}
+        mode={launchMode}
+        onModeChange={setLaunchMode}
+        view={runPlanView}
+        busy={busy !== null}
+        error={runPlanError}
+        onSave={handleSavePlan}
+        program={program}
+        args={args}
+        port={port}
+        onProgramChange={setProgram}
+        onArgsChange={setArgs}
+        onPortChange={setPort}
+      />
       {previewExpanded ? (
         <PreviewFocusDialog
           open

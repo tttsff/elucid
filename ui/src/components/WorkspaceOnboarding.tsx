@@ -87,7 +87,7 @@ export function WorkspaceOnboarding({
             </span>
             <span className="onboarding-step-copy">
               <strong>Start a session</strong>
-              <span>Confirm a detected plan, or start a command manually.</span>
+              <span>Press Start to launch the detected plan, or customize the launch any time.</span>
             </span>
           </li>
           <li className="onboarding-step">
