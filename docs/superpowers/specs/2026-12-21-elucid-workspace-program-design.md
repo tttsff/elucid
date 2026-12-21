@@ -1,7 +1,8 @@
 # Elucid workspace program — post-0.1 follow-up design
 
 Date: 2026-12-21. Status: architecture approved; phase 1 delivered; phase 2
-design in review. Branch `build/engine-0.1`, existing worktree only. This
+specs approved and implementation plans in review. Branch
+`build/engine-0.1`, existing worktree only. This
 program extends the delivered
 [post-0.1 editor/agent design](2026-12-20-editor-agent-workspace-design.md) and
 the [Universal Engine design](2026-12-19-universal-engine-design.md). It is not
@@ -245,8 +246,10 @@ is in
 
 Phase 2 is split into two separately specified sub-projects:
 
-- [2A terminal workspace and shared bottom panel](2026-12-21-terminal-workspace-design.md);
-- [2B editor-style Test Explorer](2026-12-21-test-explorer-design.md).
+- [2A terminal workspace and shared bottom panel](2026-12-21-terminal-workspace-design.md)
+  ([implementation plan](../plans/2026-12-21-terminal-workspace.md));
+- [2B editor-style Test Explorer](2026-12-21-test-explorer-design.md)
+  ([implementation plan](../plans/2026-12-21-test-explorer.md)).
 
-Both remain subject to this program's Global Constraints and are reviewed
-before implementation. Later phases are developed from their own specs.
+Both specs are approved and both implementation plans are under review. Later
+phases are developed from their own specs.

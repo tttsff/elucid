@@ -1,7 +1,8 @@
 # Editor-style Test Explorer — phase 2B design
 
-Date: 2026-12-21. Status: design proposed for user review; implementation has
-not started. This is phase 2B of the
+Date: 2026-12-21. Status: design approved by the user; implementation has not
+started. Implementation plan:
+[Test Explorer plan](../plans/2026-12-21-test-explorer.md). This is phase 2B of the
 [Elucid workspace program](2026-12-21-elucid-workspace-program-design.md), in
 the existing `build/engine-0.1` worktree. It consumes the bottom panel and
 shared editor shell defined by the
