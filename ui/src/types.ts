@@ -348,12 +348,14 @@ export type TerminalOpenRequest = {
   cols: number
   rows: number
   shell?: string
+  shellIntegration?: boolean
 }
 
 export type TerminalInfo = {
   id: string
   shell: string
   cwd: string
+  shellIntegration?: boolean
 }
 
 export type TerminalEvent =
