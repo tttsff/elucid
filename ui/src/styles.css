@@ -2975,110 +2975,6 @@
   background: var(--code-bg);
 }
 
-.editor-terminal-drawer {
-  flex: 0 0 245px;
-  min-width: 0;
-  min-height: 170px;
-  display: flex;
-  border-top: 1px solid var(--hairline);
-  background: var(--code-bg);
-}
-
-.editor-terminal-loading {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: var(--ink-muted);
-  font-size: 0.72rem;
-}
-
-.interactive-terminal {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--code-bg);
-}
-
-.interactive-terminal-head {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 7px 5px 12px;
-  border-bottom: 1px solid var(--hairline);
-  background: var(--panel);
-}
-
-.interactive-terminal-title {
-  flex: 0 0 auto;
-  color: var(--ink-primary);
-  font-size: 0.68rem;
-  font-weight: 600;
-}
-
-.interactive-terminal-shell {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.interactive-terminal-status {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 0.56rem;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.interactive-terminal-status.is-exited {
-  color: var(--ink-warning);
-}
-
-.interactive-terminal-status.is-error {
-  color: var(--ink-danger);
-}
-
-.interactive-terminal-exit {
-  flex: 0 0 auto;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--hairline);
-  background: var(--secondary);
-  color: var(--ink-warning);
-  font-size: 0.7rem;
-}
-
-.interactive-terminal-body {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  padding: 5px 7px 7px;
-  overflow: hidden;
-  background: var(--code-bg);
-}
-
-.interactive-terminal-body .xterm {
-  height: 100%;
-}
-
-.interactive-terminal-body .xterm-helper-textarea:focus-visible {
-  outline: 2px solid var(--signal);
-  outline-offset: 2px;
-}
-
 .editor-confirm {
   flex: 0 0 auto;
   display: flex;
@@ -7394,11 +7290,6 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-@keyframes motion-drawer {
-  from { opacity: 0.45; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 @keyframes motion-dirty {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.38; transform: scale(0.82); }
@@ -7560,17 +7451,13 @@
   animation: motion-tab-pop 280ms var(--motion-spring);
 }
 
-/* Tab panels, terminal drawer and agent transcript mount with a quiet entrance. */
+/* Tab panels and agent transcript mount with a quiet entrance. */
 .code-panel:not([hidden]),
 .structure-panel-host:not([hidden]),
 .editor-panel-host:not([hidden]),
 .agent-panel-host:not([hidden]),
 .api-panel-host:not([hidden]) {
   animation: motion-panel-in var(--motion-medium) var(--motion-ease);
-}
-
-.editor-terminal-drawer {
-  animation: motion-drawer var(--motion-medium) var(--motion-ease);
 }
 
 .agent-message,
@@ -7657,7 +7544,6 @@
   .agent-tool-card.is-awaiting .agent-tool-icon,
   .agent-working-label,
   .editor-dirty-dot,
-  .editor-terminal-drawer,
   .code-panel:not([hidden]),
   .structure-panel-host:not([hidden]),
   .editor-panel-host:not([hidden]),

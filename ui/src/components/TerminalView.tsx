@@ -38,8 +38,7 @@ export type TerminalViewProps = {
   onSearchReady?: (handle: TerminalSearchHandle) => void
 }
 
-// Copied from InteractiveTerminal.tsx while the legacy drawer still ships;
-// Task 4 removes the old component and this becomes the only copy.
+// The single authoritative xterm theme mapping for terminal views.
 function terminalTheme(theme: Theme): ITheme {
   if (theme === 'light') {
     return {

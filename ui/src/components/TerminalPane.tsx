@@ -34,10 +34,10 @@ export function TerminalPane({
   }
 
   return (
-    <section className="terminal-pane" aria-label="Terminal">
+    <section className="terminal-pane" aria-label="Commands">
       <header className="section-head">
         <p className="section-kicker">Session</p>
-        <h2 className="section-title">Terminal</h2>
+        <h2 className="section-title">Commands</h2>
       </header>
       <p className="terminal-note">
         Runs in the project with the active session environment. It is recorded as a process
@@ -89,7 +89,7 @@ export function TerminalPane({
           Stop session
         </Button>
       ) : null}
-      {!session ? <p className="terminal-empty">Start a session to use the terminal.</p> : null}
+      {!session ? <p className="terminal-empty">Start a session to use Commands.</p> : null}
       {error ? (
         <p className="form-error" role="alert">
           {error}
@@ -107,7 +107,7 @@ export function TerminalPane({
               {result.error}
             </p>
           ) : null}
-          <pre className="terminal-output" aria-label="Terminal output">
+          <pre className="terminal-output" aria-label="Commands output">
             {result.output.length > 0 ? result.output.join('\n') : 'No output.'}
           </pre>
         </div>

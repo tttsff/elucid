@@ -3,38 +3,33 @@ import axe from 'axe-core'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  closeTerminal,
   createFolder,
   deleteFile,
   deleteFolder,
   getIndexReport,
+  openTerminal,
   readFile,
   renameFile,
   renameFolder,
   writeFile,
 } from '../api'
 import { indexReportFixture } from '../test/fixtures'
-import { EditorPane } from './EditorPane'
+import { EditorPane, type EditorPaneProps } from './EditorPane'
 
 vi.mock('../api', () => ({
+  closeTerminal: vi.fn(),
   createFolder: vi.fn(),
   deleteFile: vi.fn(),
   deleteFolder: vi.fn(),
   getIndexReport: vi.fn(),
+  openTerminal: vi.fn(),
   readFile: vi.fn(),
   renameFile: vi.fn(),
   renameFolder: vi.fn(),
+  resizeTerminal: vi.fn(),
   writeFile: vi.fn(),
-}))
-
-vi.mock('./InteractiveTerminal', () => ({
-  InteractiveTerminal: ({ onClose }: { onClose: () => void }) => (
-    <div>
-      <span>Mock terminal session</span>
-      <button type="button" onClick={onClose}>
-        Mock close terminal
-      </button>
-    </div>
-  ),
+  writeTerminal: vi.fn(),
 }))
 
 vi.mock('./CodeEditor', () => ({
@@ -55,7 +50,89 @@ vi.mock('./CodeEditor', () => ({
   ),
 }))
 
+const xterm = vi.hoisted(() => ({
+  terminals: [] as Array<{ writes: string[]; disposed: boolean }>,
+}))
+
+vi.mock('@xterm/xterm', () => {
+  class MockTerminal {
+    cols = 80
+    rows = 24
+    options: Record<string, unknown> = {}
+    writes: string[] = []
+    disposed = false
+
+    constructor(options: Record<string, unknown> = {}) {
+      this.options = { ...options }
+      xterm.terminals.push(this)
+    }
+
+    loadAddon() {}
+
+    open(container: HTMLElement) {
+      const textarea = document.createElement('textarea')
+      textarea.className = 'xterm-helper-textarea'
+      container.appendChild(textarea)
+      Object.defineProperty(container, 'clientWidth', {
+        configurable: true,
+        get: () => 800,
+      })
+      Object.defineProperty(container, 'clientHeight', {
+        configurable: true,
+        get: () => 600,
+      })
+    }
+
+    onData() {
+      return { dispose: vi.fn() }
+    }
+
+    onResize() {
+      return { dispose: vi.fn() }
+    }
+
+    write(data: string) {
+      this.writes.push(data)
+    }
+
+    reset() {}
+
+    focus() {}
+
+    dispose() {
+      this.disposed = true
+    }
+
+    parser = {
+      registerOscHandler: () => ({ dispose: vi.fn() }),
+    }
+  }
+  return { Terminal: MockTerminal }
+})
+
+vi.mock('@xterm/addon-fit', () => ({
+  FitAddon: class {
+    fit() {}
+  },
+}))
+
+vi.mock('@xterm/addon-search', () => ({
+  SearchAddon: class {
+    findNext() {}
+    findPrevious() {}
+    clearDecorations() {}
+  },
+}))
+
+vi.mock('@xterm/addon-web-links', () => ({
+  WebLinksAddon: class {
+    constructor(_handler: unknown) {}
+  },
+}))
+
 const mockGetIndexReport = vi.mocked(getIndexReport)
+const mockOpenTerminal = vi.mocked(openTerminal)
+const mockCloseTerminal = vi.mocked(closeTerminal)
 const mockReadFile = vi.mocked(readFile)
 const mockWriteFile = vi.mocked(writeFile)
 const mockDeleteFile = vi.mocked(deleteFile)
@@ -70,9 +147,19 @@ const files = {
   'README.md': 'readme\n',
 }
 
+let ptySeq = 0
+
 beforeEach(() => {
   vi.clearAllMocks()
+  window.localStorage.clear()
+  ptySeq = 0
   mockGetIndexReport.mockResolvedValue(indexReportFixture())
+  mockOpenTerminal.mockImplementation(async () => ({
+    id: `pty-${++ptySeq}`,
+    shell: 'bash',
+    cwd: '/repo',
+  }))
+  mockCloseTerminal.mockResolvedValue(undefined)
   mockReadFile.mockImplementation(async (path) => ({
     path,
     content: files[path as keyof typeof files] ?? '',
@@ -95,6 +182,7 @@ beforeEach(() => {
 function renderEditor(
   active = true,
   onDirtyChange?: (dirtyTabs: number) => void,
+  extra: Partial<EditorPaneProps> = {},
 ) {
   return render(
     <EditorPane
@@ -103,6 +191,7 @@ function renderEditor(
       theme="dark"
       active={active}
       onDirtyChange={onDirtyChange}
+      {...extra}
     />,
   )
 }
@@ -116,22 +205,205 @@ async function openFile(name = 'src/app.ts') {
   return user
 }
 
+async function openTerminalPanel(user: ReturnType<typeof userEvent.setup>) {
+  const button = await screen.findByRole('button', { name: 'Terminal' })
+  await user.click(button)
+  return button
+}
+
 describe('EditorPane', () => {
-  it('opens and closes the interactive terminal drawer from the explorer', async () => {
+  it('opens the shared bottom panel on the Terminal tab from the explorer', async () => {
     const user = userEvent.setup()
     renderEditor()
-    const terminalButton = await screen.findByRole('button', { name: 'Terminal' })
-    expect(terminalButton).toHaveAttribute('aria-pressed', 'false')
+    const button = await openTerminalPanel(user)
 
-    await user.click(terminalButton)
-    expect(await screen.findByText('Mock terminal session')).toBeInTheDocument()
-    expect(terminalButton).toHaveAttribute('aria-pressed', 'true')
-
-    await user.click(screen.getByRole('button', { name: 'Mock close terminal' }))
-    await waitFor(() =>
-      expect(screen.queryByText('Mock terminal session')).not.toBeInTheDocument(),
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    expect(within(panel).getByRole('tab', { name: 'Terminal' })).toHaveAttribute(
+      'aria-selected',
+      'true',
     )
-    expect(terminalButton).toHaveAttribute('aria-pressed', 'false')
+    expect(
+      within(panel).getByText('No terminals are open.'),
+    ).toBeInTheDocument()
+    expect(mockOpenTerminal).not.toHaveBeenCalled()
+  })
+
+  it('closes the panel without closing tabs and reopens the same tabs', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    const button = await openTerminalPanel(user)
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    await user.click(within(panel).getByRole('button', { name: 'New terminal' }))
+    expect(
+      await within(panel).findByRole('tab', { name: /Terminal 1/ }),
+    ).toBeInTheDocument()
+
+    await user.click(within(panel).getByRole('button', { name: 'Close panel' }))
+    expect(
+      screen.queryByRole('region', { name: 'Bottom panel' }),
+    ).not.toBeInTheDocument()
+    expect(mockCloseTerminal).not.toHaveBeenCalled()
+    expect(button).toHaveAttribute('aria-pressed', 'false')
+
+    // The workspace stays mounted while hidden, keeping its tab content.
+    expect(
+      screen.getByRole('tab', { name: /Terminal 1/, hidden: true }),
+    ).toBeInTheDocument()
+
+    await user.click(button)
+    const reopened = await screen.findByRole('region', { name: 'Bottom panel' })
+    expect(
+      within(reopened).getByRole('tab', { name: /Terminal 1/ }),
+    ).toBeInTheDocument()
+    expect(mockOpenTerminal).toHaveBeenCalledTimes(1)
+    expect(mockCloseTerminal).not.toHaveBeenCalled()
+  })
+
+  it('toggles aria-pressed only when open on Terminal and closes on a second click', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    const button = await screen.findByRole('button', { name: 'Terminal' })
+    expect(button).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(button)
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(button)
+    expect(button).toHaveAttribute('aria-pressed', 'false')
+    expect(
+      screen.queryByRole('region', { name: 'Bottom panel' }),
+    ).not.toBeInTheDocument()
+    expect(mockCloseTerminal).not.toHaveBeenCalled()
+  })
+
+  it('keeps the panel and its tabs mounted in zen mode without closing PTYs', async () => {
+    const user = userEvent.setup()
+    const view = renderEditor()
+    await openTerminalPanel(user)
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    await user.click(within(panel).getByRole('button', { name: 'New terminal' }))
+    await within(panel).findByRole('tab', { name: /Terminal 1/ })
+    await waitFor(() => expect(mockOpenTerminal).toHaveBeenCalledTimes(1))
+
+    view.rerender(
+      <EditorPane
+        projectRoot="/repo"
+        indexRevision={1}
+        theme="dark"
+        active
+        zen
+      />,
+    )
+    expect(
+      screen.queryByRole('region', { name: 'Bottom panel' }),
+    ).not.toBeInTheDocument()
+    const hiddenPanel = view.container.querySelector('.bottom-panel')
+    expect(hiddenPanel).not.toBeNull()
+    expect(hiddenPanel).not.toBeVisible()
+    expect(
+      hiddenPanel?.querySelector('[role="tablist"][aria-label="Terminals"]'),
+    ).not.toBeNull()
+    expect(mockCloseTerminal).not.toHaveBeenCalled()
+  })
+
+  it('keeps the panel mounted when the editor tab is inactive', async () => {
+    const user = userEvent.setup()
+    const view = renderEditor()
+    await openTerminalPanel(user)
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    await user.click(within(panel).getByRole('button', { name: 'New terminal' }))
+    await within(panel).findByRole('tab', { name: /Terminal 1/ })
+
+    view.rerender(
+      <EditorPane
+        projectRoot="/repo"
+        indexRevision={1}
+        theme="dark"
+        active={false}
+      />,
+    )
+    expect(
+      screen.getByRole('region', { name: 'Bottom panel' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('tab', { name: /Terminal 1/ }),
+    ).toBeInTheDocument()
+    expect(mockCloseTerminal).not.toHaveBeenCalled()
+  })
+
+  it('closes live PTYs when the pane unmounts with the project', async () => {
+    const user = userEvent.setup()
+    const view = renderEditor()
+    await openTerminalPanel(user)
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    await user.click(within(panel).getByRole('button', { name: 'New terminal' }))
+    await within(panel).findByRole('tab', { name: /Terminal 1/ })
+    await waitFor(() => expect(mockOpenTerminal).toHaveBeenCalledTimes(1))
+
+    view.unmount()
+    await waitFor(() => expect(mockCloseTerminal).toHaveBeenCalledWith('pty-1'))
+  })
+
+  it('reports open and live terminal counts to the parent', async () => {
+    const user = userEvent.setup()
+    const onTerminalSessionsChange = vi.fn()
+    renderEditor(true, undefined, { onTerminalSessionsChange })
+    await waitFor(() =>
+      expect(onTerminalSessionsChange).toHaveBeenLastCalledWith({
+        open: 0,
+        live: 0,
+      }),
+    )
+
+    await openTerminalPanel(user)
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    await user.click(within(panel).getByRole('button', { name: 'New terminal' }))
+    await waitFor(() =>
+      expect(onTerminalSessionsChange).toHaveBeenLastCalledWith({
+        open: 1,
+        live: 1,
+      }),
+    )
+
+    await user.click(within(panel).getByRole('button', { name: 'Close panel' }))
+    await waitFor(() =>
+      expect(onTerminalSessionsChange).toHaveBeenLastCalledWith({
+        open: 1,
+        live: 1,
+      }),
+    )
+  })
+
+  it('renders no legacy fixed terminal drawer or single InteractiveTerminal', async () => {
+    const user = userEvent.setup()
+    const { container } = renderEditor()
+    await openTerminalPanel(user)
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    expect(container.querySelector('.editor-terminal-drawer')).toBeNull()
+    expect(
+      screen.queryByText('Mock terminal session'),
+    ).not.toBeInTheDocument()
+    expect(within(panel).getByText('No terminals are open.')).toBeInTheDocument()
+    expect(within(panel).getByRole('tab', { name: 'Terminal' })).toBeInTheDocument()
+  })
+
+  it('handles terminal command requests from the App palette', async () => {
+    const view = renderEditor()
+    view.rerender(
+      <EditorPane
+        projectRoot="/repo"
+        indexRevision={1}
+        theme="dark"
+        active
+        terminalCommand={{ id: 'new', token: 1 }}
+      />,
+    )
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    expect(
+      within(panel).getByRole('tab', { name: /Terminal 1/ }),
+    ).toBeInTheDocument()
+    expect(mockOpenTerminal).toHaveBeenCalledTimes(1)
   })
 
   it('does not load the file index until its tab is active', async () => {

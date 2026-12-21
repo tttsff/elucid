@@ -42,24 +42,34 @@ import {
   parentDirectories,
   type FileTreeEntry,
 } from '../fileTree'
+import { tauriTerminalClient } from '../terminal/terminalClient'
+import { useTerminalSettings } from '../terminal/settings'
+import { useTerminalWorkspace } from '../terminal/workspace'
 import type { Theme } from '../theme'
 import type { IndexReport } from '../types'
 import { Button } from './ui/button'
+import { BottomPanel } from './BottomPanel'
+import { useBottomPanelLayout } from './bottomPanelLayout'
+import {
+  TerminalWorkspace,
+  type TerminalCommandRequest,
+} from './TerminalWorkspace'
 
 const CodeEditor = lazy(() =>
   import('./CodeEditor').then((module) => ({ default: module.CodeEditor })),
-)
-
-const InteractiveTerminal = lazy(() =>
-  import('./InteractiveTerminal').then((module) => ({
-    default: module.InteractiveTerminal,
-  })),
 )
 
 export type EditorOpenRequest = {
   path: string
   language: string | null
   token: number
+}
+
+const TERMINAL_PANEL_TAB_IDS = ['terminal']
+
+export type EditorTerminalSummary = {
+  open: number
+  live: number
 }
 
 export type EditorPaneProps = {
@@ -71,6 +81,8 @@ export type EditorPaneProps = {
   openRequest?: EditorOpenRequest | null
   onDirtyChange?: (dirtyTabs: number) => void
   zen?: boolean
+  terminalCommand?: TerminalCommandRequest | null
+  onTerminalSessionsChange?: (summary: EditorTerminalSummary) => void
 }
 
 type EditorTab = {
@@ -234,6 +246,8 @@ export function EditorPane({
   openRequest = null,
   onDirtyChange,
   zen = false,
+  terminalCommand = null,
+  onTerminalSessionsChange,
 }: EditorPaneProps) {
   const [report, setReport] = useState<IndexReport | null>(null)
   const [filesError, setFilesError] = useState<string | null>(null)
@@ -243,13 +257,37 @@ export function EditorPane({
   const [activePath, setActivePath] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [pendingClose, setPendingClose] = useState<string | null>(null)
-  const [terminalOpen, setTerminalOpen] = useState(false)
   const [fileDialog, setFileDialog] = useState<FileDialog | null>(null)
   const [fileDialogPath, setFileDialogPath] = useState('')
   const [fileActionBusy, setFileActionBusy] = useState(false)
   const [fileActionError, setFileActionError] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [pendingFolderDelete, setPendingFolderDelete] = useState<string | null>(null)
+  const { settings: terminalSettings } = useTerminalSettings()
+  const terminalController = useTerminalWorkspace({
+    client: tauriTerminalClient,
+    projectRoot: projectRoot ?? '',
+    shellIntegration: terminalSettings.shellIntegration,
+  })
+  const {
+    layout: terminalLayout,
+    setLayout: setTerminalLayout,
+    toggle: toggleTerminalPanel,
+    openTab: openTerminalPanelTab,
+  } = useBottomPanelLayout(TERMINAL_PANEL_TAB_IDS)
+  const terminalPanelActive =
+    terminalLayout.open && terminalLayout.activeTab === 'terminal'
+  const handledTerminalTokenRef = useRef(0)
+  useEffect(() => {
+    if (!terminalCommand) return
+    if (terminalCommand.token === handledTerminalTokenRef.current) return
+    handledTerminalTokenRef.current = terminalCommand.token
+    if (terminalCommand.id === 'toggle') {
+      toggleTerminalPanel()
+    } else {
+      openTerminalPanelTab('terminal')
+    }
+  }, [terminalCommand, toggleTerminalPanel, openTerminalPanelTab])
   const tabsRef = useRef(tabs)
   const editorFocusRequestRef = useRef<{ path: string; token: number } | null>(null)
   const dirtyTabs = tabs.reduce(
@@ -260,6 +298,15 @@ export function EditorPane({
   useEffect(() => {
     onDirtyChange?.(dirtyTabs)
   }, [dirtyTabs, onDirtyChange])
+
+  const terminalOpenCount = terminalController.tabs.length
+  const terminalLiveCount = terminalController.liveCount
+  useEffect(() => {
+    onTerminalSessionsChange?.({
+      open: terminalOpenCount,
+      live: terminalLiveCount,
+    })
+  }, [terminalOpenCount, terminalLiveCount, onTerminalSessionsChange])
 
   useEffect(() => {
     tabsRef.current = tabs
@@ -997,11 +1044,17 @@ export function EditorPane({
             </button>
             <button
               type="button"
-              className={`editor-icon-button${terminalOpen ? ' is-active' : ''}`}
+              className={`editor-icon-button${terminalPanelActive ? ' is-active' : ''}`}
               aria-label="Terminal"
-              aria-pressed={terminalOpen}
-              title={terminalOpen ? 'Hide terminal' : 'Show terminal'}
-              onClick={() => setTerminalOpen((open) => !open)}
+              aria-pressed={terminalPanelActive}
+              title={terminalPanelActive ? 'Hide terminal' : 'Show terminal'}
+              onClick={() => {
+                if (terminalPanelActive) {
+                  setTerminalLayout({ ...terminalLayout, open: false })
+                } else {
+                  openTerminalPanelTab('terminal')
+                }
+              }}
             >
               <SquareTerminal size={14} aria-hidden="true" />
             </button>
@@ -1355,26 +1408,24 @@ export function EditorPane({
           </div>
         )}
       </section>
-      {terminalOpen && !zen ? (
-        <section
-          className="editor-terminal-drawer"
-          aria-label="Terminal panel"
-        >
-          <Suspense
-            fallback={
-              <div className="editor-terminal-loading" role="status">
-                <LoaderCircle className="spin" size={15} aria-hidden="true" />
-                Loading terminal…
-              </div>
-            }
-          >
-            <InteractiveTerminal
-              theme={theme}
-              onClose={() => setTerminalOpen(false)}
-            />
-          </Suspense>
-        </section>
-      ) : null}
+      <BottomPanel
+        layout={{ ...terminalLayout, open: terminalLayout.open && !zen }}
+        onLayoutChange={setTerminalLayout}
+        ariaLabel="Bottom panel"
+        tabs={[
+          {
+            id: 'terminal',
+            label: 'Terminal',
+            content: (
+              <TerminalWorkspace
+                controller={terminalController}
+                theme={theme}
+                commands={terminalCommand}
+              />
+            ),
+          },
+        ]}
+      />
       </div>
     </section>
   )

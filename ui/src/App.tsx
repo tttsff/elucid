@@ -29,7 +29,7 @@ import { CapabilityBadge } from './components/CapabilityBadge'
 import { parseArgs } from './args'
 import { collectScreenControls } from './screenControls'
 import { CodePane, type CodeTab } from './components/CodePane'
-import { EditorPane, type EditorOpenRequest } from './components/EditorPane'
+import { EditorPane, type EditorOpenRequest, type EditorTerminalSummary } from './components/EditorPane'
 import { IndexDialog } from './components/IndexDialog'
 import { KeymapDialog } from './components/KeymapDialog'
 import { PreviewPane } from './components/PreviewPane'
@@ -39,6 +39,7 @@ import { LaunchSettingsDialog } from './components/LaunchSettingsDialog'
 import { selectLaunch, type LaunchMode } from './launch'
 import { SessionPanel } from './components/SessionPanel'
 import { TerminalPane } from './components/TerminalPane'
+import type { TerminalCommandRequest } from './components/TerminalWorkspace'
 import { SearchOverlay } from './components/SearchOverlay'
 import { StartForm } from './components/StartForm'
 import { CollapsedPaneStrip } from './components/PaneChrome'
@@ -186,6 +187,12 @@ export default function App() {
   const editorDirtyRef = useRef(0)
   const handleEditorDirtyChange = useCallback((dirtyTabs: number) => {
     editorDirtyRef.current = dirtyTabs
+  }, [])
+  const [terminalCommand, setTerminalCommand] = useState<TerminalCommandRequest | null>(null)
+  const terminalCommandTokenRef = useRef(0)
+  const terminalSessionsRef = useRef<EditorTerminalSummary>({ open: 0, live: 0 })
+  const handleTerminalSessionsChange = useCallback((summary: EditorTerminalSummary) => {
+    terminalSessionsRef.current = summary
   }, [])
   const apiDirtyRef = useRef(false)
   const handleApiDirtyChange = useCallback((dirtyFlag: boolean) => {
@@ -723,6 +730,14 @@ export default function App() {
     setCodeTab('editor')
   }
 
+  function requestTerminalCommand(id: TerminalCommandRequest['id']) {
+    if (summary === null) return
+    terminalCommandTokenRef.current += 1
+    setTerminalCommand({ id, token: terminalCommandTokenRef.current })
+    if (collapsedPanes.code) expandPane('code')
+    setCodeTab('editor')
+  }
+
   async function openProjectAt(path: string) {
     if (operationRef.current || session) return
     const unsaved = unsavedPromptParts(editorDirtyRef.current, apiDirtyRef.current)
@@ -730,6 +745,18 @@ export default function App() {
       if (
         !window.confirm(
           `${unsaved.join(' ')} Opening another project will discard them. Save them first if you want to keep the changes. Open anyway?`,
+        )
+      ) {
+        return
+      }
+    }
+    if (
+      terminalSessionsRef.current.open > 0 ||
+      terminalSessionsRef.current.live > 0
+    ) {
+      if (
+        !window.confirm(
+          'Open terminal sessions will end when you open another project. Their shells and running processes will be terminated. Open anyway?',
         )
       ) {
         return
@@ -747,6 +774,7 @@ export default function App() {
       setCodeTab('code')
       setQuickOpenOpen(false)
       setEditorOpenRequest(null)
+      setTerminalCommand(null)
       setRunPlanView(null)
       setRunPlanError(null)
       setCapabilities(null)
@@ -1331,10 +1359,31 @@ export default function App() {
     },
     {
       id: 'view.terminal',
-      label: 'Show the Terminal tab',
+      label: 'Show the Commands tab',
       shortcut: keymap['view.terminal'] ?? '',
       run: () => setPaneTab('terminal'),
       disabled: session === null,
+    },
+    {
+      id: 'terminal.toggle',
+      label: 'Toggle terminal panel',
+      shortcut: keymap['terminal.toggle'] ?? '',
+      run: () => requestTerminalCommand('toggle'),
+      disabled: summary === null,
+    },
+    {
+      id: 'terminal.new',
+      label: 'New terminal',
+      shortcut: keymap['terminal.new'] ?? '',
+      run: () => requestTerminalCommand('new'),
+      disabled: summary === null,
+    },
+    {
+      id: 'terminal.search',
+      label: 'Search terminal',
+      shortcut: keymap['terminal.search'] ?? '',
+      run: () => requestTerminalCommand('search'),
+      disabled: summary === null,
     },
     {
       id: 'view.zen',
@@ -1744,7 +1793,7 @@ export default function App() {
                       aria-selected={paneTab === 'terminal'}
                       onClick={() => setPaneTab('terminal')}
                     >
-                      Terminal
+                      Commands
                     </button>
                   </div>
                   {paneTab === 'preview' ? (
@@ -1866,6 +1915,8 @@ export default function App() {
                     openRequest={editorOpenRequest}
                     onDirtyChange={handleEditorDirtyChange}
                     zen={zen}
+                    terminalCommand={terminalCommand}
+                    onTerminalSessionsChange={handleTerminalSessionsChange}
                   />
                 }
                 agent={

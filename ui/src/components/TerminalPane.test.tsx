@@ -5,6 +5,32 @@ import { TerminalPane } from './TerminalPane'
 import { sessionFixture } from '../test/fixtures'
 
 describe('TerminalPane', () => {
+  it('labels the session command runner as Commands', () => {
+    render(
+      <TerminalPane
+        session={sessionFixture()}
+        busy={false}
+        error={null}
+        result={{
+          actionId: 'action-terminal',
+          exitCode: 0,
+          output: ['ok'],
+          durationMs: 1,
+          status: 'completed',
+          error: null,
+        }}
+        onRun={vi.fn()}
+      />,
+    )
+    expect(
+      screen.getByRole('region', { name: 'Commands' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Commands' }),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Commands output')).toBeInTheDocument()
+  })
+
   it('runs a program with structured arguments and shows the result', async () => {
     const user = userEvent.setup()
     const onRun = vi.fn()
@@ -75,7 +101,7 @@ describe('TerminalPane', () => {
       />,
     )
     expect(screen.getByRole('button', { name: 'Run command' })).toBeDisabled()
-    expect(screen.getByText('Start a session to use the terminal.')).toBeInTheDocument()
+    expect(screen.getByText('Start a session to use Commands.')).toBeInTheDocument()
     expect(screen.getByText('terminal failed')).toBeInTheDocument()
   })
 

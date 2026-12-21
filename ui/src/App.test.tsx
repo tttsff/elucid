@@ -10,6 +10,7 @@ import {
   sessionNodeFixture,
 } from './test/fixtures'
 import {
+  closeTerminal,
   confirmRunPlan,
   getAgentSessions,
   getAiProviders,
@@ -28,6 +29,7 @@ import {
   listActions,
   openExternal,
   openProject,
+  openTerminal,
   prepareSearchModel,
   readFile,
   readSource,
@@ -75,6 +77,86 @@ vi.mock('@tauri-apps/api/window', () => ({
       },
     ),
   }),
+}))
+
+const xterm = vi.hoisted(() => ({
+  terminals: [] as Array<{ writes: string[]; disposed: boolean }>,
+}))
+
+vi.mock('@xterm/xterm', () => {
+  class MockTerminal {
+    cols = 80
+    rows = 24
+    options: Record<string, unknown> = {}
+    writes: string[] = []
+    disposed = false
+
+    constructor(options: Record<string, unknown> = {}) {
+      this.options = { ...options }
+      xterm.terminals.push(this)
+    }
+
+    loadAddon() {}
+
+    open(container: HTMLElement) {
+      const textarea = document.createElement('textarea')
+      textarea.className = 'xterm-helper-textarea'
+      container.appendChild(textarea)
+      Object.defineProperty(container, 'clientWidth', {
+        configurable: true,
+        get: () => 800,
+      })
+      Object.defineProperty(container, 'clientHeight', {
+        configurable: true,
+        get: () => 600,
+      })
+    }
+
+    onData() {
+      return { dispose: vi.fn() }
+    }
+
+    onResize() {
+      return { dispose: vi.fn() }
+    }
+
+    write(data: string) {
+      this.writes.push(data)
+    }
+
+    reset() {}
+
+    focus() {}
+
+    dispose() {
+      this.disposed = true
+    }
+
+    parser = {
+      registerOscHandler: () => ({ dispose: vi.fn() }),
+    }
+  }
+  return { Terminal: MockTerminal }
+})
+
+vi.mock('@xterm/addon-fit', () => ({
+  FitAddon: class {
+    fit() {}
+  },
+}))
+
+vi.mock('@xterm/addon-search', () => ({
+  SearchAddon: class {
+    findNext() {}
+    findPrevious() {}
+    clearDecorations() {}
+  },
+}))
+
+vi.mock('@xterm/addon-web-links', () => ({
+  WebLinksAddon: class {
+    constructor(_handler: unknown) {}
+  },
 }))
 
 vi.mock('./components/ApiWorkspace', async () => {
@@ -249,6 +331,10 @@ const mockWriteFile = vi.mocked(writeFile)
 const mockSetValuesMode = vi.mocked(setValuesMode)
 const mockStartManual = vi.mocked(startManual)
 const mockStopSession = vi.mocked(stopSession)
+const mockOpenTerminal = vi.mocked(openTerminal)
+const mockCloseTerminal = vi.mocked(closeTerminal)
+
+let ptySeq = 0
 
 const status: IndexStatus = {
   root: '/repo',
@@ -372,6 +458,13 @@ beforeEach(() => {
   tauriClose.handlers.length = 0
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   window.localStorage.clear()
+  ptySeq = 0
+  mockOpenTerminal.mockImplementation(async () => ({
+    id: `pty-${++ptySeq}`,
+    shell: 'bash',
+    cwd: '/repo',
+  }))
+  mockCloseTerminal.mockResolvedValue(undefined)
   mockOpenProject.mockResolvedValue({
     root: '/repo',
     files: 0,
@@ -1990,8 +2083,8 @@ describe('startup, run plan and terminal integration', () => {
     await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await screen.findByTitle('Application preview')
-    await user.click(screen.getByRole('tab', { name: 'Terminal' }))
-    const terminal = screen.getByRole('region', { name: 'Terminal' })
+    await user.click(screen.getByRole('tab', { name: 'Commands' }))
+    const terminal = screen.getByRole('region', { name: 'Commands' })
     await user.type(within(terminal).getByLabelText('Program'), 'sleep')
     await user.type(within(terminal).getByLabelText('Arguments'), '3600')
     await user.click(within(terminal).getByRole('button', { name: 'Run command' }))
@@ -2016,7 +2109,7 @@ describe('startup, run plan and terminal integration', () => {
     })
   })
 
-  it('runs a CLI command from the terminal tab with a structured request', async () => {
+  it('runs a CLI command from the Commands tab with a structured request', async () => {
     const user = userEvent.setup()
     mockStartManual.mockResolvedValue(previewSession)
     mockGetSessionStatus.mockResolvedValue(previewSession)
@@ -2033,8 +2126,8 @@ describe('startup, run plan and terminal integration', () => {
     await fillManualSession(user, { program: 'node', args: 'server.mjs', port: '8787' })
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await screen.findByTitle('Application preview')
-    await user.click(screen.getByRole('tab', { name: 'Terminal' }))
-    const terminal = screen.getByRole('region', { name: 'Terminal' })
+    await user.click(screen.getByRole('tab', { name: 'Commands' }))
+    const terminal = screen.getByRole('region', { name: 'Commands' })
     await user.type(within(terminal).getByLabelText('Program'), 'node')
     await user.type(within(terminal).getByLabelText('Arguments'), '--version')
     await user.click(screen.getByRole('button', { name: 'Run command' }))
@@ -2046,6 +2139,147 @@ describe('startup, run plan and terminal integration', () => {
     )
     expect(await screen.findByText('terminal-ok')).toBeInTheDocument()
     expect(screen.getByText(/Exit 0/)).toBeInTheDocument()
+  })
+})
+
+describe('terminal workspace lifecycle', () => {
+  async function openProjectWithTerminal(
+    user: ReturnType<typeof userEvent.setup>,
+  ) {
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await user.click(screen.getByRole('tab', { name: 'Editor' }))
+    await user.click(await screen.findByRole('button', { name: 'Terminal' }))
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    await user.click(within(panel).getByRole('button', { name: 'New terminal' }))
+    await within(panel).findByRole('tab', { name: /Terminal 1/ })
+    return panel
+  }
+
+  it('confirms before opening another project while a terminal tab is live', async () => {
+    mockOpenProject.mockImplementation(async (path) => ({
+      root: path,
+      files: 0,
+      ucmNodes: 0,
+      ucmEdges: 0,
+    }))
+    const user = userEvent.setup()
+    await openProjectWithTerminal(user)
+    const confirm = vi.mocked(window.confirm)
+    confirm.mockReturnValue(false)
+
+    const projectPath = screen.getByLabelText('Project path')
+    await user.clear(projectPath)
+    await user.type(projectPath, '/other{Enter}')
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        expect.stringContaining('terminal sessions will end'),
+      ),
+    )
+    expect(mockOpenProject).toHaveBeenCalledTimes(1)
+    expect(mockCloseTerminal).not.toHaveBeenCalled()
+
+    confirm.mockReturnValue(true)
+    await user.type(projectPath, '{Enter}')
+    await waitFor(() =>
+      expect(mockOpenProject).toHaveBeenLastCalledWith('/other'),
+    )
+    await waitFor(() => expect(mockCloseTerminal).toHaveBeenCalledWith('pty-1'))
+  })
+
+  it('does not ask for the terminal guard when no terminal tabs are open', async () => {
+    mockOpenProject.mockImplementation(async (path) => ({
+      root: path,
+      files: 0,
+      ucmNodes: 0,
+      ucmEdges: 0,
+    }))
+    const user = userEvent.setup()
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    const confirm = vi.mocked(window.confirm)
+
+    const projectPath = screen.getByLabelText('Project path')
+    await user.clear(projectPath)
+    await user.type(projectPath, '/other{Enter}')
+    await waitFor(() =>
+      expect(mockOpenProject).toHaveBeenLastCalledWith('/other'),
+    )
+    expect(confirm).not.toHaveBeenCalledWith(
+      expect.stringContaining('terminal sessions will end'),
+    )
+    expect(mockCloseTerminal).not.toHaveBeenCalled()
+  })
+
+  it('guards the native folder picker with the terminal confirmation', async () => {
+    dialogOpen.mockResolvedValue('/picked')
+    mockOpenProject.mockImplementation(async (path) => ({
+      root: path,
+      files: 0,
+      ucmNodes: 0,
+      ucmEdges: 0,
+    }))
+    const user = userEvent.setup()
+    await openProjectWithTerminal(user)
+    const confirm = vi.mocked(window.confirm)
+    confirm.mockReturnValue(false)
+
+    await user.click(screen.getByRole('button', { name: 'Choose project' }))
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining('terminal sessions will end'),
+    ))
+    expect(mockOpenProject).toHaveBeenCalledTimes(1)
+    expect(mockCloseTerminal).not.toHaveBeenCalled()
+  })
+
+  it('hides the terminal palette commands before a project is open', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(screen.getByLabelText('Command search'), 'new terminal')
+    expect(await screen.findByText('No command matches.')).toBeInTheDocument()
+  })
+
+  it('toggles the panel, adds a tab and opens search from the palette without a session', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+
+    await user.click(screen.getByRole('button', { name: 'Open command palette' }))
+    let dialog = await screen.findByRole('dialog', { name: 'Command palette' })
+    await user.click(
+      within(dialog).getByRole('option', { name: 'Toggle terminal panel' }),
+    )
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    expect(
+      within(panel).getByText('No terminals are open.'),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Open command palette' }))
+    dialog = await screen.findByRole('dialog', { name: 'Command palette' })
+    await user.click(within(dialog).getByRole('option', { name: 'New terminal' }))
+    expect(
+      await within(panel).findByRole('tab', { name: /Terminal 1/ }),
+    ).toBeInTheDocument()
+    expect(mockOpenTerminal).toHaveBeenCalledTimes(1)
+    expect(mockStartManual).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Open command palette' }))
+    dialog = await screen.findByRole('dialog', { name: 'Command palette' })
+    await user.click(within(dialog).getByRole('option', { name: 'Search terminal' }))
+    expect(
+      await within(panel).findByRole('search', { name: 'Terminal search' }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Open command palette' }))
+    dialog = await screen.findByRole('dialog', { name: 'Command palette' })
+    await user.click(
+      within(dialog).getByRole('option', { name: 'Toggle terminal panel' }),
+    )
+    expect(
+      screen.queryByRole('region', { name: 'Bottom panel' }),
+    ).not.toBeInTheDocument()
+    expect(mockCloseTerminal).not.toHaveBeenCalled()
   })
 })
 
