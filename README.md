@@ -26,9 +26,18 @@ branch package](docs/release/2026-12-20-engine-0.1-final-build.md) remain the
 earlier records. The branch now also contains workspace
 focus/onboarding/source-navigation, opt-in Obscura web access, native agent
 voice, a native API workspace with OpenAPI docs/import, Quick Open, the Story
-source fallback and Elucid visible branding. The latest local package is at
-`target/post-0.1-bundle/2026-12-20-89b347d/` and is recorded in the
-[Elucid/Story-source-fallback build notes](docs/release/2026-12-20-elucid-story-fallback-build.md).
+source fallback, Elucid visible branding and the phase 1 **one-click
+launcher** — `Choose project → Start` with a detected-plan card, `Customize
+launch` for plan details or a manual command, and session/preview panels that
+appear only after a start — the first phase of the
+[Elucid workspace program](docs/superpowers/specs/2026-12-21-elucid-workspace-program-design.md)
+per the [one-click launcher design](docs/superpowers/specs/2026-12-21-one-click-launcher-design.md)
+and [plan](docs/superpowers/plans/2026-12-21-one-click-launcher.md). The
+latest local package is at `target/post-0.1-bundle/2026-12-21-883b5a6/` and
+is recorded in the
+[one-click launcher build notes](docs/release/2026-12-21-one-click-launcher.md);
+the [Story-source-fallback build notes](docs/release/2026-12-20-elucid-story-fallback-build.md)
+remain the record for the earlier `89b347d` package.
 
 - **Project selection.** **Open project** opens the native OS folder chooser;
   the selected path is shown before **Start** opens the project. Manual path
@@ -175,7 +184,13 @@ the final [editor/agent follow-up live check](docs/research/2026-12-20-editor-ag
 the [workspace focus check](docs/research/2026-12-20-workspace-focus-live-check.md),
 the [Obscura web check](docs/research/2026-12-20-agent-web-obscura.md),
 the [agent voice live check](docs/research/2026-12-20-agent-voice.md)
-and the [Story source fallback check](docs/research/2026-12-20-story-source-fallback.md).
+and the [Story source fallback check](docs/research/2026-12-20-story-source-fallback.md),
+the [one-click launcher live check](docs/research/2026-12-21-one-click-launcher-live-check.md).
+The [Elucid workspace program](docs/superpowers/specs/2026-12-21-elucid-workspace-program-design.md)
+sequences the post-0.1 work into phases; the
+[one-click launcher design](docs/superpowers/specs/2026-12-21-one-click-launcher-design.md)
+and [plan](docs/superpowers/plans/2026-12-21-one-click-launcher.md) cover the
+delivered phase 1.
 
 ## Workspace layout
 
@@ -356,7 +371,7 @@ Linux release artifacts must be built in the target distro/toolchain environment
 
 These local bundles are unsigned. The current artifacts target glibc 2.39 or newer; the `.deb` and `.rpm` declare `ca-certificates` and `xdg-utils` as well as the GTK/WebKitGTK stack. Build release packages on a supported distro baseline: a binary built only on a newer rolling host can require a newer glibc than the target provides. Baseline artifact hashes, installation commands and the repeated package-manager clean-install lifecycle are in the [release notes](docs/release/2026-12-19-engine-0.1.md) and [clean-install audit](docs/release/clean-install-audit.md). The artifacts in `target/release/bundle` are the baseline 2026-12-20 package build from post-review source through `0fcdcec`, with refreshed SBOMs.
 
-The latest branch build through `89b347d` keeps the 0.1.0 package version and is in `target/post-0.1-bundle/2026-12-20-89b347d/` (deb, rpm, AppImage, pacman source and locally built Arch package). It adds the Story source fallback and the Elucid visible brand. The clean-installed `.deb` verified the Elucid window title and top bar and the fallback on a copy of the user's data: `Load "/"` opened `src/app/page.tsx:35` and `Click "Öppna menyn"` opened `src/components/MobileNav.tsx:18`; the AppImage and extracted RPM payload reached Elucid first runs. All four desktop entries display Elucid while the package and binary names, app identifier, `.engine/` data, desktop-entry filenames and AppImage file name remain Engine. The Arch package was built and inspected, not clean-installed. The `.deb` did not repeat the earlier focus/API/QuickOpen/OpenAPI UI sequence; the `3f8407e` clean install remains that evidence. The Rust graph has 700 components, the production UI graph 310 (including RapiDoc), the JVM extension 19, the OTel agent 64 and the aggregate 1,097. See the [latest build notes](docs/release/2026-12-20-elucid-story-fallback-build.md).
+The latest branch build through `883b5a6` keeps the 0.1.0 package version and is in `target/post-0.1-bundle/2026-12-21-883b5a6/` (deb, rpm, AppImage, pacman source and locally built Arch package). It adds the phase 1 one-click launcher: opening a project shows a detected-plan card (`npm run dev`, port, `Customize launch`) with **Start**, and Start confirms the plan and launches it in one action — no Program/Port/Arguments fields and no Run plan panel before or after a start. Session and Preview panels appear only after a start. The clean-installed `.deb` live-checked the whole flow on a copy of the user's project with isolated data: first run → detected `npm run dev` + `Port 3000` card → Customize launch plan detail (evidence lines and **no production build prep** for the dev candidate; `start`/`serve` candidates keep the `Build` prep) → Start → `SESSION LIVE` with `READY dev (npm) … http:3000`, Next.js `✓ Ready in 155ms`, the Preview pane's `LIVE URL` with `Recorder injected` and Story recording `Load "/"` at `src/app/page.tsx:35` → Stop returns to `NO SESSION`. See the [live-check record](docs/research/2026-12-21-one-click-launcher-live-check.md). All four desktop entries display Elucid while the package and binary names, app identifier, `.engine/` data, desktop-entry filenames and AppImage file name remain Engine. The Arch package was built and inspected, not clean-installed. The `.deb` did not repeat the earlier focus/API/QuickOpen/OpenAPI UI sequence; the `3f8407e` clean install remains that evidence. The Rust graph has 700 components, the production UI graph 310 (including RapiDoc), the JVM extension 19, the OTel agent 64 and the aggregate 1,097 (unchanged — the launcher adds no new dependencies). See the [latest build notes](docs/release/2026-12-21-one-click-launcher.md) and the earlier [`89b347d` build notes](docs/release/2026-12-20-elucid-story-fallback-build.md).
 
 The previous final branch build through `3f8407e` keeps the 0.1.0 package version and is in `target/post-0.1-bundle/2026-12-20-3f8407e/` (deb, rpm, AppImage, pacman source and locally built Arch package). Its `.deb` passed a clean-install check of the package's focus/API/QuickOpen/OpenAPI paths: workspace pane collapse/zen, packaged API workspace request/approval/response, Mod+P Quick Open and editor focus, and read-only OpenAPI docs rendering; the AppImage and extracted RPM payload reached clean first runs. Voice recording and Obscura web remain covered by their host live checks rather than repeated in this clean install. The generated Arch package was built and inspected. The final Rust graph has 700 components, the production UI graph 310 (including RapiDoc), the JVM extension 19, the OTel agent 64 and the aggregate 1,097. This build supersedes `27b25f2` for these increments. See the [final build notes](docs/release/2026-12-20-engine-0.1-final-build.md).
 
@@ -404,12 +419,12 @@ The Tauri app stores its Engine data under the platform application data directo
 1. In the Engine window, enter the absolute path to `fixtures/web-sql` and choose **Open project**. The summary starts at zero while indexing runs in the background. Wait for the top-bar trigger to read **Index ready**, then open **Index** to inspect the file states, reasons, providers, diagnostics and every accounted file.
 2. Choose **Search project**, press `Ctrl/Cmd+K`, or press `/` outside a text field. Try a natural-language question in Swedish or English, an identifier in Literal mode, or a `/regex/` in Regex mode. Results open the Code tab at the matching path and line. A missing model keeps BM25/literal/regex search available and offers download, retry and a local-directory path.
 3. Switch to the **Structure** tab, select a file, then a symbol, and inspect its definitions, callers, callees and impact with provider/confidence labels. Choose **Open source** to read and highlight its line in the **Code** tab.
-4. The **Run plan** panel shows detected candidates with their evidence. Choose **Use this plan**, review the commands, working directory, environment, ports, dependencies and readiness, then **Save plan**, **Confirm** and **Start plan**. The manual command form remains available; it saves a manual plan, which must still be confirmed in the Run plan panel before plan-based start.
+4. **Choose project → Start.** Entering the absolute path and pressing Enter (or picking a folder with **Choose project**) opens the project and shows the detected plan on the launch card: `Run package script dev with npm`, `npm run dev` and `Port 3000` — no Program, Port or Arguments fields and no Run plan panel. Press **Start**; it confirms the detected plan and launches the session in one action. **Customize launch** opens a dialog with the full plan editor (title, program, arguments, working directory, environment, ports, readiness and evidence) and the detected candidates, or the **Manual command** tab; edits are saved with **Save plan** and the card's **Start** then confirms the saved plan. The Session panel (`READY dev (npm) … http:3000`, logs, Restart/Stop) and the **Preview**/**Terminal** tabs appear only after the start.
 5. The embedded **Preview** pane loads the app and injects the recorder; **Open in browser** remains as an external fallback. Click **Load order** on the fixture page. Keep the page open for about a second so the recorder's 700 ms idle timer can close the Action.
 6. Back in Engine, the Action and its UI, network, backend and data steps should appear. Select a step to read and highlight its source in the code pane.
 7. Use **Stop**, a node **Restart** in the Session panel, or close the window. Stop and close clean up the active session and its owned processes; crash leftovers are cleaned up on the next Engine start. A second Engine instance using the same data directory shows the startup error surface instead of the workspace.
 
-The preview is embedded as a sandboxed iframe in M2; the system browser remains the external fallback. The minimal dark UI frame includes the Index dialog, the keyboard-first search overlay, the Run plan editor, the Session panel, the Preview/Terminal tabs, the capability summary and a keyboard-operable Code/Structure tablist; the full keyboard keymap and final visual design were completed in M4/M5. The Code viewer now uses Shiki syntax highlighting for detected languages with a plain-text fallback.
+The preview is embedded as a sandboxed iframe in M2; the system browser remains the external fallback. The minimal dark UI frame includes the Index dialog, the keyboard-first search overlay, the one-click launch card with the **Customize launch** dialog (holding the Run plan editor), the Session panel and the Preview/Terminal tabs (all after a start), the capability summary and a keyboard-operable Code/Structure tablist; the full keyboard keymap and final visual design were completed in M4/M5. The Code viewer now uses Shiki syntax highlighting for detected languages with a plain-text fallback.
 
 ## Known follow-ups
 
