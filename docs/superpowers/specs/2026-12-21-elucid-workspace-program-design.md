@@ -1,11 +1,17 @@
 # Elucid workspace program — post-0.1 follow-up design
 
-Date: 2026-12-21. Status: architecture approved in conversation; implementation
-not started. Branch `build/engine-0.1`, existing worktree only. This program
-extends the delivered
+Date: 2026-12-21. Status: architecture approved; phase 1 delivered; phase 2
+design in review. Branch `build/engine-0.1`, existing worktree only. This
+program extends the delivered
 [post-0.1 editor/agent design](2026-12-20-editor-agent-workspace-design.md) and
 the [Universal Engine design](2026-12-19-universal-engine-design.md). It is not
 an approved new release version.
+
+The approved phase order is still followed. A 2026-12-21 user decision splits
+phase 2 into two independently specified sub-phases (2A terminal workspace and
+2B Test Explorer) and defers remote access until after phase 8. The session
+daemon remains phase 6; remote access becomes the deferred phase 9 and needs
+its own spec, security review and verification.
 
 The visible product name is Elucid. Package and binary names, the app
 identifier, `.engine/` data, desktop-entry filenames, the AppImage file name
@@ -49,6 +55,9 @@ before final packaging.
 - **Tern:** The program includes the Tern-inspired session daemon, remote
   access and plugin SDK, staged and separately specified. It does not promise
   that existing Tern plugins or native Tern mobile clients work unchanged.
+  Remote access is deferred to phase 9 after the local program at the user's
+  request (2026-12-21); the session daemon remains phase 6 and the plugin SDK
+  remains phase 7.
 - **Agent skills:** Use the Agent Skills specification (`SKILL.md`, progressive
   disclosure, project/user/bundled scopes, optional cross-client directories).
   Obsidian-skills, Hermes and DSH are references. Hermes memory is not imported
@@ -67,15 +76,16 @@ minimizes rework and gets the user-facing launch improvement first.
 | Phase | Scope | Depends on | Main verification |
 | --- | --- | --- | --- |
 | **1. One-click launcher** | Auto-open on project choice, show the saved launch when one exists or the best current detection otherwise, one Start action; manual plan/fields in an advanced dialog; fix unnecessary dev build prep. | — | Detection tests, App/UI tests, live Next.js launch, package. |
-| **2. Terminal workspace + Test Explorer** | Multiple terminal tabs, add/close/rename/restart, drag/keyboard resize, maximize, search, links, shell integration; bottom panel tabs for Terminal and Tests; Test Explorer tree, gutter icons, inline status, tests output and run/watch/coverage profiles; Vitest and Cargo providers first, JSON/CTRF and generic fallback. | Phase 1 | PTY lifecycle tests, Playwright/UI tests, test-runner integration tests, live terminal+test run. |
+| **2. Terminal workspace + Test Explorer** | **2A terminal workspace:** multiple terminal tabs, add/close/rename/restart, drag/keyboard resize, maximize, search, links, shell integration; shared bottom panel with Terminal and Test Results tabs; transport seam for the future daemon. **2B Test Explorer:** tree, gutter icons, inline status, test output and run/watch/coverage profiles; Vitest and Cargo providers first, CTRF and generic fallback. Specs: [2A](2026-12-21-terminal-workspace-design.md), [2B](2026-12-21-test-explorer-design.md). | Phase 1 | PTY lifecycle tests, Playwright/UI tests, test-runner integration tests, live terminal+test run. |
 | **3. Agent skills and global memory** | Agent Skills discovery/catalog/loading/manager UI/import; project, user and bundled scopes; validation/trust rules; global user profile and memory; project memory; session search across projects; memory tools and UI; export/import/delete; automatic learning only with visible review or explicit opt-in. | Phase 2 panel conventions where useful | Rust skills/memory tests, UI tests, scripted-provider agent tests, real-window skill load and cross-project recall. |
 | **4. Editor and code intelligence** | LSP diagnostics/completion/hover/definition/references/rename/formatting/code actions; Problems panel; editor keybindings and settings; go-to-line/symbol, outline/breadcrumbs; multi-cursor discoverability; quick fixes and format-on-save. | Phase 2 bottom panel; Phase 3 no dependency | LSP mock/peer tests, CodeMirror integration tests, accessibility, live TypeScript project. |
 | **5. Tern local workspace features + continuous discovery** | Tabs/workspace restore, terminal scrollback/restore work, read-only Git status/diff/gutter, Markdown/media previews, project-wide replace, agent context attachments/targeted patch/hunk review, session restore and other ranked gaps. | Phases 2–4 | Feature-specific tests, UI tests, live checks; research record for newly selected features. |
-| **6. Session daemon and remote access** | A single-instance session daemon owns persistent terminals and supervised run sessions (and later feasible agent work), restores state after window close, serves authenticated local IPC; optional at-login service; remote Engine desktop clients paired over SSH with pinned keys, no cloud relay by default. | Phase 2 terminal abstraction and Phase 5 restore; must settle DB/evidence ownership | Lifecycle/cleanup tests, reconnect tests, IPC permission tests, cross-window live checks, remote pairing live check, security review. |
+| **6. Session daemon** | A single-instance session daemon owns persistent terminals and supervised run sessions (and later feasible agent work), restores state after window close, serves authenticated local IPC; optional at-login service. | Phase 2 terminal abstraction and Phase 5 restore; must settle DB/evidence ownership | Lifecycle/cleanup tests, reconnect tests, IPC permission tests, cross-window live checks, security review. |
 | **7. Tern-inspired plugin SDK** | Manifest (`plugin.toml`-like), host/window split, commands/keybindings, status, command lenses, custom blocks/views, hooks, plugin manager/trust/capabilities, plugin data; integration points for tests/editor/terminal. | Phase 6 daemon; Phase 4 editor; Phase 2 terminal; Phase 3 skills for discovery if needed | Runtime feasibility spike, manifest/loader tests, sandbox/budget tests, capability tests, live plugin examples, security review. |
-| **8. Final hardening and package** | Full regression, accessibility, security review, docs, SBOM/notices, release notes, clean-install package checks for the complete program. | All phases | Full Rust/UI gates, live checks, package/clean-install evidence. |
+| **8. Final hardening and package (local program)** | Full regression, accessibility, security review, docs, SBOM/notices, release notes and clean-install package checks for the local program (phases 1–7). | Phases 1–7 | Full Rust/UI gates, live checks, package/clean-install evidence. |
+| **9. Remote access (deferred)** | Engine desktop clients paired with a remote session daemon over SSH with pinned host keys; no public listener or cloud relay by default; native mobile/relay decisions remain separate. | Phase 6 daemon and after phase 8, at the user's 2026-12-21 request | Own spec, security review, cross-host live pairing/package evidence. |
 
-### Phase 6 target architecture
+### Phase 6 session-daemon target architecture
 
 The target is a local **session daemon** that owns processes which must survive
 a window close. The Tauri window becomes a client for those sessions. The
@@ -94,10 +104,9 @@ The daemon phase spec must resolve, before implementation:
   shutdown/restart of the daemon and cleanup of owned process trees;
 - how a window reconnects and restores tabs, scrollback, working directories
   and the current session without duplicating or losing a process;
-- remote support: start with paired Engine desktop clients over the user's
-  SSH, pin host keys, keep no public listener and no cloud relay by default.
-  Native iPhone/Android clients and a Stencil-style relay are separate
-  decisions outside this phase.
+- a transport-ready authenticated local IPC boundary; remote pairing and
+  transport belong to the deferred phase 9 and must not be added implicitly
+  to this phase.
 
 ### Phase 7 target architecture
 
@@ -116,6 +125,22 @@ promised. A phase-7 feasibility decision must compare a Tern-style embedded
 Luau runtime with an Engine-native TypeScript/window runtime (and a hybrid) on
 sandboxing, packaging, cross-platform support, developer experience and
 capability enforcement before any plugin API is frozen.
+
+### Phase 9 remote-access target architecture (deferred)
+
+Remote access is deferred to phase 9, after the local phase 8 package, at the
+user's request (2026-12-21). It will be specified separately and must inherit
+the phase 6 authenticated daemon seam. The retained requirements are:
+
+- start with paired Engine desktop clients over the user's SSH, pin host keys,
+  use explicit pairing and authentication, and keep no public listener or cloud
+  relay by default;
+- native iPhone/Android clients and a Stencil-style relay are separate
+  decisions outside the first remote milestone;
+- remote clients are explicit, revocable and local-first by default; no
+  automatic exposure of the daemon to a network;
+- the remote work needs its own security review, cross-host live tests and
+  package evidence, and is not implied by the phase 6 daemon.
 
 ## Editor and test UX requirements
 
@@ -173,9 +198,9 @@ tests, not merely provide a "run tests" terminal button:
 
 ## Security and trust requirements
 
-- Local-first remains the default. Remote access is off by default; it is
-  explicit, paired and authenticated, uses pinned host keys and does not open
-  a public listener or cloud relay by default.
+- Local-first remains the default. For the deferred phase 9, remote access is
+  off by default; it is explicit, paired and authenticated, uses pinned host
+  keys and does not open a public listener or cloud relay by default.
 - Plugin installation is an explicit trust decision. Capabilities are declared
   and visible. Plugins cannot bypass the agent's per-call approval gate,
   project path guards, secret handling or the test/command approval policy.
@@ -211,6 +236,17 @@ tests, not merely provide a "run tests" terminal button:
 ## Phase 1
 
 Phase 1 is specified separately in
-[one-click launcher design](2026-12-21-one-click-launcher-design.md). The
-remaining phases are developed from their own specs after this program design
-is reviewed.
+[one-click launcher design](2026-12-21-one-click-launcher-design.md). It was
+implemented, independently reviewed and packaged on 2026-12-21; its evidence
+is in
+[the phase-1 release record](../../release/2026-12-21-one-click-launcher.md).
+
+## Phase 2
+
+Phase 2 is split into two separately specified sub-projects:
+
+- [2A terminal workspace and shared bottom panel](2026-12-21-terminal-workspace-design.md);
+- [2B editor-style Test Explorer](2026-12-21-test-explorer-design.md).
+
+Both remain subject to this program's Global Constraints and are reviewed
+before implementation. Later phases are developed from their own specs.
