@@ -1,0 +1,7 @@
+{"type":"test","name":"tests::inner","id":{"kind":"lib","name":"api"},"event":{"type":"started"},"runner":"default","policy":"regular"}
+{"type":"stdout-fragment","name":"tests::inner","id":{"kind":"lib","name":"api"},"text":"harness starting\n"}
+{"type":"test","name":"tests::inner","id":{"kind":"lib","name":"api"},"event":{"type":"passed","duration":{"secs":0,"nanos":250000000}},"runner":"default","policy":"regular"}
+{"type":"test","name":"top_level_test","id":{"kind":"lib","name":"api"},"event":{"type":"ignored","reason":"manual test"},"runner":"default","policy":"regular"}
+{"type":"test","name":"failing_test","id":{"kind":"lib","name":"api"},"event":{"type":"started"},"runner":"default","policy":"regular"}
+{"type":"stdout-fragment","name":"failing_test","id":{"kind":"lib","name":"api"},"text":"thread 'failing_test' panicked at src/lib.rs:12:5:\nassertion failed\n"}
+{"type":"test","name":"failing_test","id":{"kind":"lib","name":"api"},"event":{"type":"failed","reason":"test-failed"},"failure":{"target":"test","reason":"test-failed","exit-status":{"code":101}},"runner":"default","policy":"regular"}

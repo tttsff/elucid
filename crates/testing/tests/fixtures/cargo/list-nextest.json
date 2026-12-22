@@ -1,0 +1,34 @@
+{
+  "rust-tests": [
+    {
+      "binary-id": "api:lib",
+      "binary-path": "/project/api/target/debug/deps/api-1a2b3c4d5e6f",
+      "test-list": [
+        {
+          "name": "generated::macro_test",
+          "test-type": "test",
+          "is-ignored": false,
+          "ignore-message": null
+        },
+        {
+          "name": "tests::async_inner",
+          "test-type": "test",
+          "is-ignored": false,
+          "ignore-message": null
+        },
+        {
+          "name": "tests::inner",
+          "test-type": "test",
+          "is-ignored": true,
+          "ignore-message": "manual test"
+        },
+        {
+          "name": "bench_throughput",
+          "test-type": "bench",
+          "is-ignored": false,
+          "ignore-message": null
+        }
+      ]
+    }
+  ]
+}

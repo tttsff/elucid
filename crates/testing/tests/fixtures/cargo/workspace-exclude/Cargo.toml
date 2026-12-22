@@ -1,0 +1,4 @@
+# Virtual workspace using `*` members with an explicit `exclude` entry.
+[workspace]
+members = ["*"]
+exclude = ["skipme"]

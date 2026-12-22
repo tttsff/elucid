@@ -1,0 +1,5 @@
+#!/bin/sh
+# Fake cargo executable used by tests for deterministic argv assertions.
+# Never invoked by a real runner (tests use a scripted CommandRunner);
+# its presence and exec bit make offline PATH detection succeed.
+exit 0

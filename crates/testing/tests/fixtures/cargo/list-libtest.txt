@@ -1,0 +1,17 @@
+   Compiling api v0.1.0 (/project/api)
+    Finished test [unoptimized + debuginfo] target(s) in 0.42s
+     Executable unittests src/lib.rs (target/debug/deps/api-1a2b3c4d5e6f)
+
+running 4 tests
+generated::macro_test: test
+tests::async_inner: test
+tests::inner: test
+top_level_test: test
+
+4 tests, 0 benchmarks
+     Executable benches/bench.rs (target/debug/deps/bench-9f8e7d6c)
+
+running 1 test
+bench_throughput: benchmark
+
+0 tests, 1 benchmark

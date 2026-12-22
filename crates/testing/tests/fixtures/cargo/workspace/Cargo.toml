@@ -1,0 +1,8 @@
+# Virtual-membership root: a package **and** a workspace listing members.
+[package]
+name = "engine-root"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+members = ["api", "cli"]

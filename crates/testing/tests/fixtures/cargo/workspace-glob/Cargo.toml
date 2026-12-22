@@ -1,0 +1,3 @@
+# Virtual workspace whose members use a `*` glob segment.
+[workspace]
+members = ["packages/*"]
