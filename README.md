@@ -26,18 +26,22 @@ branch package](docs/release/2026-12-20-engine-0.1-final-build.md) remain the
 earlier records. The branch now also contains workspace
 focus/onboarding/source-navigation, opt-in Obscura web access, native agent
 voice, a native API workspace with OpenAPI docs/import, Quick Open, the Story
-source fallback, Elucid visible branding and the phase 1 **one-click
-launcher** — `Choose project → Start` with a detected-plan card, `Customize
-launch` for plan details or a manual command, and session/preview panels that
-appear only after a start — the first phase of the
+source fallback, Elucid visible branding, the phase 1 **one-click launcher**
+— `Choose project → Start` with a detected-plan card, `Customize launch` for
+plan details or a manual command, and session/preview panels that appear only
+after a start — and the phase 2A **multi-tab terminal workspace** — a
+resizable bottom panel with multiple PTY tabs (search, safe links, shell
+integration, cwd inheritance) whose views stay mounted across close/reopen —
+the first phases of the
 [Elucid workspace program](docs/superpowers/specs/2026-12-21-elucid-workspace-program-design.md)
 per the [one-click launcher design](docs/superpowers/specs/2026-12-21-one-click-launcher-design.md)
-and [plan](docs/superpowers/plans/2026-12-21-one-click-launcher.md). The
-latest local package is at `target/post-0.1-bundle/2026-12-21-883b5a6/` and
-is recorded in the
-[one-click launcher build notes](docs/release/2026-12-21-one-click-launcher.md);
-the [Story-source-fallback build notes](docs/release/2026-12-20-elucid-story-fallback-build.md)
-remain the record for the earlier `89b347d` package.
+and the [terminal workspace design](docs/superpowers/specs/2026-12-21-terminal-workspace-design.md).
+The latest local package is at `target/post-0.1-bundle/2026-12-22-2fbcf8a/`
+and is recorded in the
+[terminal workspace build notes](docs/release/2026-12-21-terminal-workspace.md);
+the [one-click launcher build notes](docs/release/2026-12-21-one-click-launcher.md)
+and the [Story-source-fallback build notes](docs/release/2026-12-20-elucid-story-fallback-build.md)
+remain the records for the earlier `883b5a6` and `89b347d` packages.
 
 - **Project selection.** **Choose project** opens the native OS folder chooser;
   the selected path is shown before **Start** opens the project. Manual path
@@ -64,12 +68,23 @@ remain the record for the earlier `89b347d` package.
   and writes to multiply hard-linked files are refused. File and folder
   renames use a platform no-replace operation, so a concurrent destination
   cannot be overwritten.
-- **Terminal.** A real interactive project-root PTY (portable-pty + xterm.js)
-  opens from the Explorer. Input and resize are queued during startup. A
-  separate waiter removes naturally exited shells from the manager and
-  terminates the shell session's processes, including background jobs that
-  keep the PTY open; closing a drawer or switching projects also cleans the
-  session.
+- **Terminal.** A real interactive PTY workspace (portable-pty + xterm.js)
+  opens from the editor as a resizable bottom panel (`role=separator` with
+  pointer drag, `ArrowUp/Down/Home/End` keyboard resize, double-click
+  maximize, `Maximize`/`Restore`/`Close`) hosting **multiple tabs** — each
+  with a live status dot, `×` close, `···` menu, `+` new-terminal button
+  and roving focus (`ArrowLeft/Right/Home/End`, `Enter`/`Space`). Input and
+  resize are queued during startup. Views
+  stay mounted across panel close/reopen: shells, PTYs and scrollback
+  survive; only the DOM is hidden. New tabs inherit the active tab's OSC 7
+  cwd; lazy-loaded search (`@xterm/addon-search`) and safe URL links
+  (`@xterm/addon-web-links`, scheme-filtered) are available; safe shell
+  integration adds OSC 7/OSC 133 markers for bash/zsh/fish while
+  preserving the user's own `PROMPT_COMMAND` hooks. A separate waiter
+  removes naturally exited shells from the manager and terminates the
+  shell session's processes, including background jobs that keep the PTY
+  open; the project-switch guard confirms before terminating open
+  terminals, and closing a tab cleans its session.
 - **Agent.** The native Engine agent provides durable sessions, Ask/Plan/Build
   modes, per-write/command approvals, diffs, cancellation, remote consent,
   search/read tools and shell commands. Build writes are checkpointed per
@@ -185,12 +200,13 @@ the [workspace focus check](docs/research/2026-12-20-workspace-focus-live-check.
 the [Obscura web check](docs/research/2026-12-20-agent-web-obscura.md),
 the [agent voice live check](docs/research/2026-12-20-agent-voice.md)
 and the [Story source fallback check](docs/research/2026-12-20-story-source-fallback.md),
-the [one-click launcher live check](docs/research/2026-12-21-one-click-launcher-live-check.md).
+the [one-click launcher live check](docs/research/2026-12-21-one-click-launcher-live-check.md)
+and the [terminal workspace live check](docs/research/2026-12-22-terminal-workspace-live-check.md).
 The [Elucid workspace program](docs/superpowers/specs/2026-12-21-elucid-workspace-program-design.md)
 sequences the post-0.1 work into phases; the
 [one-click launcher design](docs/superpowers/specs/2026-12-21-one-click-launcher-design.md)
-and [plan](docs/superpowers/plans/2026-12-21-one-click-launcher.md) cover the
-delivered phase 1.
+and [terminal workspace design](docs/superpowers/specs/2026-12-21-terminal-workspace-design.md)
+cover the delivered phases 1 and 2A.
 
 ## Workspace layout
 
@@ -371,7 +387,9 @@ Linux release artifacts must be built in the target distro/toolchain environment
 
 These local bundles are unsigned. The current artifacts target glibc 2.39 or newer; the `.deb` and `.rpm` declare `ca-certificates` and `xdg-utils` as well as the GTK/WebKitGTK stack. Build release packages on a supported distro baseline: a binary built only on a newer rolling host can require a newer glibc than the target provides. Baseline artifact hashes, installation commands and the repeated package-manager clean-install lifecycle are in the [release notes](docs/release/2026-12-19-engine-0.1.md) and [clean-install audit](docs/release/clean-install-audit.md). The artifacts in `target/release/bundle` are the baseline 2026-12-20 package build from post-review source through `0fcdcec`, with refreshed SBOMs.
 
-The latest branch build through `883b5a6` keeps the 0.1.0 package version and is in `target/post-0.1-bundle/2026-12-21-883b5a6/` (deb, rpm, AppImage, pacman source and locally built Arch package). It adds the phase 1 one-click launcher: opening a project shows a detected-plan card (`npm run dev`, port, `Customize launch`) with **Start**, and Start confirms the plan and launches it in one action — no Program/Port/Arguments fields and no Run plan panel before or after a start. Session and Preview panels appear only after a start. The clean-installed `.deb` live-checked the whole flow on a copy of the user's project with isolated data: first run → detected `npm run dev` + `Port 3000` card → Customize launch plan detail (evidence lines and **no production build prep** for the dev candidate; `start`/`serve` retain the `Build` prep per the detection code change, with current Rust tests covering dev/start and `serve` following the same production gate) → Start → `SESSION LIVE` with `READY dev (npm) … http:3000`, Next.js `✓ Ready in 155ms`, the Preview pane's `LIVE URL` with `Recorder injected` and Story recording `Load "/"` at `src/app/page.tsx:35` → Stop returns to `NO SESSION`. See the [live-check record](docs/research/2026-12-21-one-click-launcher-live-check.md). All four desktop entries display Elucid while the package and binary names, app identifier, `.engine/` data, desktop-entry filenames and AppImage file name remain Engine. The Arch package was built and inspected, not clean-installed. The `.deb` did not repeat the earlier focus/API/QuickOpen/OpenAPI UI sequence; the `3f8407e` clean install remains that evidence. The Rust graph has 700 components, the production UI graph 310 (including RapiDoc), the JVM extension 19, the OTel agent 64 and the aggregate 1,097 (unchanged — the launcher adds no new dependencies). See the [latest build notes](docs/release/2026-12-21-one-click-launcher.md) and the earlier [`89b347d` build notes](docs/release/2026-12-20-elucid-story-fallback-build.md).
+The latest branch build through `2fbcf8a` keeps the 0.1.0 package version and is in `target/post-0.1-bundle/2026-12-22-2fbcf8a/` (deb, rpm, AppImage, pacman source and locally built Arch package). It adds the phase 2A multi-tab terminal workspace: a resizable bottom panel (pointer drag, `ArrowUp/Down/Home/End`, double-click maximize, `Maximize`/`Restore`/`Close`) in the editor's right column hosts multiple PTY tabs with status dots, `×`/`···`/`+` controls and roving focus; views **stay mounted** across panel close/reopen, new tabs inherit the active tab's OSC 7 cwd, lazy-loaded search and scheme-filtered URL links ship, safe shell integration (bash/zsh/fish, percent-encoded OSC 7, single fish frame) preserves the user's own `PROMPT_COMMAND` hooks, palette commands drive the panel, opening another project confirms before terminating open terminals, and the right-rail "Run" control is renamed **Commands**. The clean-installed `.deb` live-checked on a copy of the user's project with isolated data: Start → `SESSION LIVE` (`READY dev (npm) pid 186 http:3000`) → palette "Toggle terminal panel" → empty state → "New terminal" ×2 (tooltips `/bin/bash in /home/elam/dsh-work/neelconsulting` from OSC 7) → the rootfs `.bashrc` hook sentinel recorded `hook-run live-check-2a 381/386/524` for the three tab PIDs (user hooks preserved) → `echo LIVE-MARK-1 && pwd` executed → separator `ArrowUp/Down` resize → `cd /tmp` + "New terminal" → tab 3 `pwd` `/tmp` → close/reopen kept all three tabs mounted with scrollback → `Space z` zen and back → Stop (`NO SESSION`) with terminals alive. See the [live-check record](docs/research/2026-12-22-terminal-workspace-live-check.md) for screenshots and the sandbox's synthetic-pointer limits (repeated tab-2/maximize/search-bar clicks and the confirmation dialog were not driven successfully; the 411-test UI suite covers them). All four desktop entries display Elucid while the package and binary names, app identifier, `.engine/` data, desktop-entry filenames and AppImage file name remain Engine. The Arch package was built and inspected, not clean-installed. The `apt-get` install exited 100 only because the rootfs's unrelated `openssh-client` postinst hit `chgrp: Invalid argument` under single-UID `bwrap`; dpkg reports `engine` as `install ok installed` with no missing libraries. The `.deb` did not repeat the earlier focus/API/QuickOpen/OpenAPI UI sequence; the `3f8407e` clean install remains that evidence. The Rust graph has 700 components, the production UI graph 312 (including RapiDoc and the two new MIT `@xterm` add-ons), the JVM extension 19, the OTel agent 64 and the aggregate 1,099. See the [latest build notes](docs/release/2026-12-21-terminal-workspace.md), the [one-click launcher build notes](docs/release/2026-12-21-one-click-launcher.md) and the earlier [`89b347d` build notes](docs/release/2026-12-20-elucid-story-fallback-build.md).
+
+The previous branch build through `883b5a6` keeps the 0.1.0 package version and is in `target/post-0.1-bundle/2026-12-21-883b5a6/` (deb, rpm, AppImage, pacman source and locally built Arch package). It adds the phase 1 one-click launcher: opening a project shows a detected-plan card (`npm run dev`, port, `Customize launch`) with **Start**, and Start confirms the plan and launches it in one action — no Program/Port/Arguments fields and no Run plan panel before or after a start. Session and Preview panels appear only after a start. The clean-installed `.deb` live-checked the whole flow on a copy of the user's project with isolated data: first run → detected `npm run dev` + `Port 3000` card → Customize launch plan detail (evidence lines and **no production build prep** for the dev candidate; `start`/`serve` retain the `Build` prep per the detection code change, with current Rust tests covering dev/start and `serve` following the same production gate) → Start → `SESSION LIVE` with `READY dev (npm) … http:3000`, Next.js `✓ Ready in 155ms`, the Preview pane's `LIVE URL` with `Recorder injected` and Story recording `Load "/"` at `src/app/page.tsx:35` → Stop returns to `NO SESSION`. See the [live-check record](docs/research/2026-12-21-one-click-launcher-live-check.md). All four desktop entries display Elucid while the package and binary names, app identifier, `.engine/` data, desktop-entry filenames and AppImage file name remain Engine. The Arch package was built and inspected, not clean-installed. The `.deb` did not repeat the earlier focus/API/QuickOpen/OpenAPI UI sequence; the `3f8407e` clean install remains that evidence. The Rust graph has 700 components, the production UI graph 310 (including RapiDoc), the JVM extension 19, the OTel agent 64 and the aggregate 1,097 (unchanged — the launcher adds no new dependencies). See the [one-click launcher build notes](docs/release/2026-12-21-one-click-launcher.md) and the earlier [`89b347d` build notes](docs/release/2026-12-20-elucid-story-fallback-build.md).
 
 The previous final branch build through `3f8407e` keeps the 0.1.0 package version and is in `target/post-0.1-bundle/2026-12-20-3f8407e/` (deb, rpm, AppImage, pacman source and locally built Arch package). Its `.deb` passed a clean-install check of the package's focus/API/QuickOpen/OpenAPI paths: workspace pane collapse/zen, packaged API workspace request/approval/response, Mod+P Quick Open and editor focus, and read-only OpenAPI docs rendering; the AppImage and extracted RPM payload reached clean first runs. Voice recording and Obscura web remain covered by their host live checks rather than repeated in this clean install. The generated Arch package was built and inspected. The final Rust graph has 700 components, the production UI graph 310 (including RapiDoc), the JVM extension 19, the OTel agent 64 and the aggregate 1,097. This build supersedes `27b25f2` for these increments. See the [final build notes](docs/release/2026-12-20-engine-0.1-final-build.md).
 

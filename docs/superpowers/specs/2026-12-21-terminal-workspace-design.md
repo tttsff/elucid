@@ -1,7 +1,9 @@
 # Terminal workspace and shared bottom panel — phase 2A design
 
-Date: 2026-12-21. Status: design approved by the user; implementation has not
-started. Implementation plan:
+Date: 2026-12-21. Status: design approved by the user; delivered on 2026-12-22
+at `2fbcf8a` (see the
+[terminal workspace build notes](../../release/2026-12-21-terminal-workspace.md)).
+Implementation plan:
 [terminal workspace plan](../plans/2026-12-21-terminal-workspace.md). This is
 phase 2A of the
 [Elucid workspace program](2026-12-21-elucid-workspace-program-design.md)

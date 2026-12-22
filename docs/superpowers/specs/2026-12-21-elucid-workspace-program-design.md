@@ -1,7 +1,7 @@
 # Elucid workspace program — post-0.1 follow-up design
 
-Date: 2026-12-21. Status: architecture approved; phase 1 delivered; phase 2
-implementation in progress; NVIDIA NOCA added as phase 8. Branch
+Date: 2026-12-21. Status: architecture approved; phases 1 and 2A delivered;
+phase 2B not started; NVIDIA NOCA added as phase 8. Branch
 `build/engine-0.1`, existing worktree only. This
 program extends the delivered
 [post-0.1 editor/agent design](2026-12-20-editor-agent-workspace-design.md) and
