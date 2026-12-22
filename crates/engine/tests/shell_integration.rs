@@ -211,6 +211,49 @@ fn wait_for_file(path: &Path, timeout: Duration) {
     }
 }
 
+/// Percent-decodes the minimal escapes the helpers emit inside OSC 7
+/// (`%20`, `%23`, `%3F`, `%25`), mirroring the UI's `decodeURIComponent`.
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && bytes[index + 1].is_ascii_hexdigit()
+            && bytes[index + 2].is_ascii_hexdigit()
+        {
+            let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).unwrap();
+            decoded.push(u8::from_str_radix(hex, 16).unwrap());
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded).unwrap()
+}
+
+/// Extracts the path component of the first OSC 7 `file://host/path`
+/// sequence in `output`, mirroring the UI's `new URL(data).pathname`
+/// (a raw `#` or `?` starts the fragment/query and truncates the path)
+/// followed by percent-decoding.
+fn osc7_path(output: &str) -> String {
+    let marker = format!("{OSC}]7;file://");
+    let start = output.find(&marker).expect("OSC 7 present") + marker.len() - "file://".len();
+    let end = output[start..]
+        .find(ST)
+        .map(|offset| start + offset)
+        .expect("OSC 7 terminated");
+    let uri = &output[start..end];
+    let authority_end = uri["file://".len()..]
+        .find('/')
+        .expect("OSC 7 host separator");
+    let path = &uri["file://".len() + authority_end..];
+    let path_end = path.find(['#', '?']).unwrap_or(path.len());
+    percent_decode(&path[..path_end])
+}
+
 fn snapshot(root: &Path) -> BTreeMap<PathBuf, (u64, i64)> {
     let mut entries = BTreeMap::new();
     let mut pending = vec![root.to_path_buf()];
@@ -342,6 +385,32 @@ async fn integration_honors_a_cwd_outside_the_project() {
         output.contains(outside.to_string_lossy().as_ref()),
         "initial OSC 7 did not report the requested cwd: {output:?}"
     );
+}
+
+#[tokio::test]
+async fn integration_percent_encodes_the_cwd_for_osc7() {
+    let Some(path) = skip_unless_installed("bash") else {
+        return;
+    };
+    let tricky_dir = tempdir().unwrap();
+    let tricky = tricky_dir.path().join("Engine SI #1? 2%3");
+    fs::create_dir_all(&tricky).unwrap();
+    let tricky = tricky.canonicalize().unwrap();
+    let (_home_dir, home, _sentinel) = prepare_home("bash");
+    if !relaunch_with_home("integration_percent_encodes_the_cwd_for_osc7", &home) {
+        return;
+    }
+    let fixture = fixture().await;
+    let (info, receiver) = open(&fixture, open_request(&path, Some(tricky.clone()), true)).await;
+    assert_eq!(PathBuf::from(&info.cwd), tricky);
+    let output = collect_until(
+        &receiver,
+        &format!("{OSC}]7;file://"),
+        Duration::from_secs(30),
+    );
+    // The raw path contains ' ', '#', '?' and '%'; the URI must decode
+    // back to the exact directory so restarts reuse the last-known cwd.
+    assert_eq!(PathBuf::from(osc7_path(&output)), tricky);
 }
 
 #[tokio::test]

@@ -10,6 +10,11 @@ describe('parseOsc7Cwd', () => {
   it('returns the decoded path of file URIs', () => {
     expect(parseOsc7Cwd('file://host/path')).toBe('/path')
     expect(parseOsc7Cwd('file:///path/with%20space')).toBe('/path/with space')
+    // What the shell helpers emit for a directory containing ' ', '#',
+    // '?' and '%'; the URI must decode back to the exact path.
+    expect(
+      parseOsc7Cwd('file://host/tmp/Engine%20SI%20%231%3F%202%253'),
+    ).toBe('/tmp/Engine SI #1? 2%3')
     expect(parseOsc7Cwd('file://localhost/repo/dir')).toBe('/repo/dir')
     expect(parseOsc7Cwd('file://host/')).toBe('/')
   })

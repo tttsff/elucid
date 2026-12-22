@@ -9,8 +9,27 @@ __engine_si_osc() {
   printf '\033]%s\007' "$1"
 }
 
+# Percent-encode the characters that would otherwise end the OSC 7
+# file:// path at a fragment or query boundary (or break escaping):
+# space, '#', '?' and '%'.
+__engine_si_uri_encode() {
+  local value=$1 encoded= char index
+  for (( index = 1; index <= ${#value}; index++ )); do
+    char=$value[$index,$index]
+    case $char in
+      ' ') encoded+='%20' ;;
+      '#') encoded+='%23' ;;
+      '?') encoded+='%3F' ;;
+      '%') encoded+='%25' ;;
+      *) encoded+=$char ;;
+    esac
+  done
+  printf '%s' "$encoded"
+}
+
 __engine_si_cwd() {
-  printf '\033]7;file://%s%s\007' "${HOSTNAME}" "$PWD"
+  printf '\033]7;file://%s%s\007' "${HOSTNAME}" \
+    "$(__engine_si_uri_encode "$PWD")"
 }
 
 __engine_si_precmd() {

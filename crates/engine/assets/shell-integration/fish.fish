@@ -6,8 +6,19 @@ if set -q __ENGINE_SI_LOADED
 end
 set -g __ENGINE_SI_LOADED 1
 
+# Percent-encode the characters that would otherwise end the OSC 7
+# file:// path at a fragment or query boundary (or break escaping):
+# space, '#', '?' and '%'. '%' must be escaped first.
+function __engine_si_uri_encode
+    string replace -a -- '%' '%25' -- $argv[1] |
+        string replace -a -- ' ' '%20' |
+        string replace -a -- '#' '%23' |
+        string replace -a -- '?' '%3F'
+end
+
 function __engine_si_cwd
-    printf '\033]7;file://%s%s\007' (hostname) (pwd)
+    printf '\033]7;file://%s%s\007' (hostname) \
+        (__engine_si_uri_encode (pwd))
 end
 
 function __engine_si_prompt --on-event fish_prompt
