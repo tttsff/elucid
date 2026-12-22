@@ -1,18 +1,22 @@
 //! Cargo provider: offline workspace/member root detection, exact
-//! package-scoped `cargo test --package <pkg> -- --list` discovery (or
-//! `cargo nextest list --list-format json` when nextest is already
-//! installed), a bounded Rust source scanner for `#[test]` locations,
-//! exact package/target/name run argv and libtest/nextest output parsers.
+//! package-scoped `cargo test --color never --package <pkg> -- --list`
+//! discovery (or `cargo nextest list --color never --package <pkg>
+//! --message-format json` when nextest is already installed), a bounded
+//! Rust source scanner for `#[test]` locations, exact package/target/name
+//! run argv and libtest/nextest (`libtest-json`) output parsers.
 //!
 //! Detection is offline file parsing — never `cargo metadata` network
 //! package resolution, never an auto-install of `cargo`, `cargo-nextest`
-//! or `cargo-llvm-cov`, and never shell interpolation. A missing `cargo`
-//! produces an explicit unavailable-provider reason (never a panic), a
-//! failed `--list` produces a visible provider error (never a green
-//! empty catalog), and compile/runner output is retained for run-level
-//! errors. Debug is unsupported with a reason in phase 2B; Run and Watch
-//! share argv (watch is Engine-managed re-runs); Coverage requires an
-//! installed `cargo-llvm-cov` capability.
+//! or `cargo-llvm-cov`, and never shell interpolation. `--color never`
+//! keeps output free of ANSI escapes regardless of `CARGO_TERM_COLOR`;
+//! nextest runs add `NEXTEST_EXPERIMENTAL_LIBTEST_JSON=1` so the
+//! `--message-format libtest-json` stream is machine-readable. A missing
+//! `cargo` produces an explicit unavailable-provider reason (never a
+//! panic), a failed `--list` produces a visible provider error (never a
+//! green empty catalog), and compile/runner output is retained for
+//! run-level errors. Debug is unsupported with a reason in phase 2B; Run
+//! and Watch share argv (watch is Engine-managed re-runs); Coverage
+//! requires an installed `cargo-llvm-cov` capability.
 
 use crate::model::{
     TestCatalog, TestCommand, TestCoverageSummary, TestItem, TestItemKind, TestLocation,
@@ -167,6 +171,8 @@ impl CargoProvider {
                 program: program.into(),
                 args: vec![
                     OsString::from("test"),
+                    OsString::from("--color"),
+                    OsString::from("never"),
                     OsString::from("--package"),
                     OsString::from(package.as_str()),
                     OsString::from("--"),
@@ -225,9 +231,11 @@ impl CargoProvider {
                 args: vec![
                     OsString::from("nextest"),
                     OsString::from("list"),
+                    OsString::from("--color"),
+                    OsString::from("never"),
                     OsString::from("--package"),
                     OsString::from(package.as_str()),
-                    OsString::from("--list-format"),
+                    OsString::from("--message-format"),
                     OsString::from("json"),
                 ],
                 cwd: root.cwd.clone(),
@@ -239,7 +247,7 @@ impl CargoProvider {
             return Err(TestError::Provider {
                 provider: PROVIDER_ID.to_owned(),
                 message: format!(
-                    "cargo nextest list --package {package} --list-format json failed (exit {}): {}",
+                    "cargo nextest list --package {package} --message-format json failed (exit {}): {}",
                     exit_detail(output.exit_code),
                     first_effective_line(&output.stderr)
                 ),
@@ -248,13 +256,20 @@ impl CargoProvider {
         let list: NextestList = serde_json::from_str(&output.stdout)
             .map_err(|error| TestError::Parse(format!("cargo nextest list json: {error}")))?;
         let mut discovered = Vec::new();
-        for binary in list.rust_tests {
-            let (target, kind) = split_binary_id(&binary.binary_id);
-            for entry in binary.test_list {
-                if entry.test_type != "test" {
-                    continue; // `bench` entries are not tests.
-                }
-                discovered.push((target.clone(), kind.clone(), entry.name));
+        // Current schema: `rust-suites` map keyed by suite id; each suite
+        // carries `package-name`, `binary-name`, `kind` and a `testcases`
+        // map whose keys are fully-qualified test names.
+        for suite in list.rust_suites.values() {
+            if suite.kind == "bench" {
+                continue; // Benchmarks are not tests.
+            }
+            let target = if suite.kind == "lib" {
+                suite.package_name.clone()
+            } else {
+                suite.binary_name.clone()
+            };
+            for name in suite.testcases.keys() {
+                discovered.push((target.clone(), suite.kind.clone(), name.clone()));
             }
         }
         Ok(discovered)
@@ -403,9 +418,11 @@ impl TestProvider for CargoProvider {
         })
     }
 
-    /// Plan exact argv: `cargo test --package <pkg> [--test <target>]
-    /// [-- <name> --exact]`, or `cargo nextest run --package <pkg>
-    /// [--test <target>] -E exact(<name>)` when nextest is detected, or
+    /// Plan exact argv: `cargo test --color never --package <pkg>
+    /// [--test <target>] [-- <name> --exact]`, or `cargo nextest run
+    /// --color never --message-format libtest-json --package <pkg>
+    /// [--test <target>] -E exact(<name>)` with
+    /// `NEXTEST_EXPERIMENTAL_LIBTEST_JSON=1` when nextest is detected, or
     /// `cargo llvm-cov test ... --json --output-path=<report>` for the
     /// gated Coverage profile. Watch is an Engine-managed re-run of the
     /// Run argv; no snapshot/update flags exist for Cargo.
@@ -425,6 +442,8 @@ impl TestProvider for CargoProvider {
             vec![
                 OsString::from("llvm-cov"),
                 OsString::from("test"),
+                OsString::from("--color"),
+                OsString::from("never"),
                 OsString::from("--package"),
                 OsString::from(package.as_str()),
             ]
@@ -432,15 +451,32 @@ impl TestProvider for CargoProvider {
             vec![
                 OsString::from("nextest"),
                 OsString::from("run"),
+                OsString::from("--color"),
+                OsString::from("never"),
+                OsString::from("--message-format"),
+                OsString::from("libtest-json"),
                 OsString::from("--package"),
                 OsString::from(package.as_str()),
             ]
         } else {
             vec![
                 OsString::from("test"),
+                OsString::from("--color"),
+                OsString::from("never"),
                 OsString::from("--package"),
                 OsString::from(package.as_str()),
             ]
+        };
+        // `--color never` keeps output free of ANSI escapes even when the
+        // environment sets `CARGO_TERM_COLOR=always`; libtest-json run
+        // output requires the documented experimental env gate.
+        let env: Vec<(OsString, OsString)> = if use_nextest {
+            vec![(
+                OsString::from("NEXTEST_EXPERIMENTAL_LIBTEST_JSON"),
+                OsString::from("1"),
+            )]
+        } else {
+            Vec::new()
         };
 
         // Per-command scope components; argv is composed once so
@@ -521,12 +557,12 @@ impl TestProvider for CargoProvider {
                 program: program.clone().into(),
                 args,
                 cwd: root.cwd.clone(),
-                env: Vec::new(),
+                env: env.clone(),
             });
         }
 
         let parser: Box<dyn TestOutputParser> = if use_nextest {
-            Box::new(CargoNextestParser::new(root.id.clone()))
+            Box::new(CargoNextestParser::new(root.id.clone(), package))
         } else {
             Box::new(CargoLibtestParser::new(root.id.clone(), package))
         };
@@ -937,7 +973,17 @@ fn scan_file(root: &Path, path: &Path, locations: &mut BTreeMap<String, (PathBuf
         let line_number = u32::try_from(index + 1).unwrap_or(u32::MAX);
         let trimmed = line.trim();
 
-        if let Some(rest) = trimmed.strip_prefix("mod ") {
+        let after_visibility = trimmed
+            .strip_prefix("pub(in ")
+            .and_then(|rest| rest.split_once(')').map(|(_, tail)| tail.trim_start()))
+            .unwrap_or_else(|| {
+                trimmed
+                    .strip_prefix("pub(crate) ")
+                    .or_else(|| trimmed.strip_prefix("pub(super) "))
+                    .or_else(|| trimmed.strip_prefix("pub "))
+                    .unwrap_or(trimmed)
+            });
+        if let Some(rest) = after_visibility.strip_prefix("mod ") {
             let rest = rest.trim();
             if let Some(name) = rest.split_whitespace().next()
                 && rest.contains('{')
@@ -1091,17 +1137,10 @@ impl CargoLibtestParser {
             return;
         }
 
-        // Compile/runner diagnostics (stderr shares the same feed).
-        if trimmed.starts_with("error[E") || trimmed.starts_with("error:") {
-            if self.compile_errors.iter().map(String::len).sum::<usize>() < MAX_COMPILE_ERROR_BYTES
-            {
-                self.compile_errors.push(trimmed.to_owned());
-            }
-            return;
-        }
-
         // `failures:` section: `---- <name> stdout ----` blocks retain the
-        // failure output for the buffered FAILED result.
+        // failure output for the buffered FAILED result. The capture gate
+        // precedes the compile-error branch: an `error:` line inside a
+        // failure block is the test's own output, not a compile error.
         if let Some(rest) = trimmed.strip_prefix("---- ")
             && let Some(name) = rest.strip_suffix(" stdout ----")
         {
@@ -1121,6 +1160,15 @@ impl CargoLibtestParser {
                 return;
             }
             self.captured_lines.push(line.to_owned());
+            return;
+        }
+
+        // Compile/runner diagnostics (stderr shares the same feed).
+        if trimmed.starts_with("error[E") || trimmed.starts_with("error:") {
+            if self.compile_errors.iter().map(String::len).sum::<usize>() < MAX_COMPILE_ERROR_BYTES
+            {
+                self.compile_errors.push(trimmed.to_owned());
+            }
             return;
         }
 
@@ -1263,12 +1311,18 @@ fn parse_executable_line(line: &str, package: &str) -> Option<(String, String)> 
         .or_else(|| trimmed.strip_prefix("Running "))
         .or_else(|| trimmed.strip_prefix("Doc-tests "))?;
     let mut tokens = rest.split_whitespace();
-    let kind_token = tokens.next()?;
-    let src = tokens.next().unwrap_or("");
+    let first = tokens.next()?;
+    // Two-token form: `<kind-word> <src-path>` (`unittests src/lib.rs`);
+    // one-token form: the src path itself carries the directory
+    // (`Running tests/integration.rs`).
+    let (kind_word, src) = match first {
+        "unittests" | "tests" | "benches" | "examples" => (first, tokens.next().unwrap_or("")),
+        _ => (path_dir_segment(first)?, first),
+    };
     let normalized = src.replace('\\', "/");
     let file_name = normalized.rsplit('/').next().unwrap_or(&normalized);
     let stem = file_name.strip_suffix(".rs").unwrap_or(file_name);
-    match kind_token {
+    match kind_word {
         "unittests" => {
             if normalized == "src/lib.rs" {
                 Some((package.to_owned(), "lib".to_owned()))
@@ -1286,7 +1340,16 @@ fn parse_executable_line(line: &str, package: &str) -> Option<(String, String)> 
         "tests" => Some((stem.to_owned(), "test".to_owned())),
         "examples" => Some((stem.to_owned(), "example".to_owned())),
         "benches" => Some((stem.to_owned(), "bench".to_owned())),
-        _ => Some((stem.to_owned(), kind_token.to_owned())),
+        _ => Some((stem.to_owned(), kind_word.to_owned())),
+    }
+}
+
+/// Directory segment of a bare target path (`tests/x.rs` → `tests`);
+/// `None` for paths that do not start with a known target directory.
+fn path_dir_segment(path: &str) -> Option<&str> {
+    match path.split('/').next()? {
+        "tests" | "benches" | "examples" => Some(path.split('/').next()?),
+        _ => None,
     }
 }
 
@@ -1296,123 +1359,106 @@ fn parse_executable_line(line: &str, package: &str) -> Option<(String, String)> 
 
 #[derive(Debug, Deserialize)]
 struct NextestList {
-    #[serde(rename = "rust-tests")]
-    rust_tests: Vec<NextestBinary>,
+    #[serde(rename = "rust-suites")]
+    rust_suites: BTreeMap<String, NextestSuite>,
 }
 
 #[derive(Debug, Deserialize)]
-struct NextestBinary {
-    #[serde(rename = "binary-id")]
-    binary_id: String,
-    #[serde(rename = "test-list")]
-    test_list: Vec<NextestTestEntry>,
+struct NextestSuite {
+    #[serde(rename = "package-name")]
+    package_name: String,
+    #[serde(rename = "binary-name")]
+    binary_name: String,
+    kind: String,
+    #[serde(default)]
+    testcases: BTreeMap<String, NextestTestCase>,
 }
 
 #[derive(Debug, Deserialize)]
-struct NextestTestEntry {
-    name: String,
-    #[serde(rename = "test-type")]
-    test_type: String,
+struct NextestTestCase {
+    // Part of the documented `testcases` schema; discovery keeps ignored
+    // tests in the catalog (run-time skip is reported by the live parser).
+    #[serde(default)]
+    #[allow(dead_code)]
+    ignored: bool,
 }
 
 #[derive(Debug, Deserialize)]
-struct NextestEvent {
+struct NextestLibtestEvent {
     #[serde(rename = "type")]
     kind: String,
+    #[serde(default)]
     name: Option<String>,
-    id: Option<NextestBinaryId>,
-    event: Option<NextestEventKind>,
-    text: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct NextestBinaryId {
-    kind: String,
-    name: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct NextestEventKind {
-    #[serde(rename = "type")]
-    kind: String,
-    duration: Option<NextestDuration>,
+    #[serde(default)]
+    suite: Option<String>,
+    #[serde(default)]
+    event: Option<String>,
+    #[serde(default)]
+    exec_time: Option<f64>,
+    #[serde(default)]
     reason: Option<String>,
+    #[serde(default)]
+    stdout: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct NextestDuration {
-    secs: u64,
-    nanos: u32,
-}
-
-/// Live parser for `cargo nextest run --format json` events.
+/// Live parser for `NEXTEST_EXPERIMENTAL_LIBTEST_JSON=1 cargo nextest run
+/// --message-format libtest-json` (line-delimited libtest JSON events:
+/// `type`/`event` `started|ok|failed|ignored`, `name`, `exec_time`,
+/// `reason`/`stdout`).
 #[derive(Debug)]
 pub struct CargoNextestParser {
     root_id: String,
     line_buffer: String,
     saw_tests: bool,
-    outputs: BTreeMap<String, Vec<String>>,
+    // Current suite target, updated by `type: "suite"` events; defaults to
+    // the planned package's lib binary before the first suite header.
+    target: (String, String),
 }
 
 impl CargoNextestParser {
     #[must_use]
-    pub fn new(root_id: String) -> Self {
+    pub fn new(root_id: String, package: String) -> Self {
         Self {
             root_id,
             line_buffer: String::new(),
             saw_tests: false,
-            outputs: BTreeMap::new(),
+            target: (package, "lib".to_owned()),
         }
     }
 
-    fn item_ids(&self, event: &NextestEvent) -> Option<(String, String, String)> {
-        let id = event.id.as_ref()?;
-        let name = event.name.as_ref()?;
-        Some((
-            format!("{}:{}", id.name, id.kind),
-            id.name.clone(),
-            name.clone(),
-        ))
+    fn duration_ms(&self, exec_time: Option<f64>) -> Option<u64> {
+        exec_time.map(|seconds| (seconds * 1_000.0).round().max(0.0) as u64)
     }
 
-    fn handle_event(&mut self, event: NextestEvent, results: &mut Vec<TestResult>) {
+    fn handle_event(&mut self, event: NextestLibtestEvent, results: &mut Vec<TestResult>) {
         match event.kind.as_str() {
-            "stdout-fragment" | "stderr-fragment" => {
-                if let Some((target, _, name)) = self.item_ids(&event)
-                    && let Some(text) = event.text
-                {
-                    let key = format!("{target}:{name}");
-                    let lines = self.outputs.entry(key).or_default();
-                    if lines.iter().map(String::len).sum::<usize>() < MAX_FAILURE_BYTES {
-                        lines.push(text);
-                    }
+            "suite" => {
+                // `suite` carries the binary id (`name:kind`, or the bare
+                // package name for lib binaries); attribute subsequent
+                // test events until the next suite header.
+                if let Some(suite) = &event.suite {
+                    self.target = split_binary_id(suite);
                 }
             }
             "test" => {
-                let Some(event_kind) = &event.event else {
+                let Some(name) = &event.name else {
                     return;
                 };
-                let Some((target, _binary, name)) = self.item_ids(&event) else {
-                    return;
-                };
-                let item_id = format!("{}:{target}:{name}", self.root_id);
-                let parent_id = format!("{}:{target}", self.root_id);
-                match event_kind.kind.as_str() {
-                    "started" => {
+                let (target, kind) = self.target.clone();
+                let item_id = format!("{}:{target}:{kind}:{name}", self.root_id);
+                let parent_id = format!("{}:{target}:{kind}", self.root_id);
+                match event.event.as_deref() {
+                    Some("started") => {
                         self.saw_tests = true;
                     }
-                    "passed" => {
+                    Some("ok") => {
                         self.saw_tests = true;
-                        self.outputs.remove(&format!("{target}:{name}"));
                         results.push(TestResult {
                             item_id,
                             parent_id: Some(parent_id),
                             suite_ids: Vec::new(),
                             status: TestStatus::Passed,
-                            duration_ms: event_kind
-                                .duration
-                                .as_ref()
-                                .map(|d| d.secs * 1_000 + u64::from(d.nanos) / 1_000_000),
+                            duration_ms: self.duration_ms(event.exec_time),
                             failure_message: None,
                             expected: None,
                             actual: None,
@@ -1420,7 +1466,7 @@ impl CargoNextestParser {
                             output: None,
                         });
                     }
-                    "ignored" => {
+                    Some("ignored") => {
                         self.saw_tests = true;
                         results.push(TestResult {
                             item_id,
@@ -1432,26 +1478,23 @@ impl CargoNextestParser {
                             expected: None,
                             actual: None,
                             location: None,
-                            output: event_kind.reason.clone(),
+                            output: event.reason.clone(),
                         });
                     }
-                    "failed" | "timeout" | "exec-fail" => {
+                    Some("failed") | Some("timeout") | Some("exec-fail") => {
                         self.saw_tests = true;
-                        let key = format!("{target}:{name}");
-                        let message = self
-                            .outputs
-                            .remove(&key)
-                            .map(|lines| join_bounded(&lines, MAX_FAILURE_BYTES));
+                        let message = event
+                            .stdout
+                            .as_ref()
+                            .map(|text| text.chars().take(MAX_FAILURE_BYTES).collect())
+                            .or_else(|| event.reason.clone());
                         results.push(TestResult {
                             item_id,
                             parent_id: Some(parent_id),
                             suite_ids: Vec::new(),
                             status: TestStatus::Failed,
-                            duration_ms: event_kind
-                                .duration
-                                .as_ref()
-                                .map(|d| d.secs * 1_000 + u64::from(d.nanos) / 1_000_000),
-                            failure_message: message.or(event_kind.reason.clone()),
+                            duration_ms: self.duration_ms(event.exec_time),
+                            failure_message: message,
                             expected: None,
                             actual: None,
                             location: None,
@@ -1461,7 +1504,7 @@ impl CargoNextestParser {
                     _ => {}
                 }
             }
-            _ => {}
+            _ => {} // `result` and unknown event types are inert.
         }
     }
 }
@@ -1479,7 +1522,7 @@ impl TestOutputParser for CargoNextestParser {
             }
             // Tolerant line streaming: malformed lines are skipped; a
             // fully failed run still surfaces via `finish`.
-            if let Ok(event) = serde_json::from_str::<NextestEvent>(line) {
+            if let Ok(event) = serde_json::from_str::<NextestLibtestEvent>(line) {
                 self.handle_event(event, &mut results);
             }
         }

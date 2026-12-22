@@ -2,13 +2,14 @@
     Finished test [unoptimized + debuginfo] target(s) in 0.42s
      Executable unittests src/lib.rs (target/debug/deps/api-1a2b3c4d5e6f)
 
-running 4 tests
+running 5 tests
 generated::macro_test: test
+nested::deep_test: test
 tests::async_inner: test
 tests::inner: test
 top_level_test: test
 
-4 tests, 0 benchmarks
+5 tests, 0 benchmarks
      Executable benches/bench.rs (target/debug/deps/bench-9f8e7d6c)
 
 running 1 test

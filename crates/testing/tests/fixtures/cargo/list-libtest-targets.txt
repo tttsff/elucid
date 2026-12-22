@@ -1,0 +1,14 @@
+     Running unittests src/lib.rs (target/debug/deps/api-1a2b3c4d5e6f)
+
+running 1 test
+top_level_test: test
+
+     Running tests/integration.rs (target/debug/deps/integration-9f8e7d6c5b4a)
+
+running 1 test
+external_test: test
+
+     Running unittests src/bin/tool.rs (target/debug/deps/tool-5d6c7b8a9f0e)
+
+running 1 test
+cli_test: test

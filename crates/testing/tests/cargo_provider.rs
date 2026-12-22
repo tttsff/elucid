@@ -279,6 +279,8 @@ fn discovery_list_command_is_exact_package_scoped_argv() {
         command.args,
         vec![
             OsString::from("test"),
+            OsString::from("--color"),
+            OsString::from("never"),
             OsString::from("--package"),
             OsString::from("api"),
             OsString::from("--"),
@@ -320,6 +322,7 @@ fn discovery_groups_tests_under_target_with_stable_ids() {
         tests,
         vec![
             "cargo:api:api:lib:generated::macro_test",
+            "cargo:api:api:lib:nested::deep_test",
             "cargo:api:api:lib:tests::async_inner",
             "cargo:api:api:lib:tests::inner",
             "cargo:api:api:lib:top_level_test",
@@ -357,6 +360,13 @@ fn discovery_attaches_source_locations_only_when_determinable() {
 
     let top = item_by_id(&catalog, "cargo:api:api:lib:top_level_test");
     assert_eq!(top.location.as_ref().expect("top location").line, Some(9));
+
+    // `pub mod` visibility variants are tracked as module-path segments too.
+    let deep = item_by_id(&catalog, "cargo:api:api:lib:nested::deep_test");
+    assert_eq!(
+        deep.location.as_ref().expect("deep location").line,
+        Some(35)
+    );
 
     // A macro-generated test name with no matching attributed function stays
     // in the tree under its target with an unknown location (no guess).
@@ -430,9 +440,11 @@ fn discovery_nextest_machine_list_when_detected() {
         vec![
             OsString::from("nextest"),
             OsString::from("list"),
+            OsString::from("--color"),
+            OsString::from("never"),
             OsString::from("--package"),
             OsString::from("api"),
-            OsString::from("--list-format"),
+            OsString::from("--message-format"),
             OsString::from("json"),
         ]
     );
@@ -478,6 +490,110 @@ fn discovery_nextest_list_failure_is_an_error() {
     assert!(error.to_string().contains("nextest list"));
 }
 
+#[test]
+fn discovery_libtest_headers_map_integration_and_bin_targets() {
+    let provider = fake_cargo_provider();
+    let root = scripted_root();
+    let runner = ScriptedRunner::new(
+        Box::leak(read_fixture("list-libtest-targets.txt").into_boxed_str()),
+        Some(0),
+    );
+    let catalog = provider.discover(&root, &runner).expect("discovery");
+
+    // `Running tests/integration.rs` yields `<name>:test`; `Running
+    // unittests src/bin/tool.rs` yields `<bin-name>:bin`; lib stays
+    // `<package>:lib`.
+    let targets: Vec<&str> = catalog
+        .items
+        .iter()
+        .filter(|item| item.kind == TestItemKind::Suite)
+        .map(|item| item.id.as_str())
+        .collect();
+    assert_eq!(
+        targets,
+        vec![
+            "cargo:api:api:lib",
+            "cargo:api:integration:test",
+            "cargo:api:tool:bin",
+        ]
+    );
+    assert_eq!(
+        item_by_id(&catalog, "cargo:api:integration:test:external_test")
+            .parent_id
+            .as_deref(),
+        Some("cargo:api:integration:test")
+    );
+    assert_eq!(
+        item_by_id(&catalog, "cargo:api:tool:bin:cli_test")
+            .parent_id
+            .as_deref(),
+        Some("cargo:api:tool:bin")
+    );
+}
+
+#[test]
+fn discovery_and_plan_across_packages_use_each_package_name() {
+    let provider = fake_cargo_provider();
+
+    // Root package of the workspace: its real `[package] name`
+    // (`engine-root`) forms the target id under root `cargo`.
+    let root = TestRoot {
+        id: "cargo".to_owned(),
+        provider_id: "cargo".to_owned(),
+        label: "engine-root".to_owned(),
+        cwd: fixture("workspace"),
+        profiles: scripted_root().profiles,
+    };
+    let runner = ScriptedRunner::new(
+        Box::leak(read_fixture("list-root.txt").into_boxed_str()),
+        Some(0),
+    );
+    let catalog = provider.discover(&root, &runner).expect("root discovery");
+    let target = item_by_id(&catalog, "cargo:engine-root:lib");
+    assert_eq!(target.label, "engine-root:lib");
+    let test = item_by_id(&catalog, "cargo:engine-root:lib:main_test");
+    assert_eq!(test.parent_id.as_deref(), Some("cargo:engine-root:lib"));
+    // The workspace root has no `src/lib.rs`: location stays unknown.
+    assert_eq!(test.location, None);
+
+    // Member package `cli` (`cargo:cli`): `src/main.rs` maps to `cli:bin`
+    // and planning filters `--package cli`.
+    let cli = TestRoot {
+        id: "cargo:cli".to_owned(),
+        provider_id: "cargo".to_owned(),
+        label: "cli".to_owned(),
+        cwd: fixture("workspace/cli"),
+        profiles: scripted_root().profiles,
+    };
+    let runner = ScriptedRunner::new(
+        Box::leak(read_fixture("list-cli.txt").into_boxed_str()),
+        Some(0),
+    );
+    let catalog = provider.discover(&cli, &runner).expect("cli discovery");
+    assert_eq!(item_by_id(&catalog, "cargo:cli:cli:bin").label, "cli:bin");
+    assert_eq!(
+        item_by_id(&catalog, "cargo:cli:cli:bin:top_level_test")
+            .parent_id
+            .as_deref(),
+        Some("cargo:cli:cli:bin")
+    );
+
+    let context = plan_context(&cli.cwd, "run-7", empty_catalog());
+    let plan = provider
+        .plan(&cli, &profile(&cli, "run"), &TestScope::All, &context)
+        .expect("plan");
+    assert_eq!(
+        plan.commands[0].args,
+        vec![
+            OsString::from("test"),
+            OsString::from("--color"),
+            OsString::from("never"),
+            OsString::from("--package"),
+            OsString::from("cli"),
+        ]
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Run planning: exact package/target/test-name argv
 // ---------------------------------------------------------------------------
@@ -500,6 +616,8 @@ fn plan_all_scope_builds_exact_package_argv_without_update_flags() {
         command.args,
         vec![
             OsString::from("test"),
+            OsString::from("--color"),
+            OsString::from("never"),
             OsString::from("--package"),
             OsString::from("api"),
         ]
@@ -548,6 +666,8 @@ fn plan_file_scope_maps_the_file_to_its_owning_target() {
         plan.commands[0].args,
         vec![
             OsString::from("test"),
+            OsString::from("--color"),
+            OsString::from("never"),
             OsString::from("--package"),
             OsString::from("api"),
             OsString::from("--test"),
@@ -595,6 +715,8 @@ fn plan_item_scopes_use_exact_target_and_test_name_filters() {
         plan.commands[0].args,
         vec![
             OsString::from("test"),
+            OsString::from("--color"),
+            OsString::from("never"),
             OsString::from("--package"),
             OsString::from("api"),
             OsString::from("--test"),
@@ -635,6 +757,8 @@ fn plan_item_scopes_use_exact_target_and_test_name_filters() {
         plan.commands[0].args,
         vec![
             OsString::from("test"),
+            OsString::from("--color"),
+            OsString::from("never"),
             OsString::from("--package"),
             OsString::from("api"),
             OsString::from("--test"),
@@ -658,6 +782,8 @@ fn plan_item_scopes_use_exact_target_and_test_name_filters() {
         plan.commands[0].args,
         vec![
             OsString::from("test"),
+            OsString::from("--color"),
+            OsString::from("never"),
             OsString::from("--package"),
             OsString::from("api"),
         ]
@@ -679,8 +805,8 @@ fn plan_item_scopes_use_exact_target_and_test_name_filters() {
         )
         .expect("plan");
     assert_eq!(plan.commands.len(), 2);
-    assert_eq!(plan.commands[0].args[6], OsString::from("tests::inner"));
-    assert_eq!(plan.commands[1].args[6], OsString::from("top_level_test"));
+    assert_eq!(plan.commands[0].args[8], OsString::from("tests::inner"));
+    assert_eq!(plan.commands[1].args[8], OsString::from("top_level_test"));
 
     let error = provider
         .plan(
@@ -727,6 +853,10 @@ fn plan_nextest_run_uses_exact_filter_when_nextest_detected() {
         vec![
             OsString::from("nextest"),
             OsString::from("run"),
+            OsString::from("--color"),
+            OsString::from("never"),
+            OsString::from("--message-format"),
+            OsString::from("libtest-json"),
             OsString::from("--package"),
             OsString::from("api"),
             OsString::from("--test"),
@@ -734,6 +864,14 @@ fn plan_nextest_run_uses_exact_filter_when_nextest_detected() {
             OsString::from("-E"),
             OsString::from("exact(tests::inner)"),
         ]
+    );
+    assert_eq!(
+        plan.commands[0].env,
+        vec![(
+            OsString::from("NEXTEST_EXPERIMENTAL_LIBTEST_JSON"),
+            OsString::from("1"),
+        )],
+        "libtest-json output requires the documented env gate"
     );
 
     let plan = provider
@@ -744,6 +882,10 @@ fn plan_nextest_run_uses_exact_filter_when_nextest_detected() {
         vec![
             OsString::from("nextest"),
             OsString::from("run"),
+            OsString::from("--color"),
+            OsString::from("never"),
+            OsString::from("--message-format"),
+            OsString::from("libtest-json"),
             OsString::from("--package"),
             OsString::from("api"),
         ]
@@ -772,6 +914,8 @@ fn plan_coverage_profile_adds_llvm_cov_flags_inside_report_dir() {
         vec![
             OsString::from("llvm-cov"),
             OsString::from("test"),
+            OsString::from("--color"),
+            OsString::from("never"),
             OsString::from("--package"),
             OsString::from("api"),
             OsString::from("--test"),
@@ -861,6 +1005,56 @@ fn libtest_feed_maps_ignored_with_reason() {
 }
 
 #[test]
+fn libtest_feed_attributes_results_to_latest_target_header() {
+    let mut parser = CargoLibtestParser::new("cargo:api".to_owned(), "api".to_owned());
+    let results = feed_lines(&mut parser, &read_fixture("libtest-run-multi.txt"));
+    assert_eq!(
+        results
+            .iter()
+            .map(|result| (
+                result.item_id.as_str(),
+                result.parent_id.as_deref().unwrap()
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            ("cargo:api:api:lib:top_level_test", "cargo:api:api:lib",),
+            (
+                "cargo:api:integration:test:external_test",
+                "cargo:api:integration:test",
+            ),
+        ]
+    );
+    for result in &results {
+        assert_eq!(result.status, TestStatus::Passed);
+    }
+}
+
+#[test]
+fn libtest_error_lines_inside_failure_block_are_retained() {
+    let mut parser = CargoLibtestParser::new("cargo:api".to_owned(), "api".to_owned());
+    let results = feed_lines(&mut parser, &read_fixture("libtest-error-in-failure.txt"));
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].item_id, "cargo:api:api:lib:top_level_test");
+    assert_eq!(results[0].status, TestStatus::Failed);
+    let failure = results[0]
+        .failure_message
+        .as_deref()
+        .expect("failure message retained");
+    // `error:` inside `---- name stdout ----` is the test's output, not a
+    // compile diagnostic.
+    assert!(failure.contains("error: child process exited abnormally"));
+    assert!(failure.contains("thread 'top_level_test' panicked at src/lib.rs:9:5:"));
+
+    let exit = parser
+        .finish(&CommandExit {
+            exit_code: Some(101),
+        })
+        .expect("finish");
+    // Tests were observed: no run-level error despite the `error:` line.
+    assert!(exit.is_empty());
+}
+
+#[test]
 fn libtest_compile_error_finish_is_run_level_errored() {
     let mut parser = CargoLibtestParser::new("cargo:api".to_owned(), "api".to_owned());
     // cargo writes compile diagnostics to stderr; the service feeds both
@@ -922,7 +1116,7 @@ fn libtest_finish_never_fabricates_success() {
 
 #[test]
 fn nextest_json_events_map_to_normalized_results() {
-    let mut parser = CargoNextestParser::new("cargo:api".to_owned());
+    let mut parser = CargoNextestParser::new("cargo:api".to_owned(), "api".to_owned());
     let results = feed_lines_static(&mut parser, &read_fixture("nextest-run.json"));
 
     let by_id = |id: &str| {
@@ -971,7 +1165,7 @@ fn feed_lines_static(
 
 #[test]
 fn nextest_finish_never_fabricates_success() {
-    let mut parser = CargoNextestParser::new("cargo:api".to_owned());
+    let mut parser = CargoNextestParser::new("cargo:api".to_owned(), "api".to_owned());
     let results = parser
         .finish(&CommandExit {
             exit_code: Some(101),
@@ -988,7 +1182,7 @@ fn nextest_finish_never_fabricates_success() {
             .contains("exited with code 101")
     );
 
-    let mut parser = CargoNextestParser::new("cargo:api".to_owned());
+    let mut parser = CargoNextestParser::new("cargo:api".to_owned(), "api".to_owned());
     let results = parser
         .finish(&CommandExit { exit_code: None })
         .expect("finish");

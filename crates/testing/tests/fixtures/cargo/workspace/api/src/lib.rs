@@ -29,3 +29,10 @@ mod extra {
         assert!(true);
     }
 }
+
+pub mod nested {
+    #[test]
+    fn deep_test() {
+        assert!(true);
+    }
+}

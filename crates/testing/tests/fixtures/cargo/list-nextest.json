@@ -1,34 +1,48 @@
 {
-  "rust-tests": [
-    {
+  "schema-version": "0.1",
+  "test-count": 3,
+  "rust-suites": {
+    "api": {
+      "package-name": "api",
       "binary-id": "api:lib",
+      "binary-name": "api",
+      "package-id": "path+file:///project/api#0.1.0",
+      "kind": "lib",
       "binary-path": "/project/api/target/debug/deps/api-1a2b3c4d5e6f",
-      "test-list": [
-        {
-          "name": "generated::macro_test",
-          "test-type": "test",
-          "is-ignored": false,
-          "ignore-message": null
+      "build-platform": "target",
+      "cwd": "/project/api",
+      "status": "listed",
+      "testcases": {
+        "generated::macro_test": {
+          "ignored": false,
+          "filter-match": { "status": "matches" }
         },
-        {
-          "name": "tests::async_inner",
-          "test-type": "test",
-          "is-ignored": false,
-          "ignore-message": null
+        "tests::async_inner": {
+          "ignored": false,
+          "filter-match": { "status": "matches" }
         },
-        {
-          "name": "tests::inner",
-          "test-type": "test",
-          "is-ignored": true,
-          "ignore-message": "manual test"
-        },
-        {
-          "name": "bench_throughput",
-          "test-type": "bench",
-          "is-ignored": false,
-          "ignore-message": null
+        "tests::inner": {
+          "ignored": true,
+          "filter-match": { "status": "matches" }
         }
-      ]
+      }
+    },
+    "api:bench": {
+      "package-name": "api",
+      "binary-id": "api:bench",
+      "binary-name": "bench",
+      "package-id": "path+file:///project/api#0.1.0",
+      "kind": "bench",
+      "binary-path": "/project/api/target/debug/deps/bench-7c8d9e0f1a2b",
+      "build-platform": "target",
+      "cwd": "/project/api",
+      "status": "listed",
+      "testcases": {
+        "bench_throughput": {
+          "ignored": false,
+          "filter-match": { "status": "matches" }
+        }
+      }
     }
-  ]
+  }
 }
