@@ -1,0 +1,23 @@
+[package]
+name = "nextest-sample"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "nextest_sample"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tool"
+path = "src/bin/tool.rs"
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[example]]
+name = "demo"
+path = "examples/demo.rs"
+
+[workspace]

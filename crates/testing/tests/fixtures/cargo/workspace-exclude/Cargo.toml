@@ -1,4 +1,5 @@
 # Virtual workspace using `*` members with an explicit `exclude` entry.
 [workspace]
+resolver = "2"
 members = ["*"]
 exclude = ["skipme"]

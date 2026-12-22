@@ -1,8 +1,0 @@
-{"type":"suite","suite":"api","event":"started"}
-{"type":"test","name":"tests::inner","event":"started"}
-{"type":"test","name":"tests::inner","event":"ok","exec_time":0.25}
-{"type":"test","name":"top_level_test","event":"ignored","reason":"manual test"}
-{"type":"test","name":"failing_test","event":"started"}
-{"type":"test","name":"failing_test","event":"failed","exec_time":0.01,"stdout":"thread 'failing_test' panicked at src/lib.rs:12:5:\nassertion failed\n"}
-{"type":"suite","suite":"api","event":"failed"}
-{"type":"result","event":"failed"}

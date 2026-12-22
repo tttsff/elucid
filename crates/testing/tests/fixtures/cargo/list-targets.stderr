@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/build/targets/c1d008f56fc3e59b/out/targets-c1d008f56fc3e59b)
+     Running unittests src/server.rs (target/debug/build/targets/6196889d5c86ab41/out/server-6196889d5c86ab41)
+     Running unittests src/main.rs (target/debug/build/targets/fa63c577a774fbd1/out/targets-fa63c577a774fbd1)
+     Running unittests src/bin/tool.rs (target/debug/build/targets/cb4cc97457a581e2/out/tool-cb4cc97457a581e2)
+     Running custom/contract.rs (target/debug/build/targets/36f9932b0be7a03c/out/contract-36f9932b0be7a03c)
+     Running tests/generated.rs (target/debug/build/targets/2672842d30903088/out/generated-2672842d30903088)
+     Running tests/nested/main.rs (target/debug/build/targets/32bb64a969e3a451/out/nested-32bb64a969e3a451)
+     Running tests/targets.rs (target/debug/build/targets/507168e55aaa4133/out/targets-507168e55aaa4133)
+   Doc-tests targets

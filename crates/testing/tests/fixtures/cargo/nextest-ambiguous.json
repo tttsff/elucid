@@ -1,0 +1,6 @@
+{"type":"suite","event":"started","test_count":1,"nextest":{"crate":"targets","test_binary":"targets","kind":"lib"}}
+{"type":"suite","event":"started","test_count":1,"nextest":{"crate":"targets","test_binary":"targets","kind":"bin"}}
+{"type":"test","event":"started","name":"targets::targets$shared_name"}
+{"type":"test","event":"ok","name":"targets::targets$shared_name","exec_time":0.001}
+{"type":"suite","event":"ok","passed":1,"failed":0,"ignored":0,"measured":0,"filtered_out":0,"exec_time":0.001,"nextest":{"crate":"targets","test_binary":"targets","kind":"lib"}}
+{"type":"suite","event":"ok","passed":0,"failed":0,"ignored":0,"measured":0,"filtered_out":1,"exec_time":0,"nextest":{"crate":"targets","test_binary":"targets","kind":"bin"}}

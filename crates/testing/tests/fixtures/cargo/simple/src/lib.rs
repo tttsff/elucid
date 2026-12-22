@@ -10,6 +10,7 @@ fn top_level_test() {
     assert_eq!(helper(), 2);
 }
 
+#[cfg(test)]
 mod tests {
     #[test]
     fn inner() {

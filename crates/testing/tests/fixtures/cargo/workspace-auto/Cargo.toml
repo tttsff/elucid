@@ -1,0 +1,15 @@
+[package]
+name = "auto-root"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+exclude = ["excluded"]
+
+[workspace.dependencies]
+nested = { path = "included/nested" }
+
+[dependencies]
+included = { path = "included" }
+excluded = { path = "excluded" }

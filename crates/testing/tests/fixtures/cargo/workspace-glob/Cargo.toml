@@ -1,3 +1,4 @@
 # Virtual workspace whose members use a `*` glob segment.
 [workspace]
+resolver = "2"
 members = ["packages/*"]

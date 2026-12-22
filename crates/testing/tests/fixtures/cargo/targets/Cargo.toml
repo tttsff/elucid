@@ -1,0 +1,18 @@
+[package]
+name = "targets"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dev-dependencies]
+tokio = { path = "../fake-tokio" }
+
+[[bin]]
+name = "server"
+path = "src/server.rs"
+
+[[test]]
+name = "contract"
+path = "custom/contract.rs"
+
+[workspace]

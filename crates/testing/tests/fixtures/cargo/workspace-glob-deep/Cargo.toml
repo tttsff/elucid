@@ -1,0 +1,4 @@
+# Virtual workspace using multi-segment `*` globs and a `?` segment.
+[workspace]
+resolver = "2"
+members = ["crates/*/*", "tools/pkg-?"]

@@ -1,6 +1,0 @@
-    Finished test [unoptimized + debuginfo] target(s) in 0.11s
-     Executable unittests src/lib.rs (target/debug/deps/simple-3c2b1a)
-
-running 0 tests
-
-0 tests, 0 benchmarks

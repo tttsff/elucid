@@ -1,0 +1,5 @@
+# Cargo applies `exclude` to glob-expanded members, but a literal member wins.
+[workspace]
+resolver = "2"
+members = ["keep", "skipme"]
+exclude = ["skipme"]

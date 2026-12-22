@@ -1,0 +1,3 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/build/empty/99b443eeb9ea1cb4/out/empty-99b443eeb9ea1cb4)
+   Doc-tests empty

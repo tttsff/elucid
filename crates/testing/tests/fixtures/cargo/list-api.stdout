@@ -1,0 +1,8 @@
+extra::nested_test: test
+nested::deep_test: test
+tests::async_inner: test
+tests::inner: test
+top_level_test: test
+
+5 tests, 0 benchmarks
+0 tests, 0 benchmarks

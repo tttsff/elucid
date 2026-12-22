@@ -1,0 +1,3 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/build/api/8cfee55c301908ec/out/api-8cfee55c301908ec)
+   Doc-tests api

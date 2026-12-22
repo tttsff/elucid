@@ -1,0 +1,35 @@
+lib_top_test: test
+outer::inner::inner_test: test
+private_mod::private_test: test
+shared_name: test
+tests::async_inner: test
+tests::ignored_test: test
+tests::macro_generated: test
+tests::tests_inner: test
+
+8 tests, 0 benchmarks
+server_test: test
+
+1 test, 0 benchmarks
+bin_top_test: test
+
+1 test, 0 benchmarks
+tool_test: test
+
+1 test, 0 benchmarks
+contract_test: test
+
+1 test, 0 benchmarks
+generated_test: test
+
+1 test, 0 benchmarks
+nested_test: test
+
+1 test, 0 benchmarks
+integration_test: test
+shared_name: test
+
+2 tests, 0 benchmarks
+src/lib.rs - documented (line 9): test
+
+1 test, 0 benchmarks

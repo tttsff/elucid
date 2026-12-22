@@ -1,6 +1,0 @@
-     Running unittests src/lib.rs (target/debug/deps/engine_root-9a8b7c6d5e4f)
-
-running 1 test
-main_test: test
-
-1 test, 0 benchmarks

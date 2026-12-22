@@ -1,0 +1,6 @@
+{"type":"suite","event":"started","test_count":2,"nextest":{"crate":"nextest-sample","test_binary":"nextest_sample","kind":"lib"}}
+{"type":"test","event":"started","name":"nextest-sample::nextest_sample$tests::unit_pass"}
+{"type":"test","event":"started","name":"nextest-sample::nextest_sample$tests::unit_fails"}
+{"type":"test","event":"ok","name":"nextest-sample::nextest_sample$tests::unit_pass#2","exec_time":0.002}
+{"type":"test","event":"failed","name":"nextest-sample::nextest_sample$tests::unit_fails#3","exec_time":0.003,"stdout":"thread 'tests::unit_fails' panicked at src/lib.rs:24:9:\nintentional failure from unit_fails\n"}
+{"type":"suite","event":"failed","passed":1,"failed":1,"ignored":0,"measured":0,"filtered_out":0,"exec_time":0.005,"nextest":{"crate":"nextest-sample","test_binary":"nextest_sample","kind":"lib"}}

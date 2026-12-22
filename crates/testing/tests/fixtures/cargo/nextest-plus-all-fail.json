@@ -1,0 +1,24 @@
+{"type":"suite","event":"started","test_count":3,"nextest":{"crate":"nextest-sample","test_binary":"nextest_sample","kind":"lib"}}
+{"type":"test","event":"started","name":"nextest-sample::nextest_sample$tests::unit_ignored"}
+{"type":"suite","event":"started","test_count":2,"nextest":{"crate":"nextest-sample","test_binary":"integration","kind":"test"}}
+{"type":"test","event":"started","name":"nextest-sample::integration$integration_ignored"}
+{"type":"suite","event":"ok","passed":0,"failed":0,"ignored":1,"measured":0,"filtered_out":0,"exec_time":0,"nextest":{"crate":"nextest-sample","test_binary":"integration","kind":"test"}}
+{"type":"suite","event":"started","test_count":2,"nextest":{"crate":"nextest-sample","test_binary":"tool","kind":"bin"}}
+{"type":"test","event":"started","name":"nextest-sample::tool$tests::bin_ignored"}
+{"type":"suite","event":"ok","passed":0,"failed":0,"ignored":1,"measured":0,"filtered_out":0,"exec_time":0,"nextest":{"crate":"nextest-sample","test_binary":"tool","kind":"bin"}}
+{"type":"test","event":"started","name":"nextest-sample::nextest_sample$tests::unit_fails"}
+{"type":"suite","event":"started","test_count":2,"nextest":{"crate":"nextest-sample","test_binary":"integration","kind":"test"}}
+{"type":"test","event":"started","name":"nextest-sample::integration$integration_pass"}
+{"type":"suite","event":"started","test_count":2,"nextest":{"crate":"nextest-sample","test_binary":"tool","kind":"bin"}}
+{"type":"test","event":"started","name":"nextest-sample::tool$tests::bin_pass"}
+{"type":"test","event":"started","name":"nextest-sample::nextest_sample$tests::unit_pass"}
+{"type":"test","event":"ignored","name":"nextest-sample::nextest_sample$tests::unit_ignored"}
+{"type":"test","event":"ok","name":"nextest-sample::nextest_sample$tests::unit_pass","exec_time":0.001741607}
+{"type":"suite","event":"ok","passed":1,"failed":0,"ignored":1,"measured":0,"filtered_out":0,"exec_time":0.001741607,"nextest":{"crate":"nextest-sample","test_binary":"nextest_sample","kind":"lib"}}
+{"type":"test","event":"ok","name":"nextest-sample::integration$integration_pass","exec_time":0.001910352}
+{"type":"suite","event":"ok","passed":1,"failed":0,"ignored":1,"measured":0,"filtered_out":0,"exec_time":0.001910352,"nextest":{"crate":"nextest-sample","test_binary":"integration","kind":"test"}}
+{"type":"suite","event":"started","test_count":3,"nextest":{"crate":"nextest-sample","test_binary":"nextest_sample","kind":"lib"}}
+{"type":"test","event":"failed","name":"nextest-sample::nextest_sample$tests::unit_fails","exec_time":0.001746696,"stdout":"\nthread 'tests::unit_fails' (602) panicked at src/lib.rs:24:9:\nintentional failure from unit_fails\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"}
+{"type":"test","event":"ok","name":"nextest-sample::tool$tests::bin_pass","exec_time":0.001946019}
+{"type":"suite","event":"ok","passed":1,"failed":0,"ignored":1,"measured":0,"filtered_out":0,"exec_time":0.001946019,"nextest":{"crate":"nextest-sample","test_binary":"tool","kind":"bin"}}
+{"type":"suite","event":"failed","passed":0,"failed":1,"ignored":1,"measured":0,"filtered_out":1,"exec_time":0.001746696,"nextest":{"crate":"nextest-sample","test_binary":"nextest_sample","kind":"lib"}}

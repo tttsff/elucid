@@ -1,0 +1,72 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/build/targets/c1d008f56fc3e59b/out/targets-c1d008f56fc3e59b)
+
+running 8 tests
+test lib_top_test ... ok
+test outer::inner::inner_test ... ok
+test tests::ignored_test ... ignored, requires network
+test shared_name ... ok
+test private_mod::private_test ... ok
+test tests::macro_generated ... ok
+test tests::async_inner ... ok
+test tests::tests_inner ... ok
+
+test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/server.rs (target/debug/build/targets/6196889d5c86ab41/out/server-6196889d5c86ab41)
+
+running 1 test
+test server_test ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/targets/fa63c577a774fbd1/out/targets-fa63c577a774fbd1)
+
+running 1 test
+test bin_top_test ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/tool.rs (target/debug/build/targets/cb4cc97457a581e2/out/tool-cb4cc97457a581e2)
+
+running 1 test
+test tool_test ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running custom/contract.rs (target/debug/build/targets/36f9932b0be7a03c/out/contract-36f9932b0be7a03c)
+
+running 1 test
+test contract_test ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/generated.rs (target/debug/build/targets/2672842d30903088/out/generated-2672842d30903088)
+
+running 1 test
+test generated_test ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/nested/main.rs (target/debug/build/targets/32bb64a969e3a451/out/nested-32bb64a969e3a451)
+
+running 1 test
+test nested_test ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/targets.rs (target/debug/build/targets/507168e55aaa4133/out/targets-507168e55aaa4133)
+
+running 2 tests
+test integration_test ... ok
+test shared_name ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests targets
+
+running 1 test
+test src/lib.rs - documented (line 9) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
