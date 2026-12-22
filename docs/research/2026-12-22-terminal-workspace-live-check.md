@@ -77,9 +77,12 @@ lived inside the rootfs at `/root/bashrc-hook-sentinel`.
    three tabs, proving each tab sourced the user's `.bashrc` and that
    Engine's shell integration kept the user's `PROMPT_COMMAND` hook running
    alongside its own OSC markers.
-6. **OSC 7 cwd in tab titles.** Each tab's tooltip reads
-   `/bin/bash in /home/elam/dsh-work/neelconsulting` — the shell binary
-   and the live working directory reported via OSC 7, not a static label.
+6. **OSC 7 cwd in tab titles (run observation).** Hovering a tab showed
+   the tooltip `/bin/bash in /home/elam/dsh-work/neelconsulting` — the
+   shell binary and the live working directory reported via OSC 7, not a
+   static label. The hover tooltip was observed during the run; no
+   committed screenshot captures it (the `title` attribute and its OSC 7
+   source are covered by the UI suite).
 7. **Running commands.** Clicking into the xterm viewport and typing
    `echo LIVE-MARK-1 && pwd` + Enter executed on the active tab:
    `LIVE-MARK-1` then `/home/elam/dsh-work/neelconsulting`. Screenshot:
@@ -106,11 +109,17 @@ lived inside the rootfs at `/root/bashrc-hook-sentinel`.
     panel and tabs intact. Screenshots:
     [`2026-12-22-terminal-zen.png`](screenshots/2026-12-22-terminal-zen.png),
     [`2026-12-22-terminal-zen-exit.png`](screenshots/2026-12-22-terminal-zen-exit.png).
-12. **Commands rename.** The right-rail top-bar control is labelled
-    **Commands** (with the ⌘ icon) and opens the command palette listing
-    `165 commands` (166 while a terminal search bar was mounted, including
-    its close command) — the phase 2A rename of the former "Run" surface.
-    The label is visible in the top bar of every screenshot in this set.
+12. **Commands rename (not live-verified).** What this run captured in the
+    top bar is the pre-existing ⌘ **Commands** command-palette button
+    (present since `23f5485`), which opened the palette listing
+    `165 commands` — a run observation; the palette capture is not among
+    the committed screenshots, and the command count is not a rename
+    claim. The phase 2A rename itself — the right-rail pane tab/heading
+    formerly labelled **Terminal** (the session command runner,
+    `view.terminal` "Show the Terminal tab" → "Show the Commands tab",
+    `f44c27a`) — sits below the fold in this window size and was not
+    captured; it is covered by the App/TerminalPane test suite, not by
+    this live check.
 13. **Stop.** The card's Stop returned the top bar to `NO SESSION`, the
     status bar to `No session` and the card to `Start`, while the terminal
     panel kept all three tabs and their scrollback — terminals are

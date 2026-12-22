@@ -11,8 +11,8 @@ plan](../superpowers/plans/2026-12-21-terminal-workspace.md) under the
 [Elucid workspace program](../superpowers/specs/2026-12-21-elucid-workspace-program-design.md)
 and the [terminal workspace
 design](../superpowers/specs/2026-12-21-terminal-workspace-design.md).
-**This is phase 2A only** — the program's later phases (2B, 3–8) are not
-complete.
+**This is phase 2A only** — the program's later phases (2B, 3–9, plus the
+deferred remote-access phase 10) are not complete.
 
 The visible product name is Elucid. The Tauri `productName` remains `Engine`;
 the package names (`engine` deb, `Engine` rpm, `engine-bin` Arch), binary
@@ -44,7 +44,8 @@ and a reusable bottom panel:
 - **Search and links** (`ae4ae5f`): a lazy-loaded `@xterm/addon-search`
   bar (`Aa` case, `.*` regex, whole-word, Previous/Next, close) and
   `@xterm/addon-web-links` URL detection with scheme filtering
-  (`http/https/mailto`; `file://` is not opened).
+  (`openTerminalUrl` opens only `http:`/`https:`; `file://` and other
+  schemes are not opened).
 - **Safe shell integration** (`b91f239`, `4c95d82`, `2fbcf8a`): OSC 7 cwd
   and OSC 133 command markers for bash/zsh/fish; the cwd is
   percent-encoded, the fish helper emits a single OSC 7 frame, and the
@@ -58,11 +59,15 @@ and a reusable bottom panel:
   while terminal sessions exist asks "Open terminal sessions will end
   when you open another project. Their shells and running processes will
   be terminated. Open anyway?" before terminating them.
-- **Commands rename** (`ffa72a5`): the right-rail top-bar control is
-  labelled **Commands** (formerly "Run").
+- **Commands rename** (`f44c27a`): the right-rail pane tab and heading
+  formerly labelled **Terminal** (the session command runner) is renamed
+  **Commands** (`view.terminal` → "Show the Commands tab"); the top-bar
+  ⌘ **Commands** command-palette button is the pre-existing control
+  (since `23f5485`), not the renamed tab.
 
-No daemon (phase 6), NOCA GPU runtime (phase 8) or remote access
-(phase 10) ships in this build.
+No session daemon (phase 6), NVIDIA NOCA (Open Computer Agent)
+computer-use integration (phase 8, dedicated spec pending) or remote
+access (deferred phase 10) ships in this build.
 
 ## Build and gates
 
@@ -120,8 +125,10 @@ No daemon (phase 6), NOCA GPU runtime (phase 8) or remote access
   `Status: install ok installed`, `Version: 0.1.0` ("Setting up engine
   (0.1.0)" completed), depending on `libc6 (>= 2.39)`, `ca-certificates`,
   `xdg-utils`, `libasound2t64`, `libdbus-1-3`. `ldd` on
-  `/usr/bin/engine-desktop` reports no missing libraries and `dpkg -C`
-  reports no half-configured packages afterwards.
+  `/usr/bin/engine-desktop` reports no missing libraries, and the only
+  half-configured package afterwards is the unrelated `openssh-client`
+  left failed-config by its own chgrp (`dpkg -C` completed with exit 0;
+  apt reported "1 not fully installed or removed" for that package).
   **Note:** the `apt-get` command itself exited 100 because the rootfs's
   unrelated `openssh-client` postinst failed its `chgrp /usr/bin/ssh-agent`
   with `Invalid argument` — a known single-UID `bwrap --unshare-user`
@@ -135,7 +142,9 @@ No daemon (phase 6), NOCA GPU runtime (phase 8) or remote access
 - Embedded resources were read back from the installed package:
   `/usr/lib/Engine/notices/third-party-notices.md`
   (SHA-256 `7081b27f…9985`) and `/usr/lib/Engine/notices/engine-0.1.cdx.json`
-  (SHA-256 `f2b6d07f…87b8`) match the repository at `2fbcf8a`;
+  (SHA-256 `f2b6d07f…87b8`) hash-match the repository as committed in
+  `2918e45` (the package's code tree is `2fbcf8a`, built alongside the
+  refreshed SBOM/notices that `2918e45` records);
   `/usr/lib/Engine/agents/opentelemetry-javaagent.jar`
   (`da44154c…555d`) and `engine-jvm-agent.jar` (`9ed1bf30…e392`) match the
   prepared agent jars (unchanged since phase 1).
@@ -147,8 +156,9 @@ No daemon (phase 6), NOCA GPU runtime (phase 8) or remote access
   directory (the live project and live `~/.local/share/dev.engine.desktop`
   were never mounted or written): onboarding → open project → Start →
   `SESSION LIVE` (`READY dev (npm) pid 186 http:3000`) → palette "Toggle
-  terminal panel" → empty state → "New terminal" ×2 (tabs with status dots,
-  tooltips `/bin/bash in /home/elam/dsh-work/neelconsulting` from OSC 7) →
+  terminal panel" → empty state → "New terminal" ×2 (tabs with status dots;
+  hover tooltips `/bin/bash in /home/elam/dsh-work/neelconsulting` from
+  OSC 7, a run observation) →
   user `.bashrc` hook sentinel (`hook-run live-check-2a 381/386/524` —
   three tab PIDs, hooks preserved) → `echo LIVE-MARK-1 && pwd` executed →
   separator `ArrowUp/Down` resize → `cd /tmp` + "New terminal" → tab 3
@@ -214,9 +224,11 @@ sudo pacman -U ./engine-bin-0.1.0-1-x86_64.pkg.tar.zst
 
 - **Phase 2A only.** The terminal workspace ships; the
   [program](../superpowers/specs/2026-12-21-elucid-workspace-program-design.md)'s
-  phase 2B (Test Explorer) and phases 3–8 (agent skills and global memory,
-  CodeMirror/LSP editor, Tern local workspace features, session daemon and
-  remote access, NVIDIA NOCA, plugin SDK and final hardening) are **not**
+  phase 2B (Test Explorer) and phases 3–9 (agent skills and global memory,
+  CodeMirror/LSP editor, Tern local workspace features, session daemon,
+  NVIDIA NOCA (Open Computer Agent) computer-use integration, and final
+  hardening/packaging as phase 9), plus the deferred remote-access
+  phase 10, are **not**
   complete and the whole Elucid program is not marked done.
 - **Live check depth.** The `.deb` verified panel open/close/reopen
   retention, tab creation, OSC 7 cwd, user-hook preservation, command
