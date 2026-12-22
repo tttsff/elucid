@@ -1,3 +1,4 @@
+use crate::testing::TestServiceError;
 use engine_code::CodeError;
 use engine_evidence::EvidenceError;
 use engine_gateway::GatewayError;
@@ -128,4 +129,6 @@ pub enum EngineError {
     Api(String),
     #[error("speech failed: {0}")]
     Speech(#[from] engine_speech::SpeechError),
+    #[error("test service: {0}")]
+    TestService(#[from] TestServiceError),
 }

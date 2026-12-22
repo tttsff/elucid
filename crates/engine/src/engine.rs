@@ -18,6 +18,11 @@ use crate::search::{EmbeddingJobStatus, SearchRuntime, SearchStatus};
 use crate::structure::{
     StructureOverview, build_file_outline, build_structure_overview, build_symbol_context,
 };
+use crate::testing::{
+    TestCancelResult, TestCatalogPage, TestCatalogSnapshot, TestDiscoveryCancelResult,
+    TestDiscoveryHandle, TestPreviewRelease, TestRunId, TestRunInfo, TestRunPreview, TestRunRecord,
+    TestService, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult,
+};
 use crate::voice::VoiceRuntime;
 use engine_adapter_api::{
     AdapterRegistry, AgentSummary, CapabilityContext, DetectionContext, GatewayEndpoints,
@@ -54,6 +59,7 @@ use engine_search::{
     exact_results, fts_query, fuse_hybrid, resolve_mode,
 };
 use engine_store::{RunSessionRecord, SearchCoverage, Store, StoreError};
+use engine_testing::{TestCatalogReport, TestRunRequest};
 use engine_ucm::{SymbolContext, UcmNode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -165,6 +171,7 @@ struct EngineInner {
     _instance_lock: std::fs::File,
     store: Arc<Store>,
     data_dir: PathBuf,
+    test_service: Arc<TestService>,
     state: Mutex<EngineState>,
     index: Arc<StdMutex<IndexRuntime>>,
     search: Arc<SearchRuntime>,
@@ -310,6 +317,7 @@ impl CommitGate {
 impl Drop for EngineInner {
     fn drop(&mut self) {
         self.search.wake_idle();
+        self.test_service.signal_shutdown();
     }
 }
 
@@ -414,11 +422,13 @@ impl Engine {
             eprintln!("engine: could not mark interrupted run sessions: {error}");
         }
         let ai = Arc::new(AiRuntime::new(Arc::clone(&store)));
+        let test_service = TestService::new(Arc::clone(&store), data_dir.to_path_buf());
         Ok(Self {
             inner: Arc::new(EngineInner {
                 _instance_lock: instance_lock,
                 store,
                 data_dir: data_dir.to_path_buf(),
+                test_service,
                 state: Mutex::new(EngineState {
                     project: None,
                     session: None,
@@ -609,6 +619,12 @@ impl Engine {
         if state.session.is_some() {
             return Err(EngineError::SessionActive);
         }
+        // Test runs/watches are project-scoped. Stop and reap them before the
+        // validated replacement root is installed; a failed cleanup aborts the
+        // switch before the active project or service state changes. Holding
+        // the engine state lock across shutdown keeps a session from starting
+        // between the check and the cleanup.
+        self.shutdown_test_service().await?;
         let old_lsp = state.project.as_ref().map(|active| Arc::clone(&active.lsp));
         let (job, cache) = {
             let mut runtime = lock_index(&self.inner.index);
@@ -629,6 +645,7 @@ impl Engine {
         self.inner.terminals.close_all();
         self.inner.agent.cancel();
         drop(state);
+        self.inner.test_service.bind_project(&root)?;
         if let Some(old_lsp) = old_lsp {
             retire_lsp_manager(old_lsp);
         }
@@ -3770,6 +3787,175 @@ fn combined_detection_fingerprint(generic: &str, adapter_plans: &[RunPlan]) -> S
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Engine Test Service public surface (Task 5 / Task 9 seam)
+// ---------------------------------------------------------------------------
+
+impl Engine {
+    pub async fn discover_tests(&self, refresh: bool) -> Result<TestCatalogReport, EngineError> {
+        let handle = self.inner.test_service.start_test_discovery(refresh)?;
+        self.inner
+            .test_service
+            .wait_test_discovery(&handle)
+            .await
+            .map_err(EngineError::from)
+    }
+
+    pub async fn test_catalog_snapshot(&self) -> Result<TestCatalogSnapshot, EngineError> {
+        self.inner
+            .test_service
+            .catalog_snapshot()
+            .map_err(EngineError::from)
+    }
+
+    pub async fn test_catalog_page(
+        &self,
+        offset: usize,
+        limit: usize,
+    ) -> Result<TestCatalogPage, EngineError> {
+        self.inner
+            .test_service
+            .catalog_page(offset, limit)
+            .map_err(EngineError::from)
+    }
+
+    pub async fn preview_test_run(
+        &self,
+        request: &TestRunRequest,
+    ) -> Result<TestRunPreview, EngineError> {
+        self.inner
+            .test_service
+            .preview_test_run(request)
+            .map_err(EngineError::from)
+    }
+
+    pub async fn release_test_preview(
+        &self,
+        preview_id: &str,
+    ) -> Result<TestPreviewRelease, EngineError> {
+        self.inner
+            .test_service
+            .release_test_preview(preview_id)
+            .map_err(EngineError::from)
+    }
+
+    pub async fn start_test_run(
+        &self,
+        request: TestRunRequest,
+        on_event: impl Fn(TestServiceEvent) + Send + 'static,
+    ) -> Result<TestRunInfo, EngineError> {
+        self.inner
+            .test_service
+            .start_test_run(request, on_event)
+            .map_err(EngineError::from)
+    }
+
+    pub async fn start_previewed_test_run(
+        &self,
+        preview_id: &str,
+        on_event: impl Fn(TestServiceEvent) + Send + 'static,
+    ) -> Result<TestRunInfo, EngineError> {
+        self.inner
+            .test_service
+            .start_previewed_test_run(preview_id, on_event)
+            .map_err(EngineError::from)
+    }
+
+    pub async fn cancel_test_run(
+        &self,
+        run_id: &TestRunId,
+    ) -> Result<TestCancelResult, EngineError> {
+        self.inner
+            .test_service
+            .cancel_test_run(run_id)
+            .map_err(EngineError::from)
+    }
+
+    pub async fn start_test_discovery(
+        &self,
+        refresh: bool,
+    ) -> Result<TestDiscoveryHandle, EngineError> {
+        self.inner
+            .test_service
+            .start_test_discovery(refresh)
+            .map_err(EngineError::from)
+    }
+
+    pub async fn join_test_discovery(&self) -> Result<Option<TestDiscoveryHandle>, EngineError> {
+        self.inner
+            .test_service
+            .join_test_discovery()
+            .map_err(EngineError::from)
+    }
+
+    pub async fn wait_test_discovery(
+        &self,
+        handle: &TestDiscoveryHandle,
+    ) -> Result<TestCatalogReport, EngineError> {
+        self.inner
+            .test_service
+            .wait_test_discovery(handle)
+            .await
+            .map_err(EngineError::from)
+    }
+
+    pub async fn cancel_test_discovery(
+        &self,
+        handle: &TestDiscoveryHandle,
+    ) -> Result<TestDiscoveryCancelResult, EngineError> {
+        self.inner
+            .test_service
+            .cancel_test_discovery(handle)
+            .await
+            .map_err(EngineError::from)
+    }
+
+    pub async fn recent_test_runs(&self) -> Result<Vec<TestRunInfo>, EngineError> {
+        self.inner
+            .test_service
+            .recent_test_runs()
+            .map_err(EngineError::from)
+    }
+
+    pub async fn get_test_results(
+        &self,
+        run_id: Option<&TestRunId>,
+    ) -> Result<Option<TestRunRecord>, EngineError> {
+        self.inner
+            .test_service
+            .get_test_results(run_id)
+            .map_err(EngineError::from)
+    }
+
+    pub async fn start_test_watch(
+        &self,
+        request: TestRunRequest,
+        on_event: impl Fn(TestServiceEvent) + Send + 'static,
+    ) -> Result<TestWatchInfo, EngineError> {
+        self.inner
+            .test_service
+            .start_test_watch(request, on_event)
+            .map_err(EngineError::from)
+    }
+
+    pub async fn stop_test_watch(
+        &self,
+        watch_id: &TestWatchId,
+    ) -> Result<TestWatchStopResult, EngineError> {
+        let service = Arc::clone(&self.inner.test_service);
+        let watch_id = watch_id.clone();
+        tokio::task::spawn_blocking(move || service.stop_test_watch(&watch_id))
+            .await?
+            .map_err(EngineError::from)
+    }
+
+    pub async fn shutdown_test_service(&self) -> Result<(), EngineError> {
+        let service = Arc::clone(&self.inner.test_service);
+        tokio::task::spawn_blocking(move || service.shutdown()).await??;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

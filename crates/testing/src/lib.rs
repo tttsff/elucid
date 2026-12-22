@@ -32,7 +32,8 @@ pub use model::{
 };
 pub use process::{
     CancelToken, CommandExit, CommandOutput, DEFAULT_GRACE, DEFAULT_OUTPUT_LIMIT, ProcessHandle,
-    ProcessRunner, StreamCallbacks, TRUNCATION_MARKER,
+    ProcessOutcome, ProcessReport, ProcessRunner, ProcessStream, StreamCallbacks, StreamReadError,
+    TRUNCATION_MARKER,
 };
 pub use provider::{
     CommandRunner, ProviderStatus, RootsReport, TestArtifactSnapshot, TestArtifacts,

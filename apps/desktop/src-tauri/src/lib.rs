@@ -41,6 +41,13 @@ pub fn run() -> tauri::Result<()> {
             commands::capabilities,
             commands::session_logs,
             commands::run_terminal_command,
+            commands::test_discover,
+            commands::test_start_run,
+            commands::test_cancel_run,
+            commands::test_start_watch,
+            commands::test_stop_watch,
+            commands::test_recent_runs,
+            commands::test_results,
             commands::agent_sessions,
             commands::agent_session,
             commands::agent_create_session,
@@ -195,6 +202,9 @@ fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: 
             eprintln!(
                 "engine-desktop: the active agent turn did not stop within 5s during shutdown"
             );
+        }
+        if let Err(error) = engine.shutdown_test_service().await {
+            eprintln!("engine-desktop: failed to stop the test service during shutdown: {error}");
         }
         if let Err(error) = engine.stop_session().await {
             eprintln!("engine-desktop: failed to stop the active session during shutdown: {error}");

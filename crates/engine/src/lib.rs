@@ -12,6 +12,7 @@ mod search;
 mod shell_integration;
 mod source_fallback;
 mod structure;
+mod testing;
 mod voice;
 mod web;
 
@@ -45,6 +46,11 @@ pub use engine_search::{
     EmbeddingModelInfo, ModelAssetStatus, SearchMode, SearchRequest, SearchResponse, SearchResult,
 };
 pub use engine_store::{StoreEvidenceUsage as EvidenceUsage, StorePruneReport as PruneReport};
+pub use engine_testing::{
+    ProviderStatus as TestProviderStatus, TestCatalog, TestCatalogError, TestCatalogReport,
+    TestCoverageSummary, TestItem, TestItemKind, TestLocation, TestProfile, TestProfileKind,
+    TestResult, TestRoot, TestRunRequest, TestRunSummary, TestScope, TestStatus,
+};
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use error::EngineError;
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
@@ -58,6 +64,13 @@ pub use run::{
 pub use search::{EmbeddingJobStatus, SearchStatus};
 pub use shell_integration::PreparedShellIntegration;
 pub use structure::{StructureFile, StructureOverview};
+pub use testing::{
+    TestCancelResult, TestCatalogPage, TestCatalogSnapshot, TestCommandPreview,
+    TestDiscoveryCancelResult, TestDiscoveryHandle, TestDiscoveryId, TestOutputStream,
+    TestPreviewRelease, TestRunId, TestRunInfo, TestRunPhase, TestRunPreview, TestRunRecord,
+    TestRunStatus, TestServiceError, TestServiceEvent, TestServiceEventKind, TestWatchId,
+    TestWatchInfo, TestWatchState, TestWatchStopResult, TestWatchTrigger,
+};
 pub use voice::{
     VoiceAudio, VoiceCaptureInfo, VoiceInputBackend, VoiceInputDevice, VoiceSettings,
     VoiceSpeakRequest, VoiceStatus, VoiceTranscript,

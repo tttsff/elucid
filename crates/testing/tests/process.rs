@@ -387,3 +387,119 @@ fn missing_program_and_cwd_report_io_errors() {
         .expect_err("capture must fail");
     assert!(matches!(error, engine_testing::TestError::Io(_)));
 }
+
+#[test]
+fn bounded_stream_reports_truncation_while_unbounded_stream_delivers_the_tail() {
+    let script = "i=0; while [ $i -lt 100 ]; do echo 0123456789; i=$((i + 1)); done";
+    let runner = ProcessRunner {
+        grace: Duration::from_secs(2),
+        output_limit: 64,
+    };
+    let cancel = CancelToken::new();
+    let (tx, rx) = mpsc::channel::<String>();
+    let stdout_tx = tx.clone();
+    let mut handle = runner
+        .stream(
+            &command("/bin/sh", &["-c", script], Vec::new()),
+            StreamCallbacks {
+                on_stdout: Box::new(move |chunk| {
+                    let _ = stdout_tx.send(chunk.to_owned());
+                }),
+                on_stderr: Box::new(|_| {}),
+                on_exit: Box::new(|_| {}),
+            },
+            &cancel,
+        )
+        .expect("bounded stream starts");
+    let outcome = handle.wait_outcome().expect("bounded stream exits");
+    drop(tx);
+    let delivered: String = rx.iter().collect();
+    assert_eq!(delivered.len(), 64);
+    assert!(outcome.report.stdout_truncated);
+    assert!(!outcome.report.stderr_truncated);
+    assert!(!outcome.report.termination_failed);
+    assert_eq!(outcome.exit.exit_code, Some(0));
+
+    let cancel = CancelToken::new();
+    let (tx, rx) = mpsc::channel::<String>();
+    let stdout_tx = tx.clone();
+    let mut handle = runner
+        .stream_unbounded(
+            &command("/bin/sh", &["-c", script], Vec::new()),
+            StreamCallbacks {
+                on_stdout: Box::new(move |chunk| {
+                    let _ = stdout_tx.send(chunk.to_owned());
+                }),
+                on_stderr: Box::new(|_| {}),
+                on_exit: Box::new(|_| {}),
+            },
+            &cancel,
+        )
+        .expect("unbounded stream starts");
+    let outcome = handle.wait_outcome().expect("unbounded stream exits");
+    drop(tx);
+    let delivered: String = rx.iter().collect();
+    assert_eq!(delivered.len(), 1100);
+    assert!(!outcome.report.stdout_truncated);
+    assert!(!outcome.report.stderr_truncated);
+}
+
+#[test]
+fn capture_outcome_reports_exact_limit_and_truncation() {
+    let runner = ProcessRunner {
+        grace: Duration::from_secs(2),
+        output_limit: 64,
+    };
+    let cancel = CancelToken::new();
+    let (output, report) = runner
+        .run_capture_outcome(
+            &command("/bin/sh", &["-c", "printf 'x%.0s' $(seq 1 64)"], Vec::new()),
+            &cancel,
+        )
+        .expect("capture succeeds");
+    assert!(!output.truncated);
+    assert!(!report.stdout_truncated);
+    assert!(!report.stderr_truncated);
+    assert_eq!(report.reader_errors.len(), 0);
+    assert!(!report.termination_failed);
+
+    let (output, report) = runner
+        .run_capture_outcome(
+            &command("/bin/sh", &["-c", "printf 'x%.0s' $(seq 1 65)"], Vec::new()),
+            &cancel,
+        )
+        .expect("capture succeeds");
+    assert!(output.truncated);
+    assert!(report.stdout_truncated);
+}
+
+#[test]
+fn stream_delivers_a_multibyte_character_split_across_writes_as_valid_utf8() {
+    let runner = ProcessRunner::default();
+    let cancel = CancelToken::new();
+    let (tx, rx) = mpsc::channel::<String>();
+    let stdout_tx = tx.clone();
+    let mut handle = runner
+        .stream_unbounded(
+            &command(
+                "/bin/sh",
+                &["-c", "printf '\\342'; sleep 0.05; printf '\\202\\254'"],
+                Vec::new(),
+            ),
+            StreamCallbacks {
+                on_stdout: Box::new(move |chunk| {
+                    let _ = stdout_tx.send(chunk.to_owned());
+                }),
+                on_stderr: Box::new(|_| {}),
+                on_exit: Box::new(|_| {}),
+            },
+            &cancel,
+        )
+        .expect("stream starts");
+    let outcome = handle.wait_outcome().expect("stream exits");
+    drop(tx);
+    let chunks: Vec<String> = rx.iter().collect();
+    assert_eq!(chunks.concat(), "€");
+    assert!(chunks.iter().all(|chunk| !chunk.contains('\u{FFFD}')));
+    assert_eq!(outcome.exit.exit_code, Some(0));
+}

@@ -8,8 +8,10 @@ use engine::{
     ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
     SearchRequest, SearchResponse, SearchStatus, SessionInfo, SourceContent, StructureOverview,
     SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
-    TerminalResult, UcmNode, VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings,
-    VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus,
+    TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord,
+    TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode,
+    VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
+    VoiceTranscript, WebSettings, WebStatus,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -1880,9 +1882,410 @@ pub fn pin_action(
 }
 
 #[tauri::command]
+pub async fn test_discover(
+    engine: State<'_, Engine>,
+    refresh: bool,
+) -> Result<TestCatalogReport, String> {
+    test_discover_core(engine.inner(), refresh).await
+}
+
+async fn test_discover_core(engine: &Engine, refresh: bool) -> Result<TestCatalogReport, String> {
+    engine
+        .discover_tests(refresh)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn test_start_run(
+    engine: State<'_, Engine>,
+    request: TestRunRequest,
+    channel: Channel<TestServiceEvent>,
+) -> Result<TestRunInfo, String> {
+    test_start_run_core(engine.inner(), request, move |event| {
+        let _ = channel.send(event);
+    })
+    .await
+}
+
+async fn test_start_run_core(
+    engine: &Engine,
+    request: TestRunRequest,
+    on_event: impl Fn(TestServiceEvent) + Send + 'static,
+) -> Result<TestRunInfo, String> {
+    engine
+        .start_test_run(request, on_event)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn test_cancel_run(
+    engine: State<'_, Engine>,
+    run_id: String,
+) -> Result<TestCancelResult, String> {
+    test_cancel_run_core(engine.inner(), run_id).await
+}
+
+async fn test_cancel_run_core(engine: &Engine, run_id: String) -> Result<TestCancelResult, String> {
+    let run_id = TestRunId::parse(&run_id).map_err(|error| error.to_string())?;
+    engine
+        .cancel_test_run(&run_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn test_start_watch(
+    engine: State<'_, Engine>,
+    request: TestRunRequest,
+    channel: Channel<TestServiceEvent>,
+) -> Result<TestWatchInfo, String> {
+    test_start_watch_core(engine.inner(), request, move |event| {
+        let _ = channel.send(event);
+    })
+    .await
+}
+
+async fn test_start_watch_core(
+    engine: &Engine,
+    request: TestRunRequest,
+    on_event: impl Fn(TestServiceEvent) + Send + 'static,
+) -> Result<TestWatchInfo, String> {
+    engine
+        .start_test_watch(request, on_event)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn test_stop_watch(
+    engine: State<'_, Engine>,
+    watch_id: String,
+) -> Result<TestWatchStopResult, String> {
+    test_stop_watch_core(engine.inner(), watch_id).await
+}
+
+async fn test_stop_watch_core(
+    engine: &Engine,
+    watch_id: String,
+) -> Result<TestWatchStopResult, String> {
+    let watch_id = TestWatchId::parse(&watch_id).map_err(|error| error.to_string())?;
+    engine
+        .stop_test_watch(&watch_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn test_recent_runs(engine: State<'_, Engine>) -> Result<Vec<TestRunInfo>, String> {
+    test_recent_runs_core(engine.inner()).await
+}
+
+async fn test_recent_runs_core(engine: &Engine) -> Result<Vec<TestRunInfo>, String> {
+    engine
+        .recent_test_runs()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn test_results(
+    engine: State<'_, Engine>,
+    run_id: Option<String>,
+) -> Result<Option<TestRunRecord>, String> {
+    test_results_core(engine.inner(), run_id).await
+}
+
+async fn test_results_core(
+    engine: &Engine,
+    run_id: Option<String>,
+) -> Result<Option<TestRunRecord>, String> {
+    let run_id = match run_id {
+        Some(run_id) => Some(TestRunId::parse(&run_id).map_err(|error| error.to_string())?),
+        None => None,
+    };
+    engine
+        .get_test_results(run_id.as_ref())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn diagnostics(engine: State<'_, Engine>) -> Result<serde_json::Value, String> {
     engine
         .diagnostics()
         .await
         .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod test_service_command_tests {
+    use super::*;
+    use engine::{TestRunStatus, TestScope, TestServiceEventKind, TestStatus};
+    use std::fs;
+    use std::time::Duration;
+
+    fn ctrf_report() -> String {
+        serde_json::json!({
+            "reportFormat": "CTRF",
+            "specVersion": "0.3.0",
+            "results": {
+                "tool": {"name": "fake"},
+                "summary": {
+                    "tests": 1,
+                    "passed": 1,
+                    "failed": 0,
+                    "skipped": 0,
+                    "pending": 0,
+                    "other": 0,
+                    "start": 1700000000000u64,
+                    "stop": 1700000000050u64
+                },
+                "tests": [
+                    {"name": "core passes", "status": "passed", "duration": 3}
+                ]
+            }
+        })
+        .to_string()
+    }
+
+    fn project() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        let data = dir.path().join("data");
+        fs::create_dir_all(root.join(".engine/test-reports")).unwrap();
+        fs::create_dir_all(root.join("scripts")).unwrap();
+        fs::write(
+            root.join(".engine/tests.json"),
+            serde_json::json!({
+                "version": 1,
+                "commands": [{
+                    "id": "browser",
+                    "label": "Browser tests",
+                    "program": "sh",
+                    "args": ["scripts/run.sh"],
+                    "cwd": ".",
+                    "report": {"format": "ctrf", "path": ".engine/test-reports/report.json"}
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let report = ctrf_report()
+            .replace("1700000000000", "$now")
+            .replace("1700000000050", "$((now + 50))");
+        fs::write(
+            root.join("scripts/run.sh"),
+            format!(
+                "#!/bin/sh\nnow=$(date +%s%3N)\ncat > .engine/test-reports/report.json <<ELUCID_EOF\n{report}\nELUCID_EOF\n"
+            ),
+        )
+        .unwrap();
+        (dir, root, data)
+    }
+
+    #[test]
+    fn test_commands_are_registered_in_generate_handler() {
+        let lib = include_str!("lib.rs");
+        for command in [
+            "test_discover",
+            "test_start_run",
+            "test_cancel_run",
+            "test_start_watch",
+            "test_stop_watch",
+            "test_recent_runs",
+            "test_results",
+        ] {
+            assert!(
+                lib.contains(&format!("commands::{command}")),
+                "{command} is missing from generate_handler!"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_command_cores_forward_events_and_results() {
+        let (_dir, root, data) = project();
+        let engine = Engine::new(&data).unwrap();
+        open_project_core(&engine, root.to_string_lossy().into_owned())
+            .await
+            .unwrap();
+        let report = test_discover_core(&engine, false).await.unwrap();
+        let root_info = report
+            .catalog
+            .roots
+            .iter()
+            .find(|root| root.id.starts_with("ctrf:"))
+            .expect("ctrf root");
+        assert_eq!(
+            report
+                .providers
+                .iter()
+                .find(|provider| provider.provider_id == "ctrf")
+                .map(|provider| provider.available),
+            Some(true)
+        );
+        let request = TestRunRequest {
+            provider_id: "ctrf".to_owned(),
+            root_id: root_info.id.clone(),
+            profile_id: "run".to_owned(),
+            scope: TestScope::All,
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let info = test_start_run_core(&engine, request, move |event| {
+            let _ = tx.send(event);
+        })
+        .await
+        .unwrap();
+        assert_eq!(info.state, TestRunStatus::Running);
+        assert_eq!(info.label, "Tests: CTRF · all");
+        let mut events = Vec::new();
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+                .await
+                .expect("run event before timeout")
+                .expect("run channel open");
+            let finished = matches!(event.event, TestServiceEventKind::Finished { .. });
+            events.push(event);
+            if finished {
+                break;
+            }
+        }
+        let finished = events
+            .iter()
+            .find_map(|event| match &event.event {
+                TestServiceEventKind::Finished { run, .. } => Some(run.clone()),
+                _ => None,
+            })
+            .expect("finished");
+        assert_eq!(finished.state, TestRunStatus::Passed, "{events:?}");
+        let sequences: Vec<u64> = events.iter().map(|event| event.sequence).collect();
+        assert!(sequences.windows(2).all(|pair| pair[0] < pair[1]));
+        let json = serde_json::to_value(events.last().unwrap()).unwrap();
+        assert_eq!(json["type"], "finished");
+        assert_eq!(json["runId"], finished.run_id.0);
+        assert_eq!(json["startSequence"], finished.start_sequence);
+        assert_eq!(
+            json["projectRoot"],
+            root.canonicalize().unwrap().to_string_lossy().as_ref()
+        );
+        assert!(json["watchId"].is_null());
+        assert!(json.get("run").is_some());
+
+        let recent = test_recent_runs_core(&engine).await.unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].run_id, finished.run_id);
+        let record = test_results_core(&engine, Some(finished.run_id.0.clone()))
+            .await
+            .unwrap()
+            .expect("record by id");
+        assert_eq!(record.info.state, TestRunStatus::Passed);
+        assert_eq!(record.results[0].status, TestStatus::Passed);
+        let latest = test_results_core(&engine, None)
+            .await
+            .unwrap()
+            .expect("latest record");
+        assert_eq!(latest.info.run_id, finished.run_id);
+        assert!(
+            test_results_core(&engine, Some("run_unknown".to_owned()))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let missing = test_cancel_run_core(&engine, "run_missing".to_owned())
+            .await
+            .unwrap_err();
+        assert!(missing.contains("unknown test run"), "{missing}");
+        let bad_id = test_cancel_run_core(&engine, "not-an-id".to_owned())
+            .await
+            .unwrap_err();
+        assert!(bad_id.contains("invalid test run id"), "{bad_id}");
+        assert!(
+            test_stop_watch_core(&engine, "watch_missing".to_owned())
+                .await
+                .unwrap_err()
+                .contains("unknown test watch")
+        );
+        let actions = list_actions_core(&engine).await.unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].id, finished.action_id);
+    }
+
+    #[tokio::test]
+    async fn test_watch_command_cores_forward_events_and_stop() {
+        let (_dir, root, data) = project();
+        let engine = Engine::new(&data).unwrap();
+        open_project_core(&engine, root.to_string_lossy().into_owned())
+            .await
+            .unwrap();
+        let report = test_discover_core(&engine, false).await.unwrap();
+        let root_info = report
+            .catalog
+            .roots
+            .iter()
+            .find(|root| root.id.starts_with("ctrf:"))
+            .expect("ctrf root");
+        let request = TestRunRequest {
+            provider_id: "ctrf".to_owned(),
+            root_id: root_info.id.clone(),
+            profile_id: "watch".to_owned(),
+            scope: TestScope::All,
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let watch = test_start_watch_core(&engine, request, move |event| {
+            let _ = tx.send(event);
+        })
+        .await
+        .unwrap();
+        assert_eq!(watch.state, engine::TestWatchState::Running);
+        let mut events = Vec::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            assert!(!remaining.is_zero(), "watch did not settle: {events:?}");
+            let event = tokio::time::timeout(remaining, rx.recv())
+                .await
+                .expect("watch event before deadline")
+                .expect("watch channel open");
+            let settled = matches!(
+                event.event,
+                TestServiceEventKind::Watch {
+                    state: engine::TestWatchState::Watching,
+                    ..
+                }
+            );
+            events.push(event);
+            if settled {
+                break;
+            }
+        }
+        assert!(events.iter().any(|event| matches!(
+            &event.event,
+            TestServiceEventKind::Watch {
+                trigger: Some(engine::TestWatchTrigger::Initial),
+                ..
+            }
+        )));
+        assert!(events.iter().any(|event| matches!(
+            &event.event,
+            TestServiceEventKind::Finished { run, .. }
+                if run.state == TestRunStatus::Passed
+        )));
+        let stopped = test_stop_watch_core(&engine, watch.watch_id.0.clone())
+            .await
+            .unwrap();
+        assert!(stopped.accepted);
+        assert_eq!(stopped.state, engine::TestWatchState::Stopped);
+    }
+
+    #[tokio::test]
+    async fn test_discover_core_requires_an_open_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+        let error = test_discover_core(&engine, false).await.unwrap_err();
+        assert!(error.contains("no project is open"), "{error}");
+        let requests = test_recent_runs_core(&engine).await.unwrap_err();
+        assert!(requests.contains("no project is open"), "{requests}");
+    }
 }

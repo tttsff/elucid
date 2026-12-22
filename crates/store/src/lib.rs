@@ -1207,6 +1207,27 @@ impl Store {
     }
 
     pub fn insert_action(&self, action: &Action) -> Result<(), StoreError> {
+        self.insert_action_with_project(action, None)
+    }
+
+    /// Insert an Action whose project root is known explicitly. Test-run
+    /// Actions have a synthetic session id and no `run_sessions` row; the
+    /// project root is stored with the same normalization as
+    /// [`Store::list_actions_for_project`]. This shares all insertion logic
+    /// with [`Store::insert_action`] and never writes the session table.
+    pub fn insert_action_for_project(
+        &self,
+        action: &Action,
+        project_root: &Path,
+    ) -> Result<(), StoreError> {
+        self.insert_action_with_project(action, Some(project_root))
+    }
+
+    fn insert_action_with_project(
+        &self,
+        action: &Action,
+        project_root_override: Option<&Path>,
+    ) -> Result<(), StoreError> {
         let kind = enum_text(&action.kind)?;
         let status = enum_text(&action.status)?;
         let root_trace_ids = serde_json::to_string(&action.root_trace_ids)?;
@@ -1226,13 +1247,16 @@ impl Store {
         // The session row normally exists before any Action arrives. Resolve the
         // project at write time so later session pruning cannot detach evidence
         // from its project; the migration backfills older rows.
-        let project_root: Option<String> = tx
-            .query_row(
-                "SELECT project_root FROM run_sessions WHERE session_id = ?1",
-                params![&action.session_id.0],
-                |row| row.get(0),
-            )
-            .optional()?;
+        let project_root: Option<String> = match project_root_override {
+            Some(root) => Some(path_text(root)),
+            None => tx
+                .query_row(
+                    "SELECT project_root FROM run_sessions WHERE session_id = ?1",
+                    params![&action.session_id.0],
+                    |row| row.get(0),
+                )
+                .optional()?,
+        };
         tx.execute(
             "INSERT INTO actions (
                 id, session_id, kind, label, trigger_text, root_trace_ids, started_at_ms,
