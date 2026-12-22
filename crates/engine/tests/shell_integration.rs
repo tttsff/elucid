@@ -177,8 +177,20 @@ fn collect_until(
     marker: &str,
     timeout: Duration,
 ) -> String {
-    let deadline = Instant::now() + timeout;
     let mut output = String::new();
+    collect_into(receiver, marker, timeout, &mut output);
+    output
+}
+
+/// Appends output chunks to `output` until `marker` appears, panicking on
+/// timeout or unexpected exit.
+fn collect_into(
+    receiver: &mpsc::Receiver<TerminalEvent>,
+    marker: &str,
+    timeout: Duration,
+    output: &mut String,
+) {
+    let deadline = Instant::now() + timeout;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         assert!(
@@ -189,7 +201,7 @@ fn collect_until(
             TerminalEvent::Output { data } => {
                 output.push_str(&data);
                 if output.contains(marker) {
-                    return output;
+                    return;
                 }
             }
             TerminalEvent::Exit { code, signal } => {
@@ -234,24 +246,37 @@ fn percent_decode(value: &str) -> String {
     String::from_utf8(decoded).unwrap()
 }
 
-/// Extracts the path component of the first OSC 7 `file://host/path`
+/// Extracts the path component of every OSC 7 `file://host/path`
 /// sequence in `output`, mirroring the UI's `new URL(data).pathname`
 /// (a raw `#` or `?` starts the fragment/query and truncates the path)
-/// followed by percent-decoding.
-fn osc7_path(output: &str) -> String {
+/// followed by percent-decoding. Each frame's payload between `ESC ] 7;`
+/// and `BEL` must be a single well-formed string without control
+/// characters (a doubled end-of-options marker would slip `--\n` in).
+fn osc7_paths(output: &str) -> Vec<String> {
     let marker = format!("{OSC}]7;file://");
-    let start = output.find(&marker).expect("OSC 7 present") + marker.len() - "file://".len();
-    let end = output[start..]
-        .find(ST)
-        .map(|offset| start + offset)
-        .expect("OSC 7 terminated");
-    let uri = &output[start..end];
-    let authority_end = uri["file://".len()..]
-        .find('/')
-        .expect("OSC 7 host separator");
-    let path = &uri["file://".len() + authority_end..];
-    let path_end = path.find(['#', '?']).unwrap_or(path.len());
-    percent_decode(&path[..path_end])
+    let mut paths = Vec::new();
+    let mut offset = 0;
+    while let Some(rel) = output[offset..].find(&marker) {
+        let start = offset + rel + marker.len() - "file://".len();
+        let end = output[start..]
+            .find(ST)
+            .map(|rel_end| start + rel_end)
+            .expect("OSC 7 terminated");
+        let uri = &output[start..end];
+        assert!(
+            uri.bytes()
+                .all(|byte| (0x20..0x7f).contains(&byte) || byte >= 0x80),
+            "OSC 7 payload contains control characters: {uri:?}"
+        );
+        let authority_end = uri["file://".len()..]
+            .find('/')
+            .expect("OSC 7 host separator");
+        let path = &uri["file://".len() + authority_end..];
+        let path_end = path.find(['#', '?']).unwrap_or(path.len());
+        paths.push(percent_decode(&path[..path_end]));
+        offset = end;
+    }
+    paths
 }
 
 fn snapshot(root: &Path) -> BTreeMap<PathBuf, (u64, i64)> {
@@ -387,30 +412,64 @@ async fn integration_honors_a_cwd_outside_the_project() {
     );
 }
 
-#[tokio::test]
-async fn integration_percent_encodes_the_cwd_for_osc7() {
-    let Some(path) = skip_unless_installed("bash") else {
+async fn assert_percent_round_trip(test_name: &str, shell: &str) {
+    let Some(path) = skip_unless_installed(shell) else {
         return;
     };
     let tricky_dir = tempdir().unwrap();
     let tricky = tricky_dir.path().join("Engine SI #1? 2%3");
     fs::create_dir_all(&tricky).unwrap();
     let tricky = tricky.canonicalize().unwrap();
-    let (_home_dir, home, _sentinel) = prepare_home("bash");
-    if !relaunch_with_home("integration_percent_encodes_the_cwd_for_osc7", &home) {
+    let (_home_dir, home, _sentinel) = prepare_home(shell);
+    if !relaunch_with_home(test_name, &home) {
         return;
     }
     let fixture = fixture().await;
     let (info, receiver) = open(&fixture, open_request(&path, Some(tricky.clone()), true)).await;
     assert_eq!(PathBuf::from(&info.cwd), tricky);
-    let output = collect_until(
+    let mut output = String::new();
+    collect_into(
         &receiver,
         &format!("{OSC}]7;file://"),
         Duration::from_secs(30),
+        &mut output,
     );
-    // The raw path contains ' ', '#', '?' and '%'; the URI must decode
-    // back to the exact directory so restarts reuse the last-known cwd.
-    assert_eq!(PathBuf::from(osc7_path(&output)), tricky);
+    // Drive one more prompt cycle so shells that emit OSC 7 repeatedly
+    // (fish redraws) expose every frame before the command output.
+    fixture
+        .engine
+        .write_terminal(&info.id, "echo ENGIN\"\"E_SI_READY\n")
+        .await
+        .unwrap();
+    collect_into(
+        &receiver,
+        "ENGINE_SI_READY",
+        Duration::from_secs(30),
+        &mut output,
+    );
+    // The raw path contains ' ', '#', '?' and '%'; every OSC 7 frame the
+    // helper emits must decode back to the exact directory so restarts
+    // reuse the last-known cwd.
+    let paths = osc7_paths(&output);
+    assert!(!paths.is_empty(), "no OSC 7 frame in {output:?}");
+    for path in paths {
+        assert_eq!(PathBuf::from(&path), tricky);
+    }
+}
+
+#[tokio::test]
+async fn bash_percent_encodes_the_cwd_for_osc7() {
+    assert_percent_round_trip("bash_percent_encodes_the_cwd_for_osc7", "bash").await;
+}
+
+#[tokio::test]
+async fn zsh_percent_encodes_the_cwd_for_osc7() {
+    assert_percent_round_trip("zsh_percent_encodes_the_cwd_for_osc7", "zsh").await;
+}
+
+#[tokio::test]
+async fn fish_percent_encodes_the_cwd_for_osc7() {
+    assert_percent_round_trip("fish_percent_encodes_the_cwd_for_osc7", "fish").await;
 }
 
 #[tokio::test]

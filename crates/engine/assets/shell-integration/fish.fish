@@ -10,7 +10,7 @@ set -g __ENGINE_SI_LOADED 1
 # file:// path at a fragment or query boundary (or break escaping):
 # space, '#', '?' and '%'. '%' must be escaped first.
 function __engine_si_uri_encode
-    string replace -a -- '%' '%25' -- $argv[1] |
+    string replace -a -- '%' '%25' $argv[1] |
         string replace -a -- ' ' '%20' |
         string replace -a -- '#' '%23' |
         string replace -a -- '?' '%3F'
