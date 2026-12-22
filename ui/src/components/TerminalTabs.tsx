@@ -48,6 +48,7 @@ export function TerminalTabs({
   onRestart,
 }: TerminalTabsProps) {
   const tabRefs = useRef(new Map<string, HTMLDivElement | null>())
+  const tablistRef = useRef<HTMLDivElement | null>(null)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null)
@@ -56,26 +57,39 @@ export function TerminalTabs({
   )
 
   // The action strips are tablist siblings positioned over each tab's
-  // right edge; sync their offsets whenever tabs render or resize.
+  // right edge; sync their offsets whenever tabs render or resize, and
+  // when the tablist scrolls horizontally (offsetLeft is unaffected by
+  // scroll, so subtract the scroll offset).
   useEffect(() => {
     const measure = () => {
+      const scrollLeft = tablistRef.current?.scrollLeft ?? 0
       const next = new Map<string, { left: number; width: number }>()
       for (const tab of tabs) {
         const el = tabRefs.current.get(tab.id)
         if (el) {
-          next.set(tab.id, { left: el.offsetLeft, width: el.offsetWidth })
+          next.set(tab.id, {
+            left: el.offsetLeft - scrollLeft,
+            width: el.offsetWidth,
+          })
         }
       }
       setTabOffsets(next)
     }
     measure()
-    if (typeof ResizeObserver === 'undefined') return
+    const tablist = tablistRef.current
+    tablist?.addEventListener('scroll', measure, { passive: true })
+    if (typeof ResizeObserver === 'undefined') {
+      return () => tablist?.removeEventListener('scroll', measure)
+    }
     const observer = new ResizeObserver(measure)
     for (const tab of tabs) {
       const el = tabRefs.current.get(tab.id)
       if (el) observer.observe(el)
     }
-    return () => observer.disconnect()
+    return () => {
+      tablist?.removeEventListener('scroll', measure)
+      observer.disconnect()
+    }
   }, [tabs])
 
   function moveFocus(fromId: string, delta: number | 'first' | 'last') {
@@ -124,7 +138,12 @@ export function TerminalTabs({
        * nor interactive controls nested inside the tab. The per-tab
        * close/menu controls are siblings positioned over the tab.
        */}
-      <div className="terminal-tablist" role="tablist" aria-label="Terminals">
+      <div
+        className="terminal-tablist"
+        ref={tablistRef}
+        role="tablist"
+        aria-label="Terminals"
+      >
         {tabs.map((tab) => {
           const active = tab.id === activeId
           const label = statusLabel(tab)
@@ -194,9 +213,7 @@ export function TerminalTabs({
           <div
             key={`actions-${tab.id}`}
             id={terminalActionsDomId(tab.id)}
-            className={`terminal-tab-actions${
-              tab.id === activeId ? ' is-active' : ''
-            }`}
+            className="terminal-tab-actions"
             style={
               offset
                 ? {

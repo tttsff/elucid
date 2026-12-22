@@ -565,6 +565,23 @@ describe('TerminalWorkspace', () => {
     )
   })
 
+  it('repositions tab action strips when the tablist scrolls', async () => {
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+
+    const tablist = screen.getByRole('tablist', { name: 'Terminals' })
+    const actions = document.getElementById('terminal-tab-actions-tab-1')
+    // jsdom reports offsetLeft/offsetWidth as 0, so the unscrolled strip
+    // sits at 0 + 0 - 42 (the reserved actions width).
+    expect(actions).toHaveStyle({ left: '-42px' })
+
+    fireEvent.scroll(tablist, { target: { scrollLeft: 120 } })
+    await waitFor(() =>
+      expect(actions).toHaveStyle({ left: '-162px' }),
+    )
+  })
+
   it('offers Close others in the tab menu and prompts while shells are live', async () => {
     render(<Harness />)
     await addTwoTerminals()
