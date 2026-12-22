@@ -752,7 +752,10 @@ pub(crate) fn resolve_ctrf_artifact(
     };
     let target_metadata = match fs::symlink_metadata(&normalized) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            ensure_missing_artifact_ancestors_inside(&normalized, &report_dir)?;
+            return Ok(None);
+        }
         Err(error) => return Err(format!("could not inspect artifact: {error}")),
     };
     if target_metadata.is_dir() {
@@ -812,6 +815,17 @@ fn validate_report_directory(root: &Path) -> Result<Option<PathBuf>, String> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("could not inspect {CTRF_REPORT_DIR}: {error}")),
     }
+}
+
+fn ensure_missing_artifact_ancestors_inside(path: &Path, report_dir: &Path) -> Result<(), String> {
+    if let Some(ancestor) = first_existing_ancestor(path) {
+        let canonical = fs::canonicalize(&ancestor)
+            .map_err(|error| format!("artifact ancestor could not be resolved: {error}"))?;
+        if !canonical.starts_with(report_dir) {
+            return Err(format!("artifact path resolves outside {CTRF_REPORT_DIR}/"));
+        }
+    }
+    Ok(())
 }
 
 /// Read a UTF-8 artifact with a hard byte bound. Metadata is checked first so
@@ -1819,6 +1833,10 @@ struct CtrfRetryAttempt {
     #[serde(default)]
     duration: Option<u64>,
     #[serde(default)]
+    message: Option<String>,
+    #[serde(default)]
+    trace: Option<String>,
+    #[serde(default)]
     attempt_id: Option<String>,
     #[serde(default)]
     assertion_failures: Option<Vec<CtrfAssertionFailure>>,
@@ -1838,6 +1856,8 @@ struct CtrfRetryAttempt {
     thread_id: Option<String>,
     #[serde(default)]
     attachments: Option<Vec<IgnoredAny>>,
+    #[serde(default)]
+    extra: Option<IgnoredAny>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

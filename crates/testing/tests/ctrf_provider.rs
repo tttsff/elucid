@@ -899,6 +899,22 @@ fn report_directory_must_be_a_real_canonical_directory() {
 }
 
 #[test]
+fn missing_report_leaf_under_an_escaping_ancestor_symlink_is_rejected() {
+    let project = TempDir::new("report-leaf-ancestor-escape");
+    project.write_config(one_command_config(
+        ".",
+        ".engine/test-reports/escape/missing.json",
+        None,
+    ));
+    fs::create_dir_all(project.path(".engine/test-reports")).expect("report dir");
+    let outside = TempDir::new("report-leaf-ancestor-escape-outside");
+    symlink(outside.root(), project.path(".engine/test-reports/escape"))
+        .expect("escaping ancestor symlink");
+    let provider = CtrfProvider::new(project.root());
+    assert_roots_error(&provider, &project, "outside .engine/test-reports");
+}
+
+#[test]
 fn report_files_may_be_symlinks_only_inside_the_real_report_directory() {
     let project = TempDir::new("report-file-symlink-inside");
     project.write_config(one_command_config(
@@ -2119,6 +2135,8 @@ fn ctrf_attempt_history_accepts_minimal_and_known_optional_fields() {
 
     let optional_fields = vec![
         ("duration", json!(10)),
+        ("message", json!("attempt failed")),
+        ("trace", json!("at attempt")),
         ("attemptId", json!("123e4567-e89b-12d3-a456-426614174003")),
         (
             "assertionFailures",
@@ -2132,6 +2150,7 @@ fn ctrf_attempt_history_accepts_minimal_and_known_optional_fields() {
         ("stop", json!(2)),
         ("threadId", json!("thread-1")),
         ("attachments", json!([])),
+        ("extra", json!({"attempt": {"vendor": true}})),
     ];
     for (field, value) in &optional_fields {
         let mut attempt = json!({"attempt": 1, "status": "failed"});
