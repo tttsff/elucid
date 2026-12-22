@@ -7,13 +7,29 @@
 //! `TestRunRequest.provider_id` can be validated against the authoritative
 //! `root_id`.
 
+use crate::cargo::CargoProvider;
+use crate::ctrf::{
+    CtrfProvider, parse_ctrf_coverage_summary, parse_ctrf_report_detailed, read_bounded_utf8,
+    resolve_ctrf_artifact,
+};
 use crate::model::{
-    TestCatalog, TestCommand, TestProfile, TestResult, TestRoot, TestRunRequest, TestScope,
+    TestCatalog, TestCommand, TestCoverageSummary, TestItem, TestItemKind, TestProfile, TestResult,
+    TestRoot, TestRunRequest, TestScope,
 };
 use crate::process::{CancelToken, CommandExit, CommandOutput};
-use std::collections::BTreeMap;
+use crate::vitest::{VitestProvider, VitestReportParser};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
+
+/// Upper bound for a run report or coverage artifact read by the collector.
+pub(crate) const MAX_TEST_ARTIFACT_BYTES: usize = 16 * 1024 * 1024;
+/// Upper bound for the joined collector-level report error.
+const MAX_ARTIFACT_ERROR_BYTES: usize = 512 * 1024;
 
 /// Errors surfaced by providers, the registry and the process runner.
 #[derive(Debug, Error)]
@@ -115,6 +131,48 @@ pub trait TestProvider: Send + Sync + std::fmt::Debug {
     ) -> Result<TestPlan, TestError>;
 }
 
+/// Availability and discovery-tooling metadata for one provider, surfaced to
+/// the service and UI instead of hiding provider errors behind an all-or-
+/// nothing root listing. `discovery_requires_tooling` is false for a built-in
+/// report-only provider (CTRF); custom providers are conservatively marked
+/// as requiring tooling so an unregistered provider never skips approval.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderStatus {
+    pub provider_id: String,
+    pub label: String,
+    pub available: bool,
+    pub reason: Option<String>,
+    pub root_count: u32,
+    pub discovery_requires_tooling: bool,
+}
+
+/// Roots plus the availability of every provider from a `refresh_roots` call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootsReport {
+    pub roots: Vec<TestRoot>,
+    pub providers: Vec<ProviderStatus>,
+}
+
+/// One per-root discovery failure; other roots/providers are not dropped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestCatalogError {
+    pub provider_id: String,
+    pub root_id: Option<String>,
+    pub message: String,
+}
+
+/// A partial catalog with provider availability and per-root discovery
+/// errors. Callers must not translate unavailable providers into "no tests".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestCatalogReport {
+    pub catalog: TestCatalog,
+    pub providers: Vec<ProviderStatus>,
+    pub errors: Vec<TestCatalogError>,
+}
+
 #[derive(Debug)]
 struct KnownRoot {
     provider_id: String,
@@ -127,6 +185,7 @@ struct KnownRoot {
 pub struct TestProviderRegistry {
     providers: Vec<std::sync::Arc<dyn TestProvider>>,
     roots: BTreeMap<String, KnownRoot>,
+    provider_statuses: Vec<ProviderStatus>,
 }
 
 impl TestProviderRegistry {
@@ -169,6 +228,7 @@ impl TestProviderRegistry {
     /// root → provider relationship for later dispatch.
     pub fn roots(&mut self, project_root: &Path) -> Result<Vec<TestRoot>, TestError> {
         self.roots.clear();
+        self.provider_statuses.clear();
         let mut all = Vec::new();
         for provider in &self.providers {
             let provider_id = provider.id();
@@ -285,6 +345,575 @@ impl TestProviderRegistry {
         self.provider(&known.provider_id)?
             .plan(&known.root, profile, &request.scope, context)
     }
+
+    /// Clear and rebuild the root table, isolating provider failures: a
+    /// failing or duplicate-contributing provider becomes unavailable with a
+    /// visible reason while every other provider's roots survive. Success
+    /// with zero roots means "available, not detected".
+    pub fn refresh_roots(&mut self, project_root: &Path) -> RootsReport {
+        self.roots.clear();
+        self.provider_statuses.clear();
+        let providers: Vec<std::sync::Arc<dyn TestProvider>> = self.providers.clone();
+        let mut all_roots = Vec::new();
+        for provider in providers {
+            let provider_id = provider.id();
+            let discovery_requires_tooling = provider_id != crate::ctrf::PROVIDER_ID;
+            match provider.roots(project_root) {
+                Ok(roots) => match self.stage_provider_roots(provider_id, roots) {
+                    Ok(accepted) => {
+                        let root_count = u32::try_from(accepted.len()).unwrap_or(u32::MAX);
+                        self.provider_statuses.push(ProviderStatus {
+                            provider_id: provider_id.to_owned(),
+                            label: provider.label().to_owned(),
+                            available: true,
+                            reason: None,
+                            root_count,
+                            discovery_requires_tooling,
+                        });
+                        all_roots.extend(accepted);
+                    }
+                    Err(message) => {
+                        self.provider_statuses.push(ProviderStatus {
+                            provider_id: provider_id.to_owned(),
+                            label: provider.label().to_owned(),
+                            available: false,
+                            reason: Some(message),
+                            root_count: 0,
+                            discovery_requires_tooling,
+                        });
+                    }
+                },
+                Err(error) => {
+                    self.provider_statuses.push(ProviderStatus {
+                        provider_id: provider_id.to_owned(),
+                        label: provider.label().to_owned(),
+                        available: false,
+                        reason: Some(provider_error_message(error)),
+                        root_count: 0,
+                        discovery_requires_tooling,
+                    });
+                }
+            }
+        }
+        RootsReport {
+            roots: all_roots,
+            providers: self.provider_statuses.clone(),
+        }
+    }
+
+    fn stage_provider_roots(
+        &mut self,
+        provider_id: &str,
+        roots: Vec<TestRoot>,
+    ) -> Result<Vec<TestRoot>, String> {
+        let mut seen = BTreeSet::new();
+        for root in &roots {
+            if root.provider_id != provider_id {
+                return Err(format!(
+                    "provider {provider_id} returned root '{}' owned by provider '{}'",
+                    root.id, root.provider_id
+                ));
+            }
+            if !seen.insert(root.id.clone()) || self.roots.contains_key(&root.id) {
+                return Err(format!(
+                    "provider {provider_id} returned duplicate test root '{}'",
+                    root.id
+                ));
+            }
+        }
+        for root in &roots {
+            self.roots.insert(
+                root.id.clone(),
+                KnownRoot {
+                    provider_id: provider_id.to_owned(),
+                    root: root.clone(),
+                },
+            );
+        }
+        Ok(roots)
+    }
+
+    /// Discover a partial catalog from the stored roots and provider
+    /// statuses. Root fallback items are always present; provider items are
+    /// merged by id; per-root discovery failures become `TestCatalogError`s
+    /// while other roots and providers survive.
+    pub fn discover_catalog(&self, runner: &dyn CommandRunner) -> TestCatalogReport {
+        let mut ordered_roots: Vec<(String, TestRoot)> = Vec::new();
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        for status in &self.provider_statuses {
+            for (root_id, known) in &self.roots {
+                if known.provider_id == status.provider_id && seen.insert(root_id.clone()) {
+                    ordered_roots.push((known.provider_id.clone(), known.root.clone()));
+                }
+            }
+        }
+        for (root_id, known) in &self.roots {
+            if seen.insert(root_id.clone()) {
+                ordered_roots.push((known.provider_id.clone(), known.root.clone()));
+            }
+        }
+
+        let mut catalog = TestCatalog {
+            roots: Vec::new(),
+            items: Vec::new(),
+        };
+        let mut errors = Vec::new();
+        let mut root_index: BTreeMap<String, usize> = BTreeMap::new();
+        let mut item_index: BTreeMap<String, usize> = BTreeMap::new();
+
+        for (_, root) in &ordered_roots {
+            root_index.insert(root.id.clone(), catalog.roots.len());
+            catalog.roots.push(root.clone());
+            let runnable = root.profiles.iter().any(|profile| profile.supported);
+            let item = TestItem {
+                id: root.id.clone(),
+                root_id: root.id.clone(),
+                parent_id: None,
+                kind: TestItemKind::Root,
+                label: root.label.clone(),
+                location: None,
+                runnable,
+            };
+            if let Some(index) = item_index.get(&item.id) {
+                catalog.items[*index] = item;
+            } else {
+                item_index.insert(item.id.clone(), catalog.items.len());
+                catalog.items.push(item);
+            }
+        }
+
+        for (provider_id, root) in &ordered_roots {
+            let provider = match self.provider(provider_id) {
+                Ok(provider) => provider,
+                Err(error) => {
+                    errors.push(TestCatalogError {
+                        provider_id: provider_id.clone(),
+                        root_id: Some(root.id.clone()),
+                        message: provider_error_message(error),
+                    });
+                    continue;
+                }
+            };
+            match provider.discover(root, runner) {
+                Ok(discovered) => {
+                    for discovered_root in discovered.roots {
+                        if let Some(index) = root_index.get(&discovered_root.id) {
+                            catalog.roots[*index] = discovered_root;
+                        } else {
+                            let index = catalog.roots.len();
+                            root_index.insert(discovered_root.id.clone(), index);
+                            catalog.roots.push(discovered_root);
+                        }
+                    }
+                    for item in discovered.items {
+                        if let Some(index) = item_index.get(&item.id) {
+                            catalog.items[*index] = item;
+                        } else {
+                            let index = catalog.items.len();
+                            item_index.insert(item.id.clone(), index);
+                            catalog.items.push(item);
+                        }
+                    }
+                }
+                Err(error) => errors.push(TestCatalogError {
+                    provider_id: provider_id.clone(),
+                    root_id: Some(root.id.clone()),
+                    message: provider_error_message(error),
+                }),
+            }
+        }
+
+        TestCatalogReport {
+            catalog,
+            providers: self.provider_statuses.clone(),
+            errors,
+        }
+    }
+}
+
+/// Build the project-scoped registry with the three built-ins in order:
+/// Vitest, Cargo, then the project-bound CTRF provider. It only registers
+/// providers (empty root table, no `roots()` call) and is infallible.
+#[must_use]
+pub fn built_in_registry(project_root: &Path) -> TestProviderRegistry {
+    let mut registry = TestProviderRegistry::new();
+    registry
+        .register(std::sync::Arc::new(VitestProvider::new()))
+        .expect("built-in provider ids are unique");
+    registry
+        .register(std::sync::Arc::new(CargoProvider::new()))
+        .expect("built-in provider ids are unique");
+    registry
+        .register(std::sync::Arc::new(CtrfProvider::new(project_root)))
+        .expect("built-in provider ids are unique");
+    registry
+}
+
+fn provider_error_message(error: TestError) -> String {
+    match error {
+        TestError::Provider { message, .. } | TestError::Parse(message) => message,
+        other => other.to_string(),
+    }
+}
+
+/// Opaque pre-run metadata for the report and coverage artifacts. The
+/// collector only accepts an artifact whose existence/mtime/size/inode
+/// changed after this snapshot and whose mtime is not older than the run
+/// start recorded by the service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestArtifactSnapshot {
+    entries: Vec<ArtifactStamp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ArtifactStamp {
+    path: PathBuf,
+    exists: bool,
+    modified: Option<SystemTime>,
+    len: u64,
+    inode: u64,
+}
+
+impl ArtifactStamp {
+    fn capture(path: &Path) -> Self {
+        match fs::metadata(path) {
+            Ok(metadata) => Self {
+                path: path.to_path_buf(),
+                exists: true,
+                modified: metadata.modified().ok(),
+                len: metadata.len(),
+                inode: metadata.ino(),
+            },
+            Err(_) => Self {
+                path: path.to_path_buf(),
+                exists: false,
+                modified: None,
+                len: 0,
+                inode: 0,
+            },
+        }
+    }
+
+    fn from_metadata(path: &Path, metadata: &fs::Metadata) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            exists: true,
+            modified: metadata.modified().ok(),
+            len: metadata.len(),
+            inode: metadata.ino(),
+        }
+    }
+
+    fn changed_from(&self, previous: &Self) -> bool {
+        self.exists != previous.exists
+            || self.modified != previous.modified
+            || self.len != previous.len
+            || self.inode != previous.inode
+    }
+}
+
+/// Record report/coverage metadata immediately before a run starts. No
+/// content is read and no file is created, modified or deleted.
+#[must_use]
+pub fn snapshot_test_artifacts(
+    report_paths: &[PathBuf],
+    coverage_report: Option<&Path>,
+) -> TestArtifactSnapshot {
+    let mut entries = Vec::new();
+    let mut seen = BTreeSet::new();
+    for path in report_paths
+        .iter()
+        .map(PathBuf::as_path)
+        .chain(coverage_report)
+    {
+        if seen.insert(path.to_path_buf()) {
+            entries.push(ArtifactStamp::capture(path));
+        }
+    }
+    TestArtifactSnapshot { entries }
+}
+
+/// Post-exit artifacts from provider reports. Report-level and coverage-level
+/// errors are always separate; coverage never changes a test status.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TestArtifacts {
+    pub results: Vec<TestResult>,
+    pub items: Vec<TestItem>,
+    pub coverage: Option<TestCoverageSummary>,
+    pub result_error: Option<String>,
+    pub coverage_error: Option<String>,
+}
+
+/// Parse the planned report and coverage artifacts after every command of a
+/// run has exited. The caller passes the pre-spawn snapshot and the run start
+/// recorded immediately before spawning; a missing, invalid, unchanged or
+/// older-than-run-start artifact is an error, never a green result. Unknown
+/// provider ids produce empty artifacts (custom providers keep working).
+#[allow(clippy::too_many_arguments)]
+pub fn collect_test_artifacts(
+    provider_id: &str,
+    project_root: &Path,
+    root_id: &str,
+    command_cwd: &Path,
+    report_paths: &[PathBuf],
+    coverage_report: Option<&Path>,
+    snapshot: &TestArtifactSnapshot,
+    run_started_at_ms: u64,
+) -> TestArtifacts {
+    match provider_id {
+        crate::vitest::PROVIDER_ID => collect_vitest_artifacts(
+            project_root,
+            root_id,
+            command_cwd,
+            report_paths,
+            coverage_report,
+            snapshot,
+            run_started_at_ms,
+        ),
+        crate::cargo::PROVIDER_ID => {
+            collect_cargo_artifacts(project_root, coverage_report, snapshot, run_started_at_ms)
+        }
+        crate::ctrf::PROVIDER_ID => collect_ctrf_artifacts(
+            project_root,
+            root_id,
+            command_cwd,
+            report_paths,
+            coverage_report,
+            snapshot,
+            run_started_at_ms,
+        ),
+        _ => TestArtifacts::default(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_vitest_artifacts(
+    project_root: &Path,
+    root_id: &str,
+    command_cwd: &Path,
+    report_paths: &[PathBuf],
+    coverage_report: Option<&Path>,
+    snapshot: &TestArtifactSnapshot,
+    run_started_at_ms: u64,
+) -> TestArtifacts {
+    let mut results = Vec::new();
+    let mut result_errors = Vec::new();
+    for path in report_paths {
+        match load_fresh_artifact(path, snapshot, run_started_at_ms, None) {
+            Ok(json) => match VitestReportParser::parse_json_report(root_id, command_cwd, &json) {
+                Ok(parsed) => results.extend(parsed),
+                Err(error) => result_errors.push(format!(
+                    "{}: {}",
+                    artifact_label(project_root, path),
+                    provider_error_message(error)
+                )),
+            },
+            Err(message) => {
+                result_errors.push(format!("{}: {message}", artifact_label(project_root, path)))
+            }
+        }
+    }
+    let (coverage, coverage_error) = match coverage_report {
+        Some(path) => match load_fresh_artifact(path, snapshot, run_started_at_ms, None) {
+            Ok(json) => match VitestReportParser::parse_coverage_summary(&json) {
+                Ok(summary) => (Some(summary), None),
+                Err(error) => (
+                    None,
+                    Some(bound_artifact_error(&format!(
+                        "{}: {}",
+                        artifact_label(project_root, path),
+                        provider_error_message(error)
+                    ))),
+                ),
+            },
+            Err(message) => (
+                None,
+                Some(bound_artifact_error(&format!(
+                    "{}: {message}",
+                    artifact_label(project_root, path)
+                ))),
+            ),
+        },
+        None => (None, None),
+    };
+    TestArtifacts {
+        results,
+        items: Vec::new(),
+        coverage,
+        result_error: join_artifact_errors(result_errors),
+        coverage_error,
+    }
+}
+
+fn collect_cargo_artifacts(
+    project_root: &Path,
+    coverage_report: Option<&Path>,
+    snapshot: &TestArtifactSnapshot,
+    run_started_at_ms: u64,
+) -> TestArtifacts {
+    // Cargo streams its results; report_paths are legacy/ignored coverage
+    // paths and only the single coverage_report is parsed here.
+    let mut artifacts = TestArtifacts::default();
+    if let Some(path) = coverage_report {
+        match load_fresh_artifact(path, snapshot, run_started_at_ms, None) {
+            Ok(json) => match CargoProvider::parse_coverage_summary(&json) {
+                Ok(summary) => artifacts.coverage = Some(summary),
+                Err(error) => {
+                    artifacts.coverage_error = Some(bound_artifact_error(&format!(
+                        "{}: {}",
+                        artifact_label(project_root, path),
+                        provider_error_message(error)
+                    )));
+                }
+            },
+            Err(message) => {
+                artifacts.coverage_error = Some(bound_artifact_error(&format!(
+                    "{}: {message}",
+                    artifact_label(project_root, path)
+                )));
+            }
+        }
+    }
+    artifacts
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_ctrf_artifacts(
+    project_root: &Path,
+    root_id: &str,
+    command_cwd: &Path,
+    report_paths: &[PathBuf],
+    coverage_report: Option<&Path>,
+    snapshot: &TestArtifactSnapshot,
+    run_started_at_ms: u64,
+) -> TestArtifacts {
+    let mut artifacts = TestArtifacts::default();
+    let mut result_errors = Vec::new();
+    if report_paths.is_empty() {
+        result_errors.push("no CTRF report path was planned".to_owned());
+    }
+    for path in report_paths {
+        match load_fresh_artifact(path, snapshot, run_started_at_ms, Some(project_root)) {
+            Ok(json) => {
+                match parse_ctrf_report_detailed(root_id, project_root, command_cwd, &json) {
+                    Ok((report, timing)) => {
+                        if timing.stop_ms < timing.start_ms
+                            || timing.start_ms.saturating_add(1000) < run_started_at_ms
+                        {
+                            result_errors.push(format!(
+                                "{}: CTRF report summary is stale",
+                                artifact_label(project_root, path)
+                            ));
+                        } else {
+                            artifacts.results.extend(report.results);
+                            artifacts.items.extend(report.items);
+                            result_errors.extend(report.run_errors);
+                        }
+                    }
+                    Err(error) => result_errors.push(format!(
+                        "{}: {}",
+                        artifact_label(project_root, path),
+                        provider_error_message(error)
+                    )),
+                }
+            }
+            Err(message) => {
+                result_errors.push(format!("{}: {message}", artifact_label(project_root, path)))
+            }
+        }
+    }
+    artifacts.result_error = join_artifact_errors(result_errors);
+
+    if let Some(path) = coverage_report {
+        match load_fresh_artifact(path, snapshot, run_started_at_ms, Some(project_root)) {
+            Ok(json) => match parse_ctrf_coverage_summary(&json) {
+                Ok(summary) => artifacts.coverage = Some(summary),
+                Err(error) => {
+                    artifacts.coverage_error = Some(bound_artifact_error(&format!(
+                        "{}: {}",
+                        artifact_label(project_root, path),
+                        provider_error_message(error)
+                    )));
+                }
+            },
+            Err(message) => {
+                artifacts.coverage_error = Some(bound_artifact_error(&format!(
+                    "{}: {message}",
+                    artifact_label(project_root, path)
+                )));
+            }
+        }
+    }
+    artifacts
+}
+
+fn load_fresh_artifact(
+    path: &Path,
+    snapshot: &TestArtifactSnapshot,
+    run_started_at_ms: u64,
+    ctrf_project_root: Option<&Path>,
+) -> Result<String, String> {
+    let recorded = snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.path == path)
+        .ok_or_else(|| "was not recorded in the pre-run artifact snapshot".to_owned())?;
+    let read_path = match ctrf_project_root {
+        Some(project_root) => {
+            resolve_ctrf_artifact(project_root, path)?.ok_or_else(|| "is missing".to_owned())?
+        }
+        None => path.to_path_buf(),
+    };
+    let metadata = fs::metadata(&read_path).map_err(|error| artifact_io_error(&error))?;
+    if !metadata.is_file() {
+        return Err("is not a regular file".to_owned());
+    }
+    let current = ArtifactStamp::from_metadata(path, &metadata);
+    if !current.changed_from(recorded) {
+        return Err("was not modified during the run".to_owned());
+    }
+    let modified = current
+        .modified
+        .ok_or_else(|| "has no modified time".to_owned())?;
+    let run_start = UNIX_EPOCH + Duration::from_millis(run_started_at_ms);
+    if modified < run_start {
+        return Err("is older than the run start".to_owned());
+    }
+    read_bounded_utf8(&read_path, MAX_TEST_ARTIFACT_BYTES)
+}
+
+fn artifact_io_error(error: &std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        "is missing".to_owned()
+    } else {
+        format!("could not be read: {error}")
+    }
+}
+
+fn artifact_label(project_root: &Path, path: &Path) -> String {
+    path.strip_prefix(project_root)
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}
+
+fn join_artifact_errors(errors: Vec<String>) -> Option<String> {
+    if errors.is_empty() {
+        None
+    } else {
+        Some(bound_artifact_error(&errors.join("\n")))
+    }
+}
+
+fn bound_artifact_error(text: &str) -> String {
+    if text.len() <= MAX_ARTIFACT_ERROR_BYTES {
+        return text.to_owned();
+    }
+    let mut cut = MAX_ARTIFACT_ERROR_BYTES;
+    while cut > 0 && !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}\n{}", &text[..cut], crate::process::TRUNCATION_MARKER)
 }
 
 fn scope_root_id(scope: &TestScope) -> Option<&str> {
