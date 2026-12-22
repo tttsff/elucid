@@ -9,6 +9,7 @@ use engine_testing::{
 };
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -21,14 +22,16 @@ fn fixture(name: &str) -> PathBuf {
 struct ScriptedRunner {
     stdout: &'static str,
     exit_code: Option<i32>,
+    commands: Mutex<Vec<TestCommand>>,
 }
 
 impl CommandRunner for ScriptedRunner {
     fn capture(
         &self,
-        _command: &TestCommand,
+        command: &TestCommand,
         _cancel: &CancelToken,
     ) -> Result<CommandOutput, TestError> {
+        self.commands.lock().expect("lock").push(command.clone());
         Ok(CommandOutput {
             stdout: self.stdout.to_owned(),
             stderr: String::new(),
@@ -129,6 +132,19 @@ fn roots_detect_vitest_config_or_dependency_and_local_binary() {
 fn roots_detect_nested_packages_and_exclude_generated_dirs() {
     let provider = VitestProvider::new();
     let project = fixture("fake-nested");
+
+    // Seed a vitest package under `.git/` at runtime: git itself cannot
+    // track a directory named `.git`, so this seed stays untracked on disk
+    // while `target/`, `.engine/` and nested `node_modules/` seeds are
+    // committed fixtures. All four must be excluded from the walk.
+    let git_pkg = project.join(".git").join("pkg");
+    std::fs::create_dir_all(&git_pkg).expect("seed dir");
+    std::fs::write(
+        git_pkg.join("package.json"),
+        b"{ \"name\": \"fake-vitest-nested-git\", \"devDependencies\": { \"vitest\": \"5.1.2\" } }",
+    )
+    .expect("seed file");
+
     let roots = provider.roots(&project).expect("roots");
     let ids: Vec<&str> = roots.iter().map(|root| root.id.as_str()).collect();
     assert_eq!(ids, vec!["vitest", "vitest:ui"]);
@@ -218,6 +234,7 @@ fn discovery_splits_describe_names_and_preserves_file_line_column() {
     let runner = ScriptedRunner {
         stdout: Box::leak(read_fixture("list-locations.json").into_boxed_str()),
         exit_code: Some(0),
+        commands: Mutex::new(Vec::new()),
     };
     let catalog = provider.discover(&root, &runner).expect("discovery");
 
@@ -284,6 +301,7 @@ fn discovery_ids_are_stable_across_rediscovery() {
     let runner = ScriptedRunner {
         stdout: Box::leak(read_fixture("list-locations.json").into_boxed_str()),
         exit_code: Some(0),
+        commands: Mutex::new(Vec::new()),
     };
     let first = provider.discover(&root, &runner).expect("first discovery");
     let second = provider.discover(&root, &runner).expect("second discovery");
@@ -357,11 +375,41 @@ fn discovery_list_parse_failure_is_a_visible_error() {
     let runner = ScriptedRunner {
         stdout: "not json",
         exit_code: Some(0),
+        commands: Mutex::new(Vec::new()),
     };
     let error = provider
         .discover(&root, &runner)
         .expect_err("malformed list output fails visibly");
     assert!(matches!(error, TestError::Parse(_)));
+}
+
+#[test]
+fn discovery_list_command_is_exact_local_binary_argv() {
+    let provider = VitestProvider::new();
+    let root = scripted_root();
+    let runner = ScriptedRunner {
+        stdout: "[{\"name\":\"a\",\"file\":\"/project/tests/a.test.ts\"}]",
+        exit_code: Some(0),
+        commands: Mutex::new(Vec::new()),
+    };
+    provider.discover(&root, &runner).expect("discovery");
+    let commands = runner.commands.lock().expect("lock");
+    assert_eq!(commands.len(), 1);
+    let command = &commands[0];
+    assert_eq!(
+        command.program,
+        OsString::from("/project/node_modules/.bin/vitest")
+    );
+    assert_eq!(
+        command.args,
+        vec![
+            OsString::from("list"),
+            OsString::from("--json"),
+            OsString::from("--includeTaskLocation"),
+        ]
+    );
+    assert_eq!(command.cwd, root.cwd);
+    assert!(command.env.is_empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -394,7 +442,7 @@ fn plan_all_scope_builds_exact_run_argv_without_update_flags() {
             OsString::from("--reporter=json"),
             OsString::from(format!(
                 "--outputFile.json={}",
-                context.report_dir.join("run-1.json").display()
+                context.report_dir.join("run-1-0.json").display()
             )),
             OsString::from("--includeTaskLocation"),
         ]
@@ -406,7 +454,7 @@ fn plan_all_scope_builds_exact_run_argv_without_update_flags() {
     }
     assert_eq!(
         plan.report_paths,
-        vec![context.report_dir.join("run-1.json")]
+        vec![context.report_dir.join("run-1-0.json")]
     );
     assert!(plan.coverage_report.is_none());
 }
@@ -437,7 +485,7 @@ fn plan_file_scope_adds_exact_source_file_filter() {
             OsString::from("--reporter=json"),
             OsString::from(format!(
                 "--outputFile.json={}",
-                context.report_dir.join("run-2.json").display()
+                context.report_dir.join("run-2-0.json").display()
             )),
             OsString::from("--includeTaskLocation"),
             OsString::from("tests/example.test.ts"),
@@ -452,6 +500,7 @@ fn plan_item_scope_uses_file_filter_plus_anchored_escaped_literal_name() {
     let list_runner = ScriptedRunner {
         stdout: Box::leak(read_fixture("list-locations.json").into_boxed_str()),
         exit_code: Some(0),
+        commands: Mutex::new(Vec::new()),
     };
     let catalog = provider.discover(&root, &list_runner).expect("catalog");
     let context = plan_context(Path::new("/project"), "run-3", catalog);
@@ -533,6 +582,7 @@ fn plan_multiple_items_emit_one_exact_command_per_item() {
     let list_runner = ScriptedRunner {
         stdout: Box::leak(read_fixture("list-locations.json").into_boxed_str()),
         exit_code: Some(0),
+        commands: Mutex::new(Vec::new()),
     };
     let catalog = provider.discover(&root, &list_runner).expect("catalog");
     let context = plan_context(Path::new("/project"), "run-5", catalog);
@@ -551,6 +601,16 @@ fn plan_multiple_items_emit_one_exact_command_per_item() {
         )
         .expect("plan");
     assert_eq!(plan.commands.len(), 2);
+    assert!(plan.commands[0].args.iter().any(|arg| arg
+        == &OsString::from(format!(
+            "--outputFile.json={}",
+            context.report_dir.join("run-5-0.json").display()
+        ))));
+    assert!(plan.commands[1].args.iter().any(|arg| arg
+        == &OsString::from(format!(
+            "--outputFile.json={}",
+            context.report_dir.join("run-5-1.json").display()
+        ))));
     assert_eq!(
         &plan.commands[0].args[5..],
         &[
@@ -567,9 +627,13 @@ fn plan_multiple_items_emit_one_exact_command_per_item() {
             OsString::from("^outer > nested > deep test$"),
         ]
     );
+    // Each command writes its own JSON report (never overwriting).
     assert_eq!(
         plan.report_paths,
-        vec![context.report_dir.join("run-5.json")]
+        vec![
+            context.report_dir.join("run-5-0.json"),
+            context.report_dir.join("run-5-1.json"),
+        ]
     );
 }
 
@@ -611,7 +675,7 @@ fn plan_coverage_profile_adds_coverage_flags_and_outside_project_paths() {
             OsString::from("--reporter=json"),
             OsString::from(format!(
                 "--outputFile.json={}",
-                context.report_dir.join("run-7.json").display()
+                context.report_dir.join("run-7-0.json").display()
             )),
             OsString::from("--includeTaskLocation"),
         ]
@@ -622,7 +686,7 @@ fn plan_coverage_profile_adds_coverage_flags_and_outside_project_paths() {
     );
     assert_eq!(
         plan.report_paths,
-        vec![context.report_dir.join("run-7.json")]
+        vec![context.report_dir.join("run-7-0.json")]
     );
 }
 
@@ -646,6 +710,185 @@ fn plan_unknown_item_is_a_visible_provider_error() {
         &error,
         TestError::Provider { provider, .. } if provider == "vitest"
     ));
+}
+
+#[test]
+fn plan_root_item_in_items_scope_plans_unfiltered_root_command() {
+    let provider = VitestProvider::new();
+    let root = scripted_root();
+    let list_runner = ScriptedRunner {
+        stdout: Box::leak(read_fixture("list-locations.json").into_boxed_str()),
+        exit_code: Some(0),
+        commands: Mutex::new(Vec::new()),
+    };
+    let catalog = provider.discover(&root, &list_runner).expect("catalog");
+    let context = plan_context(Path::new("/project"), "run-9", catalog);
+    let plan = provider
+        .plan(
+            &root,
+            &profile(&root, "run"),
+            &TestScope::Items {
+                root_id: "vitest".to_owned(),
+                item_ids: vec!["vitest".to_owned()],
+            },
+            &context,
+        )
+        .expect("plan");
+    assert_eq!(plan.commands.len(), 1);
+    // Same argv as the All scope: no file filter, no `-t`.
+    assert_eq!(
+        plan.commands[0].args,
+        vec![
+            OsString::from("run"),
+            OsString::from("--reporter=tap"),
+            OsString::from("--reporter=json"),
+            OsString::from(format!(
+                "--outputFile.json={}",
+                context.report_dir.join("run-9-0.json").display()
+            )),
+            OsString::from("--includeTaskLocation"),
+        ]
+    );
+    assert_eq!(
+        plan.report_paths,
+        vec![context.report_dir.join("run-9-0.json")]
+    );
+}
+
+#[test]
+fn plan_file_item_in_items_scope_adds_exact_file_filter_only() {
+    let provider = VitestProvider::new();
+    let root = scripted_root();
+    let list_runner = ScriptedRunner {
+        stdout: Box::leak(read_fixture("list-locations.json").into_boxed_str()),
+        exit_code: Some(0),
+        commands: Mutex::new(Vec::new()),
+    };
+    let catalog = provider.discover(&root, &list_runner).expect("catalog");
+    let context = plan_context(Path::new("/project"), "run-10", catalog);
+    let plan = provider
+        .plan(
+            &root,
+            &profile(&root, "run"),
+            &TestScope::Items {
+                root_id: "vitest".to_owned(),
+                item_ids: vec!["vitest:tests/example.test.ts".to_owned()],
+            },
+            &context,
+        )
+        .expect("plan");
+    assert_eq!(
+        &plan.commands[0].args[5..],
+        &[OsString::from("tests/example.test.ts")]
+    );
+    assert!(!plan.commands[0].args.iter().any(|a| a == "-t"));
+}
+
+#[test]
+fn plan_provider_item_in_items_scope_is_not_runnable() {
+    let provider = VitestProvider::new();
+    let root = scripted_root();
+    let catalog = TestCatalog {
+        roots: vec![root.clone()],
+        items: vec![engine_testing::TestItem {
+            id: "vitest".to_owned(),
+            root_id: "vitest".to_owned(),
+            parent_id: None,
+            kind: TestItemKind::Provider,
+            label: "Vitest".to_owned(),
+            location: None,
+            runnable: false,
+        }],
+    };
+    let context = plan_context(Path::new("/project"), "run-11", catalog);
+    let error = provider
+        .plan(
+            &root,
+            &profile(&root, "run"),
+            &TestScope::Items {
+                root_id: "vitest".to_owned(),
+                item_ids: vec!["vitest".to_owned()],
+            },
+            &context,
+        )
+        .expect_err("provider item is never runnable");
+    match error {
+        TestError::Provider {
+            provider: id,
+            message,
+        } => {
+            assert_eq!(id, "vitest");
+            assert!(message.contains("not runnable"));
+        }
+        other => panic!("expected provider error, got {other:?}"),
+    }
+}
+
+#[test]
+fn plan_suite_item_uses_file_filter_plus_anchored_literal_prefix() {
+    let provider = VitestProvider::new();
+    let root = scripted_root();
+    let list_runner = ScriptedRunner {
+        stdout: Box::leak(read_fixture("list-locations.json").into_boxed_str()),
+        exit_code: Some(0),
+        commands: Mutex::new(Vec::new()),
+    };
+    let catalog = provider.discover(&root, &list_runner).expect("catalog");
+    let context = plan_context(Path::new("/project"), "run-12", catalog);
+    let plan = provider
+        .plan(
+            &root,
+            &profile(&root, "run"),
+            &TestScope::Items {
+                root_id: "vitest".to_owned(),
+                item_ids: vec!["vitest:tests/example.test.ts:outer".to_owned()],
+            },
+            &context,
+        )
+        .expect("plan");
+    // Start-anchored literal prefix runs every test under the describe.
+    assert_eq!(
+        &plan.commands[0].args[5..],
+        &[
+            OsString::from("tests/example.test.ts"),
+            OsString::from("-t"),
+            OsString::from("^outer > "),
+        ]
+    );
+}
+
+#[test]
+fn plan_suite_item_escapes_metacharacters_in_the_prefix() {
+    let provider = VitestProvider::new();
+    let root = scripted_root();
+    let catalog = TestCatalog {
+        roots: vec![root.clone()],
+        items: vec![engine_testing::TestItem {
+            id: "vitest:tests/a.test.ts:a.b*c(d[e]f{g}|h^i$j+k?l\\m".to_owned(),
+            root_id: "vitest".to_owned(),
+            parent_id: Some("vitest:tests/a.test.ts".to_owned()),
+            kind: TestItemKind::Suite,
+            label: "a.b*c(d[e]f{g}|h^i$j+k?l\\m".to_owned(),
+            location: None,
+            runnable: true,
+        }],
+    };
+    let context = plan_context(Path::new("/project"), "run-13", catalog);
+    let plan = provider
+        .plan(
+            &root,
+            &profile(&root, "run"),
+            &TestScope::Items {
+                root_id: "vitest".to_owned(),
+                item_ids: vec!["vitest:tests/a.test.ts:a.b*c(d[e]f{g}|h^i$j+k?l\\m".to_owned()],
+            },
+            &context,
+        )
+        .expect("plan");
+    assert_eq!(
+        plan.commands[0].args[7],
+        OsString::from("^a\\.b\\*c\\(d\\[e\\]f\\{g\\}\\|h\\^i\\$j\\+k\\?l\\\\m > ")
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -704,6 +947,7 @@ fn json_report_maps_pass_fail_skip_and_todo_with_stable_ids() {
     let list_runner = ScriptedRunner {
         stdout: Box::leak(read_fixture("list-locations.json").into_boxed_str()),
         exit_code: Some(0),
+        commands: Mutex::new(Vec::new()),
     };
     let catalog = provider.discover(&root, &list_runner).expect("catalog");
     assert!(
@@ -785,8 +1029,10 @@ fn tap_feed_maps_nested_suites_pass_fail_skip_and_todo() {
     let failed = by_id("vitest:tests/example.test.ts:outer > fails assertion");
     assert_eq!(failed.status, TestStatus::Failed);
     assert_eq!(failed.suite_ids, vec!["vitest:tests/example.test.ts:outer"]);
+    // The error block's name, message AND stack text are retained.
     let message = failed.failure_message.expect("tap failure message");
-    assert_eq!(message, "expected 1 to be 2");
+    assert!(message.contains("AssertionError: expected 1 to be 2"));
+    assert!(message.contains("/project/tests/example.test.ts:9:4"));
     assert_eq!(failed.expected.as_deref(), Some("2"));
     assert_eq!(failed.actual.as_deref(), Some("1"));
     let location = failed.location.expect("tap at: location");

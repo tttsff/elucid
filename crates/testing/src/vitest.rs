@@ -170,36 +170,46 @@ impl TestProvider for VitestProvider {
     ) -> Result<TestPlan, TestError> {
         let program = resolve_local_binary(&root.cwd, Some(&context.project_root))
             .unwrap_or_else(|| root.cwd.join("node_modules").join(".bin").join("vitest"));
-        let report_path = context.report_dir.join(format!("{}.json", context.run_id));
         let coverage = profile.kind == TestProfileKind::Coverage;
 
-        let mut args: Vec<OsString> = vec![OsString::from("run")];
-        if coverage {
-            args.push(OsString::from("--coverage"));
-            args.push(OsString::from("--coverage.reporter=json"));
+        // Each planned command writes its own JSON report so multiple
+        // commands (Items/Failed scopes) never overwrite one another;
+        // `report_paths` lists them in command order.
+        let report_path = |index: usize| {
+            context
+                .report_dir
+                .join(format!("{}-{index}.json", context.run_id))
+        };
+        let base_args = |index: usize| {
+            let mut args: Vec<OsString> = vec![OsString::from("run")];
+            if coverage {
+                args.push(OsString::from("--coverage"));
+                args.push(OsString::from("--coverage.reporter=json"));
+                args.push(OsString::from(format!(
+                    "--coverage.reportsDirectory={}",
+                    context.report_dir.display()
+                )));
+            }
+            args.push(OsString::from("--reporter=tap"));
+            args.push(OsString::from("--reporter=json"));
             args.push(OsString::from(format!(
-                "--coverage.reportsDirectory={}",
-                context.report_dir.display()
+                "--outputFile.json={}",
+                report_path(index).display()
             )));
-        }
-        args.push(OsString::from("--reporter=tap"));
-        args.push(OsString::from("--reporter=json"));
-        args.push(OsString::from(format!(
-            "--outputFile.json={}",
-            report_path.display()
-        )));
-        args.push(OsString::from("--includeTaskLocation"));
+            args.push(OsString::from("--includeTaskLocation"));
+            args
+        };
 
         let commands = match scope {
-            TestScope::All => vec![test_command(&program, args.clone(), root)],
+            TestScope::All => vec![test_command(&program, base_args(0), root)],
             TestScope::File { file, .. } => {
-                let mut scoped = args.clone();
+                let mut scoped = base_args(0);
                 scoped.push(file.clone().into_os_string());
                 vec![test_command(&program, scoped, root)]
             }
             TestScope::Items { item_ids, .. } | TestScope::Failed { item_ids, .. } => {
                 let mut commands = Vec::with_capacity(item_ids.len());
-                for item_id in item_ids {
+                for (index, item_id) in item_ids.iter().enumerate() {
                     let item = context
                         .catalog
                         .items
@@ -209,11 +219,16 @@ impl TestProvider for VitestProvider {
                             provider: PROVIDER_ID.to_owned(),
                             message: format!("test item {item_id} is not part of root {}", root.id),
                         })?;
-                    let file = item_file(root, item)?;
-                    let mut scoped = args.clone();
-                    scoped.push(file.into_os_string());
+                    let mut scoped = base_args(index);
                     match item.kind {
+                        // The root item plans the unfiltered root command
+                        // (same argv as `All`), never a file or `-t` filter.
+                        TestItemKind::Root => {}
+                        TestItemKind::File => {
+                            scoped.push(item_file(root, item)?.into_os_string());
+                        }
                         TestItemKind::Test => {
+                            scoped.push(item_file(root, item)?.into_os_string());
                             scoped.push(OsString::from("-t"));
                             scoped.push(OsString::from(format!(
                                 "^{}$",
@@ -223,6 +238,7 @@ impl TestProvider for VitestProvider {
                         TestItemKind::Suite => {
                             // Start-anchored literal prefix: run every test
                             // whose full name lives under this describe.
+                            scoped.push(item_file(root, item)?.into_os_string());
                             scoped.push(OsString::from("-t"));
                             scoped.push(OsString::from(format!(
                                 "^{}{}",
@@ -230,7 +246,6 @@ impl TestProvider for VitestProvider {
                                 NAME_SEPARATOR
                             )));
                         }
-                        TestItemKind::File | TestItemKind::Root => {}
                         TestItemKind::Provider => {
                             return Err(TestError::Provider {
                                 provider: PROVIDER_ID.to_owned(),
@@ -244,10 +259,12 @@ impl TestProvider for VitestProvider {
             }
         };
 
+        let report_paths = (0..commands.len()).map(report_path).collect();
+
         Ok(TestPlan {
             commands,
             parser: Box::new(VitestReportParser::new(root.id.clone(), root.cwd.clone())),
-            report_paths: vec![report_path],
+            report_paths,
             coverage_report: coverage.then(|| context.report_dir.join("coverage-final.json")),
         })
     }
@@ -798,7 +815,9 @@ struct PendingFailure {
     parent_id: Option<String>,
     suite_ids: Vec<String>,
     duration_ms: Option<u64>,
+    error_name: Option<String>,
     message: Option<String>,
+    stack: Option<String>,
     expected: Option<String>,
     actual: Option<String>,
     location: Option<TestLocation>,
@@ -1080,7 +1099,9 @@ impl VitestReportParser {
                     parent_id: None,
                     suite_ids: Vec::new(),
                     duration_ms: None,
+                    error_name: None,
                     message: None,
+                    stack: None,
                     expected: None,
                     actual: None,
                     location: None,
@@ -1112,7 +1133,9 @@ impl VitestReportParser {
                 parent_id: Some(parent_id),
                 suite_ids,
                 duration_ms,
+                error_name: None,
                 message: None,
+                stack: None,
                 expected: None,
                 actual: None,
                 location: None,
@@ -1147,24 +1170,21 @@ impl VitestReportParser {
             let Some(pending) = self.pending_failure.take() else {
                 return;
             };
+            let composed = compose_failure_message(&pending);
             if pending.collector {
-                let message = pending
-                    .message
-                    .unwrap_or_else(|| "vitest failed to load a test file".to_owned());
                 self.collector_message = Some(match self.collector_message.take() {
-                    Some(existing) => format!("{existing}\n{message}"),
-                    None => message,
+                    Some(existing) => format!("{existing}\n{composed}"),
+                    None => composed,
                 });
             } else {
                 self.saw_tests = true;
-                let message = pending.message.unwrap_or_else(|| "test failed".to_owned());
                 results.push(TestResult {
                     item_id: pending.item_id,
                     parent_id: pending.parent_id,
                     suite_ids: pending.suite_ids,
                     status: TestStatus::Failed,
                     duration_ms: pending.duration_ms,
-                    failure_message: Some(bound_failure(&message)),
+                    failure_message: Some(bound_failure(&composed)),
                     expected: pending.expected,
                     actual: pending.actual,
                     location: pending.location,
@@ -1178,6 +1198,10 @@ impl VitestReportParser {
         };
         if let Some(value) = trimmed.strip_prefix("message: ") {
             pending.message = Some(unquote_yaml(value));
+        } else if let Some(value) = trimmed.strip_prefix("name: ") {
+            pending.error_name = Some(unquote_yaml(value));
+        } else if let Some(value) = trimmed.strip_prefix("stack: ") {
+            pending.stack = Some(unquote_yaml(value));
         } else if let Some(value) = trimmed.strip_prefix("expected: ") {
             pending.expected = Some(unquote_yaml(value));
         } else if let Some(value) = trimmed.strip_prefix("actual: ") {
@@ -1185,6 +1209,23 @@ impl VitestReportParser {
         } else if let Some(value) = trimmed.strip_prefix("at: ") {
             pending.location = parse_at_location(&unquote_yaml(value), &self.root);
         }
+    }
+}
+
+/// Compose the retained failure text from the TAP error block: the error
+/// name (`name:`) prefixed to the `message:`, plus the `stack:` text on its
+/// own line — all later bounded by `bound_failure` (≤ 512 KiB, char
+/// boundary).
+fn compose_failure_message(pending: &PendingFailure) -> String {
+    let message = match (&pending.error_name, &pending.message) {
+        (Some(name), Some(message)) => format!("{name}: {message}"),
+        (Some(name), None) => name.clone(),
+        (None, Some(message)) => message.clone(),
+        (None, None) => "test failed".to_owned(),
+    };
+    match &pending.stack {
+        Some(stack) => format!("{message}\n{stack}"),
+        None => message,
     }
 }
 

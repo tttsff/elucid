@@ -1,0 +1,7 @@
+{
+  "name": "fake-vitest-nested-target",
+  "private": true,
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}
