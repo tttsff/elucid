@@ -240,6 +240,18 @@ fn expect_provider_error(error: TestError, fragment: &str) {
     );
 }
 
+fn assert_bounded_error(message: &str, context: &str) {
+    assert!(
+        message.len() <= 512 * 1024,
+        "{context}: error message is {} bytes, above 512 KiB",
+        message.len()
+    );
+    assert!(
+        message.contains(engine_testing::TRUNCATION_MARKER),
+        "{context}: expected a truncation marker"
+    );
+}
+
 fn assert_roots_error(provider: &CtrfProvider, project: &TempDir, fragment: &str) {
     let error = provider
         .roots(project.root())
@@ -351,12 +363,14 @@ impl engine_testing::CommandRunner for PanicRunner {
 enum FakeRoots {
     Roots(Vec<TestRoot>),
     Error(&'static str),
+    OwnedError(String),
 }
 
 #[derive(Debug, Clone)]
 enum FakeDiscover {
     Items(Vec<TestItem>),
     Error(&'static str),
+    OwnedError(String),
 }
 
 #[derive(Debug)]
@@ -386,8 +400,22 @@ impl FakeProvider {
         }
     }
 
+    fn roots_owned_error(id: &'static str, label: &'static str, message: String) -> Self {
+        Self {
+            id,
+            label,
+            roots: FakeRoots::OwnedError(message),
+            discover: FakeDiscover::Items(Vec::new()),
+        }
+    }
+
     fn with_discovery(mut self, discover: FakeDiscover) -> Self {
         self.discover = discover;
+        self
+    }
+
+    fn with_owned_discovery_error(mut self, message: String) -> Self {
+        self.discover = FakeDiscover::OwnedError(message);
         self
     }
 }
@@ -408,6 +436,10 @@ impl TestProvider for FakeProvider {
                 provider: self.id.to_owned(),
                 message: (*message).to_owned(),
             }),
+            FakeRoots::OwnedError(message) => Err(TestError::Provider {
+                provider: self.id.to_owned(),
+                message: message.clone(),
+            }),
         }
     }
 
@@ -424,6 +456,10 @@ impl TestProvider for FakeProvider {
             FakeDiscover::Error(message) => Err(TestError::Provider {
                 provider: self.id.to_owned(),
                 message: (*message).to_owned(),
+            }),
+            FakeDiscover::OwnedError(message) => Err(TestError::Provider {
+                provider: self.id.to_owned(),
+                message: message.clone(),
             }),
         }
     }
@@ -783,7 +819,7 @@ fn config_rejects_symlink_escapes_and_the_config_file_as_artifact() {
         None,
     ));
     let provider = CtrfProvider::new(project.root());
-    assert_roots_error(&provider, &project, "outside the project root");
+    assert_roots_error(&provider, &project, "real directory");
 
     // A cwd symlink escaping the project root.
     let project = TempDir::new("symlink-cwd");
@@ -797,21 +833,188 @@ fn config_rejects_symlink_escapes_and_the_config_file_as_artifact() {
     let provider = CtrfProvider::new(project.root());
     assert_roots_error(&provider, &project, "cwd 'tests' resolves outside");
 
-    // A report that resolves to the config file itself through a symlink.
+    // A report symlink that resolves to the config file (outside the report
+    // directory) is rejected even though the config file itself exists inside
+    // a real report directory's parent.
     let project = TempDir::new("symlink-config-artifact");
-    fs::create_dir_all(project.path(".engine")).expect("engine dir");
-    symlink(
-        project.path(".engine"),
-        project.path(".engine/test-reports"),
-    )
-    .expect("config dir symlink");
     project.write_config(one_command_config(
         ".",
         ".engine/test-reports/tests.json",
         None,
     ));
+    fs::create_dir_all(project.path(".engine/test-reports")).expect("report dir");
+    symlink(
+        "../tests.json",
+        project.path(".engine/test-reports/tests.json"),
+    )
+    .expect("config file symlink");
     let provider = CtrfProvider::new(project.root());
-    assert_roots_error(&provider, &project, "config file");
+    assert_roots_error(&provider, &project, "outside .engine/test-reports");
+}
+
+#[test]
+fn report_directory_must_be_a_real_canonical_directory() {
+    for target in [".", ".engine", "src"] {
+        let project = TempDir::new("report-dir-redirect");
+        if target == "src" {
+            fs::create_dir_all(project.path("src")).expect("src dir");
+        }
+        project.write_config(one_command_config(
+            ".",
+            ".engine/test-reports/browser.json",
+            None,
+        ));
+        let target_path = match target {
+            "." => project.root().to_path_buf(),
+            ".engine" => project.path(".engine"),
+            "src" => project.path("src"),
+            _ => unreachable!(),
+        };
+        symlink(target_path, project.path(".engine/test-reports")).expect("report dir symlink");
+        let provider = CtrfProvider::new(project.root());
+        let error = provider
+            .roots(project.root())
+            .expect_err("redirected report dir rejected");
+        let message = provider_error_message(error);
+        assert!(
+            message.contains("real directory"),
+            "target {target}: {message}"
+        );
+    }
+
+    // A symlinked .engine ancestor also redirects the report directory.
+    let project = TempDir::new("engine-redirect");
+    fs::create_dir_all(project.path("real-engine/test-reports")).expect("real engine");
+    project.write(
+        "real-engine/tests.json",
+        one_command_config(".", ".engine/test-reports/browser.json", None),
+    );
+    symlink(project.path("real-engine"), project.path(".engine")).expect(".engine symlink");
+    let provider = CtrfProvider::new(project.root());
+    let error = provider
+        .roots(project.root())
+        .expect_err("redirected .engine rejected");
+    let message = provider_error_message(error);
+    assert!(message.contains("real directory"), "{message}");
+}
+
+#[test]
+fn report_files_may_be_symlinks_only_inside_the_real_report_directory() {
+    let project = TempDir::new("report-file-symlink-inside");
+    project.write_config(one_command_config(
+        ".",
+        ".engine/test-reports/link.json",
+        None,
+    ));
+    fs::create_dir_all(project.path(".engine/test-reports")).expect("report dir");
+    project.write(
+        ".engine/test-reports/target.json",
+        report_value(json!([{
+            "name": "inside symlink",
+            "status": "passed",
+            "duration": 1
+        }]))
+        .to_string(),
+    );
+    symlink(
+        "target.json",
+        project.path(".engine/test-reports/link.json"),
+    )
+    .expect("report file symlink");
+    let provider = CtrfProvider::new(project.root());
+    let root = load_root(&provider, &project, "ctrf:browser");
+    let runner = PanicRunner::default();
+    let catalog = provider
+        .discover(&root, &runner)
+        .expect("symlinked report inside the report directory");
+    assert!(
+        catalog
+            .items
+            .iter()
+            .any(|item| item.kind == TestItemKind::Test && item.label == "inside symlink")
+    );
+    assert_eq!(runner.calls(), 0);
+
+    // A report symlink inside the report directory pointing to a project file
+    // outside that directory is rejected.
+    let project = TempDir::new("report-file-symlink-outside-dir");
+    project.write_config(one_command_config(
+        ".",
+        ".engine/test-reports/link.json",
+        None,
+    ));
+    fs::create_dir_all(project.path(".engine/test-reports")).expect("report dir");
+    project.write(
+        "report.json",
+        report_value(json!([{
+            "name": "outside report dir",
+            "status": "passed",
+            "duration": 1
+        }]))
+        .to_string(),
+    );
+    symlink(
+        project.path("report.json"),
+        project.path(".engine/test-reports/link.json"),
+    )
+    .expect("outside report dir symlink");
+    let provider = CtrfProvider::new(project.root());
+    assert_roots_error(&provider, &project, "outside .engine/test-reports");
+}
+
+#[test]
+fn discovery_and_collection_reject_a_redirected_report_directory() {
+    let project = TempDir::new("redirect-discovery");
+    project.write_config(one_command_config(
+        ".",
+        ".engine/test-reports/browser.json",
+        None,
+    ));
+    let report_path = project.path(".engine/test-reports/browser.json");
+    project.write(
+        ".engine/test-reports/browser.json",
+        report_value(json!([{
+            "name": "before redirect",
+            "status": "passed",
+            "duration": 1
+        }]))
+        .to_string(),
+    );
+    let provider = CtrfProvider::new(project.root());
+    let root = load_root(&provider, &project, "ctrf:browser");
+
+    let redirected = project.path("redirected");
+    fs::create_dir_all(&redirected).expect("redirected dir");
+    project.write(
+        "redirected/browser.json",
+        report_value(json!([{
+            "name": "after redirect",
+            "status": "passed",
+            "duration": 1
+        }]))
+        .to_string(),
+    );
+    fs::remove_dir_all(project.path(".engine/test-reports")).expect("remove report dir");
+    symlink(&redirected, project.path(".engine/test-reports")).expect("redirect report dir");
+
+    let runner = PanicRunner::default();
+    let error = provider
+        .discover(&root, &runner)
+        .expect_err("redirected report dir rejected at discovery");
+    let message = provider_error_message(error);
+    assert!(message.contains("real directory"), "{message}");
+    assert_eq!(runner.calls(), 0);
+
+    let snapshot = snapshot_test_artifacts(std::slice::from_ref(&report_path), None);
+    let artifacts = collect_ctrf(
+        &project,
+        std::slice::from_ref(&report_path),
+        None,
+        &snapshot,
+    );
+    let error = artifacts.result_error.expect("collection rejected");
+    assert!(error.contains("real directory"), "{error}");
+    assert!(artifacts.results.is_empty());
 }
 
 #[test]
@@ -1434,7 +1637,7 @@ fn ctrf_suite_location_assertion_and_output_mapping() {
                 {"expected": "200", "actual": "401"},
                 {"expected": "x", "actual": "y"}
             ],
-            "stdout": "hello",
+            "stdout": ["hello"],
             "stderr": ["warn1", "warn2"]
         }])),
     )
@@ -1503,6 +1706,9 @@ fn ctrf_suite_location_assertion_and_output_mapping() {
 #[test]
 fn ctrf_duplicate_identity_requires_unique_non_empty_test_ids() {
     let project = TempDir::new("parse-duplicates");
+    project.write("tests/a.spec.ts", "// duplicate identity file");
+    project.write("a.spec.ts", "// first file");
+    project.write("b.spec.ts", "// second file");
     let report = parse_in(
         &project,
         &report_value(json!([
@@ -1559,53 +1765,45 @@ fn ctrf_duplicate_identity_requires_unique_non_empty_test_ids() {
 #[test]
 fn ctrf_accepts_known_fields_extra_and_0_3_1() {
     let project = TempDir::new("parse-known-fields");
+    project.write("src/a.ts", "// source");
     let mut value = report_value(json!([{
         "name": "with extras",
         "status": "passed",
         "duration": 1,
-        "id": "legacy-id",
-        "testId": "tid",
-        "executionId": "exec",
-        "attemptId": "attempt",
+        "id": "123e4567-e89b-12d3-a456-426614174000",
+        "testId": "test-id",
+        "executionId": "123e4567-e89b-12d3-a456-426614174001",
+        "attemptId": "123e4567-e89b-12d3-a456-426614174002",
         "description": "desc",
         "start": 1,
         "stop": 2,
         "suite": ["A"],
         "message": "msg",
         "trace": "trace",
-        "assertionFailures": [{"type": "assert", "message": "m", "trace": "t", "expected": "1", "actual": "2"}],
+        "assertionFailures": [
+            {"message": "m", "trace": "t", "expected": "1", "actual": "2"}
+        ],
         "snippet": "snippet",
-        "ai": {"summary": "ai"},
         "line": 1,
         "rawStatus": "passed",
         "tags": ["tag"],
-        "labels": {"k": "v"},
         "type": "unit",
         "filePath": "src/a.ts",
         "retries": 0,
         "flaky": false,
         "stdout": ["line"],
-        "stderr": "err",
-        "threadId": "1",
+        "stderr": ["err"],
+        "threadId": "thread-1",
         "browser": "chrome",
         "device": "desktop",
         "screenshot": "/tmp/screenshot.png",
-        "attachments": [{"name": "file"}],
-        "parameters": {"p": 1},
-        "steps": [],
-        "insights": {"x": 1},
         "extra": {"vendor": {"x": 1}}
     }]));
     value["specVersion"] = json!("0.3.1");
-    value["reportId"] = json!("report-id");
+    value["reportId"] = json!("123e4567-e89b-12d3-a456-426614174000");
     value["runId"] = json!("run-id");
-    value["timestamp"] = json!("2026-01-01T00:00:00Z");
-    value["generatedBy"] = json!("generator");
-    value["provenance"] = json!({"source": "unit"});
-    value["insights"] = json!({"x": 1});
-    value["baseline"] = json!({"x": 1});
+    value["timestamp"] = json!("2023-11-14T22:13:20Z");
     value["extra"] = json!({"root": true});
-    value["results"]["environment"] = json!({"appName": "fake"});
     value["results"]["extra"] = json!({"results": true});
     value["results"]["tool"]["version"] = json!("1.0.0");
     value["results"]["tool"]["extra"] = json!({"tool": true});
@@ -1617,6 +1815,15 @@ fn ctrf_accepts_known_fields_extra_and_0_3_1() {
     let report = parse_in(&project, &value).expect("known fields and extra accepted");
     assert_eq!(report.results.len(), 1);
     assert_eq!(report.results[0].status, TestStatus::Passed);
+    assert_eq!(report.results[0].output.as_deref(), Some("line\nerr"));
+    assert_eq!(
+        report.results[0].location,
+        Some(TestLocation {
+            file: PathBuf::from("src/a.ts"),
+            line: Some(1),
+            column: None
+        })
+    );
     assert!(report.run_errors.is_empty());
 }
 
@@ -1797,6 +2004,32 @@ fn ctrf_validates_retry_and_flaky_invariants() {
         1
     );
 
+    // Attempt history only requires attempt/status; duration is optional and a
+    // retry attempt may have any valid status. Flaky means the final status is
+    // passed and at least one retry attempt failed.
+    let minimal = report_value(json!([{
+        "name": "minimal retry",
+        "status": "passed",
+        "duration": 30,
+        "retries": 1,
+        "retryAttempts": [{"attempt": 1, "status": "failed"}],
+        "flaky": true
+    }]));
+    assert!(parse_in(&project, &minimal).is_ok());
+
+    let mixed = report_value(json!([{
+        "name": "mixed retry",
+        "status": "passed",
+        "duration": 30,
+        "retries": 2,
+        "retryAttempts": [
+            {"attempt": 1, "status": "failed"},
+            {"attempt": 2, "status": "passed"}
+        ],
+        "flaky": true
+    }]));
+    assert!(parse_in(&project, &mixed).is_ok());
+
     let invalid_cases = vec![
         (
             "retries length mismatch",
@@ -1858,6 +2091,187 @@ fn ctrf_validates_retry_and_flaky_invariants() {
 }
 
 #[test]
+fn ctrf_attempt_history_accepts_minimal_and_known_optional_fields() {
+    let project = TempDir::new("parse-attempt-fields");
+    let report_for_attempt = |attempt: Value| {
+        report_value(json!([{
+            "name": "retried",
+            "status": "passed",
+            "duration": 30,
+            "retries": 1,
+            "retryAttempts": [attempt],
+            "flaky": true
+        }]))
+    };
+
+    let minimal = report_for_attempt(json!({"attempt": 1, "status": "failed"}));
+    let parsed = parse_in(&project, &minimal).expect("minimal attempt");
+    assert_eq!(parsed.results.len(), 1);
+    assert_eq!(parsed.results[0].status, TestStatus::Passed);
+    assert_eq!(
+        parsed
+            .items
+            .iter()
+            .filter(|item| item.kind == TestItemKind::Test)
+            .count(),
+        1
+    );
+
+    let optional_fields = vec![
+        ("duration", json!(10)),
+        ("attemptId", json!("123e4567-e89b-12d3-a456-426614174003")),
+        (
+            "assertionFailures",
+            json!([{"expected": "1", "actual": "2"}]),
+        ),
+        ("line", json!(12)),
+        ("snippet", json!("assert_eq!(x, 2)")),
+        ("stdout", json!(["out"])),
+        ("stderr", json!(["err"])),
+        ("start", json!(1)),
+        ("stop", json!(2)),
+        ("threadId", json!("thread-1")),
+        ("attachments", json!([])),
+    ];
+    for (field, value) in &optional_fields {
+        let mut attempt = json!({"attempt": 1, "status": "failed"});
+        attempt[*field] = value.clone();
+        parse_in(&project, &report_for_attempt(attempt))
+            .unwrap_or_else(|error| panic!("optional attempt field {field} rejected: {error}"));
+    }
+
+    let mut combined = json!({"attempt": 1, "status": "failed"});
+    for (field, value) in optional_fields {
+        combined[field] = value;
+    }
+    parse_in(&project, &report_for_attempt(combined))
+        .expect("all attempt optional fields accepted");
+}
+
+#[test]
+fn ctrf_attempt_history_rejects_unknown_fields_wrong_types_and_empty_assertions() {
+    let project = TempDir::new("parse-attempt-negatives");
+    let parse_attempt = |attempt: Value| {
+        let report = report_value(json!([{
+            "name": "retried",
+            "status": "passed",
+            "duration": 30,
+            "retries": 1,
+            "retryAttempts": [attempt],
+            "flaky": true
+        }]));
+        parse_in(&project, &report)
+    };
+
+    let cases = vec![
+        (
+            "unknown rawStatus",
+            json!({"attempt":1,"status":"failed","rawStatus":"failed"}),
+        ),
+        (
+            "unknown field",
+            json!({"attempt":1,"status":"failed","bogus":true}),
+        ),
+        (
+            "duration string",
+            json!({"attempt":1,"status":"failed","duration":"10"}),
+        ),
+        (
+            "line string",
+            json!({"attempt":1,"status":"failed","line":"12"}),
+        ),
+        (
+            "start negative",
+            json!({"attempt":1,"status":"failed","start":-1}),
+        ),
+        (
+            "stdout string",
+            json!({"attempt":1,"status":"failed","stdout":"out"}),
+        ),
+        (
+            "stderr string",
+            json!({"attempt":1,"status":"failed","stderr":"err"}),
+        ),
+        (
+            "attachments string",
+            json!({"attempt":1,"status":"failed","attachments":"file"}),
+        ),
+        ("missing status", json!({"attempt":1})),
+        ("missing attempt", json!({"status":"failed"})),
+    ];
+    for (label, attempt) in cases {
+        let error = parse_attempt(attempt)
+            .err()
+            .unwrap_or_else(|| panic!("case {label} should be rejected"));
+        assert!(!error.to_string().is_empty());
+    }
+
+    let error = parse_attempt(json!({
+        "attempt": 1,
+        "status": "failed",
+        "assertionFailures": []
+    }))
+    .expect_err("empty attempt assertion array");
+    assert!(error.to_string().contains("assertionFailures"));
+
+    let error = parse_attempt(json!({
+        "attempt": 1,
+        "status": "failed",
+        "assertionFailures": [{}]
+    }))
+    .expect_err("empty attempt assertion entry");
+    assert!(error.to_string().contains("empty object"));
+
+    let error = parse_attempt(json!({
+        "attempt": 1,
+        "status": "failed",
+        "assertionFailures": [{"type": "assert", "message": "m"}]
+    }))
+    .expect_err("unknown attempt assertion field");
+    assert!(error.to_string().contains("type"));
+}
+
+#[test]
+fn ctrf_rejects_non_0_3_string_outputs_and_assertion_shapes() {
+    let project = TempDir::new("parse-shapes");
+    let report_with = |field: &str, value: Value| {
+        let mut test = json!({"name": "t", "status": "passed", "duration": 1});
+        test[field] = value;
+        report_value(json!([test]))
+    };
+
+    for (field, value) in [
+        ("stdout", json!("out")),
+        ("stderr", json!("err")),
+        ("stdout", json!(["ok", 1])),
+        ("stderr", json!([true])),
+    ] {
+        let error = parse_in(&project, &report_with(field, value))
+            .err()
+            .unwrap_or_else(|| panic!("string/non-string {field} should be rejected"));
+        assert!(!error.to_string().is_empty());
+    }
+
+    let error = parse_in(&project, &report_with("assertionFailures", json!([])))
+        .expect_err("empty assertion array rejected");
+    assert!(error.to_string().contains("assertionFailures"));
+
+    let error = parse_in(&project, &report_with("assertionFailures", json!([{}])))
+        .expect_err("empty assertion entry rejected");
+    assert!(error.to_string().contains("empty object"));
+
+    let error = parse_in(
+        &project,
+        &report_with(
+            "assertionFailures",
+            json!([{"type": "assert", "message": "m"}]),
+        ),
+    )
+    .expect_err("unknown assertion field rejected");
+    assert!(error.to_string().contains("type"));
+}
+
+#[test]
 fn ctrf_summary_counts_are_advisory_tests_win() {
     let project = TempDir::new("parse-summary");
     let mut value = report_value(json!([
@@ -1912,13 +2326,15 @@ fn ctrf_empty_and_global_errors_are_run_errors_not_fake_results() {
 }
 
 #[test]
-fn ctrf_location_escape_normalization_and_line_rules() {
+fn ctrf_location_existence_escape_normalization_and_line_rules() {
     let project = TempDir::new("parse-locations");
     let outside = TempDir::new("parse-locations-outside");
     let outside_file = outside.write("outside.spec.ts", "// outside");
     project.write("src/a.ts", "// source");
     fs::create_dir_all(project.path("tests")).expect("tests dir");
     symlink(&outside_file, project.path("tests/link.spec.ts")).expect("escape symlink");
+    symlink("../src/a.ts", project.path("tests/good.spec.ts")).expect("good symlink");
+    symlink("missing-dir", project.path("tests/dangling")).expect("dangling symlink");
     let absolute_outside = outside_file.to_str().expect("utf-8 temp path").to_owned();
 
     let report = parse_in(
@@ -1926,6 +2342,8 @@ fn ctrf_location_escape_normalization_and_line_rules() {
         &report_value(json!([
             {"name": "relative normalization", "status": "passed", "duration": 1,
              "filePath": "tests/../src/a.ts", "line": 3},
+            {"name": "existing via symlink", "status": "passed", "duration": 1,
+             "filePath": "tests/good.spec.ts", "line": 2},
             {"name": "outside relative", "status": "passed", "duration": 1,
              "filePath": "../outside.spec.ts", "line": 1},
             {"name": "absolute outside", "status": "passed", "duration": 1,
@@ -1935,63 +2353,88 @@ fn ctrf_location_escape_normalization_and_line_rules() {
             {"name": "line zero", "status": "passed", "duration": 1,
              "filePath": "src/a.ts", "line": 0},
             {"name": "valid no line", "status": "passed", "duration": 1,
-             "filePath": "src/a.ts"}
+             "filePath": "src/a.ts"},
+            {"name": "missing file", "status": "passed", "duration": 1,
+             "filePath": "src/missing.test.ts", "line": 2},
+            {"name": "dangling ancestor", "status": "passed", "duration": 1,
+             "filePath": "tests/dangling/file.ts", "line": 2}
         ])),
     )
     .expect("location report");
 
+    let item_for = |label: &str| {
+        report
+            .items
+            .iter()
+            .find(|item| item.kind == TestItemKind::Test && item.label == label)
+            .unwrap_or_else(|| panic!("missing test item {label}"))
+    };
+    let result_for = |label: &str| {
+        let item = item_for(label);
+        report
+            .results
+            .iter()
+            .find(|result| result.item_id == item.id)
+            .unwrap_or_else(|| panic!("missing result {label}"))
+    };
+
     assert_eq!(
-        report.results[0].location,
+        result_for("relative normalization").location,
         Some(TestLocation {
             file: PathBuf::from("src/a.ts"),
             line: Some(3),
             column: None
         })
     );
-    assert!(report.results[1].location.is_none());
-    assert!(report.results[2].location.is_none());
-    assert!(report.results[3].location.is_none());
-    assert!(report.results[4].location.is_none());
     assert_eq!(
-        report.results[5].location,
+        result_for("existing via symlink").location,
+        Some(TestLocation {
+            file: PathBuf::from("tests/good.spec.ts"),
+            line: Some(2),
+            column: None
+        })
+    );
+    assert!(result_for("outside relative").location.is_none());
+    assert!(result_for("absolute outside").location.is_none());
+    assert!(result_for("symlink escape").location.is_none());
+    assert!(result_for("line zero").location.is_none());
+    assert_eq!(
+        result_for("valid no line").location,
         Some(TestLocation {
             file: PathBuf::from("src/a.ts"),
             line: None,
             column: None
         })
     );
+    assert!(result_for("missing file").location.is_none());
+    assert!(result_for("dangling ancestor").location.is_none());
 
     let source_file_id = "ctrf:browser:file:src%2Fa.ts";
-    let line_zero = report
-        .items
-        .iter()
-        .find(|item| item.kind == TestItemKind::Test && item.label == "line zero")
-        .expect("line-zero test retained");
     assert_eq!(
-        line_zero.parent_id.as_deref(),
+        item_for("line zero").parent_id.as_deref(),
         Some(source_file_id),
-        "a bad line drops the location but keeps the file grouping"
+        "a bad line drops the location but keeps the existing file grouping"
     );
-    assert!(line_zero.location.is_none());
-    assert_eq!(
-        report.results[4].item_id,
-        format!("{source_file_id}:test:line%20zero")
-    );
-
+    let unlocated_id = "ctrf:browser:file:@unlocated";
+    for label in [
+        "outside relative",
+        "absolute outside",
+        "symlink escape",
+        "missing file",
+        "dangling ancestor",
+    ] {
+        assert_eq!(
+            item_for(label).parent_id.as_deref(),
+            Some(unlocated_id),
+            "{label} must not be grouped under an in-project file"
+        );
+    }
     let unlocated = report
         .items
         .iter()
-        .find(|item| item.id == "ctrf:browser:file:@unlocated")
+        .find(|item| item.id == unlocated_id)
         .expect("synthetic unlocated file");
     assert_eq!(unlocated.label, "(no file)");
-    assert!(
-        report
-            .items
-            .iter()
-            .any(|item| item.kind == TestItemKind::Test
-                && item.label == "symlink escape"
-                && item.location.is_none())
-    );
 }
 
 #[test]
@@ -2030,7 +2473,7 @@ fn ctrf_names_and_outputs_are_bounded_and_count_capped() {
             "duration": 1,
             "message": large_message,
             "trace": large_trace,
-            "stdout": large_output
+            "stdout": [large_output]
         }])),
     )
     .expect("large failure is bounded, not invalid");
@@ -2038,12 +2481,13 @@ fn ctrf_names_and_outputs_are_bounded_and_count_capped() {
         .failure_message
         .as_deref()
         .expect("failure retained");
-    assert!(failure.len() > 512 * 1024);
+    assert!(failure.len() <= 512 * 1024);
     assert!(failure.contains(engine_testing::TRUNCATION_MARKER));
     let output = report.results[0]
         .output
         .as_deref()
         .expect("output retained");
+    assert!(output.len() <= 512 * 1024);
     assert!(output.contains(engine_testing::TRUNCATION_MARKER));
 
     let mut bulk = String::from(
@@ -3196,7 +3640,7 @@ fn refresh_roots_isolates_invalid_ctrf_config_from_fake_vitest_and_cargo_roots()
         )))
         .expect("register fake cargo");
     registry
-        .register(Arc::new(CtrfProvider::new(project.root())))
+        .register_with_discovery_tooling(Arc::new(CtrfProvider::new(project.root())), false)
         .expect("register ctrf");
 
     let report = registry.refresh_roots(project.root());
@@ -3314,6 +3758,145 @@ fn discover_catalog_returns_partial_catalog_with_errors_and_root_fallbacks() {
             .and_then(|status| status.reason.as_deref()),
         Some("roots exploded")
     );
+}
+
+#[test]
+fn ctrf_config_and_report_errors_are_bounded() {
+    let huge = "f".repeat(600_000);
+    let project = TempDir::new("bounded-config");
+    let mut command = browser_command(".", ".engine/test-reports/browser.json");
+    command["report"]["format"] = json!(huge);
+    project.write_config(config_with_commands(json!([command])));
+    let provider = CtrfProvider::new(project.root());
+    let error = provider
+        .roots(project.root())
+        .expect_err("huge config field rejected");
+    let message = provider_error_message(error);
+    assert_bounded_error(&message, "config error");
+    assert!(message.contains("report.format"));
+
+    let project = TempDir::new("bounded-report");
+    project.write_config(one_command_config(
+        ".",
+        ".engine/test-reports/browser.json",
+        None,
+    ));
+    let huge = "s".repeat(600_000);
+    let mut report = report_value(json!([{
+        "name": "large invalid field",
+        "status": "passed",
+        "duration": 1
+    }]));
+    report["specVersion"] = json!(huge);
+    let report_json = report.to_string();
+    project.write(".engine/test-reports/browser.json", &report_json);
+    let provider = CtrfProvider::new(project.root());
+    let root = load_root(&provider, &project, "ctrf:browser");
+    let runner = PanicRunner::default();
+    let error = provider
+        .discover(&root, &runner)
+        .expect_err("large invalid report rejected");
+    let message = provider_error_message(error);
+    assert_bounded_error(&message, "discovery error");
+    assert_eq!(runner.calls(), 0);
+
+    let error = parse_raw(&project, &report_json).expect_err("direct parse error");
+    match error {
+        TestError::Parse(message) => assert_bounded_error(&message, "parser error"),
+        other => panic!("expected parse error, got {other:?}"),
+    }
+
+    let mut unknown_field = report_value(json!([{
+        "name": "large serde error",
+        "status": "passed",
+        "duration": 1
+    }]));
+    unknown_field["results"]["tests"][0]["k".repeat(600_000)] = json!(true);
+    let error = parse_in(&project, &unknown_field).expect_err("large serde error");
+    match error {
+        TestError::Parse(message) => assert_bounded_error(&message, "serde error"),
+        other => panic!("expected parse error, got {other:?}"),
+    }
+}
+
+#[test]
+fn registry_status_and_catalog_errors_are_bounded() {
+    let project = TempDir::new("bounded-registry");
+    let huge = "e".repeat(600_000);
+    let mut registry = TestProviderRegistry::new();
+    registry
+        .register(Arc::new(FakeProvider::roots_owned_error(
+            "huge_roots",
+            "Huge roots",
+            huge.clone(),
+        )))
+        .expect("register huge roots");
+    registry
+        .register(Arc::new(
+            FakeProvider::ok(
+                "huge_discover",
+                "Huge discover",
+                vec![fake_root("huge_discover:root", "huge_discover", true)],
+            )
+            .with_owned_discovery_error(huge),
+        ))
+        .expect("register huge discover");
+
+    let roots = registry.refresh_roots(project.root());
+    let status = roots
+        .providers
+        .iter()
+        .find(|status| status.provider_id == "huge_roots")
+        .expect("huge roots status");
+    assert!(!status.available);
+    let reason = status.reason.as_deref().expect("bounded status reason");
+    assert_bounded_error(reason, "provider status reason");
+
+    let report = registry.discover_catalog(&PanicRunner::default());
+    let error = report
+        .errors
+        .iter()
+        .find(|error| error.provider_id == "huge_discover")
+        .expect("bounded catalog error");
+    assert_bounded_error(&error.message, "catalog error");
+    assert_eq!(error.root_id.as_deref(), Some("huge_discover:root"));
+    assert!(
+        report
+            .catalog
+            .items
+            .iter()
+            .any(|item| item.id == "huge_discover:root")
+    );
+}
+
+#[test]
+fn custom_provider_with_ctrf_id_requires_tooling_by_default() {
+    let project = TempDir::new("custom-ctrf-id");
+    let make = || {
+        FakeProvider::ok(
+            "ctrf",
+            "Custom CTRF",
+            vec![fake_root("ctrf:custom", "ctrf", true)],
+        )
+    };
+
+    let mut registry = TestProviderRegistry::new();
+    registry
+        .register(Arc::new(make()))
+        .expect("register custom ctrf-id provider");
+    let report = registry.refresh_roots(project.root());
+    assert_eq!(report.providers[0].provider_id, "ctrf");
+    assert!(
+        report.providers[0].discovery_requires_tooling,
+        "the provider id alone must not make a custom provider report-only"
+    );
+
+    let mut registry = TestProviderRegistry::new();
+    registry
+        .register_with_discovery_tooling(Arc::new(make()), false)
+        .expect("register explicit report-only provider");
+    let report = registry.refresh_roots(project.root());
+    assert!(!report.providers[0].discovery_requires_tooling);
 }
 
 #[test]

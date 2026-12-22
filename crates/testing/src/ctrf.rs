@@ -20,8 +20,8 @@ use crate::model::{
 };
 use crate::process::CommandExit;
 use crate::provider::{
-    CommandRunner, MAX_TEST_ARTIFACT_BYTES, TestError, TestOutputParser, TestPlan, TestPlanContext,
-    TestProvider,
+    CommandRunner, MAX_BOUNDED_TEXT_BYTES, MAX_TEST_ARTIFACT_BYTES, TestError, TestOutputParser,
+    TestPlan, TestPlanContext, TestProvider, bound_text,
 };
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -43,7 +43,6 @@ const CONFIG_RELATIVE_PATH: &str = ".engine/tests.json";
 const MAX_CONFIG_BYTES: usize = 1024 * 1024;
 const MAX_TESTS: usize = 100_000;
 const MAX_NAME_BYTES: usize = 4 * 1024;
-const MAX_FAILURE_BYTES: usize = 512 * 1024;
 const MAX_EXPECTED_BYTES: usize = 128 * 1024;
 const UNLOCATED_FILE_ID: &str = "@unlocated";
 const NO_FILE_LABEL: &str = "(no file)";
@@ -709,7 +708,7 @@ fn config_error(message: impl Into<String>) -> TestError {
 fn provider_error(message: impl Into<String>) -> TestError {
     TestError::Provider {
         provider: PROVIDER_ID.to_owned(),
-        message: message.into(),
+        message: bound_text(&message.into(), MAX_BOUNDED_TEXT_BYTES),
     }
 }
 
@@ -725,9 +724,12 @@ fn error_message(error: TestError) -> String {
 // ---------------------------------------------------------------------------
 
 /// Resolve a CTRF artifact and enforce the `.engine/test-reports/`
-/// confinement. `Ok(None)` means the file does not exist; `Ok(Some(path))` is
-/// the canonical target of an existing regular file inside the report
-/// directory. Errors are user-visible path/confinement failures.
+/// confinement. `Ok(None)` means the file (or the report directory itself)
+/// does not exist; `Ok(Some(path))` is the canonical target of an existing
+/// regular file inside the report directory. The report directory must be a
+/// real directory (not a symlink or redirect) that canonicalizes exactly to
+/// `canonical(project_root)/.engine/test-reports`; report files may be
+/// symlinks only when their canonical target stays inside that directory.
 pub(crate) fn resolve_ctrf_artifact(
     project_root: &Path,
     path: &Path,
@@ -740,60 +742,17 @@ pub(crate) fn resolve_ctrf_artifact(
         root.join(path)
     };
     let normalized = lexical_normalize(&absolute);
-    let allowed = root.join(CTRF_REPORT_DIR);
-    if !normalized.starts_with(&allowed) || normalized == allowed {
+    let expected_dir = root.join(CTRF_REPORT_DIR);
+    if !normalized.starts_with(&expected_dir) || normalized == expected_dir {
         return Err(format!("artifact must be under {CTRF_REPORT_DIR}/"));
     }
 
-    match fs::symlink_metadata(&allowed) {
-        Ok(metadata) => {
-            if metadata.file_type().is_dir() {
-                // Continue to canonicalize below.
-            } else if metadata.file_type().is_symlink() {
-                // Canonicalize below; a broken or escaping link is an error.
-            } else {
-                return Err(format!(
-                    "{CTRF_REPORT_DIR} is not a directory in this project"
-                ));
-            }
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            if let Some(ancestor) = first_existing_ancestor(&normalized)
-                && let Ok(canonical) = fs::canonicalize(&ancestor)
-                && !canonical.starts_with(&root)
-            {
-                return Err("artifact path resolves outside the project root".to_owned());
-            }
-            return Ok(None);
-        }
-        Err(error) => {
-            return Err(format!("could not inspect {CTRF_REPORT_DIR}: {error}"));
-        }
-    }
-    let allowed_canonical = fs::canonicalize(&allowed)
-        .map_err(|error| format!("{CTRF_REPORT_DIR} could not be resolved: {error}"))?;
-    if !allowed_canonical.starts_with(&root) {
-        return Err(format!(
-            "{CTRF_REPORT_DIR} resolves outside the project root"
-        ));
-    }
-    if !allowed_canonical.is_dir() {
-        return Err(format!(
-            "{CTRF_REPORT_DIR} is not a directory in this project"
-        ));
-    }
-
+    let Some(report_dir) = validate_report_directory(&root)? else {
+        return Ok(None);
+    };
     let target_metadata = match fs::symlink_metadata(&normalized) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            if let Some(ancestor) = first_existing_ancestor(&normalized)
-                && let Ok(canonical) = fs::canonicalize(&ancestor)
-                && !canonical.starts_with(&allowed_canonical)
-            {
-                return Err(format!("artifact path resolves outside {CTRF_REPORT_DIR}/"));
-            }
-            return Ok(None);
-        }
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("could not inspect artifact: {error}")),
     };
     if target_metadata.is_dir() {
@@ -801,7 +760,7 @@ pub(crate) fn resolve_ctrf_artifact(
     }
     let canonical = fs::canonicalize(&normalized)
         .map_err(|error| format!("artifact could not be resolved: {error}"))?;
-    if !canonical.starts_with(&allowed_canonical) {
+    if !canonical.starts_with(&report_dir) {
         return Err(format!("artifact resolves outside {CTRF_REPORT_DIR}/"));
     }
     let metadata =
@@ -810,6 +769,49 @@ pub(crate) fn resolve_ctrf_artifact(
         return Err("artifact is not a regular file".to_owned());
     }
     Ok(Some(canonical))
+}
+
+fn validate_report_directory(root: &Path) -> Result<Option<PathBuf>, String> {
+    let engine_dir = root.join(".engine");
+    match fs::symlink_metadata(&engine_dir) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() {
+                return Err(
+                    "the .engine directory must be a real directory; report paths cannot be redirected"
+                        .to_owned(),
+                );
+            }
+            if !metadata.is_dir() {
+                return Err("the .engine directory is not a directory".to_owned());
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("could not inspect the .engine directory: {error}")),
+    }
+
+    let report_dir = root.join(CTRF_REPORT_DIR);
+    match fs::symlink_metadata(&report_dir) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() {
+                return Err(format!(
+                    "{CTRF_REPORT_DIR} must be a real directory, not a symlink"
+                ));
+            }
+            if !metadata.is_dir() {
+                return Err(format!("{CTRF_REPORT_DIR} is not a directory"));
+            }
+            let canonical = fs::canonicalize(&report_dir)
+                .map_err(|error| format!("{CTRF_REPORT_DIR} could not be resolved: {error}"))?;
+            if canonical != report_dir {
+                return Err(format!(
+                    "{CTRF_REPORT_DIR} must canonicalize to the project's own report directory"
+                ));
+            }
+            Ok(Some(report_dir))
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("could not inspect {CTRF_REPORT_DIR}: {error}")),
+    }
 }
 
 /// Read a UTF-8 artifact with a hard byte bound. Metadata is checked first so
@@ -958,7 +960,10 @@ pub(crate) fn parse_ctrf_report_detailed(
 }
 
 fn ctrf_parse_error(message: impl Into<String>) -> TestError {
-    TestError::Parse(format!("ctrf report: {}", message.into()))
+    TestError::Parse(bound_text(
+        &format!("ctrf report: {}", message.into()),
+        MAX_BOUNDED_TEXT_BYTES,
+    ))
 }
 
 fn check_ctrf_envelope(json: &str) -> Result<(), TestError> {
@@ -1087,7 +1092,26 @@ fn validate_ctrf_test(test: &CtrfTest) -> Result<(), String> {
             ));
         }
     }
+    if let Some(failures) = &test.assertion_failures {
+        validate_assertion_failures(failures)?;
+    }
     validate_retry_invariants(test)
+}
+
+fn validate_assertion_failures(failures: &[CtrfAssertionFailure]) -> Result<(), String> {
+    if failures.is_empty() {
+        return Err("assertionFailures must not be empty when present".to_owned());
+    }
+    if failures.iter().any(|failure| {
+        failure.message.is_none()
+            && failure.trace.is_none()
+            && failure.expected.is_none()
+            && failure.actual.is_none()
+            && failure.extra.is_none()
+    }) {
+        return Err("assertionFailures entries must not be empty objects".to_owned());
+    }
+    Ok(())
 }
 
 fn validate_retry_invariants(test: &CtrfTest) -> Result<(), String> {
@@ -1125,6 +1149,10 @@ fn validate_retry_invariants(test: &CtrfTest) -> Result<(), String> {
                 if attempt.attempt != expected {
                     return Err("retryAttempts must be ordered and contiguous from 1".to_owned());
                 }
+                if let Some(failures) = &attempt.assertion_failures {
+                    validate_assertion_failures(failures)
+                        .map_err(|message| format!("retryAttempts[{index}]: {message}"))?;
+                }
             }
             if flaky {
                 if test.status != CtrfStatus::Passed {
@@ -1132,11 +1160,11 @@ fn validate_retry_invariants(test: &CtrfTest) -> Result<(), String> {
                         "flaky must be false unless the final test status is passed".to_owned()
                     );
                 }
-                if attempts
+                if !attempts
                     .iter()
-                    .any(|attempt| attempt.status != CtrfStatus::Failed)
+                    .any(|attempt| attempt.status == CtrfStatus::Failed)
                 {
-                    return Err("flaky requires every retry attempt to have failed".to_owned());
+                    return Err("flaky requires at least one failed retry attempt".to_owned());
                 }
             }
         }
@@ -1392,7 +1420,7 @@ fn build_ctrf_report(
             if text.is_empty() {
                 text.push_str("CTRF report reported a global error");
             }
-            run_errors.push(bound_text(&text, MAX_FAILURE_BYTES));
+            run_errors.push(bound_text(&text, MAX_BOUNDED_TEXT_BYTES));
         }
     }
     if doc.results.tests.is_empty() && doc.results.errors.is_none() {
@@ -1451,28 +1479,20 @@ fn join_failure(
     if text.is_empty() {
         None
     } else {
-        Some(bound_text(&text, MAX_FAILURE_BYTES))
+        Some(bound_text(&text, MAX_BOUNDED_TEXT_BYTES))
     }
 }
 
 fn output_text(test: &CtrfTest) -> Option<String> {
-    let stdout = test
-        .stdout
-        .as_ref()
-        .map(CtrfOutput::text)
-        .unwrap_or_default();
-    let stderr = test
-        .stderr
-        .as_ref()
-        .map(CtrfOutput::text)
-        .unwrap_or_default();
+    let stdout = test.stdout.as_deref().unwrap_or(&[]).join("\n");
+    let stderr = test.stderr.as_deref().unwrap_or(&[]).join("\n");
     let combined = match (stdout.is_empty(), stderr.is_empty()) {
         (true, true) => return None,
         (false, true) => stdout,
         (true, false) => stderr,
         (false, false) => format!("{stdout}\n{stderr}"),
     };
-    Some(bound_text(&combined, MAX_FAILURE_BYTES))
+    Some(bound_text(&combined, MAX_BOUNDED_TEXT_BYTES))
 }
 
 fn resolve_parser_cwd(project_root: &Path, command_cwd: &Path) -> PathBuf {
@@ -1505,46 +1525,16 @@ fn resolve_report_file(project_root: &Path, command_cwd: &Path, file_path: &str)
         return None;
     }
 
-    match fs::symlink_metadata(&absolute) {
-        Ok(metadata) => {
-            if metadata.file_type().is_symlink() {
-                let canonical = fs::canonicalize(&absolute).ok()?;
-                if !canonical.starts_with(project_root) {
-                    return None;
-                }
-                let target = fs::metadata(&canonical).ok()?;
-                if !target.is_file() {
-                    return None;
-                }
-            } else if !metadata.is_file() {
-                return None;
-            } else {
-                let canonical = fs::canonicalize(&absolute).ok()?;
-                if !canonical.starts_with(project_root) {
-                    return None;
-                }
-            }
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            let mut ancestor = absolute.parent();
-            let mut found = false;
-            while let Some(candidate) = ancestor {
-                match fs::canonicalize(candidate) {
-                    Ok(canonical) => {
-                        if !canonical.starts_with(project_root) {
-                            return None;
-                        }
-                        found = true;
-                        break;
-                    }
-                    Err(_) => ancestor = candidate.parent(),
-                }
-            }
-            if !found {
-                return None;
-            }
-        }
-        Err(_) => return None,
+    // A location is only usable for an existing regular file (or a symlink
+    // resolving to one) inside the project. Missing files and dangling
+    // symlink ancestors are treated as absent, never as in-project locations.
+    let metadata = fs::metadata(&absolute).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    let canonical = fs::canonicalize(&absolute).ok()?;
+    if !canonical.starts_with(project_root) {
+        return None;
     }
 
     Some(path_to_slash_string(relative))
@@ -1561,17 +1551,6 @@ fn path_to_slash_string(path: &Path) -> String {
         }
     }
     out
-}
-
-fn bound_text(text: &str, max_bytes: usize) -> String {
-    if text.len() <= max_bytes {
-        return text.to_owned();
-    }
-    let mut cut = max_bytes;
-    while cut > 0 && !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    format!("{}\n{}", &text[..cut], crate::process::TRUNCATION_MARKER)
 }
 
 // ---------------------------------------------------------------------------
@@ -1638,12 +1617,22 @@ fn basis_points(covered: u64, total: u64) -> Option<u32> {
 }
 
 fn coverage_parse_error(message: impl Into<String>) -> TestError {
-    TestError::Parse(format!("ctrf coverage summary: {}", message.into()))
+    TestError::Parse(bound_text(
+        &format!("ctrf coverage summary: {}", message.into()),
+        MAX_BOUNDED_TEXT_BYTES,
+    ))
 }
 
 // ---------------------------------------------------------------------------
 // Deserialization model (all known CTRF 0.3.0 fields; unknown fields fail)
 // ---------------------------------------------------------------------------
+//
+// Known fields that the normalized model does not consume are accepted with
+// `IgnoredAny` (inert presence). Their nested shapes are deliberately not
+// schema-validated; positive fixtures use valid 0.3 shapes and the tests
+// document this tolerance. Fields whose values the parser maps (status,
+// duration, names, suites, messages, locations, outputs, assertions, retry
+// history) are typed and validated.
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -1770,9 +1759,9 @@ struct CtrfTest {
     #[serde(default)]
     flaky: Option<bool>,
     #[serde(default)]
-    stdout: Option<CtrfOutput>,
+    stdout: Option<Vec<String>>,
     #[serde(default)]
-    stderr: Option<CtrfOutput>,
+    stderr: Option<Vec<String>>,
     #[serde(default)]
     thread_id: Option<IgnoredAny>,
     #[serde(default)]
@@ -1817,8 +1806,6 @@ struct CtrfAssertionFailure {
     expected: Option<String>,
     #[serde(default)]
     actual: Option<String>,
-    #[serde(default, rename = "type")]
-    kind: Option<IgnoredAny>,
     #[serde(default)]
     extra: Option<IgnoredAny>,
 }
@@ -1829,13 +1816,28 @@ struct CtrfAssertionFailure {
 struct CtrfRetryAttempt {
     attempt: u64,
     status: CtrfStatus,
-    duration: u64,
     #[serde(default)]
-    message: Option<String>,
+    duration: Option<u64>,
     #[serde(default)]
-    trace: Option<String>,
+    attempt_id: Option<String>,
     #[serde(default)]
-    extra: Option<IgnoredAny>,
+    assertion_failures: Option<Vec<CtrfAssertionFailure>>,
+    #[serde(default)]
+    line: Option<i64>,
+    #[serde(default)]
+    snippet: Option<String>,
+    #[serde(default)]
+    stdout: Option<Vec<String>>,
+    #[serde(default)]
+    stderr: Option<Vec<String>>,
+    #[serde(default)]
+    start: Option<u64>,
+    #[serde(default)]
+    stop: Option<u64>,
+    #[serde(default)]
+    thread_id: Option<String>,
+    #[serde(default)]
+    attachments: Option<Vec<IgnoredAny>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -1846,22 +1848,6 @@ enum CtrfStatus {
     Skipped,
     Pending,
     Other,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum CtrfOutput {
-    Text(String),
-    Lines(Vec<String>),
-}
-
-impl CtrfOutput {
-    fn text(&self) -> String {
-        match self {
-            Self::Text(text) => text.clone(),
-            Self::Lines(lines) => lines.join("\n"),
-        }
-    }
 }
 
 #[cfg(test)]

@@ -28,8 +28,23 @@ use thiserror::Error;
 
 /// Upper bound for a run report or coverage artifact read by the collector.
 pub(crate) const MAX_TEST_ARTIFACT_BYTES: usize = 16 * 1024 * 1024;
-/// Upper bound for the joined collector-level report error.
-const MAX_ARTIFACT_ERROR_BYTES: usize = 512 * 1024;
+/// Upper bound for provider, config, discovery and collector error text.
+pub(crate) const MAX_BOUNDED_TEXT_BYTES: usize = 512 * 1024;
+
+/// Bound untrusted text to `max_bytes`, including the truncation marker.
+/// Cutting is UTF-8-safe, and the marker is preserved inside the bound.
+pub(crate) fn bound_text(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let marker = format!("\n{}", crate::process::TRUNCATION_MARKER);
+    let budget = max_bytes.saturating_sub(marker.len());
+    let mut cut = budget;
+    while cut > 0 && !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}{}", &text[..cut], marker)
+}
 
 /// Errors surfaced by providers, the registry and the process runner.
 #[derive(Debug, Error)]
@@ -133,9 +148,11 @@ pub trait TestProvider: Send + Sync + std::fmt::Debug {
 
 /// Availability and discovery-tooling metadata for one provider, surfaced to
 /// the service and UI instead of hiding provider errors behind an all-or-
-/// nothing root listing. `discovery_requires_tooling` is false for a built-in
-/// report-only provider (CTRF); custom providers are conservatively marked
-/// as requiring tooling so an unregistered provider never skips approval.
+/// nothing root listing. `discovery_requires_tooling` comes from the
+/// registration descriptor: the built-in CTRF provider is registered with
+/// `false`; `register` conservatively defaults custom providers to `true`, and
+/// `register_with_discovery_tooling` lets a custom report-only provider opt
+/// out without changing the frozen `TestProvider` trait.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderStatus {
@@ -186,6 +203,7 @@ pub struct TestProviderRegistry {
     providers: Vec<std::sync::Arc<dyn TestProvider>>,
     roots: BTreeMap<String, KnownRoot>,
     provider_statuses: Vec<ProviderStatus>,
+    provider_tooling: BTreeMap<String, bool>,
 }
 
 impl TestProviderRegistry {
@@ -194,15 +212,31 @@ impl TestProviderRegistry {
         Self::default()
     }
 
-    /// Register a provider; duplicate ids are rejected.
+    /// Register a provider; duplicate ids are rejected. Discovery is
+    /// conservatively assumed to require tooling for custom providers.
     pub fn register(
         &mut self,
         provider: std::sync::Arc<dyn TestProvider>,
+    ) -> Result<(), TestError> {
+        self.register_with_discovery_tooling(provider, true)
+    }
+
+    /// Register a provider with an explicit discovery-tooling descriptor.
+    /// Built-in report-only providers (CTRF) pass `false`; custom providers
+    /// remain tooling-capable unless they opt out through this method. This
+    /// keeps the frozen `TestProvider` trait unchanged while avoiding any
+    /// provider-id special case.
+    pub fn register_with_discovery_tooling(
+        &mut self,
+        provider: std::sync::Arc<dyn TestProvider>,
+        discovery_requires_tooling: bool,
     ) -> Result<(), TestError> {
         let id = provider.id();
         if self.providers.iter().any(|p| p.id() == id) {
             return Err(TestError::DuplicateProvider(id.to_owned()));
         }
+        self.provider_tooling
+            .insert(id.to_owned(), discovery_requires_tooling);
         self.providers.push(provider);
         Ok(())
     }
@@ -357,7 +391,11 @@ impl TestProviderRegistry {
         let mut all_roots = Vec::new();
         for provider in providers {
             let provider_id = provider.id();
-            let discovery_requires_tooling = provider_id != crate::ctrf::PROVIDER_ID;
+            let discovery_requires_tooling = self
+                .provider_tooling
+                .get(provider_id)
+                .copied()
+                .unwrap_or(true);
             match provider.roots(project_root) {
                 Ok(roots) => match self.stage_provider_roots(provider_id, roots) {
                     Ok(accepted) => {
@@ -377,7 +415,7 @@ impl TestProviderRegistry {
                             provider_id: provider_id.to_owned(),
                             label: provider.label().to_owned(),
                             available: false,
-                            reason: Some(message),
+                            reason: Some(bound_text(&message, MAX_BOUNDED_TEXT_BYTES)),
                             root_count: 0,
                             discovery_requires_tooling,
                         });
@@ -544,16 +582,20 @@ pub fn built_in_registry(project_root: &Path) -> TestProviderRegistry {
         .register(std::sync::Arc::new(CargoProvider::new()))
         .expect("built-in provider ids are unique");
     registry
-        .register(std::sync::Arc::new(CtrfProvider::new(project_root)))
+        .register_with_discovery_tooling(
+            std::sync::Arc::new(CtrfProvider::new(project_root)),
+            false,
+        )
         .expect("built-in provider ids are unique");
     registry
 }
 
 fn provider_error_message(error: TestError) -> String {
-    match error {
+    let message = match error {
         TestError::Provider { message, .. } | TestError::Parse(message) => message,
         other => other.to_string(),
-    }
+    };
+    bound_text(&message, MAX_BOUNDED_TEXT_BYTES)
 }
 
 /// Opaque pre-run metadata for the report and coverage artifacts. The
@@ -719,7 +761,7 @@ fn collect_vitest_artifacts(
                 Ok(summary) => (Some(summary), None),
                 Err(error) => (
                     None,
-                    Some(bound_artifact_error(&format!(
+                    Some(bound_text_with_error_cap(&format!(
                         "{}: {}",
                         artifact_label(project_root, path),
                         provider_error_message(error)
@@ -728,7 +770,7 @@ fn collect_vitest_artifacts(
             },
             Err(message) => (
                 None,
-                Some(bound_artifact_error(&format!(
+                Some(bound_text_with_error_cap(&format!(
                     "{}: {message}",
                     artifact_label(project_root, path)
                 ))),
@@ -759,7 +801,7 @@ fn collect_cargo_artifacts(
             Ok(json) => match CargoProvider::parse_coverage_summary(&json) {
                 Ok(summary) => artifacts.coverage = Some(summary),
                 Err(error) => {
-                    artifacts.coverage_error = Some(bound_artifact_error(&format!(
+                    artifacts.coverage_error = Some(bound_text_with_error_cap(&format!(
                         "{}: {}",
                         artifact_label(project_root, path),
                         provider_error_message(error)
@@ -767,7 +809,7 @@ fn collect_cargo_artifacts(
                 }
             },
             Err(message) => {
-                artifacts.coverage_error = Some(bound_artifact_error(&format!(
+                artifacts.coverage_error = Some(bound_text_with_error_cap(&format!(
                     "{}: {message}",
                     artifact_label(project_root, path)
                 )));
@@ -829,7 +871,7 @@ fn collect_ctrf_artifacts(
             Ok(json) => match parse_ctrf_coverage_summary(&json) {
                 Ok(summary) => artifacts.coverage = Some(summary),
                 Err(error) => {
-                    artifacts.coverage_error = Some(bound_artifact_error(&format!(
+                    artifacts.coverage_error = Some(bound_text_with_error_cap(&format!(
                         "{}: {}",
                         artifact_label(project_root, path),
                         provider_error_message(error)
@@ -837,7 +879,7 @@ fn collect_ctrf_artifacts(
                 }
             },
             Err(message) => {
-                artifacts.coverage_error = Some(bound_artifact_error(&format!(
+                artifacts.coverage_error = Some(bound_text_with_error_cap(&format!(
                     "{}: {message}",
                     artifact_label(project_root, path)
                 )));
@@ -890,6 +932,10 @@ fn artifact_io_error(error: &std::io::Error) -> String {
     }
 }
 
+fn bound_text_with_error_cap(text: &str) -> String {
+    bound_text(text, MAX_BOUNDED_TEXT_BYTES)
+}
+
 fn artifact_label(project_root: &Path, path: &Path) -> String {
     path.strip_prefix(project_root)
         .unwrap_or(path)
@@ -901,19 +947,8 @@ fn join_artifact_errors(errors: Vec<String>) -> Option<String> {
     if errors.is_empty() {
         None
     } else {
-        Some(bound_artifact_error(&errors.join("\n")))
+        Some(bound_text_with_error_cap(&errors.join("\n")))
     }
-}
-
-fn bound_artifact_error(text: &str) -> String {
-    if text.len() <= MAX_ARTIFACT_ERROR_BYTES {
-        return text.to_owned();
-    }
-    let mut cut = MAX_ARTIFACT_ERROR_BYTES;
-    while cut > 0 && !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    format!("{}\n{}", &text[..cut], crate::process::TRUNCATION_MARKER)
 }
 
 fn scope_root_id(scope: &TestScope) -> Option<&str> {
