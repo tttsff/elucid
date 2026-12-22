@@ -439,7 +439,7 @@ fn bounded_stream_reports_truncation_while_unbounded_stream_delivers_the_tail() 
     let outcome = handle.wait_outcome().expect("unbounded stream exits");
     drop(tx);
     let delivered: String = rx.iter().collect();
-    assert_eq!(delivered.len(), 1100);
+    assert_eq!(delivered, "0123456789\n".repeat(100));
     assert!(!outcome.report.stdout_truncated);
     assert!(!outcome.report.stderr_truncated);
 }
@@ -502,4 +502,48 @@ fn stream_delivers_a_multibyte_character_split_across_writes_as_valid_utf8() {
     assert_eq!(chunks.concat(), "€");
     assert!(chunks.iter().all(|chunk| !chunk.contains('\u{FFFD}')));
     assert_eq!(outcome.exit.exit_code, Some(0));
+}
+
+#[test]
+fn leader_exit_with_a_surviving_child_is_reaped_without_hanging() {
+    let runner = ProcessRunner::default();
+    let cancel = CancelToken::new();
+    let (tx, rx) = mpsc::channel::<String>();
+    let stdout_tx = tx.clone();
+    let mut handle = runner
+        .stream_unbounded(
+            &command(
+                "/bin/sh",
+                &["-c", "sleep 300 & echo child=$!; exit 0"],
+                Vec::new(),
+            ),
+            StreamCallbacks {
+                on_stdout: Box::new(move |chunk| {
+                    for line in chunk.lines() {
+                        let _ = stdout_tx.send(line.to_owned());
+                    }
+                }),
+                on_stderr: Box::new(|_| {}),
+                on_exit: Box::new(|_| {}),
+            },
+            &cancel,
+        )
+        .expect("stream starts");
+    let pgid = handle.pgid();
+    let started = Instant::now();
+    let outcome = handle.wait_outcome().expect("leader-exit cleanup returns");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "waiting must not hang on a surviving child's pipe"
+    );
+    assert_eq!(outcome.exit.exit_code, Some(0));
+    assert!(!outcome.report.termination_failed);
+    drop(tx);
+    let lines: Vec<String> = rx.iter().collect();
+    let child = lines
+        .iter()
+        .find_map(|line| parse_pid_line(line, "child="))
+        .expect("child pid reported");
+    assert!(!pid_exists(child), "detached child {child} must be reaped");
+    assert!(!group_exists(pgid), "process group {pgid} must be gone");
 }

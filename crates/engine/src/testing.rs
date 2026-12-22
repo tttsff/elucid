@@ -96,7 +96,11 @@ macro_rules! string_id {
             }
 
             pub fn parse(value: &str) -> Result<Self, TestServiceError> {
-                if value.starts_with($prefix) && value.len() > $prefix.len() {
+                let prefix = format!("{}_", $prefix);
+                let valid = value
+                    .strip_prefix(&prefix)
+                    .is_some_and(|suffix| ActionId::parse(suffix).is_ok());
+                if valid {
                     Ok(Self(value.to_owned()))
                 } else {
                     Err(TestServiceError::InvalidRequest(format!(
@@ -115,9 +119,9 @@ macro_rules! string_id {
     };
 }
 
-string_id!(TestRunId, "run_", "test run id");
-string_id!(TestWatchId, "watch_", "test watch id");
-string_id!(TestDiscoveryId, "disc_", "test discovery id");
+string_id!(TestRunId, "run", "test run id");
+string_id!(TestWatchId, "watch", "test watch id");
+string_id!(TestDiscoveryId, "disc", "test discovery id");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -346,7 +350,11 @@ pub struct TestServiceEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum TestServiceEventKind {
     Started {
         run: TestRunInfo,
@@ -522,14 +530,6 @@ impl EventChannel {
             Some(start_sequence),
             event,
         ));
-    }
-
-    fn emit_watch(&self, event: TestServiceEventKind) {
-        let _guard = self
-            .emission
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.emit_watch_locked(event);
     }
 
     fn emit_watch_locked(&self, event: TestServiceEventKind) {
@@ -939,15 +939,40 @@ impl TestService {
                 || state.runs.values().any(|entry| entry.termination_failed)
         };
         if termination_failed {
-            let mut state = self.lock_state();
-            state.phase = ServicePhase::Bound;
-            for (watch_id, _, previous) in &watch_channels {
-                if let Some(watch) = state.watches.get_mut(watch_id) {
-                    watch.stopping = false;
-                    watch.info.state = *previous;
-                }
+            {
+                let mut state = self.lock_state();
+                state.phase = ServicePhase::Bound;
+                self.changed.notify_all();
             }
-            self.changed.notify_all();
+            for (watch_id, channel, previous) in &watch_channels {
+                let _emission = channel
+                    .emission
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let restored = {
+                    let mut state = self.lock_state();
+                    let Some(watch) = state.watches.get_mut(watch_id) else {
+                        continue;
+                    };
+                    watch.stopping = false;
+                    let restored =
+                        if *previous == TestWatchState::Running && watch.active_run_id.is_none() {
+                            TestWatchState::Watching
+                        } else {
+                            *previous
+                        };
+                    watch.info.state = restored;
+                    watch.info.active_run_id = watch.active_run_id.clone();
+                    restored
+                };
+                channel.emit_watch_locked(TestServiceEventKind::Watch {
+                    state: restored,
+                    previous: Some(TestWatchState::Stopping),
+                    trigger: None,
+                    changed_files: Vec::new(),
+                    error: Some("test cleanup failed; watch restored".to_owned()),
+                });
+            }
             return Err(TestServiceError::TerminationFailed(
                 "a test process group could not be removed; the project stayed open".to_owned(),
             ));
@@ -1100,6 +1125,7 @@ impl TestService {
             state.discovery_providers = roots.providers;
             state.catalog = None;
             state.catalog_revision = state.catalog_revision.saturating_add(1);
+            state.discovered_at_ms = None;
             state.last_error = None;
         }
         self.stop_all_watches_blocking();
@@ -1399,7 +1425,12 @@ impl TestService {
         let mut state = self.lock_state();
         let generation = state.generation;
         let epoch = state.config_epoch;
-        if state.discovery.running.is_some() {
+        let running_cancelled = state
+            .discovery
+            .running
+            .as_ref()
+            .is_some_and(|job| job.cancel.cancelled());
+        if state.discovery.running.is_some() && !running_cancelled {
             if refresh {
                 if state.discovery.queued.is_none() {
                     state.discovery.queued = Some(DiscoveryJob::new());
@@ -1419,6 +1450,26 @@ impl TestService {
                 .as_ref()
                 .map(|job| job.id.clone())
                 .expect("running job exists");
+            return Ok(Self::make_waiter(&mut state, Some(&job_id), None, false));
+        }
+        if running_cancelled {
+            // The only running job is already being cancelled/reaped. Never
+            // attach a fresh request to its canceled outcome: serve a fresh
+            // cache or queue a follow-up behind the reaping job.
+            if !refresh && state.catalog.is_some() {
+                let report = state.catalog.clone();
+                return Ok(Self::make_waiter(&mut state, None, report, false));
+            }
+            if state.discovery.queued.is_none() {
+                state.discovery.queued = Some(DiscoveryJob::new());
+                state.discovering = true;
+            }
+            let job_id = state
+                .discovery
+                .queued
+                .as_ref()
+                .map(|job| job.id.clone())
+                .expect("queued job exists");
             return Ok(Self::make_waiter(&mut state, Some(&job_id), None, false));
         }
         if !refresh && state.catalog.is_some() {
@@ -1579,6 +1630,7 @@ impl TestService {
         let mut termination_error = None;
         if let Some((job_id, error_slot)) = wait_for_job {
             let deadline = Instant::now() + WAIT_LIMIT;
+            let mut timed_out = false;
             loop {
                 {
                     let state = self.lock_state();
@@ -1595,6 +1647,7 @@ impl TestService {
                     }
                 }
                 if Instant::now() >= deadline {
+                    timed_out = true;
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -1603,6 +1656,10 @@ impl TestService {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .clone();
+            if timed_out && termination_error.is_none() {
+                termination_error =
+                    Some("timed out waiting for test discovery to terminate".to_owned());
+            }
         }
         Ok(TestDiscoveryCancelResult {
             discovery_id: handle.discovery_id.clone(),
@@ -2998,6 +3055,9 @@ impl TestService {
                 .exit_codes
                 .iter()
                 .any(|code| code.is_some_and(|value| value != 0));
+            let abnormal_exit = !cancel_requested
+                && !termination_failed
+                && entry.exit_codes.iter().any(Option::is_none);
             let broad_leaf_count = match &entry.expected {
                 SelectionExpectation::Broad { leaf_count } => *leaf_count,
                 SelectionExpectation::Explicit { .. } => 0,
@@ -3006,8 +3066,13 @@ impl TestService {
             if termination_failed && error.is_none() {
                 error = Some("the test process group could not be terminated".to_owned());
             }
+            if abnormal_exit && error.is_none() {
+                error =
+                    Some("a test command terminated abnormally without an exit status".to_owned());
+            }
             let result_state = if termination_failed
                 || fatal_error.is_some()
+                || abnormal_exit
                 || entry.result_error.is_some()
                 || any_errored
             {
@@ -3714,7 +3779,11 @@ impl TestService {
         let watch_id = TestWatchId::generate();
         let channel = self.make_channel(on_event, project_root.clone(), Some(watch_id.clone()));
         let now = self.now();
-        let (info, job) = {
+        let _emission = channel
+            .emission
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let accepted = {
             let mut state = self.lock_state();
             if state.generation != generation
                 || state.phase != ServicePhase::Bound
@@ -3725,63 +3794,74 @@ impl TestService {
                     _ => TestServiceError::ProjectNotOpen,
                 };
                 Self::release_reservations(&mut state, &run_id, &reservation_paths);
-                drop(state);
-                self.drop_watcher_if_no_watches();
-                return Err(error);
-            }
-            match self.accept_run_locked(
-                &mut state,
-                prepared,
-                channel.clone(),
-                Some(watch_id.clone()),
-                generation,
-                &project_root,
-            ) {
-                Ok((info, job)) => (info, job),
-                Err(error) => {
-                    Self::release_reservations(&mut state, &run_id, &reservation_paths);
-                    drop(state);
-                    self.drop_watcher_if_no_watches();
-                    return Err(error);
+                Err(error)
+            } else {
+                match self.accept_run_locked(
+                    &mut state,
+                    prepared,
+                    channel.clone(),
+                    Some(watch_id.clone()),
+                    generation,
+                    &project_root,
+                ) {
+                    Ok((info, job)) => {
+                        let watch_info = TestWatchInfo {
+                            watch_id: watch_id.clone(),
+                            project_root: project_root.clone(),
+                            request: request.clone(),
+                            label,
+                            state: TestWatchState::Running,
+                            active_run_id: Some(info.run_id.clone()),
+                            last_run_start_sequence: Some(info.start_sequence),
+                            created_at_ms: now,
+                            debounce_ms: WATCH_RESTART_DEBOUNCE_MS,
+                        };
+                        state.watches.insert(
+                            watch_id.clone(),
+                            WatchEntry {
+                                info: watch_info.clone(),
+                                request,
+                                channel: channel.clone(),
+                                active_run_id: Some(info.run_id.clone()),
+                                pending_changed_files: Vec::new(),
+                                pending_timer: false,
+                                stopping: false,
+                                generation,
+                            },
+                        );
+                        Ok((info, job, watch_info))
+                    }
+                    Err(error) => {
+                        Self::release_reservations(&mut state, &run_id, &reservation_paths);
+                        Err(error)
+                    }
                 }
             }
         };
-        let watch_info = TestWatchInfo {
-            watch_id: watch_id.clone(),
-            project_root: project_root.clone(),
-            request: request.clone(),
-            label,
-            state: TestWatchState::Running,
-            active_run_id: Some(info.run_id.clone()),
-            last_run_start_sequence: Some(info.start_sequence),
-            created_at_ms: now,
-            debounce_ms: WATCH_RESTART_DEBOUNCE_MS,
+        let settled = match accepted {
+            Ok((info, job, watch_info)) => {
+                channel.emit_watch_locked(TestServiceEventKind::Watch {
+                    state: TestWatchState::Running,
+                    previous: None,
+                    trigger: Some(TestWatchTrigger::Initial),
+                    changed_files: Vec::new(),
+                    error: None,
+                });
+                Ok((info, job, watch_info))
+            }
+            Err(error) => Err(error),
         };
-        {
-            let mut state = self.lock_state();
-            state.watches.insert(
-                watch_id.clone(),
-                WatchEntry {
-                    info: watch_info.clone(),
-                    request,
-                    channel: channel.clone(),
-                    active_run_id: Some(info.run_id.clone()),
-                    pending_changed_files: Vec::new(),
-                    pending_timer: false,
-                    stopping: false,
-                    generation,
-                },
-            );
+        drop(_emission);
+        match settled {
+            Ok((_info, job, watch_info)) => {
+                self.spawn_run_worker(job);
+                Ok(watch_info)
+            }
+            Err(error) => {
+                self.drop_watcher_if_no_watches();
+                Err(error)
+            }
         }
-        channel.emit_watch(TestServiceEventKind::Watch {
-            state: TestWatchState::Running,
-            previous: None,
-            trigger: Some(TestWatchTrigger::Initial),
-            changed_files: Vec::new(),
-            error: None,
-        });
-        self.spawn_run_worker(job);
-        Ok(watch_info)
     }
 
     pub(crate) fn stop_test_watch(
@@ -4089,7 +4169,7 @@ impl TestService {
     }
 
     fn trigger_watch_rerun(&self, watch_id: TestWatchId, generation: u64) {
-        let (request, changed_files, previous, catalog, project_root, channel) = {
+        let (request, changed_files, catalog, project_root, channel) = {
             let mut state = self.lock_state();
             if state.generation != generation || state.phase != ServicePhase::Bound {
                 return;
@@ -4113,22 +4193,14 @@ impl TestService {
                 return;
             }
             let changed_files = std::mem::take(&mut watch.pending_changed_files);
-            let previous = watch.info.state;
             let request = watch.request.clone();
             let channel = watch.channel.clone();
-            (
-                request,
-                changed_files,
-                previous,
-                catalog,
-                project_root,
-                channel,
-            )
+            (request, changed_files, catalog, project_root, channel)
         };
         let Some(catalog) = catalog else {
             self.mark_watch_error(
                 &watch_id,
-                previous,
+                generation,
                 changed_files,
                 "test catalog is unavailable; run discovery again".to_owned(),
                 &channel,
@@ -4147,7 +4219,7 @@ impl TestService {
             Err(error) => {
                 self.mark_watch_error(
                     &watch_id,
-                    previous,
+                    generation,
                     changed_files,
                     error.to_string(),
                     &channel,
@@ -4171,59 +4243,75 @@ impl TestService {
             self.requeue_watch_changes(&watch_id, generation, &changed_files);
             return;
         }
-        let result = {
-            let mut state = self.lock_state();
-            if state.generation != generation || state.phase != ServicePhase::Bound {
-                Self::release_reservations(&mut state, &run_id, &reservation_paths);
-                return;
-            }
-            let still_watch = state
-                .watches
-                .get(&watch_id)
-                .is_some_and(|watch| !watch.stopping && watch.active_run_id.is_none());
-            if !still_watch {
-                Self::release_reservations(&mut state, &run_id, &reservation_paths);
-                return;
-            }
-            match self.accept_run_locked(
-                &mut state,
-                prepared,
-                channel.clone(),
-                Some(watch_id.clone()),
-                generation,
-                &project_root,
-            ) {
-                Ok((info, job)) => {
-                    if let Some(watch) = state.watches.get_mut(&watch_id) {
-                        watch.active_run_id = Some(info.run_id.clone());
-                        watch.info.state = TestWatchState::Running;
-                        watch.info.active_run_id = Some(info.run_id.clone());
-                        watch.info.last_run_start_sequence = Some(info.start_sequence);
-                        watch.pending_timer = false;
-                    }
-                    Ok((info, job))
-                }
-                Err(error) => {
+        let outcome = {
+            let _emission = channel
+                .emission
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let accepted = {
+                let mut state = self.lock_state();
+                if state.generation != generation || state.phase != ServicePhase::Bound {
                     Self::release_reservations(&mut state, &run_id, &reservation_paths);
-                    Err(error)
+                    return;
                 }
+                let current_previous = {
+                    let Some(watch) = state.watches.get(&watch_id) else {
+                        Self::release_reservations(&mut state, &run_id, &reservation_paths);
+                        return;
+                    };
+                    if watch.generation != generation
+                        || watch.stopping
+                        || watch.active_run_id.is_some()
+                    {
+                        Self::release_reservations(&mut state, &run_id, &reservation_paths);
+                        return;
+                    }
+                    watch.info.state
+                };
+                match self.accept_run_locked(
+                    &mut state,
+                    prepared,
+                    channel.clone(),
+                    Some(watch_id.clone()),
+                    generation,
+                    &project_root,
+                ) {
+                    Ok((info, job)) => {
+                        if let Some(watch) = state.watches.get_mut(&watch_id) {
+                            watch.active_run_id = Some(info.run_id.clone());
+                            watch.info.state = TestWatchState::Running;
+                            watch.info.active_run_id = Some(info.run_id.clone());
+                            watch.info.last_run_start_sequence = Some(info.start_sequence);
+                            watch.pending_timer = false;
+                        }
+                        Ok((info, job, current_previous))
+                    }
+                    Err(error) => {
+                        Self::release_reservations(&mut state, &run_id, &reservation_paths);
+                        Err(error)
+                    }
+                }
+            };
+            match accepted {
+                Ok((_info, job, current_previous)) => {
+                    channel.emit_watch_locked(TestServiceEventKind::Watch {
+                        state: TestWatchState::Running,
+                        previous: Some(current_previous),
+                        trigger: Some(TestWatchTrigger::ProjectChange),
+                        changed_files: changed_files.clone(),
+                        error: None,
+                    });
+                    Ok((_info, job))
+                }
+                Err(error) => Err(error),
             }
         };
-        match result {
-            Ok((_info, job)) => {
-                channel.emit_watch(TestServiceEventKind::Watch {
-                    state: TestWatchState::Running,
-                    previous: Some(previous),
-                    trigger: Some(TestWatchTrigger::ProjectChange),
-                    changed_files,
-                    error: None,
-                });
-                self.spawn_run_worker(job);
-            }
+        match outcome {
+            Ok((_info, job)) => self.spawn_run_worker(job),
             Err(error) => {
                 self.mark_watch_error(
                     &watch_id,
-                    previous,
+                    generation,
                     changed_files,
                     error.to_string(),
                     &channel,
@@ -4235,21 +4323,31 @@ impl TestService {
     fn mark_watch_error(
         &self,
         watch_id: &TestWatchId,
-        previous: TestWatchState,
+        generation: u64,
         changed_files: Vec<String>,
         error: String,
         channel: &EventChannel,
     ) {
-        {
+        let _emission = channel
+            .emission
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = {
             let mut state = self.lock_state();
-            if let Some(watch) = state.watches.get_mut(watch_id) {
-                watch.info.state = TestWatchState::Error;
-                watch.info.active_run_id = None;
-                watch.active_run_id = None;
-                watch.pending_timer = false;
+            let Some(watch) = state.watches.get_mut(watch_id) else {
+                return;
+            };
+            if watch.generation != generation || watch.stopping || watch.active_run_id.is_some() {
+                return;
             }
-        }
-        channel.emit_watch(TestServiceEventKind::Watch {
+            let previous = watch.info.state;
+            watch.info.state = TestWatchState::Error;
+            watch.info.active_run_id = None;
+            watch.active_run_id = None;
+            watch.pending_timer = false;
+            previous
+        };
+        channel.emit_watch_locked(TestServiceEventKind::Watch {
             state: TestWatchState::Error,
             previous: Some(previous),
             trigger: Some(TestWatchTrigger::ProjectChange),
@@ -4326,7 +4424,7 @@ fn relative_changed_files(root: &Path, paths: &[PathBuf]) -> Vec<String> {
 mod service_tests {
     use super::*;
     use engine_testing::{CommandExit, TestLocation, TestOutputParser, TestProfile, TestProvider};
-    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
     #[derive(Debug)]
     struct FakeProvider {
@@ -4335,6 +4433,8 @@ mod service_tests {
         discovery_sleep: bool,
         discovery_delay_ms: u64,
         huge_args: bool,
+        plan_delay_ms: u64,
+        plan_fail: Option<Arc<AtomicBool>>,
     }
 
     impl FakeProvider {
@@ -4345,6 +4445,8 @@ mod service_tests {
                 discovery_sleep: false,
                 discovery_delay_ms: 0,
                 huge_args: false,
+                plan_delay_ms: 0,
+                plan_fail: None,
             }
         }
 
@@ -4499,6 +4601,19 @@ mod service_tests {
             _scope: &TestScope,
             _context: &TestPlanContext,
         ) -> Result<TestPlan, TestError> {
+            if self.plan_delay_ms > 0 {
+                std::thread::sleep(Duration::from_millis(self.plan_delay_ms));
+            }
+            if self
+                .plan_fail
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::SeqCst))
+            {
+                return Err(TestError::Provider {
+                    provider: "fake".to_owned(),
+                    message: "planned failure".to_owned(),
+                });
+            }
             let mut args: Vec<std::ffi::OsString> = vec!["-c".into(), "exit 0".into()];
             if self.huge_args {
                 args.push("x".repeat(70_000).into());
@@ -4519,17 +4634,122 @@ mod service_tests {
         }
     }
 
+    #[derive(Debug)]
+    struct MergeProvider;
+
+    impl TestProvider for MergeProvider {
+        fn id(&self) -> &'static str {
+            "ctrf"
+        }
+
+        fn label(&self) -> &'static str {
+            "Merge"
+        }
+
+        fn roots(&self, project_root: &Path) -> Result<Vec<TestRoot>, TestError> {
+            Ok(vec![TestRoot {
+                id: "ctrf:root".to_owned(),
+                provider_id: "ctrf".to_owned(),
+                label: "Merge root".to_owned(),
+                cwd: project_root.to_path_buf(),
+                profiles: vec![TestProfile {
+                    id: "run".to_owned(),
+                    label: "Run".to_owned(),
+                    kind: TestProfileKind::Run,
+                    supported: true,
+                    reason: None,
+                }],
+            }])
+        }
+
+        fn discover(
+            &self,
+            root: &TestRoot,
+            _runner: &dyn CommandRunner,
+        ) -> Result<TestCatalog, TestError> {
+            let file_id = format!("{}:file:@unlocated", root.id);
+            let test_id = format!("{file_id}:test:same");
+            Ok(TestCatalog {
+                roots: vec![root.clone()],
+                items: vec![
+                    TestItem {
+                        id: root.id.clone(),
+                        root_id: root.id.clone(),
+                        parent_id: None,
+                        kind: TestItemKind::Root,
+                        label: root.label.clone(),
+                        location: None,
+                        runnable: true,
+                    },
+                    TestItem {
+                        id: file_id.clone(),
+                        root_id: root.id.clone(),
+                        parent_id: Some(root.id.clone()),
+                        kind: TestItemKind::File,
+                        label: "(no file)".to_owned(),
+                        location: None,
+                        runnable: false,
+                    },
+                    TestItem {
+                        id: test_id.clone(),
+                        root_id: root.id.clone(),
+                        parent_id: Some(file_id),
+                        kind: TestItemKind::Test,
+                        label: "same".to_owned(),
+                        location: None,
+                        runnable: true,
+                    },
+                ],
+            })
+        }
+
+        fn plan(
+            &self,
+            root: &TestRoot,
+            _profile: &TestProfile,
+            _scope: &TestScope,
+            context: &TestPlanContext,
+        ) -> Result<TestPlan, TestError> {
+            let report = context.project_root.join(".engine/test-reports/merge.json");
+            let script = r#"now=$(( $(date +%s) * 1000 ))
+cat > .engine/test-reports/merge.json <<ELUCID_EOF
+{"reportFormat":"CTRF","specVersion":"0.3.0","results":{"tool":{"name":"merge"},"summary":{"tests":1,"passed":0,"failed":1,"skipped":0,"pending":0,"other":0,"start":__NOW__,"stop":__STOP__},"tests":[{"name":"same","status":"failed","message":"report says failed","duration":5}]}}
+ELUCID_EOF
+"#
+            .replace("__NOW__", "$now")
+            .replace("__STOP__", "$((now + 50))");
+            Ok(TestPlan {
+                commands: vec![TestCommand {
+                    program: "/bin/sh".into(),
+                    args: vec!["-c".into(), script.into()],
+                    cwd: root.cwd.clone(),
+                    env: Vec::new(),
+                }],
+                parser: Box::new(FakeParser {
+                    results: vec![result(
+                        "ctrf:root:file:@unlocated:test:same",
+                        TestStatus::Passed,
+                        Some("stream says passed"),
+                    )],
+                }),
+                report_paths: vec![report],
+                coverage_report: None,
+            })
+        }
+    }
+
     struct Harness {
         service: Arc<TestService>,
         _dir: tempfile::TempDir,
         clock: Arc<AtomicI64>,
     }
 
-    fn harness(provider: FakeProvider, ttl_ms: i64) -> Harness {
+    fn harness(provider: impl TestProvider + 'static, ttl_ms: i64) -> Harness {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("project");
         let data = dir.path().join("data");
         fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(root.join(".engine/test-reports")).unwrap();
         fs::create_dir_all(&data).unwrap();
         let store = Arc::new(Store::open(&data).unwrap());
         let clock = Arc::new(AtomicI64::new(1_000_000));
@@ -4606,6 +4826,176 @@ mod service_tests {
             location: None,
             output: None,
         }
+    }
+
+    #[tokio::test]
+    async fn report_results_override_same_id_stream_results_and_evidence_is_complete() {
+        let harness = harness(MergeProvider, PREVIEW_TTL_MS);
+        discover(&harness).await;
+        let request = TestRunRequest {
+            provider_id: "ctrf".to_owned(),
+            root_id: "ctrf:root".to_owned(),
+            profile_id: "run".to_owned(),
+            scope: TestScope::All,
+        };
+        let (_, events) = run(&harness.service, request).await;
+        let TestServiceEventKind::Finished { run, .. } = &events
+            .iter()
+            .find_map(|event| match &event.event {
+                TestServiceEventKind::Finished { .. } => Some(&event.event),
+                _ => None,
+            })
+            .expect("finished event")
+        else {
+            unreachable!()
+        };
+        assert_eq!(run.state, TestRunStatus::Failed, "{events:?}");
+        let record = harness
+            .service
+            .get_test_results(Some(&run.run_id))
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.results.len(), 1);
+        assert_eq!(record.results[0].status, TestStatus::Failed);
+        assert!(
+            record.results[0]
+                .failure_message
+                .as_deref()
+                .is_some_and(|message| message.contains("report says failed")),
+            "report result must replace the stream result: {record:?}"
+        );
+        assert_eq!(record.result_items[0].label, "same");
+        let steps = harness
+            .service
+            .store
+            .steps_for_action(&run.action_id)
+            .unwrap();
+        let step = &steps[0];
+        let evidence = step.raw_evidence.as_ref().unwrap();
+        let payload = &evidence.payload;
+        assert_eq!(payload["schema"], "engine.test-run.v1");
+        assert_eq!(payload["state"], "failed");
+        assert_eq!(payload["exitCode"], 0);
+        assert_eq!(payload["commandsOmitted"], 0);
+        assert!(payload.get("commandsDigest").is_none());
+        let commands = payload["commands"].as_array().unwrap();
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0]["program"], "/bin/sh");
+        assert_eq!(commands[0]["exitCode"], 0);
+        assert_eq!(commands[0]["args"][0], "-c");
+        assert_eq!(payload["summary"]["total"], 1);
+        assert_eq!(payload["summary"]["failed"], 1);
+        assert!(payload["resultError"].is_null());
+        assert!(payload["coverageError"].is_null());
+        assert!(payload["coverage"].is_null());
+        assert_eq!(payload["results"][0]["status"], "failed");
+        assert_eq!(payload["resultsTruncated"], false);
+        assert_eq!(payload["outputTruncated"], false);
+    }
+
+    #[test]
+    fn evidence_includes_command_omissions_digest_summary_and_separate_errors() {
+        let request = TestRunRequest {
+            provider_id: "fake".to_owned(),
+            root_id: "fake:root".to_owned(),
+            profile_id: "run".to_owned(),
+            scope: TestScope::All,
+        };
+        let summary = TestRunSummary {
+            total: 2,
+            passed: 1,
+            failed: 0,
+            skipped: 1,
+            cancelled: 0,
+            errored: 0,
+            duration_ms: 7,
+        };
+        let coverage = TestCoverageSummary {
+            statements_bps: Some(9000),
+            lines_bps: Some(9100),
+            branches_bps: None,
+            functions_bps: Some(8000),
+        };
+        let info = TestRunInfo {
+            run_id: TestRunId("run_01ARZ3NDEKTSV4RRFFQ69G5FAY".to_owned()),
+            start_sequence: 1,
+            project_root: PathBuf::from("/p"),
+            request: request.clone(),
+            label: "Tests: Fake · all".to_owned(),
+            watch_id: None,
+            action_id: ActionId::generate(),
+            state: TestRunStatus::Errored,
+            started_at_ms: 1,
+            ended_at_ms: Some(8),
+            duration_ms: Some(7),
+            summary: Some(summary),
+            coverage: Some(coverage),
+            coverage_error: Some("coverage failed".to_owned()),
+            result_error: Some("report failed".to_owned()),
+            error: Some("run failed".to_owned()),
+            output_truncated: true,
+            results_truncated: false,
+        };
+        let commands: Vec<TestCommand> = (0..200)
+            .map(|index| TestCommand {
+                program: "/bin/sh".into(),
+                args: vec!["-c".into(), format!("exit {index}").into()],
+                cwd: PathBuf::from("/p"),
+                env: Vec::new(),
+            })
+            .collect();
+        let exit_codes: Vec<Option<i32>> = (0..200).map(|index| Some(index % 2)).collect();
+        let context = EvidenceContext {
+            info,
+            request,
+            label: "Tests: Fake · all".to_owned(),
+            provider_id: "fake".to_owned(),
+            provider_label: "Fake".to_owned(),
+            root_id: "fake:root".to_owned(),
+            profile_id: "run".to_owned(),
+            profile_kind: TestProfileKind::Run,
+            watch_id: None,
+            action_id: ActionId::generate(),
+            trace_id: random_trace_id(),
+            span_id: random_span_id(),
+            commands,
+            exit_codes,
+            results: vec![result("fake:test1", TestStatus::Failed, Some("boom"))],
+            coverage: Some(coverage),
+            coverage_error: Some("coverage failed".to_owned()),
+            result_error: Some("report failed".to_owned()),
+            error: Some("run failed".to_owned()),
+            output_truncated: true,
+            termination_errors: vec!["termination warning".to_owned()],
+            incomplete_reason: None,
+        };
+        let (evidence, results_truncated) = build_evidence(&context);
+        assert_eq!(evidence["exitCode"], 1);
+        let included = evidence["commands"].as_array().unwrap();
+        assert!(included.len() < 200, "command evidence must be bounded");
+        assert_eq!(
+            evidence["commandsOmitted"].as_u64().unwrap() as usize,
+            200 - included.len()
+        );
+        let digest = evidence["commandsDigest"].as_str().expect("omitted digest");
+        assert_eq!(digest.len(), 16);
+        assert!(
+            digest
+                .chars()
+                .all(|character| character.is_ascii_hexdigit())
+        );
+        assert_eq!(evidence["summary"]["total"], 2);
+        assert_eq!(evidence["summary"]["passed"], 1);
+        assert_eq!(evidence["summary"]["skipped"], 1);
+        assert_eq!(evidence["coverage"]["linesBps"], 9100);
+        assert_eq!(evidence["resultError"], "report failed");
+        assert_eq!(evidence["coverageError"], "coverage failed");
+        assert_eq!(evidence["error"], "run failed");
+        assert_eq!(evidence["outputTruncated"], true);
+        assert_eq!(evidence["resultsTruncated"], false);
+        assert!(!results_truncated);
+        assert_eq!(evidence["results"][0]["status"], "failed");
+        assert_eq!(evidence["results"][0]["failureMessage"], "boom");
     }
 
     #[tokio::test]
@@ -4982,29 +5372,67 @@ mod service_tests {
     }
 
     #[test]
-    fn run_output_buffer_keeps_one_bounded_tail_across_streams() {
+    fn run_output_buffer_keeps_the_exact_last_8_mib_across_streams() {
+        let mib = 1024 * 1024;
         let mut buffer = RunOutputBuffer::default();
-        let chunk = "a".repeat(1024 * 1024);
         let mut marker_pushes = 0;
-        for _ in 0..5 {
+        let mut marker_at = None;
+        let mut next_stdout_offset = 0u64;
+        for marker in ['0', '1', '2', '3', '4'] {
+            let chunk = marker.to_string().repeat(mib);
             let push = buffer.push(ProcessStream::Stdout, &chunk);
-            if push.marker.is_some() {
+            assert_eq!(push.offset_bytes, next_stdout_offset);
+            next_stdout_offset += chunk.len() as u64;
+            if let Some(marker) = push.marker {
                 marker_pushes += 1;
+                marker_at = Some(marker);
             }
         }
-        assert_eq!(marker_pushes, 0);
-        for _ in 0..5 {
+        assert_eq!(marker_pushes, 0, "stdout alone fits in the window");
+        let mut next_stderr_offset = 0u64;
+        for marker in ['A', 'B', 'C', 'D', 'E'] {
+            let chunk = marker.to_string().repeat(mib);
             let push = buffer.push(ProcessStream::Stderr, &chunk);
-            if push.marker.is_some() {
+            assert_eq!(push.offset_bytes, next_stderr_offset);
+            next_stderr_offset += chunk.len() as u64;
+            if let Some(marker) = push.marker {
                 marker_pushes += 1;
+                marker_at = Some(marker);
             }
         }
         assert_eq!(marker_pushes, 1, "marker chunk emitted once");
+        assert_eq!(
+            marker_at,
+            Some((ProcessStream::Stdout, 5 * mib as u64)),
+            "the first dropped prefix is on stdout at its final offset"
+        );
+        assert!(buffer.stdout_truncated);
+        assert!(!buffer.stderr_truncated);
         assert!(buffer.truncated());
         let output = buffer.finish();
         assert!(output.truncated);
-        assert!(output.stdout.starts_with(TRUNCATION_MARKER));
-        assert!(output.stdout.len() + output.stderr.len() <= OUTPUT_TAIL_BYTES + 64);
+        let expected_stdout = format!(
+            "{TRUNCATION_MARKER}\n{}{}{}",
+            "2".repeat(mib),
+            "3".repeat(mib),
+            "4".repeat(mib)
+        );
+        let expected_stderr = format!(
+            "{}{}{}{}{}",
+            "A".repeat(mib),
+            "B".repeat(mib),
+            "C".repeat(mib),
+            "D".repeat(mib),
+            "E".repeat(mib)
+        );
+        assert_eq!(output.stdout, expected_stdout);
+        assert_eq!(output.stderr, expected_stderr);
+        assert!(!output.stdout.contains(&"0".repeat(mib)));
+        assert!(!output.stdout.contains(&"1".repeat(mib)));
+        assert_eq!(
+            output.stdout.len() + output.stderr.len(),
+            OUTPUT_TAIL_BYTES + TRUNCATION_MARKER.len() + 1
+        );
     }
 
     #[tokio::test]
@@ -5085,5 +5513,460 @@ mod service_tests {
         let snapshot = harness.service.catalog_snapshot().unwrap();
         assert!(snapshot.revision >= 2, "both jobs publish a report");
         assert!(harness.service.join_test_discovery().unwrap().is_none());
+    }
+
+    async fn next_watch_event(
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<TestServiceEvent>,
+    ) -> TestServiceEvent {
+        tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("watch event before deadline")
+            .expect("watch channel open")
+    }
+
+    fn start_watch_channel(
+        service: &Arc<TestService>,
+    ) -> (
+        TestWatchInfo,
+        tokio::sync::mpsc::UnboundedReceiver<TestServiceEvent>,
+    ) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let watch = service
+            .start_test_watch(request("watch", TestScope::All), move |event| {
+                let _ = tx.send(event);
+            })
+            .unwrap();
+        (watch, rx)
+    }
+
+    async fn wait_for_initial_watching(
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<TestServiceEvent>,
+    ) -> Vec<TestServiceEvent> {
+        let mut events = Vec::new();
+        loop {
+            let event = next_watch_event(rx).await;
+            let settled = matches!(
+                &event.event,
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Watching,
+                    ..
+                }
+            );
+            events.push(event);
+            if settled {
+                break;
+            }
+        }
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(&event.event, TestServiceEventKind::Finished { .. }))
+        );
+        events
+    }
+
+    fn push_pending(service: &Arc<TestService>, watch_id: &TestWatchId, file: &str) {
+        let mut state = service.lock_state();
+        let watch = state
+            .watches
+            .get_mut(watch_id)
+            .expect("watch exists when arming a rerun");
+        watch.pending_changed_files.push(file.to_owned());
+    }
+
+    #[test]
+    fn watch_predicate_excludes_outputs_dependencies_and_data_dir_but_keeps_config() {
+        let root = PathBuf::from("/tmp/elucid-watch-root");
+        let data_dir = root.join(".engine-data");
+        let outputs = vec![root.join("custom/report.json")];
+        assert!(!path_is_watched(
+            &root,
+            &data_dir,
+            &outputs,
+            &root.join("node_modules/pkg/index.js")
+        ));
+        assert!(!path_is_watched(
+            &root,
+            &data_dir,
+            &outputs,
+            &root.join("target/debug/test")
+        ));
+        assert!(!path_is_watched(
+            &root,
+            &data_dir,
+            &outputs,
+            &root.join(".git/index")
+        ));
+        assert!(!path_is_watched(
+            &root,
+            &data_dir,
+            &outputs,
+            &root.join(".engine/test-reports/report.json")
+        ));
+        assert!(!path_is_watched(
+            &root,
+            &data_dir,
+            &outputs,
+            &root.join(".engine-data/file")
+        ));
+        assert!(!path_is_watched(
+            &root,
+            &data_dir,
+            &outputs,
+            &root.join("custom/report.json")
+        ));
+        assert!(path_is_watched(
+            &root,
+            &data_dir,
+            &outputs,
+            &root.join("src/lib.rs")
+        ));
+        assert!(path_is_watched(
+            &root,
+            &data_dir,
+            &outputs,
+            &root.join(".engine/tests.json")
+        ));
+    }
+
+    #[tokio::test]
+    async fn start_watch_rejects_during_project_switch() {
+        let provider = FakeProvider {
+            plan_delay_ms: 200,
+            ..FakeProvider::new(&["test one"], Vec::new())
+        };
+        let harness = harness(provider, PREVIEW_TTL_MS);
+        discover(&harness).await;
+        let service = Arc::clone(&harness.service);
+        let handle = std::thread::spawn(move || {
+            service.start_test_watch(request("watch", TestScope::All), |_| {})
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        harness.service.shutdown().unwrap();
+        let started = handle.join().unwrap();
+        assert!(
+            started.is_err(),
+            "a watch starting concurrently with project switch must be rejected"
+        );
+        let state = harness.service.lock_state();
+        assert!(state.watches.is_empty());
+        assert!(state.runs.is_empty());
+        assert_eq!(state.phase, ServicePhase::Down);
+    }
+
+    #[tokio::test]
+    async fn stopping_a_watch_during_a_rerun_suppresses_the_stale_running_event() {
+        let provider = FakeProvider {
+            plan_delay_ms: 200,
+            ..FakeProvider::new(
+                &["test one"],
+                vec![result("fake:test1", TestStatus::Passed, None)],
+            )
+        };
+        let harness = harness(provider, PREVIEW_TTL_MS);
+        discover(&harness).await;
+        let (watch, mut rx) = start_watch_channel(&harness.service);
+        wait_for_initial_watching(&mut rx).await;
+        let generation = harness.service.lock_state().generation;
+        push_pending(&harness.service, &watch.watch_id, "src/a.rs");
+        let service = Arc::clone(&harness.service);
+        let watch_id = watch.watch_id.clone();
+        let rerun = std::thread::spawn(move || {
+            service.trigger_watch_rerun(watch_id, generation);
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        harness.service.stop_test_watch(&watch.watch_id).unwrap();
+        rerun.join().unwrap();
+        let mut after_stop = Vec::new();
+        loop {
+            let event = next_watch_event(&mut rx).await;
+            let stopped = matches!(
+                &event.event,
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Stopped,
+                    ..
+                }
+            );
+            after_stop.push(event);
+            if stopped {
+                break;
+            }
+        }
+        assert!(
+            after_stop.iter().all(|event| matches!(
+                &event.event,
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Stopping | TestWatchState::Stopped,
+                    ..
+                }
+            )),
+            "a stopped watch must not emit a stale rerun event: {after_stop:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn stopping_a_watch_during_a_rerun_plan_error_emits_no_stale_error() {
+        let plan_fail = Arc::new(AtomicBool::new(false));
+        let provider = FakeProvider {
+            plan_delay_ms: 200,
+            plan_fail: Some(Arc::clone(&plan_fail)),
+            ..FakeProvider::new(
+                &["test one"],
+                vec![result("fake:test1", TestStatus::Passed, None)],
+            )
+        };
+        let harness = harness(provider, PREVIEW_TTL_MS);
+        discover(&harness).await;
+        let (watch, mut rx) = start_watch_channel(&harness.service);
+        wait_for_initial_watching(&mut rx).await;
+        plan_fail.store(true, Ordering::SeqCst);
+        let generation = harness.service.lock_state().generation;
+        push_pending(&harness.service, &watch.watch_id, "src/a.rs");
+        let service = Arc::clone(&harness.service);
+        let watch_id = watch.watch_id.clone();
+        let rerun = std::thread::spawn(move || {
+            service.trigger_watch_rerun(watch_id, generation);
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        harness.service.stop_test_watch(&watch.watch_id).unwrap();
+        rerun.join().unwrap();
+        let mut after_stop = Vec::new();
+        loop {
+            let event = next_watch_event(&mut rx).await;
+            let stopped = matches!(
+                &event.event,
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Stopped,
+                    ..
+                }
+            );
+            after_stop.push(event);
+            if stopped {
+                break;
+            }
+        }
+        assert!(
+            after_stop.iter().all(|event| matches!(
+                &event.event,
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Stopping | TestWatchState::Stopped,
+                    ..
+                }
+            )),
+            "a removed watch must not emit a stale plan error: {after_stop:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn watch_replan_error_is_visible_and_a_later_trigger_recovers() {
+        let plan_fail = Arc::new(AtomicBool::new(false));
+        let provider = FakeProvider {
+            plan_fail: Some(Arc::clone(&plan_fail)),
+            ..FakeProvider::new(
+                &["test one"],
+                vec![result("fake:test1", TestStatus::Passed, None)],
+            )
+        };
+        let harness = harness(provider, PREVIEW_TTL_MS);
+        discover(&harness).await;
+        let (watch, mut rx) = start_watch_channel(&harness.service);
+        wait_for_initial_watching(&mut rx).await;
+        plan_fail.store(true, Ordering::SeqCst);
+        let generation = harness.service.lock_state().generation;
+        push_pending(&harness.service, &watch.watch_id, "src/a.rs");
+        harness
+            .service
+            .trigger_watch_rerun(watch.watch_id.clone(), generation);
+        let error_event = next_watch_event(&mut rx).await;
+        match &error_event.event {
+            TestServiceEventKind::Watch {
+                state: TestWatchState::Error,
+                error: Some(error),
+                ..
+            } => assert!(error.contains("planned failure"), "{error}"),
+            other => panic!("expected a visible watch plan error, got {other:?}"),
+        }
+        assert_eq!(
+            harness
+                .service
+                .lock_state()
+                .watches
+                .get(&watch.watch_id)
+                .unwrap()
+                .info
+                .state,
+            TestWatchState::Error
+        );
+        plan_fail.store(false, Ordering::SeqCst);
+        push_pending(&harness.service, &watch.watch_id, "src/a.rs");
+        harness
+            .service
+            .trigger_watch_rerun(watch.watch_id.clone(), generation);
+        let running = next_watch_event(&mut rx).await;
+        assert!(
+            matches!(
+                &running.event,
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Running,
+                    previous: Some(TestWatchState::Error),
+                    trigger: Some(TestWatchTrigger::ProjectChange),
+                    ..
+                }
+            ),
+            "{running:?}"
+        );
+        let mut recovered = false;
+        while !recovered {
+            let event = next_watch_event(&mut rx).await;
+            recovered = matches!(
+                &event.event,
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Watching,
+                    ..
+                }
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_cleanup_restores_a_watch_and_emits_a_corrective_event() {
+        let harness = harness(
+            FakeProvider::new(
+                &["test one"],
+                vec![result("fake:test1", TestStatus::Passed, None)],
+            ),
+            PREVIEW_TTL_MS,
+        );
+        discover(&harness).await;
+        let (watch, mut rx) = start_watch_channel(&harness.service);
+        wait_for_initial_watching(&mut rx).await;
+        {
+            let mut state = harness.service.lock_state();
+            let entry = state.runs.values_mut().next().expect("watch run record");
+            entry.termination_failed = true;
+        }
+        let error = harness.service.shutdown().unwrap_err();
+        assert!(
+            matches!(error, TestServiceError::TerminationFailed(_)),
+            "{error}"
+        );
+        let mut events = Vec::new();
+        loop {
+            let event = next_watch_event(&mut rx).await;
+            let corrective = matches!(
+                &event.event,
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Watching,
+                    previous: Some(TestWatchState::Stopping),
+                    error: Some(_),
+                    ..
+                }
+            );
+            events.push(event);
+            if corrective {
+                break;
+            }
+        }
+        assert!(
+            events.iter().any(|event| matches!(
+                &event.event,
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Stopping,
+                    ..
+                }
+            )),
+            "the failed cleanup must first emit Stopping: {events:?}"
+        );
+        let state = harness.service.lock_state();
+        assert_eq!(state.phase, ServicePhase::Bound);
+        assert_eq!(
+            state.watches.get(&watch.watch_id).unwrap().info.state,
+            TestWatchState::Watching
+        );
+        assert!(!state.watches.get(&watch.watch_id).unwrap().stopping);
+        drop(state);
+        harness.service.stop_test_watch(&watch.watch_id).unwrap();
+    }
+
+    #[tokio::test]
+    async fn no_refresh_during_a_cancelled_job_uses_a_fresh_cache() {
+        let provider = FakeProvider {
+            discovery_delay_ms: 200,
+            ..FakeProvider::new(&["test one"], Vec::new())
+        };
+        let harness = harness(provider, PREVIEW_TTL_MS);
+        let cached = discover(&harness).await;
+        assert!(
+            cached
+                .catalog
+                .roots
+                .iter()
+                .any(|root| root.id == "fake:root")
+        );
+        let refresh = harness.service.start_test_discovery(true).unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let cancel_service = Arc::clone(&harness.service);
+        let cancel_handle = refresh.clone();
+        let cancel_task =
+            tokio::spawn(async move { cancel_service.cancel_test_discovery(&cancel_handle).await });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if harness
+                .service
+                .lock_state()
+                .discovery
+                .running
+                .as_ref()
+                .is_some_and(|job| job.cancel.cancelled())
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline, "refresh job was not cancelled");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let cached_handle = harness.service.start_test_discovery(false).unwrap();
+        assert!(
+            cached_handle.completed,
+            "a fresh cache must answer without joining the cancelled job"
+        );
+        let report = harness
+            .service
+            .wait_test_discovery(&cached_handle)
+            .await
+            .unwrap();
+        assert!(
+            report
+                .catalog
+                .roots
+                .iter()
+                .any(|root| root.id == "fake:root")
+        );
+        let cancel = cancel_task.await.unwrap().unwrap();
+        assert!(cancel.accepted);
+        assert!(cancel.job_cancelled);
+    }
+
+    #[test]
+    fn generated_test_ids_are_single_underscore_ulids_that_parse_back() {
+        let run = TestRunId::generate();
+        assert!(
+            run.0.starts_with("run_") && !run.0.starts_with("run__"),
+            "{run}"
+        );
+        assert_eq!(TestRunId::parse(&run.0).unwrap(), run);
+        let watch = TestWatchId::generate();
+        assert!(
+            watch.0.starts_with("watch_") && !watch.0.starts_with("watch__"),
+            "{watch}"
+        );
+        assert_eq!(TestWatchId::parse(&watch.0).unwrap(), watch);
+        let discovery = TestDiscoveryId::generate();
+        assert!(
+            discovery.0.starts_with("disc_") && !discovery.0.starts_with("disc__"),
+            "{discovery}"
+        );
+        assert_eq!(TestDiscoveryId::parse(&discovery.0).unwrap(), discovery);
+        assert!(TestRunId::parse("run_not-a-ulid").is_err());
+        assert!(TestWatchId::parse("watch_not-a-ulid").is_err());
     }
 }

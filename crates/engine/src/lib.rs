@@ -67,9 +67,9 @@ pub use structure::{StructureFile, StructureOverview};
 pub use testing::{
     TestCancelResult, TestCatalogPage, TestCatalogSnapshot, TestCommandPreview,
     TestDiscoveryCancelResult, TestDiscoveryHandle, TestDiscoveryId, TestOutputStream,
-    TestPreviewRelease, TestRunId, TestRunInfo, TestRunPhase, TestRunPreview, TestRunRecord,
-    TestRunStatus, TestServiceError, TestServiceEvent, TestServiceEventKind, TestWatchId,
-    TestWatchInfo, TestWatchState, TestWatchStopResult, TestWatchTrigger,
+    TestPreviewRelease, TestRunId, TestRunInfo, TestRunOutput, TestRunPhase, TestRunPreview,
+    TestRunRecord, TestRunStatus, TestServiceError, TestServiceEvent, TestServiceEventKind,
+    TestWatchId, TestWatchInfo, TestWatchState, TestWatchStopResult, TestWatchTrigger,
 };
 pub use voice::{
     VoiceAudio, VoiceCaptureInfo, VoiceInputBackend, VoiceInputDevice, VoiceSettings,

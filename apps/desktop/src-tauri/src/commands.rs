@@ -2022,9 +2022,17 @@ pub async fn diagnostics(engine: State<'_, Engine>) -> Result<serde_json::Value,
 #[cfg(test)]
 mod test_service_command_tests {
     use super::*;
-    use engine::{TestRunStatus, TestScope, TestServiceEventKind, TestStatus};
+    use engine::{
+        TestItem, TestItemKind, TestOutputStream, TestResult, TestRunInfo, TestRunPhase,
+        TestRunStatus, TestScope, TestServiceEvent, TestServiceEventKind, TestStatus,
+        TestWatchState, TestWatchTrigger,
+    };
     use std::fs;
+    use std::path::PathBuf;
     use std::time::Duration;
+
+    const UNKNOWN_RUN_ID: &str = "run_01ARZ3NDEKTSV4RRFFQ69G5FAX";
+    const UNKNOWN_WATCH_ID: &str = "watch_01ARZ3NDEKTSV4RRFFQ69G5FAX";
 
     fn ctrf_report() -> String {
         serde_json::json!({
@@ -2078,7 +2086,7 @@ mod test_service_command_tests {
         fs::write(
             root.join("scripts/run.sh"),
             format!(
-                "#!/bin/sh\nnow=$(date +%s%3N)\ncat > .engine/test-reports/report.json <<ELUCID_EOF\n{report}\nELUCID_EOF\n"
+                "#!/bin/sh\nnow=$(( $(date +%s) * 1000 ))\ncat > .engine/test-reports/report.json <<ELUCID_EOF\n{report}\nELUCID_EOF\n"
             ),
         )
         .unwrap();
@@ -2088,6 +2096,13 @@ mod test_service_command_tests {
     #[test]
     fn test_commands_are_registered_in_generate_handler() {
         let lib = include_str!("lib.rs");
+        let start = lib
+            .find("tauri::generate_handler![")
+            .expect("generate_handler! exists");
+        let relative_end = lib[start..]
+            .find("])")
+            .expect("generate_handler! terminates");
+        let block = &lib[start..start + relative_end];
         for command in [
             "test_discover",
             "test_start_run",
@@ -2097,11 +2112,187 @@ mod test_service_command_tests {
             "test_recent_runs",
             "test_results",
         ] {
+            let needle = format!("commands::{command}");
             assert!(
-                lib.contains(&format!("commands::{command}")),
-                "{command} is missing from generate_handler!"
+                block.contains(&needle),
+                "{command} is missing from the generate_handler! block"
+            );
+            assert_eq!(
+                lib.matches(&needle).count(),
+                1,
+                "{command} must be registered exactly once"
             );
         }
+    }
+
+    #[test]
+    fn test_service_channel_event_json_is_camel_case_for_all_variants() {
+        let run_id = TestRunId("run_01ARZ3NDEKTSV4RRFFQ69G5FAY".to_owned());
+        let watch_id = TestWatchId("watch_01ARZ3NDEKTSV4RRFFQ69G5FAY".to_owned());
+        let request = TestRunRequest {
+            provider_id: "ctrf".to_owned(),
+            root_id: "ctrf:browser".to_owned(),
+            profile_id: "run".to_owned(),
+            scope: TestScope::All,
+        };
+        let info = TestRunInfo {
+            run_id: run_id.clone(),
+            start_sequence: 3,
+            project_root: PathBuf::from("/p"),
+            request: request.clone(),
+            label: "Tests: CTRF · all".to_owned(),
+            watch_id: None,
+            action_id: engine_domain::ActionId::generate(),
+            state: TestRunStatus::Passed,
+            started_at_ms: 1,
+            ended_at_ms: Some(2),
+            duration_ms: Some(1),
+            summary: None,
+            coverage: None,
+            coverage_error: None,
+            result_error: None,
+            error: None,
+            output_truncated: false,
+            results_truncated: false,
+        };
+        let event = |sequence: u64,
+                     run_id: Option<TestRunId>,
+                     watch_id: Option<TestWatchId>,
+                     start_sequence: Option<u64>,
+                     kind: TestServiceEventKind| TestServiceEvent {
+            sequence,
+            project_root: PathBuf::from("/p"),
+            run_id,
+            watch_id,
+            start_sequence,
+            event: kind,
+        };
+        let started = serde_json::to_value(event(
+            1,
+            Some(run_id.clone()),
+            None,
+            Some(3),
+            TestServiceEventKind::Started { run: info.clone() },
+        ))
+        .unwrap();
+        assert_eq!(started["type"], "started");
+        assert_eq!(started["sequence"], 1);
+        assert_eq!(started["runId"], run_id.0);
+        assert_eq!(started["startSequence"], 3);
+        assert_eq!(started["projectRoot"], "/p");
+        assert_eq!(started["run"]["label"], "Tests: CTRF · all");
+
+        let progress = serde_json::to_value(event(
+            2,
+            Some(run_id.clone()),
+            None,
+            Some(3),
+            TestServiceEventKind::Progress {
+                phase: TestRunPhase::Starting,
+                message: "starting".to_owned(),
+                completed_commands: 0,
+                total_commands: 1,
+            },
+        ))
+        .unwrap();
+        assert_eq!(progress["type"], "progress");
+        assert_eq!(progress["phase"], "starting");
+        assert_eq!(progress["completedCommands"], 0);
+        assert_eq!(progress["totalCommands"], 1);
+
+        let result = serde_json::to_value(event(
+            3,
+            Some(run_id.clone()),
+            None,
+            Some(3),
+            TestServiceEventKind::Result {
+                result: TestResult {
+                    item_id: "ctrf:root:test:one".to_owned(),
+                    parent_id: None,
+                    suite_ids: Vec::new(),
+                    status: TestStatus::Failed,
+                    duration_ms: Some(3),
+                    failure_message: Some("boom".to_owned()),
+                    expected: None,
+                    actual: None,
+                    location: None,
+                    output: None,
+                },
+                item: Some(TestItem {
+                    id: "ctrf:root:test:one".to_owned(),
+                    root_id: "ctrf:root".to_owned(),
+                    parent_id: None,
+                    kind: TestItemKind::Test,
+                    label: "one".to_owned(),
+                    location: None,
+                    runnable: false,
+                }),
+            },
+        ))
+        .unwrap();
+        assert_eq!(result["type"], "result");
+        assert_eq!(result["result"]["itemId"], "ctrf:root:test:one");
+        assert_eq!(result["result"]["durationMs"], 3);
+        assert_eq!(result["item"]["label"], "one");
+
+        let output = serde_json::to_value(event(
+            4,
+            Some(run_id.clone()),
+            None,
+            Some(3),
+            TestServiceEventKind::Output {
+                command_index: 0,
+                stream: TestOutputStream::Stdout,
+                chunk: "hello".to_owned(),
+                offset_bytes: 7,
+                truncated: false,
+            },
+        ))
+        .unwrap();
+        assert_eq!(output["type"], "output");
+        assert_eq!(output["commandIndex"], 0);
+        assert_eq!(output["stream"], "stdout");
+        assert_eq!(output["offsetBytes"], 7);
+        assert_eq!(output["truncated"], false);
+
+        let finished = serde_json::to_value(event(
+            5,
+            Some(run_id.clone()),
+            None,
+            Some(3),
+            TestServiceEventKind::Finished {
+                run: info,
+                incomplete_reason: None,
+                evidence_error: Some("evidence failed".to_owned()),
+                termination_errors: vec!["termination".to_owned()],
+            },
+        ))
+        .unwrap();
+        assert_eq!(finished["type"], "finished");
+        assert_eq!(finished["evidenceError"], "evidence failed");
+        assert_eq!(finished["terminationErrors"][0], "termination");
+        assert_eq!(finished["run"]["state"], "passed");
+
+        let watch = serde_json::to_value(event(
+            6,
+            None,
+            Some(watch_id.clone()),
+            None,
+            TestServiceEventKind::Watch {
+                state: TestWatchState::Watching,
+                previous: Some(TestWatchState::Running),
+                trigger: Some(TestWatchTrigger::ProjectChange),
+                changed_files: vec!["src/a.rs".to_owned()],
+                error: None,
+            },
+        ))
+        .unwrap();
+        assert_eq!(watch["type"], "watch");
+        assert_eq!(watch["watchId"], watch_id.0);
+        assert_eq!(watch["state"], "watching");
+        assert_eq!(watch["previous"], "running");
+        assert_eq!(watch["trigger"], "projectChange");
+        assert_eq!(watch["changedFiles"][0], "src/a.rs");
     }
 
     #[tokio::test]
@@ -2188,12 +2379,12 @@ mod test_service_command_tests {
             .expect("latest record");
         assert_eq!(latest.info.run_id, finished.run_id);
         assert!(
-            test_results_core(&engine, Some("run_unknown".to_owned()))
+            test_results_core(&engine, Some(UNKNOWN_RUN_ID.to_owned()))
                 .await
                 .unwrap()
                 .is_none()
         );
-        let missing = test_cancel_run_core(&engine, "run_missing".to_owned())
+        let missing = test_cancel_run_core(&engine, UNKNOWN_RUN_ID.to_owned())
             .await
             .unwrap_err();
         assert!(missing.contains("unknown test run"), "{missing}");
@@ -2201,8 +2392,12 @@ mod test_service_command_tests {
             .await
             .unwrap_err();
         assert!(bad_id.contains("invalid test run id"), "{bad_id}");
+        let bad_ulid = test_cancel_run_core(&engine, "run_not-a-ulid".to_owned())
+            .await
+            .unwrap_err();
+        assert!(bad_ulid.contains("invalid test run id"), "{bad_ulid}");
         assert!(
-            test_stop_watch_core(&engine, "watch_missing".to_owned())
+            test_stop_watch_core(&engine, UNKNOWN_WATCH_ID.to_owned())
                 .await
                 .unwrap_err()
                 .contains("unknown test watch")

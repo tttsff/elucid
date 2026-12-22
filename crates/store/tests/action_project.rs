@@ -1,5 +1,6 @@
 use engine_domain::{Action, ActionId, ActionKind, ActionStatus, SessionId};
-use engine_store::{RunSessionRecord, Store};
+use engine_store::{RunSessionRecord, Store, StoreError};
+use std::fs;
 use std::path::Path;
 use tempfile::tempdir;
 
@@ -115,6 +116,7 @@ fn an_action_written_before_its_session_row_attaches_when_the_session_is_saved()
 fn action_inserted_with_an_explicit_project_root_lists_without_a_run_session() {
     let dir = tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap().join("project-a");
+    fs::create_dir_all(&root).unwrap();
     let store = Store::open(dir.path()).unwrap();
     let mut running = action(
         "01ARZ3NDEKTSV4RRFFQ69G5FA4",
@@ -128,7 +130,11 @@ fn action_inserted_with_an_explicit_project_root_lists_without_a_run_session() {
     let trace: engine_domain::TraceId = "0123456789abcdef0123456789abcdef".parse().unwrap();
     let span: engine_domain::SpanId = "0123456789abcdef".parse().unwrap();
     running.root_trace_ids = vec![trace.clone()];
-    store.insert_action_for_project(&running, &root).unwrap();
+    // A non-canonical spelling of the same existing root must normalize to
+    // the stored canonical project root.
+    store
+        .insert_action_for_project(&running, &root.join("."))
+        .unwrap();
 
     let listed = store.list_actions_for_project(&root).unwrap();
     assert_eq!(listed.len(), 1);
@@ -199,5 +205,29 @@ fn action_inserted_with_an_explicit_project_root_lists_without_a_run_session() {
     assert_eq!(
         stored_root.as_deref(),
         Some(root.to_string_lossy().as_ref())
+    );
+}
+
+#[test]
+fn duplicate_action_inserts_and_unknown_action_ends_are_reported() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("project-a");
+    fs::create_dir_all(&root).unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let action = action(
+        "01ARZ3NDEKTSV4RRFFQ69G5FA6",
+        "01ARZ3NDEKTSV4RRFFQ69G5FAX",
+        "Tests: CTRF · all",
+    );
+    store.insert_action_for_project(&action, &root).unwrap();
+    let duplicate = store.insert_action_for_project(&action, &root).unwrap_err();
+    assert!(matches!(duplicate, StoreError::Sqlite(_)), "{duplicate}");
+    let missing_id = engine_domain::ActionId::parse("01ARZ3NDEKTSV4RRFFQ69G5FA7").unwrap();
+    let missing = store
+        .end_action(&missing_id, 2_000, ActionStatus::Failed)
+        .unwrap_err();
+    assert!(
+        matches!(missing, StoreError::ActionNotFound(ref id) if id == &missing_id.0),
+        "{missing}"
     );
 }

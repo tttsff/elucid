@@ -1248,14 +1248,15 @@ impl Store {
         // project at write time so later session pruning cannot detach evidence
         // from its project; the migration backfills older rows.
         let project_root: Option<String> = match project_root_override {
-            Some(root) => Some(path_text(root)),
+            Some(root) => Some(action_project_text(root)),
             None => tx
                 .query_row(
                     "SELECT project_root FROM run_sessions WHERE session_id = ?1",
                     params![&action.session_id.0],
                     |row| row.get(0),
                 )
-                .optional()?,
+                .optional()?
+                .map(|root: String| action_project_text(Path::new(&root))),
         };
         tx.execute(
             "INSERT INTO actions (
@@ -1651,7 +1652,7 @@ impl Store {
     /// root is frozen onto each action when it is written, so this remains
     /// correct even after run-session history is pruned.
     pub fn list_actions_for_project(&self, project_root: &Path) -> Result<Vec<Action>, StoreError> {
-        let root = path_text(project_root);
+        let root = action_project_text(project_root);
         let conn = self.lock()?;
         let sql = format!(
             "SELECT {ACTION_COLUMNS} FROM actions WHERE project_root = ?1 ORDER BY started_at_ms DESC, id DESC"
@@ -2008,6 +2009,15 @@ fn now_ms() -> i64 {
 
 fn path_text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
+}
+
+/// Project-root normalization shared by explicit test Actions and their
+/// project listing. Existing paths are canonicalized; virtual/test roots that
+/// do not exist fall back to their literal text.
+fn action_project_text(path: &Path) -> String {
+    path.canonicalize()
+        .map(|root| path_text(&root))
+        .unwrap_or_else(|_| path_text(path))
 }
 
 fn load_payloads<T: DeserializeOwned>(

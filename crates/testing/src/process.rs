@@ -516,25 +516,43 @@ fn monitor_loop(
     report: Arc<Mutex<ProcessReport>>,
 ) {
     let mut phase = KillPhase::None;
+    let mut exit_recorded = false;
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let mut guard = exit.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                *guard = Some(CommandExit {
-                    exit_code: status.code(),
-                });
+        if !exit_recorded {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let mut guard = exit.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard = Some(CommandExit {
+                        exit_code: status.code(),
+                    });
+                    exit_recorded = true;
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    let mut guard = exit.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard = Some(CommandExit { exit_code: None });
+                    exit_recorded = true;
+                }
+            }
+        }
+        let group_alive = group_exists(pgid);
+        if exit_recorded {
+            // The leader is gone. A descendant that survived it keeps the
+            // process group (and possibly the stdout/stderr pipes) alive, so
+            // the runner must reap the whole group rather than returning at
+            // leader exit. Even a normally exited command must not leave
+            // orphan descendants behind.
+            if !group_alive {
                 return;
             }
-            Ok(None) => {}
-            Err(_) => {
-                let mut guard = exit.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                *guard = Some(CommandExit { exit_code: None });
-                return;
-            }
+        } else if !group_alive {
+            // Only possible if the leader was reaped by another path; wait
+            // for try_wait to report it.
         }
         match phase {
             KillPhase::None => {
-                if external.cancelled() || handle_token.cancelled() {
+                let cancelled = external.cancelled() || handle_token.cancelled();
+                if exit_recorded || cancelled {
                     if let Err(error) = (terminator.signal)(pgid, Signal::SIGTERM) {
                         report
                             .lock()
@@ -552,7 +570,8 @@ fn monitor_loop(
                 if let Err(error) = (terminator.signal)(pgid, Signal::SIGKILL) {
                     errors.push(format!("SIGKILL failed: {error}"));
                 }
-                if let Err(error) = (terminator.kill)(child)
+                if !exit_recorded
+                    && let Err(error) = (terminator.kill)(child)
                     && child.try_wait().ok().flatten().is_none()
                 {
                     errors.push(format!("child kill failed: {error}"));
@@ -568,15 +587,31 @@ fn monitor_loop(
                 };
             }
             KillPhase::Escalated { deadline } if Instant::now() >= deadline => {
-                report
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .termination_failed = true;
+                if !exit_recorded || group_exists(pgid) {
+                    report
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .termination_failed = true;
+                }
                 return;
             }
             _ => {}
         }
         thread::sleep(POLL_INTERVAL);
+    }
+}
+
+fn group_exists(pgid: u32) -> bool {
+    let Ok(raw) = i32::try_from(pgid) else {
+        return false;
+    };
+    if raw <= 1 {
+        return false;
+    }
+    match killpg(Pid::from_raw(raw), None::<Signal>) {
+        Ok(()) => true,
+        Err(Errno::ESRCH) => false,
+        Err(_) => true,
     }
 }
 
@@ -800,6 +835,9 @@ fn deliver_text<F: FnMut(&str)>(
         match delivery_limit {
             None => on_chunk(piece),
             Some(limit) => {
+                if *exceeded {
+                    continue;
+                }
                 if *delivered >= limit {
                     *exceeded = true;
                     continue;
@@ -969,6 +1007,32 @@ mod tests {
         );
         // "€" is three bytes; a two-byte budget retains only "a".
         assert_eq!(chunks.concat(), "a");
+        assert!(report.lock().unwrap().stdout_truncated);
+    }
+
+    #[test]
+    fn bounded_reader_never_skips_a_non_fitting_scalar_and_resumes() {
+        let mut reader = ScriptedReader {
+            chunks: vec![
+                Ok(b"abc".to_vec()),
+                Ok("€".as_bytes().to_vec()),
+                Ok(b"z".to_vec()),
+            ]
+            .into(),
+        };
+        let report = report();
+        let mut chunks = Vec::new();
+        pipe_reader(
+            &mut reader,
+            &mut |chunk| chunks.push(chunk.to_owned()),
+            ProcessStream::Stdout,
+            Some(4),
+            Arc::clone(&report),
+        );
+        // The 3-byte scalar does not fit in the one remaining byte; the
+        // stream stops contiguously and must not later emit the following
+        // "z" into the leftover slot.
+        assert_eq!(chunks.concat(), "abc");
         assert!(report.lock().unwrap().stdout_truncated);
     }
 

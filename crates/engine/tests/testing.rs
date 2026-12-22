@@ -1,6 +1,7 @@
 //! Task 5 integration tests: project-scoped Engine Test Service, Actions and
 //! evidence, watches, cancellation and Tauri-facing Engine APIs. Every project
 //! and data directory is isolated in a tempdir.
+#![cfg(unix)]
 
 use engine::{
     Engine, ManualStart, TestItemKind, TestRunRequest, TestRunStatus, TestScope, TestServiceEvent,
@@ -32,14 +33,12 @@ fn ctrf_report(tests: &[(&str, &str)]) -> String {
             })
         })
         .collect();
-    let passed = tests
-        .iter()
-        .filter(|test| test["status"] == "passed")
-        .count();
-    let failed = tests
-        .iter()
-        .filter(|test| test["status"] == "failed")
-        .count();
+    let count = |status: &str| tests.iter().filter(|test| test["status"] == status).count();
+    let passed = count("passed");
+    let failed = count("failed");
+    let skipped = count("skipped");
+    let pending = count("pending");
+    let other = count("other");
     serde_json::json!({
         "reportFormat": "CTRF",
         "specVersion": "0.3.0",
@@ -49,9 +48,9 @@ fn ctrf_report(tests: &[(&str, &str)]) -> String {
                 "tests": tests.len(),
                 "passed": passed,
                 "failed": failed,
-                "skipped": 0,
-                "pending": 0,
-                "other": 0,
+                "skipped": skipped,
+                "pending": pending,
+                "other": other,
                 "start": REPORT_TIME,
                 "stop": REPORT_TIME + 50
             },
@@ -91,7 +90,7 @@ fn project_with_script(report: &str, script: &str) -> Project {
         .replace(&REPORT_TIME.to_string(), "$now")
         .replace(&(REPORT_TIME + 50).to_string(), "$((now + 50))");
     let script_body = format!(
-        "#!/bin/sh\nnow=$(date +%s%3N)\ncat > .engine/test-reports/browser.json <<ELUCID_EOF\n{report}\nELUCID_EOF\n{script}\n"
+        "#!/bin/sh\nnow=$(( $(date +%s) * 1000 ))\ncat > .engine/test-reports/browser.json <<ELUCID_EOF\n{report}\nELUCID_EOF\n{script}\n"
     );
     fs::write(root.join("scripts/run.sh"), script_body).unwrap();
     Project {
@@ -158,7 +157,47 @@ async fn run_to_finish(
             break;
         }
     }
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event.event, TestServiceEventKind::Finished { .. }))
+            .count(),
+        1,
+        "a run emits exactly one terminal Finished event: {events:?}"
+    );
+    let extra = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+        .await
+        .expect("explicit run event channel closes after Finished");
+    assert!(
+        extra.is_none(),
+        "Finished must be the last event; got {extra:?}"
+    );
     (info, events)
+}
+
+async fn next_watch_event(rx: &mut mpsc::UnboundedReceiver<TestServiceEvent>) -> TestServiceEvent {
+    tokio::time::timeout(Duration::from_secs(15), rx.recv())
+        .await
+        .expect("watch event before deadline")
+        .expect("watch channel open")
+}
+
+async fn collect_initial_watch(
+    rx: &mut mpsc::UnboundedReceiver<TestServiceEvent>,
+) -> engine::TestRunInfo {
+    let mut finished_run = None;
+    loop {
+        let event = next_watch_event(rx).await;
+        match &event.event {
+            TestServiceEventKind::Finished { run, .. } => finished_run = Some(run.clone()),
+            TestServiceEventKind::Watch {
+                state: TestWatchState::Watching,
+                ..
+            } => break,
+            _ => {}
+        }
+    }
+    finished_run.expect("initial watch run finished before Watching")
 }
 
 fn finished(events: &[TestServiceEvent]) -> &TestServiceEventKind {
@@ -318,12 +357,13 @@ fn project_dir() -> Project {
     }
 }
 
-fn write_report_script(
+fn write_report_script_with_tail(
     project: &Project,
     script_relative: &str,
     report_relative: &str,
     report: &str,
     sleep_ms: u64,
+    tail: &str,
 ) {
     let report = report
         .replace(&REPORT_TIME.to_string(), "$now")
@@ -334,11 +374,28 @@ fn write_report_script(
         String::new()
     };
     let body = format!(
-        "#!/bin/sh\n{sleep}now=$(date +%s%3N)\ncat > {report_relative} <<ELUCID_EOF\n{report}\nELUCID_EOF\n"
+        "#!/bin/sh\n{sleep}now=$(( $(date +%s) * 1000 ))\ncat > {report_relative} <<ELUCID_EOF\n{report}\nELUCID_EOF\n{tail}"
     );
     let path = project.root.join(script_relative);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, body).unwrap();
+}
+
+fn write_report_script(
+    project: &Project,
+    script_relative: &str,
+    report_relative: &str,
+    report: &str,
+    sleep_ms: u64,
+) {
+    write_report_script_with_tail(
+        project,
+        script_relative,
+        report_relative,
+        report,
+        sleep_ms,
+        "",
+    );
 }
 
 fn write_script(project: &Project, script_relative: &str, body: &str) {
@@ -567,6 +624,13 @@ async fn previews_are_exact_single_use_and_create_no_action() {
         project.root.canonicalize().unwrap()
     );
     assert!(engine.project_actions().await.unwrap().is_empty());
+    assert!(
+        !project
+            .root
+            .join(".engine/test-reports/browser.json")
+            .exists(),
+        "creating a preview must not spawn a command or write a report"
+    );
     let released_other = engine
         .release_test_preview("preview_missing")
         .await
@@ -618,7 +682,7 @@ async fn active_preview_session_remains_isolated_from_a_test_run() {
         &project,
         "scripts/run.sh",
         &format!(
-            "#!/bin/sh\nprintf '%s|%s' \"${{ENGINE_SESSION_ID:-}}\" \"${{OTEL_EXPORTER_OTLP_HEADERS:-}}\" > .engine/test-env.txt\nnow=$(date +%s%3N)\ncat > .engine/test-reports/browser.json <<ELUCID_EOF\n{report}\nELUCID_EOF\n"
+            "#!/bin/sh\nprintf '%s|%s' \"${{ENGINE_SESSION_ID:-}}\" \"${{OTEL_EXPORTER_OTLP_HEADERS:-}}\" > .engine/test-env.txt\nnow=$(( $(date +%s) * 1000 ))\ncat > .engine/test-reports/browser.json <<ELUCID_EOF\n{report}\nELUCID_EOF\n"
         ),
     );
     let engine = open(&project).await;
@@ -893,6 +957,15 @@ async fn concurrent_runs_keep_start_sequence_ownership_and_distinct_records() {
         .unwrap();
     assert_eq!(browser_record.results[0].status, TestStatus::Passed);
     assert_eq!(browser_record.result_items[0].label, "browser passes");
+    let latest = engine
+        .get_test_results(None)
+        .await
+        .unwrap()
+        .expect("latest record");
+    assert_eq!(
+        latest.info.run_id, api_run.run_id,
+        "latest-started run owns get_test_results(None)"
+    );
     assert_eq!(engine.project_actions().await.unwrap().len(), 2);
 }
 
@@ -1033,10 +1106,32 @@ async fn watch_runs_coalesce_ignore_report_writes_and_stop_on_config_change() {
         "no extra rerun after the coalesced run"
     );
 
-    // A .engine/tests.json change refreshes roots, invalidates the catalog and
-    // stops active watches without auto-executing the new configuration.
-    let mut config = one_command_config("scripts/run.sh", ".engine/test-reports/browser.json");
-    config.push('\n');
+    // A .engine/tests.json change refreshes roots (including new ones),
+    // invalidates the catalog and stops active watches without auto-executing
+    // the new configuration.
+    write_script(&project, "scripts/api.sh", "#!/bin/sh\nexit 0\n");
+    let config = serde_json::json!({
+        "version": 1,
+        "commands": [
+            {
+                "id": "browser",
+                "label": "Browser tests",
+                "program": "sh",
+                "args": ["scripts/run.sh"],
+                "cwd": ".",
+                "report": {"format": "ctrf", "path": ".engine/test-reports/browser.json"}
+            },
+            {
+                "id": "api",
+                "label": "API tests",
+                "program": "sh",
+                "args": ["scripts/api.sh"],
+                "cwd": ".",
+                "report": {"format": "ctrf", "path": ".engine/test-reports/api.json"}
+            }
+        ]
+    })
+    .to_string();
     write_config(&project, &config);
     let deadline = Instant::now() + Duration::from_secs(15);
     let mut stopped = false;
@@ -1061,14 +1156,33 @@ async fn watch_runs_coalesce_ignore_report_writes_and_stop_on_config_change() {
             _ => {}
         }
     }
+    let snapshot = engine.test_catalog_snapshot().await.unwrap();
     assert!(
-        engine
-            .test_catalog_snapshot()
-            .await
-            .unwrap()
-            .report
-            .is_none(),
+        snapshot.report.is_none(),
         "config change invalidates the catalog"
+    );
+    assert!(
+        snapshot.discovered_at_ms.is_none(),
+        "invalidating the catalog clears its discovery timestamp"
+    );
+    let roots: Vec<String> = snapshot
+        .discovery_roots
+        .iter()
+        .map(|root| root.id.clone())
+        .collect();
+    assert!(
+        roots.iter().any(|root| root == "ctrf:browser")
+            && roots.iter().any(|root| root == "ctrf:api"),
+        "config refresh exposes the newly configured root: {roots:?}"
+    );
+    let refreshed = engine.discover_tests(false).await.unwrap();
+    assert!(
+        refreshed
+            .catalog
+            .roots
+            .iter()
+            .any(|root| root.id == "ctrf:api"),
+        "a subsequent discovery uses the refreshed roots"
     );
     assert!(
         engine.stop_test_watch(&watch.watch_id).await.is_err(),
@@ -1199,12 +1313,13 @@ async fn ctrf_non_runnable_scopes_fail_before_acceptance_but_root_only_items_run
         &project,
         &one_command_config("scripts/run.sh", ".engine/test-reports/browser.json"),
     );
-    write_report_script(
+    write_report_script_with_tail(
         &project,
         "scripts/run.sh",
         ".engine/test-reports/browser.json",
         &ctrf_report(&[("one", "passed"), ("two", "passed")]),
         0,
+        "echo ran > .engine/ran.marker\n",
     );
     fs::write(
         project.root.join(".engine/test-reports/browser.json"),
@@ -1241,6 +1356,10 @@ async fn ctrf_non_runnable_scopes_fail_before_acceptance_but_root_only_items_run
         .unwrap_err();
     assert!(error.to_string().contains("not runnable"), "{error}");
     assert!(engine.project_actions().await.unwrap().is_empty());
+    assert!(
+        !project.root.join(".engine/ran.marker").exists(),
+        "a rejected scope must not spawn a test process"
+    );
     let file_request = TestRunRequest {
         provider_id: "ctrf".to_owned(),
         root_id: root_id.clone(),
@@ -1279,6 +1398,10 @@ async fn ctrf_non_runnable_scopes_fail_before_acceptance_but_root_only_items_run
         .unwrap_err();
     assert!(error.to_string().contains("not runnable"), "{error}");
     assert!(engine.project_actions().await.unwrap().is_empty());
+    assert!(
+        !project.root.join(".engine/ran.marker").exists(),
+        "every rejected scope must fail before any process starts"
+    );
 
     let root_only = TestRunRequest {
         provider_id: "ctrf".to_owned(),
@@ -1295,6 +1418,10 @@ async fn ctrf_non_runnable_scopes_fail_before_acceptance_but_root_only_items_run
     };
     assert_eq!(run.state, TestRunStatus::Passed, "{events:?}");
     assert_eq!(engine.project_actions().await.unwrap().len(), 1);
+    assert!(
+        project.root.join(".engine/ran.marker").exists(),
+        "the accepted root-only run starts its process"
+    );
 }
 
 #[tokio::test]
@@ -1341,6 +1468,14 @@ async fn coverage_error_is_separate_from_test_status() {
     let story = action_story(&engine, &run.action_id).await;
     assert_eq!(story.action.status, ActionStatus::Completed);
     assert_eq!(story.steps[0].step.attributes["test.coverageError"], true);
+    let evidence = story.steps[0].step.raw_evidence.as_ref().unwrap();
+    assert!(evidence.payload["coverageError"].is_string());
+    assert!(evidence.payload["resultError"].is_null());
+    assert_eq!(evidence.payload["exitCode"], 0);
+    assert_eq!(evidence.payload["commandsOmitted"], 0);
+    assert_eq!(evidence.payload["commands"][0]["program"], "sh");
+    assert_eq!(evidence.payload["commands"][0]["exitCode"], 0);
+    assert_eq!(evidence.payload["summary"]["passed"], 1);
 }
 
 #[tokio::test]
@@ -1382,4 +1517,564 @@ async fn a_missing_program_is_an_errored_run_with_no_report_collection() {
     );
     let story = action_story(&engine, &run.action_id).await;
     assert_eq!(story.action.status, ActionStatus::Failed);
+}
+
+#[tokio::test]
+async fn a_report_writing_command_killed_by_signal_is_errored_not_passed() {
+    let project = project_dir();
+    write_config(
+        &project,
+        &one_command_config("scripts/run.sh", ".engine/test-reports/browser.json"),
+    );
+    write_report_script_with_tail(
+        &project,
+        "scripts/run.sh",
+        ".engine/test-reports/browser.json",
+        &ctrf_report(&[("passes before kill", "passed")]),
+        0,
+        "kill -KILL $$\n",
+    );
+    let engine = open(&project).await;
+    let request = ctrf_request(&discover(&engine).await);
+    let (_, events) = run_to_finish(&engine, request).await;
+    let TestServiceEventKind::Finished { run, .. } = finished(&events) else {
+        unreachable!()
+    };
+    assert_eq!(run.state, TestRunStatus::Errored, "{events:?}");
+    assert_eq!(run.result_error, None, "the fresh report itself was valid");
+    assert!(
+        run.error
+            .as_deref()
+            .is_some_and(|error| error.contains("terminated abnormally")),
+        "{run:?}"
+    );
+    assert_eq!(run.summary.unwrap().passed, 1);
+    let story = action_story(&engine, &run.action_id).await;
+    assert_eq!(story.action.status, ActionStatus::Failed);
+    let evidence = story.steps[0].step.raw_evidence.as_ref().unwrap();
+    assert_eq!(evidence.payload["state"], "errored");
+}
+
+#[tokio::test]
+async fn running_action_insert_failure_rejects_without_any_process_or_action() {
+    let project = project_dir();
+    write_config(
+        &project,
+        &one_command_config("scripts/run.sh", ".engine/test-reports/browser.json"),
+    );
+    write_report_script_with_tail(
+        &project,
+        "scripts/run.sh",
+        ".engine/test-reports/browser.json",
+        &ctrf_report(&[("one", "passed")]),
+        0,
+        "echo ran > .engine/ran.marker\n",
+    );
+    let engine = open(&project).await;
+    let request = ctrf_request(&discover(&engine).await);
+    let conn = rusqlite::Connection::open(project.data.join("engine.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_action_insert BEFORE INSERT ON actions
+         BEGIN SELECT RAISE(ABORT, 'injected action insert failure'); END;",
+    )
+    .unwrap();
+    let error = engine.start_test_run(request, |_| {}).await.unwrap_err();
+    assert!(
+        error.to_string().contains("injected action insert failure"),
+        "{error}"
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        !project.root.join(".engine/ran.marker").exists(),
+        "no test process may start when the Running Action cannot be stored"
+    );
+    assert!(
+        !project
+            .root
+            .join(".engine/test-reports/browser.json")
+            .exists(),
+        "no report may be produced when acceptance is rejected"
+    );
+    let actions: i64 = conn
+        .query_row("SELECT COUNT(*) FROM actions", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(actions, 0);
+}
+
+#[tokio::test]
+async fn step_insert_failure_ends_the_action_failed_and_surfaces_evidence_error() {
+    let project = report_writing_project(&[("one", "passed")]);
+    let engine = open(&project).await;
+    let request = ctrf_request(&discover(&engine).await);
+    let conn = rusqlite::Connection::open(project.data.join("engine.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_step_insert BEFORE INSERT ON steps
+         BEGIN SELECT RAISE(ABORT, 'injected step insert failure'); END;",
+    )
+    .unwrap();
+    let (_, events) = run_to_finish(&engine, request).await;
+    let TestServiceEventKind::Finished {
+        run,
+        evidence_error,
+        ..
+    } = finished(&events)
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        run.state,
+        TestRunStatus::Passed,
+        "the run's true test state is preserved"
+    );
+    let evidence_error = evidence_error.as_ref().expect("evidence error surfaced");
+    assert!(
+        evidence_error.contains("injected step insert failure"),
+        "{evidence_error}"
+    );
+    let record = engine
+        .get_test_results(Some(&run.run_id))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        record.evidence_error.as_deref(),
+        Some(evidence_error.as_str())
+    );
+    let story = action_story(&engine, &run.action_id).await;
+    assert_eq!(
+        story.action.status,
+        ActionStatus::Failed,
+        "a failed evidence write must never leave the Action Completed"
+    );
+    assert!(story.steps.is_empty());
+}
+
+#[tokio::test]
+async fn end_action_failure_falls_back_to_failed_and_surfaces_evidence_error() {
+    let project = report_writing_project(&[("one", "passed")]);
+    let engine = open(&project).await;
+    let request = ctrf_request(&discover(&engine).await);
+    let conn = rusqlite::Connection::open(project.data.join("engine.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_completed_action_update
+         BEFORE UPDATE OF status ON actions
+         WHEN NEW.status = 'completed'
+         BEGIN SELECT RAISE(ABORT, 'injected action end failure'); END;",
+    )
+    .unwrap();
+    let (_, events) = run_to_finish(&engine, request).await;
+    let TestServiceEventKind::Finished {
+        run,
+        evidence_error,
+        ..
+    } = finished(&events)
+    else {
+        unreachable!()
+    };
+    assert_eq!(run.state, TestRunStatus::Passed);
+    let evidence_error = evidence_error.as_ref().expect("evidence error surfaced");
+    assert!(
+        evidence_error.contains("injected action end failure"),
+        "{evidence_error}"
+    );
+    let record = engine
+        .get_test_results(Some(&run.run_id))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        record.evidence_error.as_deref(),
+        Some(evidence_error.as_str())
+    );
+    let story = action_story(&engine, &run.action_id).await;
+    assert_eq!(story.action.status, ActionStatus::Failed);
+    assert_eq!(story.steps.len(), 1);
+}
+
+#[tokio::test]
+async fn watch_change_during_an_active_run_coalesces_into_one_pending_rerun() {
+    let project = project_dir();
+    fs::create_dir_all(project.root.join("src")).unwrap();
+    fs::write(project.root.join("src/example.txt"), "before\n").unwrap();
+    write_config(
+        &project,
+        &one_command_config("scripts/run.sh", ".engine/test-reports/browser.json"),
+    );
+    write_report_script(
+        &project,
+        "scripts/run.sh",
+        ".engine/test-reports/browser.json",
+        &ctrf_report(&[("one", "passed")]),
+        500,
+    );
+    let engine = open(&project).await;
+    let report = discover(&engine).await;
+    let request = request_for_root(&report, "ctrf:browser", "watch");
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let watch = engine
+        .start_test_watch(request, move |event| {
+            let _ = tx.send(event);
+        })
+        .await
+        .unwrap();
+    let _initial = {
+        let mut run = None;
+        loop {
+            let event = next_watch_event(&mut rx).await;
+            match &event.event {
+                TestServiceEventKind::Finished { run: finished, .. } => {
+                    run = Some(finished.clone())
+                }
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Watching,
+                    ..
+                } => break,
+                _ => {}
+            }
+        }
+        run.expect("initial watch run")
+    };
+
+    fs::write(project.root.join("src/example.txt"), "trigger\n").unwrap();
+    // Consume the first rerun's trigger and Started event.
+    loop {
+        let event = next_watch_event(&mut rx).await;
+        if matches!(event.event, TestServiceEventKind::Started { .. }) {
+            break;
+        }
+    }
+    // Change the source again while the rerun is still active. Multiple
+    // writes must coalesce into one pending rerun after it finishes.
+    for index in 0..3 {
+        fs::write(
+            project.root.join("src/example.txt"),
+            format!("during run {index}\n"),
+        )
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let mut rerun_finished = false;
+    while !rerun_finished {
+        let event = next_watch_event(&mut rx).await;
+        if matches!(event.event, TestServiceEventKind::Started { .. }) {
+            panic!("a watch rerun must never overlap itself: {event:?}");
+        }
+        rerun_finished = matches!(event.event, TestServiceEventKind::Finished { .. });
+    }
+    // The pending rerun starts only after the active one finished.
+    let mut pending_started = false;
+    let mut pending_trigger_before_start = false;
+    while !pending_started {
+        let event = next_watch_event(&mut rx).await;
+        if matches!(
+            &event.event,
+            TestServiceEventKind::Watch {
+                state: TestWatchState::Running,
+                trigger: Some(engine::TestWatchTrigger::ProjectChange),
+                ..
+            }
+        ) {
+            pending_trigger_before_start = true;
+        }
+        pending_started = matches!(event.event, TestServiceEventKind::Started { .. });
+    }
+    assert!(
+        pending_trigger_before_start,
+        "the pending rerun must emit Watch(Running, ProjectChange) before Started"
+    );
+    loop {
+        let event = next_watch_event(&mut rx).await;
+        if matches!(
+            &event.event,
+            TestServiceEventKind::Watch {
+                state: TestWatchState::Watching,
+                ..
+            }
+        ) {
+            break;
+        }
+    }
+    assert!(
+        tokio::time::timeout(Duration::from_millis(700), rx.recv())
+            .await
+            .is_err(),
+        "exactly one pending rerun is scheduled"
+    );
+    engine.stop_test_watch(&watch.watch_id).await.unwrap();
+}
+
+#[tokio::test]
+async fn two_independent_watches_run_concurrently() {
+    let project = project_dir();
+    write_config(
+        &project,
+        &serde_json::json!({
+            "version": 1,
+            "commands": [
+                {
+                    "id": "browser",
+                    "label": "Browser tests",
+                    "program": "sh",
+                    "args": ["scripts/browser.sh"],
+                    "cwd": ".",
+                    "report": {"format": "ctrf", "path": ".engine/test-reports/browser.json"}
+                },
+                {
+                    "id": "api",
+                    "label": "API tests",
+                    "program": "sh",
+                    "args": ["scripts/api.sh"],
+                    "cwd": ".",
+                    "report": {"format": "ctrf", "path": ".engine/test-reports/api.json"}
+                }
+            ]
+        })
+        .to_string(),
+    );
+    write_report_script(
+        &project,
+        "scripts/browser.sh",
+        ".engine/test-reports/browser.json",
+        &ctrf_report(&[("browser", "passed")]),
+        500,
+    );
+    write_report_script(
+        &project,
+        "scripts/api.sh",
+        ".engine/test-reports/api.json",
+        &ctrf_report(&[("api", "passed")]),
+        500,
+    );
+    let engine = open(&project).await;
+    let report = discover(&engine).await;
+    let (browser_tx, mut browser_rx) = mpsc::unbounded_channel();
+    let browser_watch = engine
+        .start_test_watch(
+            request_for_root(&report, "ctrf:browser", "watch"),
+            move |event| {
+                let _ = browser_tx.send(event);
+            },
+        )
+        .await
+        .unwrap();
+    let (api_tx, mut api_rx) = mpsc::unbounded_channel();
+    let api_watch = engine
+        .start_test_watch(
+            request_for_root(&report, "ctrf:api", "watch"),
+            move |event| {
+                let _ = api_tx.send(event);
+            },
+        )
+        .await
+        .unwrap();
+    let browser_run = collect_initial_watch(&mut browser_rx).await;
+    let api_run = collect_initial_watch(&mut api_rx).await;
+    assert_eq!(browser_run.state, TestRunStatus::Passed);
+    assert_eq!(api_run.state, TestRunStatus::Passed);
+    assert_ne!(browser_run.run_id, api_run.run_id);
+    assert_ne!(browser_watch.watch_id, api_watch.watch_id);
+    let browser_started = browser_run.started_at_ms;
+    let browser_ended = browser_run.ended_at_ms.unwrap();
+    let api_started = api_run.started_at_ms;
+    let api_ended = api_run.ended_at_ms.unwrap();
+    assert!(
+        browser_started < api_ended && api_started < browser_ended,
+        "independent watches should overlap: browser [{browser_started},{browser_ended}] api [{api_started},{api_ended}]"
+    );
+    engine
+        .stop_test_watch(&browser_watch.watch_id)
+        .await
+        .unwrap();
+    engine.stop_test_watch(&api_watch.watch_id).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_watch_rerun_waits_for_a_busy_report_path_and_then_runs() {
+    let project = project_dir();
+    fs::create_dir_all(project.root.join("src")).unwrap();
+    fs::write(project.root.join("src/example.txt"), "before\n").unwrap();
+    write_config(
+        &project,
+        &one_command_config("scripts/run.sh", ".engine/test-reports/browser.json"),
+    );
+    write_report_script(
+        &project,
+        "scripts/run.sh",
+        ".engine/test-reports/browser.json",
+        &ctrf_report(&[("one", "passed")]),
+        700,
+    );
+    let engine = open(&project).await;
+    let report = discover(&engine).await;
+    let watch_request = request_for_root(&report, "ctrf:browser", "watch");
+    let (watch_tx, mut watch_rx) = mpsc::unbounded_channel();
+    let watch = engine
+        .start_test_watch(watch_request, move |event| {
+            let _ = watch_tx.send(event);
+        })
+        .await
+        .unwrap();
+    let _initial = {
+        let mut run = None;
+        loop {
+            let event = next_watch_event(&mut watch_rx).await;
+            match &event.event {
+                TestServiceEventKind::Finished { run: finished, .. } => {
+                    run = Some(finished.clone())
+                }
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Watching,
+                    ..
+                } => break,
+                _ => {}
+            }
+        }
+        run.expect("watch initial run")
+    };
+    let (explicit_tx, mut explicit_rx) = mpsc::unbounded_channel();
+    let explicit_info = engine
+        .start_test_run(
+            request_for_root(&report, "ctrf:browser", "run"),
+            move |event| {
+                let _ = explicit_tx.send(event);
+            },
+        )
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    fs::write(project.root.join("src/example.txt"), "trigger\n").unwrap();
+    let explicit_events = collect_finished(&mut explicit_rx).await;
+    let TestServiceEventKind::Finished {
+        run: explicit_run, ..
+    } = finished(&explicit_events)
+    else {
+        unreachable!()
+    };
+    assert_eq!(explicit_info.run_id, explicit_run.run_id);
+    let mut saw_running = false;
+    let mut watch_run = None;
+    loop {
+        let event = next_watch_event(&mut watch_rx).await;
+        match &event.event {
+            TestServiceEventKind::Watch {
+                state: TestWatchState::Error,
+                error,
+                ..
+            } => panic!("busy report path must defer, not error: {error:?}"),
+            TestServiceEventKind::Watch {
+                state: TestWatchState::Running,
+                trigger: Some(engine::TestWatchTrigger::ProjectChange),
+                ..
+            } => saw_running = true,
+            TestServiceEventKind::Finished { run, .. } => watch_run = Some(run.clone()),
+            TestServiceEventKind::Watch {
+                state: TestWatchState::Watching,
+                ..
+            } if watch_run.is_some() => break,
+            _ => {}
+        }
+    }
+    assert!(saw_running, "the deferred rerun eventually starts");
+    let watch_run = watch_run.expect("deferred rerun finished");
+    assert_eq!(watch_run.state, TestRunStatus::Passed);
+    assert!(
+        watch_run.started_at_ms >= explicit_run.ended_at_ms.unwrap(),
+        "the watch rerun must not overlap the explicit run holding its report path"
+    );
+    engine.stop_test_watch(&watch.watch_id).await.unwrap();
+}
+
+#[tokio::test]
+async fn shutdown_test_service_stops_an_active_watch() {
+    let project = project_dir();
+    write_config(
+        &project,
+        &one_command_config("scripts/run.sh", ".engine/test-reports/browser.json"),
+    );
+    write_script(
+        &project,
+        "scripts/run.sh",
+        "#!/bin/sh\nsleep 300 &\necho $! > .engine/child.pid\nwait\n",
+    );
+    let engine = open(&project).await;
+    let report = discover(&engine).await;
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    engine
+        .start_test_watch(
+            request_for_root(&report, "ctrf:browser", "watch"),
+            move |event| {
+                let _ = tx.send(event);
+            },
+        )
+        .await
+        .unwrap();
+    let pid_file = project.root.join(".engine/child.pid");
+    wait_for_file(&pid_file).await;
+    let child: u32 = fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    engine.shutdown_test_service().await.unwrap();
+    wait_for_pid_gone(child).await;
+    let mut saw_stopping = false;
+    let mut saw_stopped = false;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !saw_stopped {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(!remaining.is_zero(), "watch shutdown events missing");
+        let event = tokio::time::timeout(remaining, rx.recv())
+            .await
+            .expect("watch event before deadline")
+            .expect("watch channel open");
+        match &event.event {
+            TestServiceEventKind::Watch {
+                state: TestWatchState::Stopping,
+                ..
+            } => saw_stopping = true,
+            TestServiceEventKind::Watch {
+                state: TestWatchState::Stopped,
+                ..
+            } => saw_stopped = true,
+            _ => {}
+        }
+    }
+    assert!(saw_stopping, "shutdown emits Stopping before Stopped");
+    assert!(engine.recent_test_runs().await.is_err());
+}
+
+#[tokio::test]
+async fn project_switch_reaps_a_leader_that_exited_leaving_a_surviving_child() {
+    let project = project_dir();
+    write_config(
+        &project,
+        &one_command_config("scripts/run.sh", ".engine/test-reports/browser.json"),
+    );
+    write_script(
+        &project,
+        "scripts/run.sh",
+        "#!/bin/sh\nsleep 300 &\necho $! > .engine/child.pid\nexit 0\n",
+    );
+    let engine = open(&project).await;
+    let report = discover(&engine).await;
+    engine
+        .start_test_run(request_for_root(&report, "ctrf:browser", "run"), |_| {})
+        .await
+        .unwrap();
+    let pid_file = project.root.join(".engine/child.pid");
+    wait_for_file(&pid_file).await;
+    let child: u32 = fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let other_root = project._dir.path().join("other");
+    fs::create_dir_all(&other_root).unwrap();
+    fs::write(other_root.join("README.md"), "other\n").unwrap();
+    tokio::time::timeout(Duration::from_secs(10), engine.open_project(&other_root))
+        .await
+        .expect("project switch must not hang on a surviving descendant")
+        .unwrap();
+    wait_for_pid_gone(child).await;
+    assert!(engine.recent_test_runs().await.unwrap().is_empty());
 }
