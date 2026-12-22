@@ -17,6 +17,7 @@ members = [
     "crates/http",
     "crates/launch",
     "crates/store",
+    "crates/testing",
     "crates/ucm",
 ]
 
