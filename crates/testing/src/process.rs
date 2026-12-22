@@ -5,9 +5,11 @@
 //! active run session's `ENGINE_SESSION_ID`/preview/OTLP environment is never
 //! injected, and no shell interpolation is used. Cancellation sends SIGTERM to
 //! the group, waits a bounded grace window, then escalates to SIGKILL. Output
-//! streams as bounded chunks; capture keeps at most `output_limit` bytes per
-//! stream and appends an explicit truncation marker instead of growing
-//! unboundedly. These are the repository's process-group safety patterns,
+//! streams as bounded chunks; capture keeps at most the last `output_limit`
+//! bytes per stream (the spec's bounded tail, since failure summaries and
+//! reporter output land at the END) with an explicit truncation marker before
+//! the retained tail. Readers keep draining so the child never blocks on a
+//! full pipe. These are the repository's process-group safety patterns,
 //! without the run-session readiness/node supervisor.
 
 use crate::model::TestCommand;
@@ -201,9 +203,7 @@ impl ProcessRunner {
         let stderr = Arc::new(Mutex::new(OutputCollector::new(self.output_limit)));
         let stdout_collector = Arc::clone(&stdout);
         let stderr_collector = Arc::clone(&stderr);
-        let stdout_more = Arc::new(AtomicBool::new(false));
-        let stderr_more = Arc::new(AtomicBool::new(false));
-        let mut handle = self.stream_with_truncation_flag(
+        let mut handle = self.stream_inner(
             command,
             StreamCallbacks {
                 on_stdout: Box::new(move |chunk| {
@@ -221,17 +221,17 @@ impl ProcessRunner {
                 on_exit: Box::new(|_| {}),
             },
             cancel,
-            Some((Arc::clone(&stdout_more), Arc::clone(&stderr_more))),
+            None,
         )?;
         let exit = handle.wait()?;
         let stdout = stdout
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .finish(stdout_more.load(Ordering::SeqCst));
+            .finish();
         let stderr = stderr
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .finish(stderr_more.load(Ordering::SeqCst));
+            .finish();
         Ok(CommandOutput {
             stdout: stdout.text,
             stderr: stderr.text,
@@ -249,15 +249,15 @@ impl ProcessRunner {
         callbacks: StreamCallbacks,
         cancel: &CancelToken,
     ) -> Result<ProcessHandle, TestError> {
-        self.stream_with_truncation_flag(command, callbacks, cancel, None)
+        self.stream_inner(command, callbacks, cancel, Some(self.output_limit))
     }
 
-    fn stream_with_truncation_flag(
+    fn stream_inner(
         &self,
         command: &TestCommand,
         callbacks: StreamCallbacks,
         cancel: &CancelToken,
-        more_flags: Option<(Arc<AtomicBool>, Arc<AtomicBool>)>,
+        event_limit: Option<usize>,
     ) -> Result<ProcessHandle, TestError> {
         if cancel.cancelled() {
             return Err(TestError::Cancelled);
@@ -278,36 +278,42 @@ impl ProcessRunner {
 
         let exit = Arc::new(Mutex::new(None));
         let monitor_cancel = cancel.clone();
+        let handle_token = CancelToken::new();
+        let monitor_token = handle_token.clone();
         let monitor_exit = Arc::clone(&exit);
         let grace = self.grace;
-        let limit = self.output_limit;
 
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let monitor = thread::spawn(move || {
-            monitor_loop(&mut child, pgid, monitor_cancel, grace, monitor_exit);
+            monitor_loop(
+                &mut child,
+                pgid,
+                monitor_cancel,
+                monitor_token,
+                grace,
+                monitor_exit,
+            );
         });
 
         let mut readers = Vec::new();
         let mut on_stdout = callbacks.on_stdout;
         let mut on_stderr = callbacks.on_stderr;
-        let stdout_more = more_flags.as_ref().map(|(flag, _)| Arc::clone(flag));
-        let stderr_more = more_flags.as_ref().map(|(_, flag)| Arc::clone(flag));
         if let Some(pipe) = stdout {
             readers.push(thread::spawn(move || {
-                pipe_reader(pipe, &mut on_stdout, limit, stdout_more.as_deref())
+                pipe_reader(pipe, &mut on_stdout, event_limit)
             }));
         }
         if let Some(pipe) = stderr {
             readers.push(thread::spawn(move || {
-                pipe_reader(pipe, &mut on_stderr, limit, stderr_more.as_deref())
+                pipe_reader(pipe, &mut on_stderr, event_limit)
             }));
         }
 
         Ok(ProcessHandle {
             pid,
             pgid,
-            cancel: cancel.clone(),
+            cancel: handle_token,
             monitor: Some(monitor),
             readers,
             exit,
@@ -320,7 +326,8 @@ impl ProcessRunner {
 fn monitor_loop(
     child: &mut Child,
     pgid: u32,
-    cancel: CancelToken,
+    external: CancelToken,
+    handle_token: CancelToken,
     grace: Duration,
     exit: Arc<Mutex<Option<CommandExit>>>,
 ) {
@@ -341,7 +348,7 @@ fn monitor_loop(
                 return;
             }
         }
-        if cancel.cancelled() && kill_deadline.is_none() {
+        if (external.cancelled() || handle_token.cancelled()) && kill_deadline.is_none() {
             let _ = signal_group(pgid, Signal::SIGTERM);
             kill_deadline = Some(Instant::now() + grace);
         } else if let Some(deadline) = kill_deadline
@@ -377,7 +384,7 @@ fn signal_group(pgid: u32, signal: Signal) -> Result<(), TestError> {
 
 struct OutputCollector {
     limit: usize,
-    bytes: Vec<u8>,
+    bytes: std::collections::VecDeque<u8>,
     truncated: bool,
 }
 
@@ -390,41 +397,50 @@ impl OutputCollector {
     fn new(limit: usize) -> Self {
         Self {
             limit,
-            bytes: Vec::new(),
+            bytes: std::collections::VecDeque::new(),
             truncated: false,
         }
     }
 
+    /// Retain the last `limit` bytes (the spec's bounded tail per run): older
+    /// bytes are dropped from the front once the window is full, and the
+    /// `truncated` flag records that the stream exceeded the cap.
     fn push(&mut self, chunk: &str) {
-        if self.truncated {
+        let bytes = chunk.as_bytes();
+        if bytes.len() >= self.limit {
+            self.bytes.clear();
+            self.bytes
+                .extend(bytes[bytes.len() - self.limit..].iter().copied());
+            self.truncated = self.truncated || bytes.len() > self.limit;
             return;
         }
-        let remaining = self.limit.saturating_sub(self.bytes.len());
-        let bytes = chunk.as_bytes();
-        if bytes.len() <= remaining {
-            self.bytes.extend_from_slice(bytes);
-        } else {
-            self.bytes.extend_from_slice(&bytes[..remaining]);
+        self.bytes.extend(bytes.iter().copied());
+        let excess = self.bytes.len().saturating_sub(self.limit);
+        if excess > 0 {
+            self.bytes.drain(..excess);
             self.truncated = true;
         }
     }
 
-    fn finish(&self, reader_saw_more: bool) -> CollectedOutput {
-        let truncated = self.truncated || reader_saw_more;
-        let mut text = String::from_utf8_lossy(&self.bytes).into_owned();
-        if truncated {
-            text.push('\n');
-            text.push_str(TRUNCATION_MARKER);
+    fn finish(&self) -> CollectedOutput {
+        let tail_bytes: Vec<u8> = self.bytes.iter().copied().collect();
+        let tail = String::from_utf8_lossy(&tail_bytes).into_owned();
+        let text = if self.truncated {
+            format!("{TRUNCATION_MARKER}\n{tail}")
+        } else {
+            tail
+        };
+        CollectedOutput {
+            text,
+            truncated: self.truncated,
         }
-        CollectedOutput { text, truncated }
     }
 }
 
 fn pipe_reader<R: Read, F: FnMut(&str)>(
     mut reader: R,
     on_chunk: &mut F,
-    limit: usize,
-    more: Option<&AtomicBool>,
+    delivery_limit: Option<usize>,
 ) {
     let mut buffer = vec![0u8; CHUNK_BYTES];
     let mut delivered = 0usize;
@@ -432,26 +448,19 @@ fn pipe_reader<R: Read, F: FnMut(&str)>(
         match reader.read(&mut buffer) {
             Ok(0) => break,
             Ok(n) => {
+                let Some(limit) = delivery_limit else {
+                    on_chunk(&String::from_utf8_lossy(&buffer[..n]));
+                    continue;
+                };
                 if delivered >= limit {
                     // Keep draining so the child never blocks on a full pipe,
-                    // but record that data was dropped past the cap.
-                    if let Some(more) = more {
-                        more.store(true, Ordering::SeqCst);
-                    }
+                    // but stop emitting stream events past the cap.
                     continue;
                 }
                 let remaining = limit - delivered;
                 let take = n.min(remaining);
                 delivered += take;
-                if take < n {
-                    // The read carried more than the cap allowed and the
-                    // tail was dropped: mark truncation even if EOF follows.
-                    if let Some(more) = more {
-                        more.store(true, Ordering::SeqCst);
-                    }
-                }
-                let text = String::from_utf8_lossy(&buffer[..take]);
-                on_chunk(&text);
+                on_chunk(&String::from_utf8_lossy(&buffer[..take]));
             }
             Err(_) => break,
         }

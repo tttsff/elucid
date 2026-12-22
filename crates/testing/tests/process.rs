@@ -275,19 +275,75 @@ fn output_beyond_the_limit_is_truncated_with_a_marker() {
         output.stdout.len()
     );
     assert!(
-        output.stdout.ends_with(TRUNCATION_MARKER),
-        "truncation marker must be appended: {:?}",
+        output.stdout.starts_with(TRUNCATION_MARKER),
+        "truncation marker must precede the retained tail: {:?}",
         output.stdout
     );
+    // 1100 bytes of stdout retain the last 64: line 95's tail ("23456789\n")
+    // plus the last five full lines — never the head prefix.
     assert_eq!(
         output.stdout,
         format!(
-            "{}{}",
-            "0123456789\n".repeat(5) + "012345678",
-            "\n[output truncated at the configured limit]"
+            "{TRUNCATION_MARKER}\n23456789\n{}",
+            "0123456789\n".repeat(5)
         )
     );
     assert_eq!(output.stderr, "huge\n");
+}
+
+#[test]
+fn output_exactly_at_the_limit_is_not_truncated() {
+    let runner = ProcessRunner {
+        grace: Duration::from_secs(2),
+        output_limit: 64,
+    };
+    let cancel = CancelToken::new();
+    let output = runner
+        .run_capture(
+            &command("/bin/sh", &["-c", "printf 'x%.0s' $(seq 1 64)"], Vec::new()),
+            &cancel,
+        )
+        .expect("capture succeeds");
+    assert_eq!(output.exit_code, Some(0));
+    assert!(!output.truncated, "exactly the cap is not over the cap");
+    assert_eq!(output.stdout, "x".repeat(64));
+
+    let output = runner
+        .run_capture(
+            &command("/bin/sh", &["-c", "printf 'x%.0s' $(seq 1 65)"], Vec::new()),
+            &cancel,
+        )
+        .expect("capture succeeds");
+    assert!(output.truncated, "one byte over the cap truncates");
+    assert_eq!(
+        output.stdout,
+        format!("{TRUNCATION_MARKER}\n{}", "x".repeat(64))
+    );
+}
+
+#[test]
+fn handle_cancellation_does_not_mutate_the_caller_token() {
+    let runner = ProcessRunner::default();
+    let cancel = CancelToken::new();
+    let mut handle = runner
+        .stream(
+            &command("/bin/sh", &["-c", "sleep 300"], Vec::new()),
+            StreamCallbacks {
+                on_stdout: Box::new(|_| {}),
+                on_stderr: Box::new(|_| {}),
+                on_exit: Box::new(|_| {}),
+            },
+            &cancel,
+        )
+        .expect("stream starts");
+    handle.cancel().expect("handle cancel succeeds");
+    let exit = handle.wait().expect("leader is reaped");
+    assert_eq!(exit.exit_code, None);
+    assert!(
+        !cancel.cancelled(),
+        "cancelling via the handle must not flip the caller's token"
+    );
+    assert!(!group_exists(handle.pgid()));
 }
 
 #[test]
