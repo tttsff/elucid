@@ -1,0 +1,25 @@
+{
+  "numTotalTestSuites": 0,
+  "numPassedTests": 0,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "numTotalTests": 0,
+  "numPassedTestSuites": 0,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "startTime": 1737417600000,
+  "endTime": 1737417600500,
+  "success": false,
+  "snapshot": { "added": 0, "updated": 0, "removed": 0, "matched": 0, "unmatched": 0, "todo": 0 },
+  "testResults": [
+    {
+      "name": "/project/tests/missing.test.ts",
+      "status": "failed",
+      "message": "Failed to load url ./missing.test.ts (resolved id: ./missing.test.ts) in /project/tests. Does the file exist?",
+      "startTime": 1737417600100,
+      "endTime": 1737417600500,
+      "assertionResults": []
+    }
+  ]
+}

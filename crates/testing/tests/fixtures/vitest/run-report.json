@@ -1,0 +1,86 @@
+{
+  "numTotalTestSuites": 2,
+  "numPassedTests": 2,
+  "numFailedTests": 1,
+  "numPendingTests": 2,
+  "numTodoTests": 1,
+  "numTotalTests": 5,
+  "numPassedTestSuites": 1,
+  "numFailedTestSuites": 1,
+  "numPendingTestSuites": 0,
+  "startTime": 1737417600000,
+  "endTime": 1737417601000,
+  "success": false,
+  "snapshot": { "added": 0, "updated": 0, "removed": 0, "matched": 0, "unmatched": 0, "todo": 0 },
+  "testResults": [
+    {
+      "name": "/project/tests/example.test.ts",
+      "status": "failed",
+      "message": "",
+      "startTime": 1737417600100,
+      "endTime": 1737417600900,
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "adds numbers",
+          "status": "passed",
+          "title": "adds numbers",
+          "duration": 5,
+          "failureMessages": [],
+          "location": { "line": 4, "column": 1 },
+          "meta": {}
+        },
+        {
+          "ancestorTitles": ["outer"],
+          "fullName": "outer fails assertion",
+          "status": "failed",
+          "title": "fails assertion",
+          "duration": 8,
+          "failureMessages": [
+            "AssertionError: expected 1 to be 2",
+            "    at /project/tests/example.test.ts:9:4"
+          ],
+          "location": { "line": 9, "column": 4 },
+          "meta": {}
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "skipped one",
+          "status": "skipped",
+          "title": "skipped one",
+          "duration": null,
+          "failureMessages": [],
+          "meta": {}
+        },
+        {
+          "ancestorTitles": [],
+          "fullName": "todo one",
+          "status": "todo",
+          "title": "todo one",
+          "duration": null,
+          "failureMessages": [],
+          "meta": {}
+        }
+      ]
+    },
+    {
+      "name": "/project/tests/nested.test.ts",
+      "status": "passed",
+      "message": "",
+      "startTime": 1737417600200,
+      "endTime": 1737417600700,
+      "assertionResults": [
+        {
+          "ancestorTitles": ["outer", "nested"],
+          "fullName": "outer nested deep test",
+          "status": "pending",
+          "title": "deep test",
+          "duration": null,
+          "failureMessages": [],
+          "location": { "line": 12, "column": 5 },
+          "meta": {}
+        }
+      ]
+    }
+  ]
+}

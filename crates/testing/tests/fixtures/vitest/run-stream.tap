@@ -1,0 +1,25 @@
+TAP version 13
+1..2
+ok 1 - /project/tests/example.test.ts {
+  1..4
+  ok 1 - adds numbers # time=1.20ms
+  not ok 2 - outer > fails assertion
+    ---
+    error:
+      name: "AssertionError"
+      message: "expected 1 to be 2"
+      stack: "/project/tests/example.test.ts:9:4"
+    at: "/project/tests/example.test.ts:9:4"
+    actual: "1"
+    expected: "2"
+    ...
+  ok 3 - skipped one # SKIP
+  ok 4 - todo one # TODO
+}
+ok 2 - /project/tests/nested.test.ts {
+  1..1
+  ok 1 - outer {
+    1..1
+    ok 1 - deep test # time=45.60ms
+  }
+}
