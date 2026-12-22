@@ -1114,7 +1114,14 @@ export function EditorPane({
       </div>
 
       <div className="editor-work">
-      <section className="editor-main" aria-label="Editor">
+      <section
+        className={`editor-main${
+          terminalLayout.open && !zen && terminalLayout.maximized
+            ? ' is-hidden'
+            : ''
+        }`}
+        aria-label="Editor"
+      >
         {fileActionError ? (
           <div className="editor-error editor-file-error" role="alert">
             <CircleAlert size={14} aria-hidden="true" />

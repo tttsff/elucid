@@ -54,6 +54,7 @@ type MockSearchAddon = {
   findNext: ReturnType<typeof vi.fn>
   findPrevious: ReturnType<typeof vi.fn>
   clearDecorations: ReturnType<typeof vi.fn>
+  onDidChangeResults: ReturnType<typeof vi.fn>
 }
 type MockWebLinksAddon = {
   handler: (event: { preventDefault: () => void }, uri: string) => void
@@ -153,6 +154,7 @@ vi.mock('@xterm/addon-search', () => ({
     findNext = vi.fn()
     findPrevious = vi.fn()
     clearDecorations = vi.fn()
+    onDidChangeResults = vi.fn(() => ({ dispose: vi.fn() }))
     constructor() {
       xterm.searchAddons.push(this as unknown as MockSearchAddon)
     }

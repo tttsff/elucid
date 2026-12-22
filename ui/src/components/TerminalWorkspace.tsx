@@ -116,7 +116,31 @@ export function TerminalWorkspace({
     ) {
       return
     }
+    // Closing the last tab drops the search bar in the same event, so the
+    // next new terminal does not reopen a stale search.
+    if (controllerRef.current.tabs.length === 1) {
+      setSearchOpen(false)
+    }
     void controllerRef.current.closeTab(id)
+  }, [])
+
+  const requestCloseOthers = useCallback((id: string) => {
+    const tabsToClose = controllerRef.current.tabs.filter(
+      (tab) => tab.id !== id,
+    )
+    if (!controllerRef.current.tabs.some((tab) => tab.id === id)) return
+    const anyLive = tabsToClose.some((tab) => isLive(tab))
+    if (
+      anyLive &&
+      !window.confirm(
+        'Close other terminals? The running shells and their processes will be terminated.',
+      )
+    ) {
+      return
+    }
+    for (const tab of tabsToClose) {
+      void controllerRef.current.closeTab(tab.id)
+    }
   }, [])
 
   const requestRestart = useCallback((id: string) => {
@@ -143,8 +167,21 @@ export function TerminalWorkspace({
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false)
-    const panel = panelRefs.current.get(controllerRef.current.activeId ?? '')
-    panel?.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')?.focus()
+    const id = controllerRef.current.activeId ?? ''
+    handlesRef.current.get(id)?.clearSearch()
+    panelRefs.current
+      .get(id)
+      ?.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')
+      ?.focus()
+  }, [])
+
+  // Polite result status for the active tab's search addon (match/no match).
+  const handleSearchResults = useCallback((resultCount: number) => {
+    setAnnouncement(
+      resultCount === 0
+        ? 'No results'
+        : `${resultCount} result${resultCount === 1 ? '' : 's'}`,
+    )
   }, [])
 
   const runSearch = useCallback(
@@ -197,7 +234,8 @@ export function TerminalWorkspace({
     }
   }, [tabs, activeId])
 
-  // Focus the empty state's action once the last tab has closed.
+  // Focus the empty state's action once the last tab has closed. The
+  // stale search bar is reset in the explicit close path (requestClose).
   useEffect(() => {
     if (tabs.length > 0) {
       hadTabsRef.current = true
@@ -223,6 +261,49 @@ export function TerminalWorkspace({
     // 'toggle' targets the bottom panel, which the editor owns (Task 4).
   }, [commands, handleAdd])
 
+  // The settings overflow stays reachable in the empty state: the option
+  // applies to terminals opened next, when none exist yet.
+  const settingsControl = (
+    <div className="terminal-settings" ref={settingsRef}>
+      <button
+        type="button"
+        id="terminal-settings-button"
+        className="terminal-settings-button"
+        aria-label="Terminal settings"
+        aria-haspopup="menu"
+        aria-expanded={settingsOpen}
+        onClick={() => setSettingsOpen((open) => !open)}
+      >
+        <Settings size={13} aria-hidden="true" />
+      </button>
+      {settingsOpen ? (
+        <div
+          className="terminal-settings-menu"
+          role="menu"
+          aria-labelledby="terminal-settings-button"
+        >
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={shellIntegration}
+            className="terminal-settings-item"
+            onClick={() => {
+              onShellIntegrationChange?.(!shellIntegration)
+              setSettingsOpen(false)
+            }}
+          >
+            Automatic shell integration
+          </button>
+          {activeTab?.status === 'running' && !activeTab.shellIntegration ? (
+            <div className="terminal-settings-note" role="note">
+              Shell integration unavailable for this shell.
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+
   return (
     <div className="terminal-workspace" ref={rootRef}>
       {tabs.length > 0 ? (
@@ -233,6 +314,7 @@ export function TerminalWorkspace({
             onSelect={handleSelect}
             onAdd={handleAdd}
             onClose={requestClose}
+            onCloseOthers={requestCloseOthers}
             onRename={handleRename}
             onRestart={requestRestart}
           />
@@ -245,42 +327,11 @@ export function TerminalWorkspace({
           >
             <Search size={13} aria-hidden="true" />
           </button>
-          <div className="terminal-settings" ref={settingsRef}>
-            <button
-              type="button"
-              className="terminal-settings-button"
-              aria-label="Terminal settings"
-              aria-haspopup="menu"
-              aria-expanded={settingsOpen}
-              onClick={() => setSettingsOpen((open) => !open)}
-            >
-              <Settings size={13} aria-hidden="true" />
-            </button>
-            {settingsOpen ? (
-              <div className="terminal-settings-menu" role="menu">
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={shellIntegration}
-                  className="terminal-settings-item"
-                  onClick={() => {
-                    onShellIntegrationChange?.(!shellIntegration)
-                    setSettingsOpen(false)
-                  }}
-                >
-                  Automatic shell integration
-                </button>
-                {activeTab?.status === 'running' &&
-                !activeTab.shellIntegration ? (
-                  <div className="terminal-settings-note" role="note">
-                    Shell integration unavailable for this shell.
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+          {settingsControl}
         </div>
-      ) : null}
+      ) : (
+        <div className="terminal-tabs-row">{settingsControl}</div>
+      )}
       <div className="terminal-workspace-body">
         {tabs.length === 0 ? (
           <div className="terminal-empty">
@@ -315,6 +366,7 @@ export function TerminalWorkspace({
                 onSearchReady={(handle) => {
                   handlesRef.current.set(tab.id, handle)
                 }}
+                onSearchResults={handleSearchResults}
               />
             </div>
           ))

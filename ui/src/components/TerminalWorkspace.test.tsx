@@ -62,6 +62,10 @@ type MockSearchAddon = {
   findNext: ReturnType<typeof vi.fn>
   findPrevious: ReturnType<typeof vi.fn>
   clearDecorations: ReturnType<typeof vi.fn>
+  results: { resultIndex: number; resultCount: number }
+  onDidChangeResults: (
+    handler: (event: { resultIndex: number; resultCount: number }) => void,
+  ) => { dispose: () => void }
 }
 type MockWebLinksAddon = {
   handler: (event: { preventDefault: () => void }, uri: string) => void
@@ -158,9 +162,23 @@ vi.mock('@xterm/addon-fit', () => ({
 
 vi.mock('@xterm/addon-search', () => ({
   SearchAddon: class {
-    findNext = vi.fn()
-    findPrevious = vi.fn()
+    results = { resultIndex: -1, resultCount: 0 }
+    resultHandlers: Array<
+      (event: { resultIndex: number; resultCount: number }) => void
+    > = []
+    findNext = vi.fn(() => {
+      for (const handler of this.resultHandlers) handler(this.results)
+    })
+    findPrevious = vi.fn(() => {
+      for (const handler of this.resultHandlers) handler(this.results)
+    })
     clearDecorations = vi.fn()
+    onDidChangeResults = (
+      handler: (event: { resultIndex: number; resultCount: number }) => void,
+    ) => {
+      this.resultHandlers.push(handler)
+      return { dispose: vi.fn() }
+    }
     constructor() {
       xterm.searchAddons.push(this as unknown as MockSearchAddon)
     }
@@ -479,12 +497,147 @@ describe('TerminalWorkspace', () => {
       regex: false,
     })
 
+    // Closing the search bar clears the active terminal's decorations.
     const activeTextarea = panel('tab-2')?.querySelector(
       '.xterm-helper-textarea',
     )
     fireEvent.keyDown(query, { key: 'Escape' })
     expect(screen.queryByLabelText('Search query')).toBeNull()
+    expect(xterm.searchAddons[1]?.clearDecorations).toHaveBeenCalled()
+    expect(xterm.searchAddons[0]?.clearDecorations).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(activeTextarea)
+  })
+
+  it('announces search results in the polite live region', async () => {
+    render(<Harness />)
+    await addTwoTerminals()
+    fireEvent.click(screen.getByRole('button', { name: 'Search terminal' }))
+    const query = screen.getByLabelText('Search query')
+    fireEvent.change(query, { target: { value: 'foo' } })
+    const live = document.querySelector('.terminal-live')
+
+    xterm.searchAddons[1].results = { resultIndex: 0, resultCount: 3 }
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(live?.textContent).toContain('3 results')
+
+    xterm.searchAddons[1].results = { resultIndex: -1, resultCount: 1 }
+    fireEvent.click(screen.getByRole('button', { name: 'Previous match' }))
+    expect(live?.textContent).toContain('1 result')
+
+    xterm.searchAddons[1].results = { resultIndex: -1, resultCount: 0 }
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }))
+    expect(live?.textContent).toContain('No results')
+  })
+
+  it('resets the search bar when the last tab closes', async () => {
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Search terminal' }))
+    await screen.findByLabelText('Search query')
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Close Terminal 1' }))
+    await waitFor(() => expect(screen.queryByRole('tab')).toBeNull())
+
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 2/ })
+    expect(screen.queryByLabelText('Search query')).toBeNull()
+  })
+
+  it('labels tab and settings menus by their trigger buttons', async () => {
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal 1 options' }))
+    const tabMenu = screen.getByRole('menu', { name: 'Terminal 1 options' })
+    expect(tabMenu).toHaveAttribute(
+      'aria-labelledby',
+      'terminal-tab-menu-button-tab-1',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal settings' }))
+    const settingsMenu = screen.getByRole('menu', { name: 'Terminal settings' })
+    expect(settingsMenu).toHaveAttribute(
+      'aria-labelledby',
+      'terminal-settings-button',
+    )
+  })
+
+  it('offers Close others in the tab menu and prompts while shells are live', async () => {
+    render(<Harness />)
+    await addTwoTerminals()
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 3/ })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal 2 options' }))
+    const closeOthers = screen.getByRole('menuitem', { name: 'Close others' })
+
+    // Cancel keeps every tab; the kept tab stays and nothing closes.
+    fireEvent.click(closeOthers)
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('tab', { name: /Terminal 1/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Terminal 2/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Terminal 3/ })).toBeInTheDocument()
+    expect(client.close).not.toHaveBeenCalled()
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal 2 options' }))
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: 'Close others' }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('tab', { name: /Terminal 1/ })).toBeNull(),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('tab', { name: /Terminal 3/ })).toBeNull(),
+    )
+    expect(
+      screen.getByRole('tab', { name: /Terminal 2/ }),
+    ).toBeInTheDocument()
+    expect(tabStrip('Terminal 2')).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => {
+      expect(client.close).toHaveBeenCalledWith('pty-1')
+      expect(client.close).toHaveBeenCalledWith('pty-3')
+    })
+    expect(client.close).toHaveBeenCalledTimes(2)
+  })
+
+  it('closes other tabs without a prompt when none are live', async () => {
+    render(<Harness />)
+    await addTwoTerminals()
+    emit(1, { type: 'exit', code: 0, signal: null })
+    await screen.findByRole('tab', { name: /Terminal 2 — exited/ })
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal 1 options' }))
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: 'Close others' }),
+    )
+    expect(confirmSpy).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.queryByRole('tab', { name: /Terminal 2/ })).toBeNull(),
+    )
+    expect(
+      screen.getByRole('tab', { name: /Terminal 1/ }),
+    ).toBeInTheDocument()
+  })
+
+  it('exposes terminal settings in the empty state with zero tabs', async () => {
+    const onChange = vi.fn()
+    render(<Harness onShellIntegrationChange={onChange} />)
+    expect(await screen.findByText('No terminals are open.')).toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal settings' }))
+    const checkbox = screen.getByRole('menuitemcheckbox', {
+      name: 'Automatic shell integration',
+    })
+    expect(checkbox).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(checkbox)
+    expect(onChange).toHaveBeenCalledWith(false)
+    expect(screen.getByText('No terminals are open.')).toBeInTheDocument()
   })
 
   it('opens safe URLs only through the external opener', async () => {

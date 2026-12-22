@@ -205,6 +205,14 @@ describe('BottomPanel', () => {
     expect(onLayoutChange).toHaveBeenCalledTimes(2)
   })
 
+  it('clamps a persisted oversized height in the rendered inline style', () => {
+    // The layout store persists `Math.max(record.height, MIN)`, so an
+    // oversized persisted height must be clamped to 80% on render.
+    renderPanel({ height: 5000 })
+    const panel = screen.getByRole('region', { name: 'Bottom panel' })
+    expect(panel).toHaveStyle({ height: `${MAX_HEIGHT}px` })
+  })
+
   it('uses the default accessible name and honours ariaLabel', () => {
     renderPanel()
     expect(screen.getByRole('region', { name: 'Bottom panel' })).toBeInTheDocument()

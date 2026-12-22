@@ -36,6 +36,7 @@ export type TerminalViewProps = {
   theme: Theme
   active: boolean
   onSearchReady?: (handle: TerminalSearchHandle) => void
+  onSearchResults?: (resultCount: number) => void
 }
 
 // The single authoritative xterm theme mapping for terminal views.
@@ -139,15 +140,18 @@ export function TerminalView({
   theme,
   active,
   onSearchReady,
+  onSearchResults,
 }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const terminalRef = useRef<Terminal | null>(null)
   const fitRef = useRef<() => void>(() => {})
   const controllerRef = useRef(controller)
   const onSearchReadyRef = useRef(onSearchReady)
+  const onSearchResultsRef = useRef(onSearchResults)
   useEffect(() => {
     controllerRef.current = controller
     onSearchReadyRef.current = onSearchReady
+    onSearchResultsRef.current = onSearchResults
   })
 
   useEffect(() => {
@@ -204,6 +208,11 @@ export function TerminalView({
     const resizeDisposable = terminal.onResize(({ cols, rows }) => {
       controllerRef.current.resize(tab.id, cols, rows)
     })
+    // Surface the addon's find result (match/no match) for the polite
+    // live status instead of discarding it.
+    const resultsDisposable = search.onDidChangeResults(({ resultCount }) => {
+      onSearchResultsRef.current?.(resultCount)
+    })
 
     terminal.parser.registerOscHandler(0, (data) => {
       controllerRef.current.setTitle(tab.id, data)
@@ -241,6 +250,7 @@ export function TerminalView({
       observer?.disconnect()
       dataDisposable.dispose()
       resizeDisposable.dispose()
+      resultsDisposable.dispose()
       terminal.dispose()
       terminalRef.current = null
     }

@@ -121,6 +121,9 @@ vi.mock('@xterm/addon-search', () => ({
     findNext() {}
     findPrevious() {}
     clearDecorations() {}
+    onDidChangeResults() {
+      return { dispose() {} }
+    }
   },
 }))
 
@@ -305,6 +308,27 @@ describe('EditorPane', () => {
       hiddenPanel?.querySelector('[role="tablist"][aria-label="Terminals"]'),
     ).not.toBeNull()
     expect(mockCloseTerminal).not.toHaveBeenCalled()
+  })
+
+  it('expands a maximized panel over the editor area and restores it', async () => {
+    const user = userEvent.setup()
+    const view = renderEditor()
+    await openTerminalPanel(user)
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    expect(document.querySelector('.editor-main')).not.toHaveClass('is-hidden')
+
+    await user.click(within(panel).getByRole('button', { name: 'Maximize panel' }))
+    expect(document.querySelector('.editor-main')).toHaveClass('is-hidden')
+
+    await user.click(within(panel).getByRole('button', { name: 'Restore panel' }))
+    expect(document.querySelector('.editor-main')).not.toHaveClass('is-hidden')
+
+    // Zen hides the panel; the editor area is never hidden by maximization.
+    await user.click(within(panel).getByRole('button', { name: 'Maximize panel' }))
+    view.rerender(
+      <EditorPane projectRoot="/repo" indexRevision={1} theme="dark" active zen />,
+    )
+    expect(document.querySelector('.editor-main')).not.toHaveClass('is-hidden')
   })
 
   it('keeps the panel mounted when the editor tab is inactive', async () => {

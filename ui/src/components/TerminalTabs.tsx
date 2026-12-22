@@ -1,7 +1,11 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { MoreHorizontal, Plus, X } from 'lucide-react'
 import type { TerminalTab } from '../terminal/workspace'
+
+// Keep in sync with `--terminal-tab-actions-width` in styles.css
+// (2 × 18px actions + 6px gap).
+const TERMINAL_TAB_ACTIONS_WIDTH = 42
 
 export type TerminalTabsProps = {
   tabs: TerminalTab[]
@@ -9,6 +13,7 @@ export type TerminalTabsProps = {
   onSelect(id: string): void
   onAdd(): void
   onClose(id: string): void
+  onCloseOthers(id: string): void
   onRename(id: string, title: string | null): void
   onRestart(id: string): void
 }
@@ -19,6 +24,10 @@ function terminalTabDomId(id: string): string {
 
 function terminalPanelDomId(id: string): string {
   return `terminal-panel-${id}`
+}
+
+function terminalActionsDomId(id: string): string {
+  return `terminal-tab-actions-${id}`
 }
 
 function statusLabel(tab: TerminalTab): string {
@@ -34,6 +43,7 @@ export function TerminalTabs({
   onSelect,
   onAdd,
   onClose,
+  onCloseOthers,
   onRename,
   onRestart,
 }: TerminalTabsProps) {
@@ -41,6 +51,32 @@ export function TerminalTabs({
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null)
+  const [tabOffsets, setTabOffsets] = useState(
+    new Map<string, { left: number; width: number }>(),
+  )
+
+  // The action strips are tablist siblings positioned over each tab's
+  // right edge; sync their offsets whenever tabs render or resize.
+  useEffect(() => {
+    const measure = () => {
+      const next = new Map<string, { left: number; width: number }>()
+      for (const tab of tabs) {
+        const el = tabRefs.current.get(tab.id)
+        if (el) {
+          next.set(tab.id, { left: el.offsetLeft, width: el.offsetWidth })
+        }
+      }
+      setTabOffsets(next)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    for (const tab of tabs) {
+      const el = tabRefs.current.get(tab.id)
+      if (el) observer.observe(el)
+    }
+    return () => observer.disconnect()
+  }, [tabs])
 
   function moveFocus(fromId: string, delta: number | 'first' | 'last') {
     const index = tabs.findIndex((tab) => tab.id === fromId)
@@ -82,6 +118,12 @@ export function TerminalTabs({
 
   return (
     <div className="terminal-tabs">
+      {/*
+       * The tablist holds only `tab` elements, and each tab holds only
+       * non-interactive content, so axe sees neither an unowned wrapper
+       * nor interactive controls nested inside the tab. The per-tab
+       * close/menu controls are siblings positioned over the tab.
+       */}
       <div className="terminal-tablist" role="tablist" aria-label="Terminals">
         {tabs.map((tab) => {
           const active = tab.id === activeId
@@ -140,74 +182,113 @@ export function TerminalTabs({
                   {tab.title}
                 </span>
               )}
+              {/* Reserves the action-strip width inside the tab's border. */}
+              <span className="terminal-tab-spacer" aria-hidden="true" />
+            </div>
+          )
+        })}
+      </div>
+      {tabs.map((tab) => {
+        const offset = tabOffsets.get(tab.id)
+        return (
+          <div
+            key={`actions-${tab.id}`}
+            id={terminalActionsDomId(tab.id)}
+            className={`terminal-tab-actions${
+              tab.id === activeId ? ' is-active' : ''
+            }`}
+            style={
+              offset
+                ? {
+                    left: offset.left + offset.width - TERMINAL_TAB_ACTIONS_WIDTH,
+                    width: TERMINAL_TAB_ACTIONS_WIDTH,
+                  }
+                : undefined
+            }
+          >
+          <button
+            type="button"
+            className="terminal-tab-action"
+            aria-label={`Close ${tab.title}`}
+            title="Close terminal"
+            onClick={(event) => {
+              event.stopPropagation()
+              setMenuOpenId(null)
+              onClose(tab.id)
+            }}
+          >
+            <X size={12} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            id={`terminal-tab-menu-button-${tab.id}`}
+            className="terminal-tab-action"
+            aria-label={`${tab.title} options`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpenId === tab.id}
+            onClick={(event) => {
+              event.stopPropagation()
+              setMenuOpenId(menuOpenId === tab.id ? null : tab.id)
+            }}
+          >
+            <MoreHorizontal size={12} aria-hidden="true" />
+          </button>
+          {menuOpenId === tab.id ? (
+            <div
+              className="terminal-tab-menu"
+              role="menu"
+              aria-labelledby={`terminal-tab-menu-button-${tab.id}`}
+            >
               <button
                 type="button"
-                className="terminal-tab-action"
-                aria-label={`Close ${tab.title}`}
-                title="Close terminal"
+                role="menuitem"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setMenuOpenId(null)
+                  setRenameValue(tab.title)
+                  setRenamingId(tab.id)
+                }}
+              >
+                Rename
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setMenuOpenId(null)
+                  onRestart(tab.id)
+                }}
+              >
+                Restart
+              </button>
+              <button
+                type="button"
+                role="menuitem"
                 onClick={(event) => {
                   event.stopPropagation()
                   setMenuOpenId(null)
                   onClose(tab.id)
                 }}
               >
-                <X size={12} aria-hidden="true" />
+                Close
               </button>
               <button
                 type="button"
-                className="terminal-tab-action"
-                aria-label={`${tab.title} options`}
-                aria-haspopup="menu"
-                aria-expanded={menuOpenId === tab.id}
+                role="menuitem"
                 onClick={(event) => {
                   event.stopPropagation()
-                  setMenuOpenId(menuOpenId === tab.id ? null : tab.id)
+                  setMenuOpenId(null)
+                  onCloseOthers(tab.id)
                 }}
               >
-                <MoreHorizontal size={12} aria-hidden="true" />
+                Close others
               </button>
-              {menuOpenId === tab.id ? (
-                <div className="terminal-tab-menu" role="menu">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      setMenuOpenId(null)
-                      setRenameValue(tab.title)
-                      setRenamingId(tab.id)
-                    }}
-                  >
-                    Rename
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      setMenuOpenId(null)
-                      onRestart(tab.id)
-                    }}
-                  >
-                    Restart
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      setMenuOpenId(null)
-                      onClose(tab.id)
-                    }}
-                  >
-                    Close
-                  </button>
-                </div>
-              ) : null}
             </div>
-          )
-        })}
-      </div>
+          ) : null}
+          </div>
+        )
+      })}
       <button
         type="button"
         className="terminal-add"

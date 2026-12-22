@@ -150,6 +150,9 @@ vi.mock('@xterm/addon-search', () => ({
     findNext() {}
     findPrevious() {}
     clearDecorations() {}
+    onDidChangeResults() {
+      return { dispose() {} }
+    }
   },
 }))
 
