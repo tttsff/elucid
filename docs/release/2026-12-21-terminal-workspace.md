@@ -1,7 +1,8 @@
 # Elucid (Engine 0.1 codebase) — terminal workspace build
 
 Status: final local, unsigned Linux package build of branch `build/engine-0.1`
-at `2fbcf8abb82f516b073cdd82b1b7a42b700101f9`. This is **not a new approved
+at `e8991aac58dae9310d60fcaeac56923a707905db` (phase 2A close; supersedes the
+earlier `2fbcf8a` bundle for this phase). This is **not a new approved
 Engine release version**: the package version remains `0.1.0`, the artifacts
 are unsigned, the Engine licence/public source decision remains open, and
 macOS signing/notarization is still external. It supersedes the
@@ -22,8 +23,10 @@ the package names (`engine` deb, `Engine` rpm, `engine-bin` Arch), binary
 
 ## Scope of this build (phase 2A: terminal workspace)
 
-Commits `46b2d1a`…`2fbcf8a` add a multi-tab terminal workspace to the editor
-and a reusable bottom panel:
+Commits `46b2d1a`…`e8991aa` add a multi-tab terminal workspace to the editor
+and a reusable bottom panel (the final two commits `8a99218`/`e8991aa` close
+the whole-branch review findings, see
+[Final whole-branch review](#final-whole-branch-review)):
 
 - **Resizable bottom panel** (`1623e85`, `8ed4e4e`): a `role=separator`
   handle (`aria-label="Bottom panel height"`, `aria-valuemin/max/now`) with
@@ -69,28 +72,83 @@ No session daemon (phase 6), NVIDIA NOCA (Open Computer Agent)
 computer-use integration (phase 8, dedicated spec pending) or remote
 access (deferred phase 10) ships in this build.
 
+## Final whole-branch review
+
+The phase 2A branch received a whole-branch audit across all commits:
+**no Critical findings**. All **Important** findings (spec gaps) were
+fixed in `8a99218` (`fix: close terminal 2A audit gaps for tabs, a11y,
+maximize, and search`) with a follow-up in `e8991aa` (`fix: resync tab
+action strips on tablist scroll`):
+
+- **Close others** in the tab `···` menu (spec item): closes every other
+  tab, preserves the chosen one, and prompts "Close other terminals? The
+  running shells and their processes will be terminated." when live
+  shells would end — the close confirmation policy is not bypassed.
+- **Terminal settings with zero terminals**: the settings control is now
+  rendered in the panel header row of the empty state, so "Automatic
+  shell integration" is reachable before any tab exists.
+- **Settings styling**: `.terminal-settings-button/-menu/-item/-note`
+  gained minimal styling consistent with `.terminal-tab-menu` and
+  existing tokens, including focus styles.
+- **axe coverage**: new `BottomPanel.a11y.test.tsx` and
+  `TerminalWorkspace.a11y.test.tsx` runs cover the terminal tabs, empty,
+  search-open and error states (the tablist restructure resolved the
+  surfaced `nested-interactive`/`aria-required-children` violations).
+- **Accessible search result status**: the search addon's result count
+  now drives a polite live region ("No results" / "N results") instead
+  of being discarded.
+- **Maximize over the editor-work area**: `.editor-main` receives
+  `is-hidden` (`display: none`) while the terminal panel is open and
+  maximized (outside zen), so the panel fills the editor-work area;
+  Restore returns to the previous state.
+- **Search lifecycle**: closing the search bar calls the active
+  terminal's `clearSearch`, and closing the last tab resets
+  `searchOpen`, so a stale search bar never reopens.
+- **Menu accessibility**: the tab action menu and settings menu carry
+  `aria-labelledby` to their trigger button.
+- **`.terminal-workspace` positioning**: `position: relative` anchors
+  the visually-hidden live region.
+- **BottomPanel inline-height regression assertion**: a focused test
+  persists an oversized height and asserts the rendered non-maximized
+  inline height is clamped.
+- **`e8991aa`**: the per-tab action strips (`×`/`···`) are positioned
+  from measured DOM offsets and re-synced on a passive tablist `scroll`
+  listener (subtracting `scrollLeft`), so they stay aligned when the
+  tab list scrolls horizontally.
+
+**Title-preference ruling:** the default automatic tab title remains
+`Terminal N` for phase 2A (controller ruling); deriving the title from
+the shell/cwd basename is deferred to phase 2B and was not changed.
+**Residual deferred minors** (unrelated to the Important findings,
+unchanged): `createId` outside the try block, early-queue exit drop,
+PTY-failure wait, shell-helper path quoting, `PROMPT_COMMAND` array
+handling, test-mock hygiene, double confirms, and `terminalTheme`.
+
 ## Build and gates
 
 - Built in the clean Ubuntu 24.04.5 (amd64) root filesystem with Rust 1.100.1
   (`rust-toolchain.toml`), Node.js 24.24.0, Tauri CLI 2.13.0 (`tauri` crate,
   from `ui/node_modules/.bin/tauri`), system WebKitGTK 2.52.6, using the
   refreshed SBOM and third-party notices. `SOURCE_DATE_EPOCH` was the
-  source-commit epoch `1797929992` for reproducible bundles; packaging ran
+  source-commit epoch `1797945878` for reproducible bundles; packaging ran
   `tauri build --ci --bundles deb,rpm,appimage,pacman` from `apps/desktop`
   (exit 0; the packager reported `Info Patching … with bundle type
   information` for `deb`, `rpm`, `appimage` and `pacman`).
 - `cargo fmt --all -- --check`: exit 0.
 - `cargo test --workspace`: exit 0 — **95 test-result suites, 627 tests
-  passed, 0 failed, 0 ignored, 0 warnings** (phase 1: 82 suites / 603 tests).
+  passed, 0 failed, 0 ignored, 0 warnings** (phase 1: 82 suites / 603
+  tests; unchanged from the `2fbcf8a` build — the review fixes touch UI
+  code only).
 - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0.
 - `(cd ui && npm exec tsc -- -b)`: exit 0.
-- `npm --prefix ui test -- --run`: exit 0 — **51 test files passed, 411
-  tests passed** (phase 1: 45 files / 321 tests).
+- `npm --prefix ui test -- --run`: exit 0 — **53 test files passed, 426
+  tests passed** (phase 1: 45 files / 321 tests; the `2fbcf8a` build had
+  51 files / 411 tests before the review tests).
 - `npm --prefix ui run lint`: exit 0 — **0 errors, 4 pre-existing warnings**
-  (the same four as on prior builds; 116 files, 116 rules, 882 ms).
+  (the same four as on prior builds; 118 files, 116 rules, 757 ms).
 - `npm --prefix ui run build`: exit 0 — Vite 8.4.4, 2,623 modules,
-  `dist/assets/index-B42yuCn1.js` 930.91 kB (gzip 262.62 kB),
-  `index-BTLARXr9.css` 181.67 kB, `✓ built in 1.20s`, with the one
+  `dist/assets/index-CmSZf7uf.js` 932.69 kB (gzip 263.10 kB),
+  `index-9hRnH3xK.css` 183.20 kB, `✓ built in 406ms`, with the one
   pre-existing `(!)` chunk-size warning.
 - **New third-party dependencies:** `@xterm/addon-search@0.16.0` and
   `@xterm/addon-web-links@0.12.0` (both MIT), pinned in `ui/package.json`
@@ -142,14 +200,13 @@ access (deferred phase 10) ships in this build.
 - Embedded resources were read back from the installed package:
   `/usr/lib/Engine/notices/third-party-notices.md`
   (SHA-256 `7081b27f…9985`) and `/usr/lib/Engine/notices/engine-0.1.cdx.json`
-  (SHA-256 `f2b6d07f…87b8`) hash-match the repository as committed in
-  `2918e45` (the package's code tree is `2fbcf8a`, built alongside the
-  refreshed SBOM/notices that `2918e45` records);
+  (SHA-256 `f2b6d07f…87b8`) hash-match the repository at `e8991aa` (both
+  files are unchanged since the `2918e45` refresh commit);
   `/usr/lib/Engine/agents/opentelemetry-javaagent.jar`
   (`da44154c…555d`) and `engine-jvm-agent.jar` (`9ed1bf30…e392`) match the
   prepared agent jars (unchanged since phase 1).
 - The installed `/usr/bin/engine-desktop`
-  (SHA-256 `9a2865766efad5dea7255eaef68702f30cafd9bf8269d973e7b9afaa8985685a`)
+  (SHA-256 `928a26ceae90c25ef108ce7e6914f38990e5c565c7fed8ad42b3bcbf23203370`)
   is byte-identical to the binary inside the deb's `data.tar.gz` payload.
 - **Live check.** The installed package ran the phase 2A terminal flow with
   the project copy inside the disposable rootfs and a fresh Engine data
@@ -172,6 +229,22 @@ access (deferred phase 10) ships in this build.
   interaction; the app ran normally for the remaining ~58 minutes and
   `windowclose` exited 1 on the minimal stack — the same environment
   quirk class as phase 1. No Rust panic or `ERROR` lines appeared.
+  **Final-review refresh (same harness, `e8991aa` deb):** the installed
+  final package was re-checked on the focused review features — the
+  zero-tab empty state renders the settings control and its styled
+  "Automatic shell integration" menu live, and maximize/restore was
+  driven live (the panel fills the editor-work area with the editor
+  main area hidden; the Explorer sidebar column stays visible). The
+  tab `···` dropdown (Close others) and horizontal tablist scrolling
+  (the `e8991aa` strip re-sync) were not driven under the sandbox's
+  synthetic events (clicks registered — recorded as Story actions — but
+  the dropdown did not render, and neither Shift+wheel nor horizontal
+  wheel events scrolled the list); they rest on the 426-test UI suite.
+  The `~/.bashrc` hook sentinel again recorded `hook-run live-check-2a
+  <pid>` lines for the tab shells. See the
+  [live-check record](../research/2026-12-22-terminal-workspace-live-check.md)
+  ("Final whole-branch review refresh" section) for the focused
+  screenshots.
 - The Arch package `engine-bin-0.1.0-1-x86_64.pkg.tar.zst` was built on the
   host from the generated `PKGBUILD` with the same copy-only ownership
   workaround (`cp -a --no-preserve=ownership`) because the build sandbox
@@ -182,30 +255,33 @@ access (deferred phase 10) ships in this build.
 
 ## Artifacts
 
-Artifacts are in `target/post-0.1-bundle/2026-12-22-2fbcf8a/` (not published,
-not signed, not pushed; the phase-1 `2026-12-21-883b5a6/` directory is
-preserved):
+Artifacts are in `target/post-0.1-bundle/2026-12-22-e8991aa/` (not
+published, not signed, not pushed; the phase-1 `2026-12-21-883b5a6/`
+directory and the superseded `2026-12-22-2fbcf8a/` directory are
+preserved as history — the `2fbcf8a` package predates the
+`8a99218`/`e8991aa` review fixes):
 
 | Artifact | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `Engine_0.1.0_amd64.deb` | 51,478,140 | `d874a12a9bc32ade6de1e7ba6747df0fd53b664692ea536f2d86c47c4a1558c5` |
-| `Engine-0.1.0-1.x86_64.rpm` | 51,480,672 | `4360185b6cfa5feb30dd9e9effe415c1d7401eec7b2baf04769dcaddbaa41003` |
-| `Engine_0.1.0_amd64.AppImage` | 126,720,504 | `7a272b55d64d07846d8b12c272eeabb605dd1f9af67bfa45b45e06b8f7e7e216` |
-| `Engine_0.1.0_x86_64.tar.gz` (pacman source) | 51,477,123 | `2656cbbdf3dcc23a5a5b238d0f565dce7fa73c62b73b90cfdeac5cc7babf79a2` |
-| `engine-bin-0.1.0-1-x86_64.pkg.tar.zst` | 45,844,757 | `dc6b4a1982a3bd41ed83c09832f3cfe7ec239bb912ae6dfb85a86f7218a6e552` |
+| `Engine_0.1.0_amd64.deb` | 51,478,652 | `66c94d25a857de324e13d88393bac4fbced0c11ef8583af2cf3455633685a53e` |
+| `Engine-0.1.0-1.x86_64.rpm` | 51,480,987 | `c4b181917e59f6879347cb4175f0e25b5bcf01dde61646a2fe82e612d655eec5` |
+| `Engine_0.1.0_amd64.AppImage` | 126,724,600 | `2382a3d0d47f30bedb243320607ebe615cdc472e93602e6624cbbc8ba851fd28` |
+| `Engine_0.1.0_x86_64.tar.gz` (pacman source) | 51,477,610 | `5744d1b8de3b2dfc64d0f02a491687318d54295ea7789a4cd56e7bde33aa7a95` |
+| `engine-bin-0.1.0-1-x86_64.pkg.tar.zst` | 45,845,263 | `80e4d3e88f35464b3818f5e658bb9be7ffcca39ce3be9fa376059b977ef001c0` |
 
 The directory also contains the generated `PKGBUILD` (SHA-256
-`e588f2f68635d9e4a4c1fb4e4800519d9039b60d9b782aa3dbca08a5190cd8d4`),
+`0d8479ba2a27ecf6064813787c9858850189a0c365f2ee3e5716abb58158dc65` —
+patched with `cp -a --no-preserve=ownership`),
 `.SRCINFO`
-(`b4969bc2824da119d4a48e3ef34708975333181124161cb92b5bf612630b9ca6` —
-identical to phase 1 except the updated `sha512sums`), `SHA256SUMS`, a
-local `README.md`, and copies of `third-party-notices.md`
+(`fc816dc4f93c4cb06fe25a2988ce43db678909d5e30f5999f34f64c2f1c70b50`),
+`SHA256SUMS`, a local `README.md`, and copies of `third-party-notices.md`
 (`7081b27fc3104f80d0b9cbbbc17947f3a3f96b6e63420054038af88e52919985`) and
 `engine-0.1.cdx.json`
 (`f2b6d07f68bf2af2106ad7bd9d3c78e36f0e9db17eb8880752c5d1f0b9a187b8`).
-The AppImage's AppDir binary (`15f0fbf8…`) differs from the deb payload
-binary (`9a286576…`) because Tauri patches each bundle individually;
-both come from the same `cargo build --release` output.
+The AppImage's AppDir binary (`7690b116897a74d2ae7fd622402f980a9dacee5ee46b13289c6d2031535101b0`)
+differs from the deb payload binary (`928a26ce…`) because Tauri patches
+each bundle individually; both come from the same `cargo build --release`
+output.
 
 The Debian package version equals the earlier `0.1.0` package, so install
 it explicitly:
@@ -233,12 +309,17 @@ sudo pacman -U ./engine-bin-0.1.0-1-x86_64.pkg.tar.zst
 - **Live check depth.** The `.deb` verified panel open/close/reopen
   retention, tab creation, OSC 7 cwd, user-hook preservation, command
   execution, keyboard resize, cwd inheritance, zen and session-stop
-  independence. Tab-click activation after the first switch, maximize,
-  the search query, link clicking, the `···` menu and the project-switch
-  confirmation dialog were not driven successfully under the sandbox's
-  synthetic events (see the live-check record) and rest on the 411-test
-  UI suite. The AppImage, RPM and Arch packages were not re-launched;
-  the RPM payload was not re-extracted (no host `rpm` tooling).
+  independence; the `e8991aa` refresh additionally verified the
+  zero-tab settings control + styled settings menu and
+  maximize/restore over the editor-work area live. Tab-click
+  activation after the first switch, the `···` menu items (including
+  Close others), horizontal tablist scroll strip re-alignment, the
+  search query and result status, link clicking and the
+  project-switch confirmation dialog were not driven successfully
+  under the sandbox's synthetic events (see the live-check record) and
+  rest on the 426-test UI suite. The AppImage, RPM and Arch packages
+  were not re-launched; the RPM payload was not re-extracted (no host
+  `rpm` tooling).
 - **Other package depth.** Fedora, macOS, Windows, ARM builds, AUR
   publication, signing/notarization and the Engine licence/public source
   URL remain external. The artifacts are unsigned local builds.

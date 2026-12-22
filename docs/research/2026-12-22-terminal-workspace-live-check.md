@@ -164,3 +164,56 @@ lived inside the rootfs at `/root/bashrc-hook-sentinel`.
 - The AppImage, RPM and Arch packages were not re-launched for this
   check; the `.deb` is the verified installed artifact. The RPM payload
   was not re-extracted (no `rpm`/`rpm2cpio` tooling on the host).
+
+## Final whole-branch review refresh (2026-12-22, `e8991aa`)
+
+A focused follow-up run on the final `e8991aa` package re-checked the
+features touched by the whole-branch review fixes (`8a99218`, `e8991aa`)
+with the same Xvfb 1280×1000 + Openbox + `bwrap` harness and the same
+disposable rootfs (the live project and live
+`~/.local/share/dev.engine.desktop` were never mounted or written). The
+installed `/usr/bin/engine-desktop` is
+`928a26ceae90c25ef108ce7e6914f38990e5c565c7fed8ad42b3bcbf23203370`,
+byte-identical to the new deb payload; embedded notices/SBOM still
+hash-match the repository.
+
+**What the refresh showed (screenshots
+`2026-12-22-terminal-final-*.png` in `docs/research/screenshots/`):**
+
+- Onboarding → type project path (after `xdotool windowfocus`; the
+  `--window`-targeted `type` silently dropped characters in this
+  stack) → Start → `SESSION LIVE` (`READY dev (npm) pid 229
+  http:3000`, `2026-12-22-terminal-final-3-session-start.png`).
+- **Zero-tab state + styled settings menu** (`8a99218` fix): palette
+  "New terminal" → panel with "No terminals are open.", the settings
+  gear visible in the header row (`-4-panel-empty`), click → the styled
+  "Automatic shell integration" popover with its note
+  (`-5-settings-menu.png`).
+- **Three tabs** with status dots, `×`, `···`, `+` and green active
+  underline (`-6-three-tabs.png`); the `~/.bashrc` sentinel recorded
+  `hook-run live-check-2a <pid>` for every tab shell (pids 370–1154).
+- **Maximize covering the editor-work area** (`8a99218` fix): the
+  header expand click grew the panel to fill the column from just
+  below the inner tab bar to the window bottom with the editor main
+  area hidden (`-9-maximized.png` — the Explorer sidebar column
+  remains visible beside it), and the second click restored the
+  docked panel (`-10-restored.png`).
+- **Seven tabs overflow** the fixed-width strip (`-11-many-tabs.png`
+  shows four + `+` within the panel).
+
+**Refresh limitations (honest):** the tab `···` **Close others** menu
+could not be opened under synthetic events in this run — clicks landed
+on the strip (each recorded as a Story action) at measured offsets
+(1244–1248, 748–752), but no dropdown rendered, so the
+"Close other terminals? The running shells and their processes will be
+terminated." confirm and the surviving-tab behaviour rest on the unit
+tests. Similarly, horizontal **tablist scrolling** (the `e8991aa`
+scroll `×/···` strip re-sync) could not be driven: Shift+wheel and
+`click 7` produced no scroll on the overflow list, so alignment was
+only observed at rest (`scrollLeft` 0, strips aligned in `-6`/`-11`);
+the passive `scroll`/ResizeObserver re-sync is test-covered, and the
+search-result live-region status also stayed test-covered (the
+harness never typed into the search bar). The earlier click-coordinate
+lesson applies: Xvfb focus needs `xdotool windowfocus` + global keys,
+and tab-row coordinates must be measured per layout (the strip sits at
+y≈750 in the two-row header).
