@@ -2052,7 +2052,9 @@ impl Engine {
             .files
             .root
             .clone();
-        self.inner.terminals.open(&root, request, on_event)
+        self.inner
+            .terminals
+            .open(&root, &self.inner.data_dir, request, on_event)
     }
 
     pub async fn write_terminal(&self, terminal_id: &str, data: &str) -> Result<(), EngineError> {

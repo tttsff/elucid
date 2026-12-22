@@ -9,6 +9,7 @@ mod pty;
 mod retention;
 mod run;
 mod search;
+mod shell_integration;
 mod source_fallback;
 mod structure;
 mod voice;
@@ -55,6 +56,7 @@ pub use run::{
     TerminalResult,
 };
 pub use search::{EmbeddingJobStatus, SearchStatus};
+pub use shell_integration::PreparedShellIntegration;
 pub use structure::{StructureFile, StructureOverview};
 pub use voice::{
     VoiceAudio, VoiceCaptureInfo, VoiceInputBackend, VoiceInputDevice, VoiceSettings,

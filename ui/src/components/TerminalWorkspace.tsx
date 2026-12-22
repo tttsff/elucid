@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Search, Settings } from 'lucide-react'
 import type { Theme } from '../theme'
 import type {
   TerminalTab,
@@ -22,6 +22,8 @@ export type TerminalWorkspaceProps = {
   controller: TerminalWorkspaceController
   theme: Theme
   commands?: TerminalCommandRequest | null
+  shellIntegration?: boolean
+  onShellIntegrationChange?: (value: boolean) => void
 }
 
 const DEFAULT_SEARCH_OPTIONS: TerminalSearchOptions = {
@@ -52,8 +54,11 @@ export function TerminalWorkspace({
   controller,
   theme,
   commands = null,
+  shellIntegration = true,
+  onShellIntegrationChange,
 }: TerminalWorkspaceProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const settingsRef = useRef<HTMLDivElement | null>(null)
   const panelRefs = useRef(new Map<string, HTMLDivElement | null>())
   const handlesRef = useRef(new Map<string, TerminalSearchHandle>())
   const controllerRef = useRef(controller)
@@ -67,6 +72,7 @@ export function TerminalWorkspace({
   })
 
   const [searchOpen, setSearchOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [options, setOptions] = useState<TerminalSearchOptions>(
     DEFAULT_SEARCH_OPTIONS,
@@ -75,6 +81,25 @@ export function TerminalWorkspace({
 
   const { tabs, activeId } = controller
   const activeTab = tabs.find((tab) => tab.id === activeId) ?? null
+
+  // Close the settings menu on Escape or a click outside it.
+  useEffect(() => {
+    if (!settingsOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSettingsOpen(false)
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (!settingsRef.current?.contains(event.target as Node)) {
+        setSettingsOpen(false)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [settingsOpen])
 
   const handleAdd = useCallback(() => {
     void controllerRef.current.addTab()
@@ -220,6 +245,40 @@ export function TerminalWorkspace({
           >
             <Search size={13} aria-hidden="true" />
           </button>
+          <div className="terminal-settings" ref={settingsRef}>
+            <button
+              type="button"
+              className="terminal-settings-button"
+              aria-label="Terminal settings"
+              aria-haspopup="menu"
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen((open) => !open)}
+            >
+              <Settings size={13} aria-hidden="true" />
+            </button>
+            {settingsOpen ? (
+              <div className="terminal-settings-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={shellIntegration}
+                  className="terminal-settings-item"
+                  onClick={() => {
+                    onShellIntegrationChange?.(!shellIntegration)
+                    setSettingsOpen(false)
+                  }}
+                >
+                  Automatic shell integration
+                </button>
+                {activeTab?.status === 'running' &&
+                !activeTab.shellIntegration ? (
+                  <div className="terminal-settings-note" role="note">
+                    Shell integration unavailable for this shell.
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : null}
       <div className="terminal-workspace-body">

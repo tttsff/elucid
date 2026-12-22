@@ -263,7 +263,8 @@ export function EditorPane({
   const [fileActionError, setFileActionError] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [pendingFolderDelete, setPendingFolderDelete] = useState<string | null>(null)
-  const { settings: terminalSettings } = useTerminalSettings()
+  const { settings: terminalSettings, setShellIntegration } =
+    useTerminalSettings()
   const terminalController = useTerminalWorkspace({
     client: tauriTerminalClient,
     projectRoot: projectRoot ?? '',
@@ -1421,6 +1422,8 @@ export function EditorPane({
                 controller={terminalController}
                 theme={theme}
                 commands={terminalCommand}
+                shellIntegration={terminalSettings.shellIntegration}
+                onShellIntegrationChange={setShellIntegration}
               />
             ),
           },

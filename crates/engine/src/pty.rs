@@ -23,6 +23,10 @@ pub struct TerminalOpenRequest {
     pub rows: Option<u16>,
     #[serde(default)]
     pub shell: Option<String>,
+    #[serde(default)]
+    pub cwd: Option<PathBuf>,
+    #[serde(default)]
+    pub shell_integration: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +35,7 @@ pub struct TerminalInfo {
     pub id: String,
     pub shell: String,
     pub cwd: String,
+    pub shell_integration: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +79,7 @@ impl TerminalManager {
     pub(crate) fn open<F>(
         &self,
         root: &Path,
+        data_dir: &Path,
         request: TerminalOpenRequest,
         on_event: F,
     ) -> Result<TerminalInfo, EngineError>
@@ -87,6 +93,17 @@ impl TerminalManager {
             .filter(|shell| !shell.is_empty())
             .map(str::to_owned)
             .unwrap_or_else(default_shell);
+        // An explicitly requested cwd is honored when it is an existing
+        // directory (including outside the project); a missing or invalid
+        // path deterministically falls back to the project root.
+        let cwd = request
+            .cwd
+            .as_deref()
+            .filter(|cwd| cwd.is_dir())
+            .unwrap_or(root)
+            .to_path_buf();
+        let integration =
+            crate::shell_integration::prepare(&shell, data_dir, request.shell_integration);
         let size = terminal_size(request.cols, request.rows);
         let pty_system = native_pty_system();
         let pair = pty_system
@@ -95,10 +112,14 @@ impl TerminalManager {
         let slave = pair.slave;
         let master = pair.master;
         let mut command = CommandBuilder::new(&shell);
-        command.cwd(root);
+        command.cwd(&cwd);
+        command.args(&integration.args);
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
         command.env("SHELL", &shell);
+        for (key, value) in &integration.env {
+            command.env(key, value);
+        }
         let mut child = slave.spawn_command(command).map_err(|error| {
             EngineError::Terminal(format!("could not start shell {shell}: {error}"))
         })?;
@@ -209,7 +230,8 @@ impl TerminalManager {
         Ok(TerminalInfo {
             id,
             shell,
-            cwd: root.to_string_lossy().into_owned(),
+            cwd: cwd.to_string_lossy().into_owned(),
+            shell_integration: integration.active,
         })
     }
 

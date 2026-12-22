@@ -194,6 +194,7 @@ type FakeOpen = {
 let opens: FakeOpen[]
 let seq: number
 let client: TerminalClient
+let reportedShellIntegration: boolean | undefined
 
 function createFakeClient(): TerminalClient {
   return {
@@ -207,6 +208,7 @@ function createFakeClient(): TerminalClient {
           id: `pty-${opens.length}`,
           shell: '/bin/bash',
           cwd: '/repo',
+          shellIntegration: reportedShellIntegration,
         }
       },
     ),
@@ -219,14 +221,18 @@ function createFakeClient(): TerminalClient {
 function Harness({
   theme = 'dark',
   commands = null,
+  shellIntegration = true,
+  onShellIntegrationChange,
 }: {
   theme?: Theme
   commands?: TerminalCommandRequest | null
+  shellIntegration?: boolean
+  onShellIntegrationChange?: (value: boolean) => void
 }) {
   const controller: TerminalWorkspaceController = useTerminalWorkspace({
     client,
     projectRoot: '/repo',
-    shellIntegration: true,
+    shellIntegration,
     createId: () => `tab-${(seq += 1)}`,
   })
   return (
@@ -234,6 +240,8 @@ function Harness({
       controller={controller}
       theme={theme}
       commands={commands}
+      shellIntegration={shellIntegration}
+      onShellIntegrationChange={onShellIntegrationChange}
     />
   )
 }
@@ -270,6 +278,7 @@ beforeEach(() => {
   opens = []
   seq = 0
   client = createFakeClient()
+  reportedShellIntegration = undefined
   confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
 })
 
@@ -568,6 +577,40 @@ describe('TerminalWorkspace', () => {
     rerender(<Harness commands={{ id: 'new', token: 2 }} />)
     await screen.findByRole('tab', { name: /Terminal 2/ })
     expect(opens).toHaveLength(2)
+  })
+
+  it('offers an automatic shell integration checkbox in the terminal menu', async () => {
+    const onChange = vi.fn()
+    render(<Harness onShellIntegrationChange={onChange} />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal settings' }))
+    const checkbox = screen.getByRole('menuitemcheckbox', {
+      name: 'Automatic shell integration',
+    })
+    expect(checkbox).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(checkbox)
+    expect(onChange).toHaveBeenCalledWith(false)
+  })
+
+  it('shows an accessible note when the engine reports no integration', async () => {
+    reportedShellIntegration = false
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal settings' }))
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Shell integration unavailable',
+    )
+  })
+
+  it('keeps the note hidden while integration is active', async () => {
+    reportedShellIntegration = true
+    render(<Harness />)
+    addTerminal()
+    await screen.findByRole('tab', { name: /Terminal 1/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal settings' }))
+    expect(screen.queryByRole('note')).toBeNull()
   })
 
   it('announces add and close in a live region', async () => {

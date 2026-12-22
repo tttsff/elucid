@@ -24,6 +24,8 @@ fn open_request() -> TerminalOpenRequest {
         cols: Some(80),
         rows: Some(24),
         shell: Some("/bin/sh".into()),
+        cwd: None,
+        shell_integration: false,
     }
 }
 
@@ -242,8 +244,10 @@ async fn terminal_operations_require_a_project_and_a_live_terminal() {
                     cols: None,
                     rows: None,
                     shell: None,
+                    cwd: None,
+                    shell_integration: false,
                 },
-                |_| {}
+                |_| {},
             )
             .await,
         Err(EngineError::ProjectNotOpen)
