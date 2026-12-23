@@ -269,20 +269,21 @@ export function TestExplorer({
     !loading &&
     loadedOnce &&
     catalog !== null &&
-    totalTestCount > 0 &&
-    visibleTestCount === 0 &&
+    (totalTestCount > 0 || !noRoots) &&
+    flatNodes.length === 0 &&
     filtersActive
   const showNoTests =
     !loading &&
     loadedOnce &&
     catalog !== null &&
+    noRoots &&
     totalTestCount === 0 &&
     !showEmptyProject &&
     !showUnavailableEmpty &&
     !showNoFilterMatch &&
     catalogErrors.length === 0 &&
     !anyProviderUnavailable
-  const showTree = flatNodes.length > 0 && totalTestCount > 0
+  const showTree = flatNodes.length > 0
   const showDiscovering = loading && !showTree
   const singleRoot = roots.length === 1 ? roots[0] : null
   const singleRootProfiles = singleRoot
@@ -303,7 +304,7 @@ export function TestExplorer({
   const runAllReason =
     !loadedOnce || catalog === null
       ? 'Tests are not available yet.'
-      : totalTestCount === 0
+      : noRoots
         ? 'No tests were found in this project.'
         : !canRunAll
           ? 'No runnable test profile is available.'
@@ -754,7 +755,7 @@ export function TestExplorer({
           </div>
         ) : null}
 
-        {catalog !== null && totalTestCount > 0 ? (
+        {catalog !== null && roots.length > 0 ? (
           <div
             ref={treeHostRef}
             className="test-tree-host"

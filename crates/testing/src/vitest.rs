@@ -1069,20 +1069,27 @@ impl VitestReportParser {
         let Some((_, name_part)) = rest.split_once(" - ") else {
             return;
         };
-        let (name_part, comment) = match name_part.split_once(" # ") {
-            Some((name, comment)) => (name, Some(comment)),
-            None => (name_part, None),
+        // Upstream Vitest 5.1.2 serializes a suite that has tasks as
+        // `<name><comment> {` where the comment is `# SKIP`, `# TODO` or
+        // `# time=…ms`. Strip the block opener *before* splitting the
+        // comment; otherwise a real file line such as
+        // `not ok 1 - file.ts # time=4.21ms {` loses the `{` and is
+        // misclassified as a failing test.
+        let raw = name_part.trim_end();
+        let (raw, is_suite) = match raw.strip_suffix(" {") {
+            Some(stripped) => (stripped, true),
+            None => (raw, false),
         };
-        let is_suite = name_part.ends_with(" {");
-        let name = unescape_tap(if is_suite {
-            &name_part[..name_part.len() - 2]
-        } else {
-            name_part
-        });
+        let (name_part, comment) = match raw.split_once(" # ") {
+            Some((name, comment)) => (name, Some(comment)),
+            None => (raw, None),
+        };
+        let name = unescape_tap(name_part);
 
         if is_suite {
             if self.block_depth == 0 {
                 self.file = Some(relativize(&name, &self.root));
+                self.suite_stack.clear();
             } else {
                 self.suite_stack.push(name);
             }
@@ -1090,9 +1097,12 @@ impl VitestReportParser {
             return;
         }
 
-        if self.block_depth == 0 && self.file.is_none() {
-            // A file task with no tests: the root line is the file path.
+        if self.block_depth == 0 {
+            // A top-level non-block line is a file task with no tests (for
+            // example a collector error); it is not a test result. The root
+            // line is the file path.
             self.file = Some(relativize(&name, &self.root));
+            self.suite_stack.clear();
             if failed {
                 self.pending_failure = Some(PendingFailure {
                     item_id: String::new(),

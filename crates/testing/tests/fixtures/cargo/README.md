@@ -27,6 +27,11 @@ network dependency; it is our own fixture code, not an external crate.
 - `failing/` — compiles; two targets both contain a failing test named
   `shared_failure`, and the lib test prints `error:`, `failures:` and a fake
   `test result:` line before panicking.
+- `failing-multi-target/` — compiles; lib (5 tests, one failing and one
+  ignored), bin (1 passing) and integration (1 passing) targets. The provided
+  plan must pass `--no-fail-fast` so all seven tests are reported after the
+  lib failure, matching the live `t10-cargo` fixture (7 = 5 passed / 1 failed
+  / 1 skipped).
 - `empty/` — package with no tests (empty `--list` capture).
 - `compile-error/` — intentionally does not compile; used only for the
   captured `--list` failure.

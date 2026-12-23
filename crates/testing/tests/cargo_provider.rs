@@ -1019,7 +1019,14 @@ fn discovery_and_plan_across_packages_use_each_package_name() {
         .expect("plan");
     assert_eq!(
         arg_strings(&plan.commands[0]),
-        vec!["test", "--color", "never", "--package", "cli",]
+        vec![
+            "test",
+            "--color",
+            "never",
+            "--package",
+            "cli",
+            "--no-fail-fast",
+        ]
     );
 }
 
@@ -1044,7 +1051,14 @@ fn plan_all_scope_builds_exact_package_argv_without_update_flags() {
     assert!(command.env.is_empty());
     assert_eq!(
         arg_strings(command),
-        vec!["test", "--color", "never", "--package", "targets",]
+        vec![
+            "test",
+            "--color",
+            "never",
+            "--package",
+            "targets",
+            "--no-fail-fast",
+        ]
     );
     for arg in &command.args {
         assert_ne!(arg, "-u");
@@ -1197,7 +1211,14 @@ fn plan_item_scopes_use_parent_target_kind_and_exact_filters() {
         .expect("root plan");
     assert_eq!(
         arg_strings(&root_plan.commands[0]),
-        vec!["test", "--color", "never", "--package", "targets",]
+        vec![
+            "test",
+            "--color",
+            "never",
+            "--package",
+            "targets",
+            "--no-fail-fast",
+        ]
     );
 
     let multi = provider
@@ -1594,6 +1615,7 @@ fn plan_nextest_run_uses_libtest_json_plus_and_valid_filterset() {
             "0.1",
             "--package",
             "nextest-sample",
+            "--no-fail-fast",
         ]
     );
     assert_eq!(env_pairs(&all.commands[0]).len(), 1);
@@ -1753,6 +1775,31 @@ fn plan_coverage_profile_adds_llvm_cov_flags_and_kind_selector() {
         plan.coverage_report,
         Some(context.report_dir.join("run-6-0.json"))
     );
+
+    let all = provider
+        .plan(
+            &root,
+            &profile(&root, "coverage"),
+            &TestScope::All,
+            &context,
+        )
+        .expect("coverage all plan");
+    let all_report = context.report_dir.join("run-6-0.json");
+    assert_eq!(
+        arg_strings(&all.commands[0]),
+        vec![
+            "llvm-cov",
+            "test",
+            "--color",
+            "never",
+            "--package",
+            "targets",
+            "--no-fail-fast",
+            "--json",
+            &format!("--output-path={}", all_report.display()),
+        ]
+    );
+    assert_eq!(all.report_paths, vec![all_report]);
 }
 
 #[test]
@@ -2885,6 +2932,133 @@ fn real_cargo_discovery_and_selected_run_against_compilable_fixture() {
         vec!["cargo:targets:lib:tests::tests_inner"]
     );
     assert_eq!(results[0].status, TestStatus::Passed);
+}
+
+#[test]
+fn real_cargo_run_all_without_fail_fast_reports_every_target_after_a_failure() {
+    if !cargo_available() {
+        eprintln!("SKIP: cargo is not available; real Cargo integration test not run");
+        return;
+    }
+    let temp = temp_project("failing-multi-target");
+    copy_dir(
+        &fixture("failing-multi-target"),
+        &temp.root.join("failing-multi-target"),
+    );
+    let project_root = temp.root.join("failing-multi-target");
+
+    let provider = CargoProvider::new()
+        .with_nextest_program(None)
+        .with_llvm_cov_program(None);
+    let mut roots = provider.roots(&project_root).expect("real roots");
+    assert_eq!(roots.len(), 1);
+    let root = roots.remove(0);
+    assert_eq!(root.label, "failing-multi-target");
+
+    let runner = ProcessRunner::default();
+    let catalog = provider.discover(&root, &runner).expect("real discovery");
+    assert_parent_integrity(&catalog);
+    let discovered = catalog
+        .items
+        .iter()
+        .filter(|item| item.kind == TestItemKind::Test)
+        .count();
+    assert_eq!(
+        discovered, 7,
+        "lib, bin and integration tests are discovered"
+    );
+
+    let context = plan_context(&project_root, "real-failing-all", catalog);
+    let plan = provider
+        .plan(&root, &profile(&root, "run"), &TestScope::All, &context)
+        .expect("real all plan");
+    assert_eq!(
+        arg_strings(&plan.commands[0]),
+        vec![
+            "test",
+            "--color",
+            "never",
+            "--package",
+            "failing-multi-target",
+            "--no-fail-fast",
+        ]
+    );
+    let output = runner
+        .capture(&plan.commands[0], &CancelToken::new())
+        .expect("real cargo run");
+    assert_eq!(
+        output.exit_code,
+        Some(101),
+        "the lib failure must still make the run fail:\n{}\n{}",
+        output.stdout,
+        output.stderr
+    );
+    let mut parser = plan.parser;
+    let mut results = parser.feed(&output.stderr);
+    results.extend(parser.feed(&output.stdout));
+    results.extend(
+        parser
+            .finish(&CommandExit {
+                exit_code: output.exit_code,
+            })
+            .expect("real parser finish"),
+    );
+
+    assert_eq!(results.len(), 7, "all targets must run: {results:#?}");
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| result.status == TestStatus::Passed)
+            .count(),
+        5
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| result.status == TestStatus::Failed)
+            .count(),
+        1
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| result.status == TestStatus::Skipped)
+            .count(),
+        1
+    );
+    assert_eq!(
+        result_by_id(
+            &results,
+            "cargo:failing-multi-target:lib:tests::lib_fails_on_purpose"
+        )
+        .status,
+        TestStatus::Failed
+    );
+    assert_eq!(
+        result_by_id(
+            &results,
+            "cargo:failing-multi-target:lib:tests::lib_is_ignored_for_later"
+        )
+        .status,
+        TestStatus::Skipped
+    );
+    // The bin and integration binaries run after the failing lib binary.
+    assert_eq!(
+        result_by_id(
+            &results,
+            "cargo:failing-multi-target:bin:tests::bin_after_lib_failure"
+        )
+        .status,
+        TestStatus::Passed
+    );
+    assert_eq!(
+        result_by_id(
+            &results,
+            "cargo:integration:test:integration_after_lib_failure"
+        )
+        .status,
+        TestStatus::Passed
+    );
 }
 
 #[test]

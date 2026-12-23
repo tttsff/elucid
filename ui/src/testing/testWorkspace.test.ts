@@ -1020,6 +1020,65 @@ describe('buildTestTree', () => {
     expect(multiTree[1].children.map((node) => node.label)).toEqual(['engine'])
   })
 
+  it('keeps a root-only command catalog visible as its root row', () => {
+    const root = ctrfRoot()
+    const report = makeReport(
+      [root],
+      [rootItem(root)],
+      [providerStatus('ctrf', 'CTRF', { discoveryRequiresTooling: false })],
+    )
+    const tree = buildTestTree(
+      report.catalog,
+      report.providers,
+      {},
+      noFilters(),
+    )
+    expect(tree).toHaveLength(1)
+    expect(tree[0]).toMatchObject({
+      key: 'ctrf:root',
+      kind: 'root',
+      label: 'Browser tests',
+      status: 'notRun',
+    })
+    expect(tree[0].item?.runnable).toBe(true)
+    expect(tree[0].counts.total).toBe(0)
+    expect(tree[0].children).toEqual([])
+  })
+
+  it('keeps empty command roots visible next to populated roots', () => {
+    const populated = ctrfRoot()
+    const empty: TestRoot = {
+      ...ctrfRoot(),
+      id: 'ctrf:empty',
+      label: 'Empty command',
+    }
+    const report = makeReport(
+      [populated, empty],
+      [...ctrfItems(), rootItem(empty)],
+      [
+        providerStatus('ctrf', 'CTRF', {
+          rootCount: 2,
+          discoveryRequiresTooling: false,
+        }),
+      ],
+    )
+    const tree = buildTestTree(
+      report.catalog,
+      report.providers,
+      {},
+      noFilters(),
+    )
+    expect(tree.map((node) => node.key)).toEqual(['ctrf:root', 'ctrf:empty'])
+    const emptyNode = findNodeByKey(tree, 'ctrf:empty')
+    expect(emptyNode).toMatchObject({
+      kind: 'root',
+      label: 'Empty command',
+      status: 'notRun',
+    })
+    expect(emptyNode?.counts.total).toBe(0)
+    expect(emptyNode?.children).toEqual([])
+  })
+
   it('does not synthesize a File level for providers without file items', () => {
     const report = cargoReport()
     const tree = buildTestTree(report.catalog, report.providers, {}, noFilters())
@@ -1811,6 +1870,31 @@ describe('test workspace runs and ownership', () => {
     expect(result.current.notice).toBe(
       'No runnable test is located in that file.',
     )
+  })
+
+  it('starts root-only command roots from runAll with the all scope', async () => {
+    const fake = createFakeClient()
+    const root = ctrfRoot()
+    const report = makeReport(
+      [root],
+      [rootItem(root)],
+      [providerStatus('ctrf', 'CTRF', { discoveryRequiresTooling: false })],
+    )
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake, report)
+    const { call, promise } = await beginRun(result, fake, (workspace) =>
+      workspace.runAll(),
+    )
+    expect(call.request).toEqual({
+      providerId: 'ctrf',
+      rootId: 'ctrf:root',
+      profileId: 'ctrf:run',
+      scope: { type: 'all' },
+    })
+    await act(async () => {
+      call.resolve(infoFor(call.request))
+      await promise
+    })
   })
 
   it('starts runAll once per supported root and ignores filters', async () => {

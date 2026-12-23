@@ -467,6 +467,46 @@ function reportWithCatalog(catalog: TestCatalog): TestCatalogReport {
   return { ...testReport(), catalog }
 }
 
+function rootOnlyCommandReport(): TestCatalogReport {
+  const root: TestRoot = {
+    id: 'ctrf:root',
+    providerId: 'ctrf',
+    label: 'Browser tests',
+    cwd: TEST_PROJECT,
+    profiles: [
+      testProfile('ctrf:run', 'Run', 'run'),
+      testProfile('ctrf:watch', 'Watch', 'watch'),
+    ],
+  }
+  return {
+    catalog: {
+      roots: [root],
+      items: [
+        {
+          id: root.id,
+          rootId: root.id,
+          parentId: null,
+          kind: 'root',
+          label: root.label,
+          location: null,
+          runnable: true,
+        },
+      ],
+    },
+    providers: [
+      {
+        providerId: 'ctrf',
+        label: 'CTRF',
+        available: true,
+        reason: null,
+        rootCount: 1,
+        discoveryRequiresTooling: false,
+      },
+    ],
+    errors: [],
+  }
+}
+
 function makeTestClientWithCatalog(catalog: TestCatalog): TestClient {
   const client = makeTestClient()
   vi.mocked(client.discover).mockResolvedValue(reportWithCatalog(catalog))
@@ -2881,6 +2921,37 @@ describe('EditorPane', () => {
     expect(
       within(strip).getByRole('button', { name: 'Run Selected' }),
     ).toBeEnabled()
+  })
+
+  it('shows and runs a root-only command catalog from the Tests view', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    vi.mocked(client.discover).mockResolvedValue(rootOnlyCommandReport())
+    renderEditor(true, undefined, { testClient: client })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    expect(
+      await screen.findByRole('treeitem', {
+        name: /^Browser tests, root, Not run/,
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'No tests detected' }),
+    ).not.toBeInTheDocument()
+    const runAll = screen.getByRole('button', { name: 'Run All' })
+    expect(runAll).toBeEnabled()
+    await user.click(runAll)
+    await waitFor(() =>
+      expect(client.startRun).toHaveBeenCalledTimes(1),
+    )
+    expect(vi.mocked(client.startRun).mock.calls[0]?.[0]).toMatchObject({
+      providerId: 'ctrf',
+      rootId: 'ctrf:root',
+      profileId: 'ctrf:run',
+      scope: { type: 'all' },
+    })
   })
 
   it('disables Run All when no root has a supported Run profile', async () => {

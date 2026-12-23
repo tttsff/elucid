@@ -1060,6 +1060,143 @@ fn tap_feed_maps_nested_suites_pass_fail_skip_and_todo() {
 }
 
 #[test]
+fn tap_real_vitest_5_file_and_suite_lines_are_not_tests() {
+    // Captured from Vitest 5.1.2 (`--reporter=tap`) for the t10-vitest live
+    // fixture. File and suite lines carry `# time=… {`; they must open/close
+    // blocks instead of becoming test results, and nested suite names must
+    // survive in the reconstructed ids.
+    let stream = read_fixture("run-stream-vitest-5.1.2.tap");
+    let mut parser = VitestReportParser::new(
+        "vitest".to_owned(),
+        PathBuf::from("/home/elam/t10/stage/main/projects/t10-vitest"),
+    );
+    let mut results = Vec::new();
+    for chunk in stream.split_inclusive('\n') {
+        results.extend(parser.feed(chunk));
+    }
+    results.extend(
+        parser
+            .finish(&CommandExit { exit_code: Some(1) })
+            .expect("finish"),
+    );
+
+    assert_eq!(
+        results.len(),
+        7,
+        "real TAP must yield the 7 tests: {results:#?}"
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| result.status == TestStatus::Passed)
+            .count(),
+        5
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| result.status == TestStatus::Failed)
+            .count(),
+        1
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| result.status == TestStatus::Skipped)
+            .count(),
+        1
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| result.status == TestStatus::Errored)
+            .count(),
+        0
+    );
+
+    let by_id = |id: &str| {
+        results
+            .iter()
+            .find(|result| result.item_id == id)
+            .unwrap_or_else(|| panic!("missing tap result {id}"))
+            .clone()
+    };
+
+    let adds = by_id("vitest:src/calc.test.ts:calculator > addition > adds two numbers");
+    assert_eq!(adds.status, TestStatus::Passed);
+    assert_eq!(adds.duration_ms, Some(1));
+    assert_eq!(
+        adds.suite_ids,
+        vec![
+            "vitest:src/calc.test.ts:calculator",
+            "vitest:src/calc.test.ts:calculator > addition",
+        ]
+    );
+
+    let subtracts = by_id("vitest:src/calc.test.ts:calculator > subtracts two numbers");
+    assert_eq!(subtracts.status, TestStatus::Passed);
+    assert_eq!(subtracts.duration_ms, Some(0));
+    assert_eq!(
+        subtracts.suite_ids,
+        vec!["vitest:src/calc.test.ts:calculator"]
+    );
+
+    let failed = by_id("vitest:src/calc.test.ts:calculator > fails on purpose");
+    assert_eq!(failed.status, TestStatus::Failed);
+    assert_eq!(failed.duration_ms, Some(2));
+    assert_eq!(
+        failed.failure_message.as_deref(),
+        Some("AssertionError: expected 4 to be 5 // Object.is equality")
+    );
+    assert_eq!(failed.expected.as_deref(), Some("5"));
+    assert_eq!(failed.actual.as_deref(), Some("4"));
+    let location = failed.location.expect("failure location");
+    assert_eq!(location.file, PathBuf::from("src/calc.test.ts"));
+    assert_eq!(location.line, Some(16));
+    assert_eq!(location.column, Some(23));
+
+    let skipped = by_id("vitest:src/calc.test.ts:calculator > is skipped for later");
+    assert_eq!(skipped.status, TestStatus::Skipped);
+
+    assert_eq!(
+        by_id("vitest:src/session-env.test.ts:does not inherit preview session environment")
+            .duration_ms,
+        Some(1)
+    );
+    assert_eq!(
+        by_id("vitest:src/space name.test.ts:handles $HOME and ; safely").duration_ms,
+        Some(1)
+    );
+    assert_eq!(
+        by_id(
+            "vitest:src/space name.test.ts:renders <b>not HTML</b> and $(touch T10_SHELL_PROBE) literally"
+        )
+        .duration_ms,
+        Some(0)
+    );
+
+    // File/suite lines never become results, and 7 observed tests mean a
+    // non-zero exit adds no run-level result.
+    assert!(
+        results
+            .iter()
+            .all(|result| !result.item_id.ends_with(":src/calc.test.ts")
+                && !result.item_id.ends_with(":calculator")
+                && !result.item_id.ends_with(":addition")
+                && !result.item_id.ends_with(":src/session-env.test.ts")
+                && !result.item_id.ends_with(":src/space name.test.ts")),
+        "suite/file lines must not be emitted as tests: {results:#?}"
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| result.item_id == "run")
+            .count(),
+        0
+    );
+}
+
+#[test]
 fn tap_collector_error_finish_is_run_level_errored() {
     let stream = read_fixture("run-stream-collector-error.tap");
     let mut parser = tap_parser();

@@ -99,6 +99,19 @@ function ctrfRoot(): TestRoot {
   }
 }
 
+function ctrfCommandRoot(id: string, label: string): TestRoot {
+  return { ...ctrfRoot(), id, label }
+}
+
+function ctrfRootOnlyCatalog(): TestCatalog {
+  const roots = [
+    ctrfCommandRoot('ctrf:unit', 'CTRF unit tests'),
+    ctrfCommandRoot('ctrf:smoke', 'CTRF smoke tests'),
+    ctrfCommandRoot('ctrf:coverage', 'CTRF coverage run'),
+  ]
+  return { roots, items: roots.map(rootItem) }
+}
+
 function rootItem(root: TestRoot): TestItem {
   return {
     id: root.id,
@@ -871,6 +884,88 @@ describe('TestExplorer', () => {
     expect(
       screen.getByRole('treeitem', { name: 'Vitest, provider' }),
     ).toBeInTheDocument()
+  })
+
+  it('renders root-only CTRF command roots and keeps their root actions runnable', async () => {
+    const user = userEvent.setup()
+    const catalog = ctrfRootOnlyCatalog()
+    const fixture: ExplorerFixture = {
+      catalog,
+      providers: [{ ...ctrfProviders()[0], rootCount: 3 }],
+      owners: {},
+      profilesByRoot: Object.fromEntries(
+        catalog.roots.map((root) => [root.id, root.profiles]),
+      ),
+    }
+    const { actions } = renderExplorer({}, fixture)
+
+    expect(
+      screen.queryByRole('heading', { name: 'No tests detected' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getAllByRole('treeitem', { name: /, root, Not run$/ }),
+    ).toHaveLength(3)
+    const unitRoot = screen.getByRole('treeitem', {
+      name: 'CTRF unit tests, root, Not run',
+    })
+    await user.click(unitRoot)
+    expect(actions.selectTest).toHaveBeenCalledWith('ctrf:unit')
+
+    unitRoot.focus()
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    const menu = screen.getByRole('menu', {
+      name: 'Test actions for CTRF unit tests',
+    })
+    await user.click(within(menu).getByRole('menuitem', { name: 'Run' }))
+    expect(actions.profileAction).toHaveBeenCalledWith(
+      'ctrf:unit',
+      { type: 'all' },
+      'ctrf:run',
+    )
+
+    const runAll = screen.getByRole('button', { name: 'Run All' })
+    expect(runAll).toBeEnabled()
+    await user.click(runAll)
+    expect(actions.runAll).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an empty command root visible next to populated roots and items', () => {
+    const base = testCatalog()
+    const ctrf = ctrfRoot()
+    const catalog: TestCatalog = {
+      roots: [...base.roots, ctrf],
+      items: [...base.items, rootItem(ctrf)],
+    }
+    const fixture: ExplorerFixture = {
+      catalog,
+      providers: [
+        ...providers().slice(0, 2),
+        {
+          ...providers()[2],
+          available: true,
+          reason: null,
+          rootCount: 1,
+        },
+      ],
+      owners: owners(),
+      profilesByRoot: profilesByRoot(),
+    }
+    renderExplorer({}, fixture)
+
+    expect(
+      screen.getByRole('treeitem', { name: 'Browser tests, root, Not run' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('treeitem', { name: /Vitest, provider/ }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('treeitem', {
+        name: /src\/args\.test\.ts, file/,
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'No tests detected' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shows the empty-project state when all providers are available', () => {

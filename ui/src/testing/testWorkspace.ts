@@ -355,7 +355,13 @@ export function buildTestTree(
   } else if (rootLevel) {
     forest = rootNodes
   } else {
-    forest = rootNodes[0]?.children ?? []
+    // A single root normally omits the trivial root level, but a root-only
+    // (for example a command-only CTRF) catalog has no child items to show;
+    // keep its root row so the configured command remains visible/runnable.
+    const onlyRoot = rootNodes[0]
+    forest = onlyRoot && onlyRoot.children.length === 0
+      ? [onlyRoot]
+      : (onlyRoot?.children ?? [])
   }
 
   const query = filters.query.trim().toLowerCase()

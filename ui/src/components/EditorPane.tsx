@@ -1601,7 +1601,7 @@ export function EditorPane({
   const canRunAll =
     testWorkspace.loadedOnce &&
     testCatalog !== null &&
-    testTotalCount > 0 &&
+    testCatalog.roots.length > 0 &&
     testCatalog.roots.some((root) =>
       root.profiles.some(
         (profile) => profile.kind === 'run' && profile.supported,

@@ -613,11 +613,14 @@ impl TestProvider for CargoProvider {
     /// nextest. Nextest runs use `--message-format libtest-json-plus
     /// --message-format-version 0.1` with the experimental env gate and the
     /// valid filterset `-E test(=name)`; libtest runs use `-- name --exact`.
-    /// Coverage stays on `cargo llvm-cov test` and libtest parsing. A
-    /// multi-command coverage scope is rejected visibly because the contract
-    /// exposes one coverage report path; single-command coverage keeps the
-    /// report. Watch is an Engine-managed re-run of the Run argv; no
-    /// snapshot/update flags exist for Cargo.
+    /// Targetless scopes (`All` and the root item) run every test binary in
+    /// the package and add `--no-fail-fast` so a failing binary does not stop
+    /// later ones; selected target/test scopes keep their exact argv. Coverage
+    /// stays on `cargo llvm-cov test` and libtest parsing. A multi-command
+    /// coverage scope is rejected visibly because the contract exposes one
+    /// coverage report path; single-command coverage keeps the report. Watch
+    /// is an Engine-managed re-run of the Run argv; no snapshot/update flags
+    /// exist for Cargo.
     fn plan(
         &self,
         root: &TestRoot,
@@ -691,6 +694,13 @@ impl TestProvider for CargoProvider {
             let mut args = base.clone();
             if let Some(target) = &spec.target {
                 append_target_selector(&mut args, target);
+            } else {
+                // A targetless scope (All or the root item) runs every test
+                // binary in the package. Cargo's default fail-fast stops
+                // after the first failing binary, so ask libtest/nextest/
+                // cargo-llvm-cov to attempt all discovered tests. Selected
+                // target/test scopes keep their exact single-binary argv.
+                args.push(OsString::from("--no-fail-fast"));
             }
             if coverage {
                 let path = context
