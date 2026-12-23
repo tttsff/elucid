@@ -2,6 +2,8 @@
 
 2026-12-23 · review of `ui/src` at `3c7fc19`; source crop, `docs/research/screenshots/2026-12-23-*` and terminal shots. The topbar and matching statusbar direction is implemented in this pass; the broader items remain follow-ups.
 
+**Final status (Revision 4, 2026-12-23):** The design pass is implemented in `57e46f5`/`5aaa20a`; final review C accepted `d5169ba`; final review B accepted `4e54f35`; final review D is pending. This audit is historical input; the final package is `9b67661` on `4e54f35`, and the remaining audit items are carries, not final-sign-off claims.
+
 ## 1. Direction — an instrument strip, not a pill kit
 
 Elucid is a local, AI-native developer instrument. Its chrome should feel like the bezel of a precise tool: graphite/light metal surface, tight typography, one lime signal lamp, and controls that appear when touched. The current topbar instead gives every item the same rounded, bordered, capitalised pill. That is the generic SaaS default and the main reason it feels assembled rather than designed.

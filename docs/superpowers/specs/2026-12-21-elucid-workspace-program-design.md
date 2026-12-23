@@ -2,8 +2,10 @@
 
 Date: 2026-12-21. Status: architecture approved; phases 1 and 2A delivered;
 phase 2B implemented with the final Task 10 package and verification recorded;
-final scoped A/B/C reviews accepted, final review D/final 2B sign-off and a
-final selected/rerun-scope live finding pending; NVIDIA NOCA added as phase 8. Branch
+final scoped A and C reviews accepted `d5169ba`, final review B accepted
+`4e54f35`, and final review D/final 2B sign-off are pending; the previous
+selected/rerun-scope live finding was fixed by `4e54f35`; NVIDIA NOCA added as
+phase 8. Branch
 `build/engine-0.1`, existing worktree only. This
 program extends the delivered
 [post-0.1 editor/agent design](2026-12-20-editor-agent-workspace-design.md) and
@@ -327,6 +329,7 @@ Both specs are approved. The 2A plan is delivered; the 2B plan implements the
 Test Explorer, with the final Task 10 package and verification recorded in the
 [Test Explorer release record](../../release/2026-12-21-test-explorer.md) and
 [live check](../../research/2026-12-21-test-explorer-live-check.md). Final
-scoped A/B/C reviews accepted `d5169ba`; final review D/final 2B sign-off are
-pending and the final live check found a blocking selected/rerun-scope issue.
-Later phases are developed from their own specs.
+scoped A and C reviews accepted `d5169ba`; final review B accepted `4e54f35`;
+final review D/final 2B sign-off are pending. The previous blocking
+selected/rerun-scope finding was fixed by `4e54f35` and live-verified. Later
+phases are developed from their own specs.

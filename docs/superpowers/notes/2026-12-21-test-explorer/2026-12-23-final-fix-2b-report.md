@@ -115,3 +115,52 @@ All commands from `/home/elam/Developer/engine/.worktrees/engine-0.1`:
 - Candidate package remains stale; final Task 10 rerun/package/docs remain pending. No Task 10 docs, design surfaces, or Phase 3 code changed.
 
 **Worktree:** clean after `d5169ba`.
+
+---
+
+# Live-check fix: explicit selection result filtering
+
+**Base:** `15acbeb` (`docs: record Test Explorer verification`) on top of `b7dc3e5`; worktree clean.
+**Commit:** `4e54f35` — `fix: restrict explicit test results to the selected scope` (1 file, +631/−2).
+**Scope:** service result-ingestion fix and tests only. No final docs/package/Task 10, design, or Phase 3 changes.
+
+## Finding and implementation
+
+Vitest explicit `Items`/`Failed` runs (e.g. Run Selected / Rerun Failed) can emit filtered-out sibling tests as skipped. The service now filters in the shared result-ingestion path (`record_live_result`), so both live parser/TAP results and artifact/JSON results are covered for every provider:
+
+- `SelectionExpectation::accepts_result` allows all results for broad scopes (`All`, `File`, root-as-all), and for explicit scopes accepts only the selected leaf tests plus descendants expanded from selected suites.
+- Provider run-level error results use the shared `run` sentinel and are always retained (even for explicit scopes).
+- Dropped results are rejected before catalog-item resolution, record mutation or `Result` event emission: no extra UI events and no fabricated results.
+- Missing selected items still become `NotRun`/`Incomplete` in `finish_run`; run-level errors, exit statuses, `result_error` and coverage outcomes are untouched.
+- Broad `Run All` behavior is unchanged: result-only static-skip rows remain in results and `unresolved_item_ids`.
+
+## Tests added/updated
+
+- Existing explicit-selection test now asserts an unselected `fake:ghost` result is not ingested while selected missing test remains `NotRun`/`Incomplete`.
+- `explicit_leaf_selection_reports_only_the_selected_item` — selected leaf with skipped siblings; summary total 1, one result event.
+- `failed_scope_reports_only_selected_failed_items` — Failed scope with skipped sibling; only selected failed item.
+- `selected_suite_keeps_descendants_and_drops_sibling_results` — two suites; selected suite descendants retained, sibling failure dropped, run stays passed.
+- `explicit_tap_results_drop_filtered_skipped_siblings` — live Vitest TAP parser path with selected + filtered skipped sibling.
+- `explicit_artifact_results_drop_filtered_siblings` — Vitest JSON artifact path with selected + filtered sibling.
+- `explicit_scope_preserves_run_level_error_results` — explicit scope retains the `run` sentinel error alongside selected results.
+- `broad_run_all_keeps_result_only_static_skip_and_unresolved_ids` — Run All still includes result-only static skip and its unresolved id.
+
+## Verification
+
+- `cargo fmt --all -- --check` — exit 0.
+- `cargo test -p engine-testing` — **196 passed**, 0 failed.
+- `cargo test -p engine` — **293 passed**, 0 failed (41 result groups). One earlier full-suite run hit the unrelated pre-existing flaky index test `tests::a_failed_refresh_keeps_the_last_committed_snapshot` (`AlreadyRunning`); it passed alone and the full engine suite then passed cleanly.
+- `cargo clippy -p engine-testing -p engine --all-targets -- -D warnings` — exit 0.
+- `tsc -b` — exit 0.
+- Full UI suite — **59 files, 650 tests passed**, 0 failed.
+- `npm run lint` — 0 errors, 4 pre-existing warnings.
+- `npm run build` — exit 0, existing chunk-size advisories only.
+- Logs kept under ignored `target/final-selection-filter-*.log`.
+
+## Concerns / handoff
+
+- The provider still emits filtered-out sibling results; the service owns the selection filter by controller ruling. This keeps provider output unchanged and applies uniformly to TAP/live and artifact/JSON ingestion.
+- Only explicit `Items`/`Failed` scopes are filtered; broad `All`/`File`/root scopes intentionally remain unchanged, preserving the accepted Vitest static-skip 6/7 behavior.
+- The b7dc3e5 package remains stale; final Task 10 must rerun gates/package/live checks from this new HEAD.
+
+**Worktree:** clean after `4e54f35`.

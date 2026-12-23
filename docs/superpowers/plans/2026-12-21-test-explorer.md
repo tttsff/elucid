@@ -12,7 +12,7 @@
 
 **Program context:** [Elucid workspace program design](../specs/2026-12-21-elucid-workspace-program-design.md)
 
-**Status (2026-12-23, Revision 3):** Tasks 1–9 are accepted; final scoped reviews A/B/C accepted `d5169ba`; final review D and final 2B sign-off are pending. The final Task 10 package (release tree `b7dc3e5`) and final gates/SBOM/clean-install/live records are written; the final live check found a blocking selected/rerun-scope issue. The checkboxes below record completed implementation steps, not final acceptance; see the [final release record](../../release/2026-12-21-test-explorer.md) and [live check](../../research/2026-12-21-test-explorer-live-check.md).
+**Status (2026-12-23, Revision 4):** Tasks 1–9 are accepted; final scoped reviews A and C accepted `d5169ba`; final review B accepted `4e54f35`; final review D and final 2B sign-off are pending. The final Task 10 package (release tree `9b67661` on final code `4e54f35`) and final gates/SBOM/clean-install/live records are written. The previous blocking selected/rerun-scope issue was fixed by `4e54f35` and live-verified (Run Selected 1 passed/1 test; Rerun Failed 1 failed/1 test); the earlier `b7dc3e5`/`15acbeb` records are history. The checkboxes below record completed implementation steps, not final acceptance; see the [final release record](../../release/2026-12-21-test-explorer.md) and [live check](../../research/2026-12-21-test-explorer-live-check.md).
 
 ## Global Constraints
 

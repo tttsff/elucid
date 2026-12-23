@@ -4,9 +4,10 @@ Date: 2026-12-21. Status: design approved by the user; implementation delivered
 on branch `build/engine-0.1` for phase 2B, with the final Task 10 package and
 verification recorded in the [Test Explorer release record](../../release/2026-12-21-test-explorer.md)
 and [live check](../../research/2026-12-21-test-explorer-live-check.md). Final
-scoped reviews A/B/C accepted `d5169ba`; final review D and final 2B sign-off are
-pending, and the final live check recorded a blocking selected/rerun-scope
-finding. Implementation plan:
+scoped reviews A and C accepted `d5169ba`; final review B accepted `4e54f35`;
+final review D and final 2B sign-off are pending. The previous blocking
+selected/rerun-scope finding was fixed by `4e54f35` and live-verified; the
+previous `b7dc3e5` package is history. Implementation plan:
 [Test Explorer plan](../plans/2026-12-21-test-explorer.md). This is phase 2B of the
 [Elucid workspace program](2026-12-21-elucid-workspace-program-design.md), in
 the existing `build/engine-0.1` worktree. It consumes the bottom panel and
