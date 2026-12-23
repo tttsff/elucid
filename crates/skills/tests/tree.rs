@@ -297,6 +297,8 @@ fn scan_excludes_internals_but_not_every_hidden_directory() {
         write_file(&skill.join(internal), b"internal");
     }
     write_file(&skill.join(".hidden/keep.txt"), b"keep");
+    write_file(&skill.join(".elucid-skill-write-abc.tmp"), b"temp");
+    write_file(&skill.join(".elucid-import-leftover/SKILL.md"), b"temp");
     write_file(&skill.join("custom-dist/x"), b"build");
     write_file(&skill.join("references/cache/a.txt"), b"cache");
     write_file(&skill.join("references/keep/a.txt"), b"keep");
@@ -317,6 +319,8 @@ fn scan_excludes_internals_but_not_every_hidden_directory() {
     }
     assert!(tree.find(".hidden/keep.txt").is_some());
     assert!(tree.find(".hidden/nested/node_modules/y").is_none());
+    assert!(tree.find(".elucid-skill-write-abc.tmp").is_none());
+    assert!(tree.find(".elucid-import-leftover/SKILL.md").is_none());
     assert!(tree.find("custom-dist/x").is_some());
     assert!(tree.find("references/cache/a.txt").is_some());
 

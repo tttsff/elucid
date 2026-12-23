@@ -437,6 +437,7 @@ impl Engine {
             eprintln!("engine: skill startup sweep failed: {error}");
         }
         let path_selection = Arc::new(crate::selection::PathSelectionService::new(data_dir));
+        let _ = path_selection.sweep(now_ms());
         Ok(Self {
             inner: Arc::new(EngineInner {
                 _instance_lock: instance_lock,

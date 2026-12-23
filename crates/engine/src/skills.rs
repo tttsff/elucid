@@ -47,6 +47,23 @@ use uuid::Uuid;
 const MASTER_SETTING_KEY: &str = "skills.master.enabled.v1";
 const OPERATION_LOG_KEY: &str = "skills.operationLog.v1";
 const OPERATION_LOG_LIMIT: usize = 100;
+/// Reserved prefix for crash-residue temporary files and folders. These are
+/// never skill candidates, resources, trust-manifest entries or exports.
+const SKILL_TEMP_PREFIX: &str = ".elucid-";
+
+fn is_reserved_temp_name(name: &str) -> bool {
+    name.starts_with(SKILL_TEMP_PREFIX)
+}
+
+fn is_extra_excluded_path(relative: &str, paths: &[String]) -> bool {
+    paths
+        .iter()
+        .any(|path| relative == path || relative.starts_with(&format!("{path}/")))
+}
+
+fn paths_overlap(left: &Path, right: &Path) -> bool {
+    left == right || left.starts_with(right) || right.starts_with(left)
+}
 
 /// Maximum directories visited while discovering nested import layouts.
 const IMPORT_SCAN_DIR_LIMIT: usize = 2_000;
@@ -1470,21 +1487,22 @@ fn user_suggestion_specs(home: Option<&Path>) -> Vec<SuggestionSpec> {
 
 #[derive(Default, Clone)]
 struct SkillExclusions {
-    names: BTreeSet<String>,
-    paths: Vec<String>,
+    entries: Vec<String>,
     project_root: Option<PathBuf>,
 }
 
 impl SkillExclusions {
-    fn for_project(store: &Store, project_root: Option<&str>) -> Self {
+    fn for_project(store: &Store, project_root: Option<&str>) -> Result<Self, SkillsError> {
         let Some(root) = project_root else {
-            return Self::default();
+            return Ok(Self::default());
         };
-        let Ok(Some(project)) = store.project(Path::new(root)) else {
-            return Self::default();
+        let Some(project) = store.project(Path::new(root))? else {
+            return Ok(Self {
+                entries: Vec::new(),
+                project_root: Some(fs::canonicalize(root).unwrap_or_else(|_| PathBuf::from(root))),
+            });
         };
-        let mut names = BTreeSet::new();
-        let mut paths = Vec::new();
+        let mut entries = Vec::new();
         for entry in project.user_excluded {
             let replaced = entry.replace('\\', "/");
             let normalized = replaced
@@ -1495,50 +1513,45 @@ impl SkillExclusions {
             if normalized.is_empty() {
                 continue;
             }
-            if normalized.contains('/') {
-                paths.push(normalized);
-            } else {
-                names.insert(normalized);
-            }
+            entries.push(normalized);
         }
-        paths.sort();
-        paths.dedup();
-        Self {
-            names,
-            paths,
+        entries.sort();
+        entries.dedup();
+        Ok(Self {
+            entries,
             project_root: Some(fs::canonicalize(root).unwrap_or_else(|_| PathBuf::from(root))),
-        }
-    }
-
-    fn is_excluded_name(&self, name: &str) -> bool {
-        self.names.contains(name)
+        })
     }
 
     fn is_excluded_project_path(&self, relative: &str) -> bool {
         let relative = relative.trim_matches('/');
-        self.paths.iter().any(|path| {
-            relative == path || (!relative.is_empty() && relative.starts_with(&format!("{path}/")))
+        self.entries.iter().any(|entry| {
+            relative == entry
+                || (!relative.is_empty() && relative.starts_with(&format!("{entry}/")))
         })
     }
 
-    fn scan_options(&self, project_relative_dir: Option<&str>) -> ScanOptions {
-        let mut extra_excluded_paths = Vec::new();
-        if let Some(directory) = project_relative_dir {
-            let directory = directory.trim_matches('/');
-            if !directory.is_empty() {
-                let prefix = format!("{directory}/");
-                for path in &self.paths {
-                    if let Some(rest) = path.strip_prefix(&prefix) {
-                        extra_excluded_paths.push(rest.to_owned());
-                    }
-                }
-            } else {
-                extra_excluded_paths.extend(self.paths.iter().cloned());
-            }
+    fn extra_excluded_paths(&self, project_relative_dir: Option<&str>) -> Vec<String> {
+        let Some(directory) = project_relative_dir else {
+            return Vec::new();
+        };
+        let directory = directory.trim_matches('/');
+        if directory.is_empty() {
+            return self.entries.clone();
         }
+        let prefix = format!("{directory}/");
+        self.entries
+            .iter()
+            .filter_map(|entry| entry.strip_prefix(&prefix))
+            .filter(|rest| !rest.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn scan_options(&self, project_relative_dir: Option<&str>) -> ScanOptions {
         ScanOptions {
-            extra_excluded_names: self.names.iter().cloned().collect(),
-            extra_excluded_paths,
+            extra_excluded_names: Vec::new(),
+            extra_excluded_paths: self.extra_excluded_paths(project_relative_dir),
         }
     }
 }
@@ -1942,7 +1955,17 @@ impl SkillsService {
                     SkillRootScope::Project => {
                         project_root.is_some()
                             && row.project_root.as_deref() == project_root
-                            && row.path == spec.path_display
+                            && (row.path == spec.path_display
+                                || match (
+                                    project_root.map(|root| {
+                                        let path = Path::new(root).join(&row.path);
+                                        fs::canonicalize(&path).unwrap_or(path)
+                                    }),
+                                    fs::canonicalize(&spec.abs),
+                                ) {
+                                    (Some(left), Ok(right)) => left == right,
+                                    _ => false,
+                                })
                     }
                     SkillRootScope::User => {
                         if row.project_root.is_some() {
@@ -2011,9 +2034,7 @@ impl SkillsService {
             }
             entries.sort_by(|left, right| left.0.cmp(&right.0));
             for (name, path) in entries {
-                if DEFAULT_EXCLUDED_NAMES.contains(&name.as_str())
-                    || exclusions.is_excluded_name(&name)
-                {
+                if DEFAULT_EXCLUDED_NAMES.contains(&name.as_str()) || is_reserved_temp_name(&name) {
                     continue;
                 }
                 if root.candidate_scope.is_project() {
@@ -2572,7 +2593,7 @@ impl SkillsService {
     ) -> Result<Snapshot, SkillsError> {
         let project_root = Self::canonical_project_root(project_root);
         let master = self.master_enabled()?;
-        let exclusions = SkillExclusions::for_project(&self.store, project_root.as_deref());
+        let exclusions = SkillExclusions::for_project(&self.store, project_root.as_deref())?;
         let store_roots = self.store.skill_roots()?;
         let mut roots = self.build_roots(project_root.as_deref(), &store_roots);
         let scanned = self.scan_candidates(&mut roots, project_root.as_deref(), &exclusions)?;
@@ -2873,6 +2894,7 @@ impl SkillsService {
         now: i64,
     ) -> Result<SkillsOverview, SkillsError> {
         let _ = self.tokens.sweep(now);
+        let _ = self.selection.sweep(now);
         let snapshot = self.build_snapshot(project_root, now)?;
         Ok(self.overview_from_snapshot(snapshot))
     }
@@ -3059,39 +3081,13 @@ impl SkillsService {
                 ));
             }
             if scanned.scope.is_bundled() {
-                if preference.as_ref().is_none_or(|pref| pref.enabled) {
-                    self.record_operation(
-                        "enable",
-                        SkillOperationOutcome::Ok,
-                        "Bundled skill validated under package trust; no pin is created",
-                        Some(key),
-                        now,
-                    );
-                    return self.overview(project_root, now);
-                }
-                let record = SkillPreferenceRecord {
-                    key: scanned.key.clone(),
-                    scope: scanned.scope.store(),
-                    project_root: None,
-                    root_id: None,
-                    relative_path: scanned.relative_path.clone(),
-                    name: scanned.display_name.clone(),
-                    enabled: true,
-                    manifest_digest: None,
-                    manifest: "{}".to_owned(),
-                    pinned_at_ms: None,
-                    reviewed_at_ms: Some(now),
-                    created_at_ms: preference
-                        .as_ref()
-                        .map(|pref| pref.created_at_ms)
-                        .unwrap_or(now),
-                    updated_at_ms: now,
-                };
-                if let Err(error) = self.store.apply_skill_preferences(&[record], &[], now) {
+                if preference.is_some()
+                    && let Err(error) = self.store.delete_skill_preference(key)
+                {
                     self.record_operation(
                         "enable",
                         SkillOperationOutcome::Error,
-                        "Updating the bundled skill preference failed",
+                        "Removing the bundled skill preference failed",
                         Some(key),
                         now,
                     );
@@ -3100,7 +3096,7 @@ impl SkillsService {
                 self.record_operation(
                     "enable",
                     SkillOperationOutcome::Ok,
-                    "Enabled the bundled skill under package trust; no pin is created",
+                    "Bundled skill enabled under package trust; no preference or pin is kept",
                     Some(key),
                     now,
                 );
@@ -3329,58 +3325,84 @@ impl SkillsService {
                         .expect("project relative path checked"),
                     SkillRootScope::User => abs_path.to_string_lossy().into_owned(),
                 };
+                let canonical_abs = fs::canonicalize(&abs_path).map_err(|_| {
+                    SkillsError::Invalid("the selected skill root is not available".to_owned())
+                })?;
                 if scope == SkillRootScope::Project {
                     if !is_safe_project_relative(&path_display) {
                         return Err(SkillsError::Invalid(
                             "a project root must be a confined relative folder".to_owned(),
                         ));
                     }
-                    let defaults = [".engine/skills", ".agents/skills"];
-                    if defaults.contains(&path_display.as_str()) {
-                        return Err(SkillsError::Conflict(
-                            "that folder is already a default project skill root".to_owned(),
+                    let Some(project) = project_root.as_deref() else {
+                        return Err(SkillsError::Invalid(
+                            "project roots require an open project".to_owned(),
                         ));
+                    };
+                    let project_canonical =
+                        fs::canonicalize(project).unwrap_or_else(|_| PathBuf::from(project));
+                    if !canonical_abs.starts_with(&project_canonical)
+                        || canonical_abs == project_canonical
+                    {
+                        return Err(SkillsError::Invalid(
+                            "a project root must resolve inside the current project".to_owned(),
+                        ));
+                    }
+                    for relative in [".engine/skills", ".agents/skills"] {
+                        let default = project_canonical.join(relative);
+                        let default = fs::canonicalize(&default).unwrap_or(default);
+                        if paths_overlap(&canonical_abs, &default) {
+                            return Err(SkillsError::Conflict(
+                                "that folder overlaps a default project skill root".to_owned(),
+                            ));
+                        }
                     }
                 } else {
                     let mut defaults = vec![self.app_root.join("skills")];
                     if let Some(home) = &self.home {
                         defaults.push(home.join(".agents/skills"));
                     }
-                    let canonical_abs =
-                        fs::canonicalize(&abs_path).unwrap_or_else(|_| abs_path.clone());
                     for default in defaults {
-                        let canonical_default = fs::canonicalize(&default).unwrap_or(default);
-                        if canonical_abs == canonical_default {
+                        let default = fs::canonicalize(&default).unwrap_or(default);
+                        if paths_overlap(&canonical_abs, &default) {
                             return Err(SkillsError::Conflict(
-                                "that folder is already a default user skill root".to_owned(),
+                                "that folder overlaps a default user skill root".to_owned(),
                             ));
                         }
                     }
                 }
                 let store_roots = self.store.skill_roots()?;
+                let project_canonical = project_root
+                    .as_deref()
+                    .and_then(|project| fs::canonicalize(project).ok());
                 if store_roots.iter().any(|row| {
                     let row_scope = SkillRootScope::from_store(row.scope);
-                    row_scope == scope
-                        && match scope {
-                            SkillRootScope::Project => {
-                                row.project_root.as_deref() == project_root.as_deref()
-                                    && row.path == path_display
+                    if row_scope != scope {
+                        return false;
+                    }
+                    let row_path = match scope {
+                        SkillRootScope::Project => {
+                            if row.project_root.as_deref() != project_root.as_deref() {
+                                return false;
                             }
-                            SkillRootScope::User => {
-                                row.project_root.is_none()
-                                    && (row.path == path_display
-                                        || match (
-                                            fs::canonicalize(&row.path),
-                                            fs::canonicalize(&abs_path),
-                                        ) {
-                                            (Ok(left), Ok(right)) => left == right,
-                                            _ => false,
-                                        })
-                            }
+                            let Some(project) = project_canonical.as_deref() else {
+                                return false;
+                            };
+                            let candidate = project.join(&row.path);
+                            fs::canonicalize(&candidate).unwrap_or(candidate)
                         }
+                        SkillRootScope::User => {
+                            if row.project_root.is_some() {
+                                return false;
+                            }
+                            let candidate = PathBuf::from(&row.path);
+                            fs::canonicalize(&candidate).unwrap_or(candidate)
+                        }
+                    };
+                    paths_overlap(&canonical_abs, &row_path)
                 }) {
                     return Err(SkillsError::Conflict(
-                        "that optional skill root is already configured".to_owned(),
+                        "that optional skill root overlaps an existing optional root".to_owned(),
                     ));
                 }
                 let kind = infer_optional_kind(scope, &path_display);
@@ -3397,7 +3419,9 @@ impl SkillsService {
                         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
                             continue;
                         };
-                        if DEFAULT_EXCLUDED_NAMES.contains(&name.as_str()) {
+                        if DEFAULT_EXCLUDED_NAMES.contains(&name.as_str())
+                            || is_reserved_temp_name(&name)
+                        {
                             continue;
                         }
                         if fs::metadata(entry.path()).is_ok_and(|metadata| metadata.is_dir())
@@ -3677,6 +3701,24 @@ impl SkillsService {
         now: i64,
     ) -> Result<PathBuf, SkillsError> {
         let (candidate, _) = self.snapshot_for_key(project_root, key, now)?;
+        if candidate.scanned.scope.is_project() {
+            let Some(project) = project_root else {
+                return Err(SkillsError::Invalid(
+                    "project skills require an open project to reveal".to_owned(),
+                ));
+            };
+            let project = fs::canonicalize(project).map_err(|_| {
+                SkillsError::Invalid("the current project folder is not available".to_owned())
+            })?;
+            let base = fs::canonicalize(&candidate.scanned.base_path).map_err(|_| {
+                SkillsError::Invalid("the skill folder is not available".to_owned())
+            })?;
+            if !base.starts_with(&project) || base == project {
+                return Err(SkillsError::Invalid(
+                    "the skill folder resolves outside the current project".to_owned(),
+                ));
+            }
+        }
         Ok(candidate.scanned.base_path.clone())
     }
 }
@@ -4258,10 +4300,9 @@ fn discover_import_skills(
         }
         Some(parts.join("/"))
     });
-    if exclusions.is_excluded_name(&source_name)
-        || source_project_relative
-            .as_deref()
-            .is_some_and(|relative| exclusions.is_excluded_project_path(relative))
+    if source_project_relative
+        .as_deref()
+        .is_some_and(|relative| exclusions.is_excluded_project_path(relative))
     {
         return Ok(ImportDiscovery {
             skills: Vec::new(),
@@ -4314,8 +4355,7 @@ fn discover_import_skills(
         entries.sort_by(|left, right| left.0.cmp(&right.0));
         let mut subdirectories = Vec::new();
         for (name, path) in entries {
-            if DEFAULT_EXCLUDED_NAMES.contains(&name.as_str()) || exclusions.is_excluded_name(&name)
-            {
+            if DEFAULT_EXCLUDED_NAMES.contains(&name.as_str()) || is_reserved_temp_name(&name) {
                 continue;
             }
             let metadata = match fs::symlink_metadata(&path) {
@@ -4359,7 +4399,7 @@ fn discover_import_skills(
                     relative_path: child_relative,
                     project_relative: child_project_relative,
                 });
-            } else if depth < IMPORT_SCAN_DEPTH_LIMIT {
+            } else if depth + 1 < IMPORT_SCAN_DEPTH_LIMIT {
                 subdirectories.push((path, child_relative, depth + 1));
             }
         }
@@ -4535,7 +4575,7 @@ impl SkillsService {
                 "importing into the project requires an open project".to_owned(),
             ));
         }
-        let exclusions = SkillExclusions::for_project(&self.store, project_root.as_deref());
+        let exclusions = SkillExclusions::for_project(&self.store, project_root.as_deref())?;
         let discovery = discover_import_skills(&selected.path, &exclusions)?;
         let destination_root =
             self.check_destination_components(project_root.as_deref(), destination)?;
@@ -5146,7 +5186,7 @@ fn walk_export_files(
     prefix: &str,
     depth: usize,
     files: &mut Vec<(String, ResourceKind, u64, String)>,
-    exclusions: &SkillExclusions,
+    extra_excluded_paths: &[String],
     total_bytes: &mut u64,
 ) -> Result<(), SkillsError> {
     if depth > MAX_TREE_DEPTH {
@@ -5168,7 +5208,7 @@ fn walk_export_files(
     }
     entries.sort_by(|left, right| left.0.cmp(&right.0));
     for (name, path) in entries {
-        if DEFAULT_EXCLUDED_NAMES.contains(&name.as_str()) || exclusions.is_excluded_name(&name) {
+        if DEFAULT_EXCLUDED_NAMES.contains(&name.as_str()) || is_reserved_temp_name(&name) {
             continue;
         }
         let relative = if prefix.is_empty() {
@@ -5176,12 +5216,22 @@ fn walk_export_files(
         } else {
             format!("{prefix}/{name}")
         };
+        if is_extra_excluded_path(&relative, extra_excluded_paths) {
+            continue;
+        }
         let metadata = fs::symlink_metadata(&path)?;
         if metadata.file_type().is_symlink() {
             continue;
         }
         if metadata.file_type().is_dir() {
-            walk_export_files(&path, &relative, depth + 1, files, exclusions, total_bytes)?;
+            walk_export_files(
+                &path,
+                &relative,
+                depth + 1,
+                files,
+                extra_excluded_paths,
+                total_bytes,
+            )?;
         } else if metadata.file_type().is_file() {
             if files.len() >= MAX_TREE_FILES {
                 return Err(SkillsError::Invalid(
@@ -5236,11 +5286,6 @@ fn export_snapshot(
             binary_assets,
         });
     }
-    if candidate.scanned.scope != SkillScope::UserNative {
-        return Err(SkillsError::Invalid(
-            "tree-less hard-failure export is limited to user-managed app-data skills".to_owned(),
-        ));
-    }
     let base = fs::canonicalize(&candidate.scanned.base_path).map_err(|_| {
         SkillsError::Invalid("the skill folder is not available for export".to_owned())
     })?;
@@ -5249,9 +5294,54 @@ fn export_snapshot(
             "the skill folder is not available for export".to_owned(),
         ));
     }
+    let extra_excluded_paths = match candidate.scanned.scope {
+        SkillScope::UserNative => Vec::new(),
+        SkillScope::ProjectNative
+        | SkillScope::ProjectCrossClient
+        | SkillScope::ProjectOptional => {
+            let Some(project) = exclusions.project_root.as_deref() else {
+                return Err(SkillsError::Invalid(
+                    "a project folder is required to export a project skill".to_owned(),
+                ));
+            };
+            if !base.starts_with(project) || base == project {
+                return Err(SkillsError::Invalid(
+                    "a project skill folder is outside the current project".to_owned(),
+                ));
+            }
+            let relative = base
+                .strip_prefix(project)
+                .ok()
+                .and_then(relative_components)
+                .ok_or_else(|| {
+                    SkillsError::Invalid(
+                        "a project skill folder is not inside the current project".to_owned(),
+                    )
+                })?;
+            if exclusions.is_excluded_project_path(&relative) {
+                return Err(SkillsError::Invalid(
+                    "the skill folder is excluded by the active project policy".to_owned(),
+                ));
+            }
+            exclusions.extra_excluded_paths(Some(&relative))
+        }
+        _ => {
+            return Err(SkillsError::Invalid(
+                "tree-less hard-failure export is limited to user-managed app-data skills and project skills inside the current project"
+                    .to_owned(),
+            ));
+        }
+    };
     let mut walked = Vec::new();
     let mut total_bytes = 0u64;
-    walk_export_files(&base, "", 0, &mut walked, exclusions, &mut total_bytes)?;
+    walk_export_files(
+        &base,
+        "",
+        0,
+        &mut walked,
+        &extra_excluded_paths,
+        &mut total_bytes,
+    )?;
     walked.sort_by(|left, right| left.0.cmp(&right.0));
     let mut findings = candidate.scanned.findings.clone();
     let mut binary_assets = Vec::new();
@@ -5305,15 +5395,74 @@ fn export_snapshot(
 }
 
 impl SkillsService {
+    fn ensure_export_destination_safe(
+        &self,
+        project_root: Option<&str>,
+        destination: &Path,
+        source_base: &Path,
+    ) -> Result<(), SkillsError> {
+        let destination = fs::canonicalize(destination).map_err(|_| {
+            SkillsError::Invalid("the selected export destination is not available".to_owned())
+        })?;
+        let source = fs::canonicalize(source_base).map_err(|_| {
+            SkillsError::Invalid("the skill folder is not available for export".to_owned())
+        })?;
+        if destination == source || destination.starts_with(&source) {
+            return Err(SkillsError::Conflict(
+                "the export destination must not be the skill folder or a folder inside it"
+                    .to_owned(),
+            ));
+        }
+        let store_roots = self.store.skill_roots()?;
+        let project_root = Self::canonical_project_root(project_root);
+        if let Some(project) = project_root.as_deref() {
+            let project = fs::canonicalize(project).unwrap_or_else(|_| PathBuf::from(project));
+            for manager in [".engine", ".agents"] {
+                let manager = project.join(manager);
+                let Ok(manager_path) = fs::canonicalize(&manager) else {
+                    continue;
+                };
+                if destination == manager_path || destination.starts_with(&manager_path) {
+                    return Err(SkillsError::Conflict(
+                        "the export destination must not be inside the project's read-only .engine or .agents folders"
+                            .to_owned(),
+                    ));
+                }
+            }
+        }
+        for root in self.build_roots(project_root.as_deref(), &store_roots) {
+            if !root.available {
+                continue;
+            }
+            let Ok(root_path) = fs::canonicalize(&root.abs_root) else {
+                continue;
+            };
+            if destination == root_path || destination.starts_with(&root_path) {
+                return Err(SkillsError::Conflict(
+                    "the export destination must not be inside a skill root".to_owned(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn export_review(
         &self,
-        key: &str,
+        project_root: Option<&str>,
         destination: &Path,
         destination_label: &str,
         candidate: &Candidate,
         exclusions: &SkillExclusions,
         now: i64,
     ) -> Result<SkillExportResult, SkillsError> {
+        let key = candidate.scanned.key.as_str();
+        let source_base = candidate
+            .scanned
+            .tree
+            .as_ref()
+            .map(|tree| tree.base.clone())
+            .unwrap_or_else(|| candidate.scanned.base_path.clone());
+        self.ensure_export_destination_safe(project_root, destination, &source_base)?;
         let snapshot = export_snapshot(candidate, exclusions)?;
         let folder_name = candidate.scanned.relative_path.clone();
         if !is_safe_component(&folder_name) {
@@ -5370,7 +5519,7 @@ impl SkillsService {
         now: i64,
     ) -> Result<SkillExportResult, SkillsError> {
         let key = request.key.as_str();
-        let exclusions = SkillExclusions::for_project(&self.store, project_root);
+        let exclusions = SkillExclusions::for_project(&self.store, project_root)?;
         if request.acknowledge {
             let Some(review_token) = request.review_token.as_deref() else {
                 return Err(SkillsError::Invalid(
@@ -5403,6 +5552,24 @@ impl SkillsService {
                 ));
             }
             let (candidate, _) = self.snapshot_for_key(project_root, key, now)?;
+            let source_base = candidate
+                .scanned
+                .tree
+                .as_ref()
+                .map(|tree| tree.base.clone())
+                .unwrap_or_else(|| candidate.scanned.base_path.clone());
+            if let Err(error) =
+                self.ensure_export_destination_safe(project_root, &record.destination, &source_base)
+            {
+                self.record_operation(
+                    "export",
+                    SkillOperationOutcome::Refused,
+                    "The export destination was refused",
+                    Some(key),
+                    now,
+                );
+                return Err(error);
+            }
             let snapshot = export_snapshot(&candidate, &exclusions)?;
             if snapshot.digest != record.manifest_digest {
                 self.record_operation(
@@ -5550,7 +5717,7 @@ impl SkillsService {
         };
         let (candidate, _) = self.snapshot_for_key(project_root, key, now)?;
         let result = self.export_review(
-            key,
+            project_root,
             &selected.path,
             &selected.label,
             &candidate,

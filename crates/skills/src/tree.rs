@@ -15,6 +15,14 @@ const VALIDATION_CHUNK_BYTES: usize = 64 * 1024;
 /// Directory/file names excluded from manifests, trust digests and exports.
 pub const DEFAULT_EXCLUDED_NAMES: &[&str] = &[".git", ".hg", ".svn", "node_modules", "target"];
 
+/// Reserved prefix for crash-residue temporary files and folders. Names with
+/// this prefix are never included in manifests, trust digests or exports.
+pub const RESERVED_TEMP_PREFIX: &str = ".elucid-";
+
+fn is_reserved_temp(name: &str) -> bool {
+    name.starts_with(RESERVED_TEMP_PREFIX)
+}
+
 /// Tree-scan options.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ScanOptions {
@@ -468,7 +476,10 @@ fn walk_directory(
 
     for (name, absolute) in entries {
         let relative = join_relative(prefix, &name);
-        if excluded_names.contains(&name) || is_extra_excluded(&relative, extra_excluded_paths) {
+        if excluded_names.contains(&name)
+            || is_reserved_temp(&name)
+            || is_extra_excluded(&relative, extra_excluded_paths)
+        {
             continue;
         }
         if !is_safe_relative_path(&relative) {

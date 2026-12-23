@@ -2934,5 +2934,60 @@ mod skill_command_registration_tests {
             );
         }
         assert!(!source.contains("commands::skills_set_enabled"));
+
+        // A true IPC invocation needs Tauri's test runtime feature, which is
+        // not enabled for this crate. These checks still pin the Rust parameter
+        // names that Tauri maps from the frozen camelCase JS keys.
+        let commands_source = include_str!("commands.rs");
+        for (command, parameters) in [
+            ("skills_set_master", &["enabled"][..]),
+            ("skill_detail", &["key"][..]),
+            ("skill_preview", &["key"][..]),
+            (
+                "skill_set_enabled",
+                &["key", "enabled", "expected_manifest_digest"][..],
+            ),
+            ("skill_import_preview", &["source_token", "destination"][..]),
+            (
+                "skill_import",
+                &["review_token", "expected_digest", "destination"][..],
+            ),
+            (
+                "skill_export",
+                &["key", "destination_token", "review_token", "acknowledge"][..],
+            ),
+            ("skill_create", &["scope", "content", "enable"][..]),
+            (
+                "skill_update",
+                &["key", "content", "expected_manifest_digest", "enable"][..],
+            ),
+            ("skill_delete", &["key", "expected_manifest_digest"][..]),
+            (
+                "skill_roots_update",
+                &[
+                    "action",
+                    "scope",
+                    "selection_token",
+                    "suggestion_id",
+                    "root_id",
+                ][..],
+            ),
+            ("skill_trust_current", &["entries"][..]),
+            ("skill_reveal", &["key"][..]),
+            ("pick_skill_root", &["scope"][..]),
+        ] {
+            let start = commands_source
+                .find(&format!("pub async fn {command}("))
+                .unwrap_or_else(|| panic!("missing command definition: {command}"));
+            let signature = &commands_source[start..];
+            let end = signature.find(") -> Result").unwrap();
+            let signature = &signature[..end];
+            for parameter in parameters {
+                assert!(
+                    signature.contains(&format!("{parameter}:")),
+                    "command {command} is missing parameter {parameter}"
+                );
+            }
+        }
     }
 }
