@@ -10,8 +10,11 @@ mod pty;
 mod retention;
 mod run;
 mod search;
+mod selection;
 mod shell_integration;
+mod skills;
 mod source_fallback;
+mod staging;
 mod structure;
 mod testing;
 mod voice;
@@ -72,7 +75,26 @@ pub use run::{
     TerminalResult,
 };
 pub use search::{EmbeddingJobStatus, SearchStatus};
+pub use selection::{
+    PathSelectionPurpose, PathSelectionService, PathSelectionToken, SKILL_TOKEN_TTL_MS,
+    SelectedPath, SelectionError, SkillRootScope,
+};
 pub use shell_integration::PreparedShellIntegration;
+pub use skills::{
+    SkillCandidate, SkillCandidateStatus, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest,
+    SkillDetail, SkillExportRequest, SkillExportResult, SkillExportStatus, SkillFinding,
+    SkillFindingKind, SkillFindingSeverity, SkillImportCandidate, SkillImportConflict,
+    SkillImportDestination, SkillImportPreview, SkillInvocationInfo, SkillLimits, SkillManifest,
+    SkillManifestFile, SkillManifestFileKind, SkillModelCatalogEntry, SkillOperationLogEntry,
+    SkillOperationOutcome, SkillPreview, SkillResourceKind, SkillResourceNode, SkillRiskSummary,
+    SkillRootRecord, SkillRootSuggestion, SkillRootsUpdateRequest, SkillScope,
+    SkillSetEnabledRequest, SkillStagingCounts, SkillTrustCurrentEntry, SkillUpdateRequest,
+    SkillUserChoice, SkillsError, SkillsOverview, SkillsService,
+};
+pub use staging::{
+    SkillTokenRegistry, StagedCandidate, StagingError, copy_verified_tree_to_staging,
+    is_safe_token, remove_staging_dir,
+};
 pub use structure::{StructureFile, StructureOverview};
 pub use testing::{
     TestCancelResult, TestCatalogPage, TestCatalogSnapshot, TestCommandPreview,

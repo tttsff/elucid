@@ -311,6 +311,152 @@ fn preference_from_row(row: &rusqlite::Row<'_>) -> Result<SkillPreferenceRecord,
     })
 }
 
+fn upsert_skill_preference_on(
+    conn: &rusqlite::Connection,
+    preference: &SkillPreferenceRecord,
+) -> Result<(), StoreError> {
+    validate_preference(preference)?;
+    if let Some(root_id) = preference.root_id.as_deref() {
+        let root = conn
+            .query_row(
+                "SELECT scope, project_root FROM skill_roots WHERE id = ?1",
+                params![root_id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| {
+                StoreError::InvalidAgentData("a skill preference root must exist".to_owned())
+            })?;
+        let expected_scope = preference.scope.root_scope();
+        if expected_scope.is_none()
+            || Some(root.0.as_str()) != expected_scope.map(|scope| scope.as_str())
+        {
+            return Err(StoreError::InvalidAgentData(
+                "a skill preference root must match its scope".to_owned(),
+            ));
+        }
+        if root.1.as_deref() != preference.project_root.as_deref() {
+            return Err(StoreError::InvalidAgentData(
+                "a skill preference root must match its project binding".to_owned(),
+            ));
+        }
+    }
+    conn.execute(
+        "INSERT INTO skill_preferences (
+            key, scope, project_root, root_id, relative_path, name, enabled,
+            manifest_digest, manifest, pinned_at_ms, reviewed_at_ms,
+            created_at_ms, updated_at_ms
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+         ON CONFLICT(key) DO UPDATE SET
+            scope = excluded.scope,
+            project_root = excluded.project_root,
+            root_id = excluded.root_id,
+            relative_path = excluded.relative_path,
+            name = excluded.name,
+            enabled = excluded.enabled,
+            manifest_digest = excluded.manifest_digest,
+            manifest = excluded.manifest,
+            pinned_at_ms = excluded.pinned_at_ms,
+            reviewed_at_ms = excluded.reviewed_at_ms,
+            updated_at_ms = excluded.updated_at_ms",
+        params![
+            &preference.key,
+            preference.scope.as_str(),
+            preference.project_root.as_deref(),
+            preference.root_id.as_deref(),
+            &preference.relative_path,
+            &preference.name,
+            preference.enabled,
+            preference.manifest_digest.as_deref(),
+            &preference.manifest,
+            preference.pinned_at_ms,
+            preference.reviewed_at_ms,
+            preference.created_at_ms,
+            preference.updated_at_ms,
+        ],
+    )?;
+    Ok(())
+}
+
+fn apply_key_updates_on(
+    conn: &rusqlite::Connection,
+    updates: &[(String, String)],
+    now_ms: i64,
+) -> Result<u64, StoreError> {
+    let mut moving = Vec::new();
+    let mut seen_old = std::collections::BTreeSet::new();
+    for (index, (old, new)) in updates.iter().enumerate() {
+        if old.trim().is_empty()
+            || new.trim().is_empty()
+            || old.contains('\0')
+            || new.contains('\0')
+        {
+            return Err(StoreError::InvalidAgentData(
+                "skill preference keys must not be empty".to_owned(),
+            ));
+        }
+        if old == new {
+            continue;
+        }
+        if !seen_old.insert(old.clone()) {
+            return Err(StoreError::InvalidAgentData(
+                "a preference key may only be reassigned once per transaction".to_owned(),
+            ));
+        }
+        let exists: Option<i64> = conn
+            .query_row(
+                "SELECT 1 FROM skill_preferences WHERE key = ?1",
+                params![old],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if exists.is_none() {
+            return Err(StoreError::InvalidAgentData(
+                "a skill preference key being reassigned does not exist".to_owned(),
+            ));
+        }
+        let temp = format!("__elucid_key_move_{now_ms}_{index}_{old}");
+        let temp_exists: Option<i64> = conn
+            .query_row(
+                "SELECT 1 FROM skill_preferences WHERE key = ?1",
+                params![&temp],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if temp_exists.is_some() {
+            return Err(StoreError::InvalidAgentData(
+                "a temporary preference key conflicts with an existing row".to_owned(),
+            ));
+        }
+        conn.execute(
+            "UPDATE skill_preferences SET key = ?1, updated_at_ms = ?2 WHERE key = ?3",
+            params![&temp, now_ms, old],
+        )?;
+        moving.push((temp, new.clone()));
+    }
+    let mut changed = 0u64;
+    for (temp, new) in moving {
+        let exists: Option<i64> = conn
+            .query_row(
+                "SELECT 1 FROM skill_preferences WHERE key = ?1",
+                params![&new],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if exists.is_some() {
+            return Err(StoreError::InvalidAgentData(
+                "a skill preference key reassignment would collide".to_owned(),
+            ));
+        }
+        conn.execute(
+            "UPDATE skill_preferences SET key = ?1 WHERE key = ?2",
+            params![&new, &temp],
+        )?;
+        changed = changed.saturating_add(1);
+    }
+    Ok(changed)
+}
+
 impl Store {
     pub fn add_skill_root(&self, root: &SkillRootRecord) -> Result<(), StoreError> {
         validate_root(root)?;
@@ -440,68 +586,50 @@ impl Store {
         &self,
         preference: &SkillPreferenceRecord,
     ) -> Result<(), StoreError> {
-        validate_preference(preference)?;
         let conn = self.lock()?;
-        if let Some(root_id) = preference.root_id.as_deref() {
-            let root = conn
-                .query_row(
-                    "SELECT scope, project_root FROM skill_roots WHERE id = ?1",
-                    params![root_id],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
-                )
-                .optional()?
-                .ok_or_else(|| {
-                    StoreError::InvalidAgentData("a skill preference root must exist".to_owned())
-                })?;
-            let expected_scope = preference.scope.root_scope();
-            if expected_scope.is_none()
-                || Some(root.0.as_str()) != expected_scope.map(|scope| scope.as_str())
-            {
+        upsert_skill_preference_on(&conn, preference)
+    }
+
+    /// Apply a batch of preference upserts and preference-key reassignments in
+    /// one transaction. Any validation error, duplicate key or store failure
+    /// rolls the whole batch back.
+    pub fn apply_skill_preferences(
+        &self,
+        preferences: &[SkillPreferenceRecord],
+        key_updates: &[(String, String)],
+        now_ms: i64,
+    ) -> Result<(), StoreError> {
+        let mut seen = std::collections::BTreeSet::new();
+        for preference in preferences {
+            validate_preference(preference)?;
+            if !seen.insert(preference.key.clone()) {
                 return Err(StoreError::InvalidAgentData(
-                    "a skill preference root must match its scope".to_owned(),
-                ));
-            }
-            if root.1.as_deref() != preference.project_root.as_deref() {
-                return Err(StoreError::InvalidAgentData(
-                    "a skill preference root must match its project binding".to_owned(),
+                    "a skill preference batch must not contain duplicate keys".to_owned(),
                 ));
             }
         }
-        conn.execute(
-            "INSERT INTO skill_preferences (
-                key, scope, project_root, root_id, relative_path, name, enabled,
-                manifest_digest, manifest, pinned_at_ms, reviewed_at_ms,
-                created_at_ms, updated_at_ms
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-             ON CONFLICT(key) DO UPDATE SET
-                scope = excluded.scope,
-                project_root = excluded.project_root,
-                root_id = excluded.root_id,
-                relative_path = excluded.relative_path,
-                name = excluded.name,
-                enabled = excluded.enabled,
-                manifest_digest = excluded.manifest_digest,
-                manifest = excluded.manifest,
-                pinned_at_ms = excluded.pinned_at_ms,
-                reviewed_at_ms = excluded.reviewed_at_ms,
-                updated_at_ms = excluded.updated_at_ms",
-            params![
-                &preference.key,
-                preference.scope.as_str(),
-                preference.project_root.as_deref(),
-                preference.root_id.as_deref(),
-                &preference.relative_path,
-                &preference.name,
-                preference.enabled,
-                preference.manifest_digest.as_deref(),
-                &preference.manifest,
-                preference.pinned_at_ms,
-                preference.reviewed_at_ms,
-                preference.created_at_ms,
-                preference.updated_at_ms,
-            ],
-        )?;
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        apply_key_updates_on(&tx, key_updates, now_ms)?;
+        for preference in preferences {
+            upsert_skill_preference_on(&tx, preference)?;
+        }
+        tx.commit()?;
         Ok(())
+    }
+
+    /// Atomically reassign preference primary keys (and therefore their pins)
+    /// when global collision extension allocates a longer key.
+    pub fn reassign_skill_preference_keys(
+        &self,
+        updates: &[(String, String)],
+        now_ms: i64,
+    ) -> Result<u64, StoreError> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        let changed = apply_key_updates_on(&tx, updates, now_ms)?;
+        tx.commit()?;
+        Ok(changed)
     }
 
     pub fn skill_preferences(&self) -> Result<Vec<SkillPreferenceRecord>, StoreError> {

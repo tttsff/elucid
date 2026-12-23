@@ -55,6 +55,25 @@ pub fn run() -> tauri::Result<()> {
             commands::agent_delete_session,
             commands::agent_profile,
             commands::set_agent_profile,
+            commands::skills_overview,
+            commands::skills_set_master,
+            commands::skill_detail,
+            commands::skill_preview,
+            commands::skill_set_enabled,
+            commands::skill_reload,
+            commands::skill_import_preview,
+            commands::skill_import,
+            commands::skill_export,
+            commands::skill_create,
+            commands::skill_update,
+            commands::skill_delete,
+            commands::skill_roots,
+            commands::skill_roots_update,
+            commands::skill_trust_current,
+            commands::skill_reveal,
+            commands::pick_skill_import_source,
+            commands::pick_skill_export_destination,
+            commands::pick_skill_root,
             commands::memory_entries,
             commands::memory_search,
             commands::memory_overview,
@@ -177,12 +196,16 @@ fn initialize_engine<R: tauri::Runtime>(app: &tauri::App<R>) -> io::Result<Engin
     adapters.register_runtime(Arc::new(JvmAdapter::new(paths)));
     adapters.register_runtime(Arc::new(SpringBootAdapter::new()));
     adapters.register_browser(Arc::new(ReactAdapter::new()));
-    Engine::new_with_adapters(&data_dir, Arc::new(adapters)).map_err(|error| {
+    let engine = Engine::new_with_adapters(&data_dir, Arc::new(adapters)).map_err(|error| {
         io::Error::other(format!(
             "could not initialize Elucid at {}: {error}",
             data_dir.display()
         ))
-    })
+    })?;
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        engine.set_bundled_skills_root(Some(resource_dir.join("skills")));
+    }
+    Ok(engine)
 }
 
 fn workspace_root() -> PathBuf {

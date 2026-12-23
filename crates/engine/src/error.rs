@@ -1,4 +1,6 @@
 use crate::memory::MemoryError;
+use crate::selection::SelectionError;
+use crate::skills::SkillsError;
 use crate::testing::TestServiceError;
 use engine_code::CodeError;
 use engine_evidence::EvidenceError;
@@ -90,6 +92,10 @@ pub enum EngineError {
     Agent(String),
     #[error("memory: {0}")]
     Memory(#[from] MemoryError),
+    #[error("skills: {0}")]
+    Skills(#[from] SkillsError),
+    #[error("skill path selection: {0}")]
+    Selection(#[from] SelectionError),
     #[error("UCM node is not present in the active index: {0}")]
     UcmNodeNotFound(String),
     #[error("i/o failed: {0}")]

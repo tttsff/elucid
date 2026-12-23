@@ -182,6 +182,9 @@ struct EngineInner {
     api: Arc<ApiRuntime>,
     commit_lock: tokio::sync::Mutex<()>,
     adapters: Arc<AdapterRegistry>,
+    skill_tokens: Arc<crate::staging::SkillTokenRegistry>,
+    path_selection: Arc<crate::selection::PathSelectionService>,
+    bundled_skills_root: StdMutex<Option<PathBuf>>,
     #[cfg(test)]
     commit_gate: StdMutex<Option<Arc<CommitGate>>>,
     #[cfg(test)]
@@ -429,6 +432,11 @@ impl Engine {
         {
             eprintln!("engine: memory startup sweep failed: {error}");
         }
+        let skill_tokens = Arc::new(crate::staging::SkillTokenRegistry::new(data_dir));
+        if let Err(error) = skill_tokens.sweep_startup(now_ms()) {
+            eprintln!("engine: skill startup sweep failed: {error}");
+        }
+        let path_selection = Arc::new(crate::selection::PathSelectionService::new(data_dir));
         Ok(Self {
             inner: Arc::new(EngineInner {
                 _instance_lock: instance_lock,
@@ -448,6 +456,9 @@ impl Engine {
                 api: Arc::new(ApiRuntime::default()),
                 commit_lock: tokio::sync::Mutex::new(()),
                 adapters,
+                skill_tokens,
+                path_selection,
+                bundled_skills_root: StdMutex::new(None),
                 #[cfg(test)]
                 commit_gate: StdMutex::new(None),
                 #[cfg(test)]
@@ -458,6 +469,30 @@ impl Engine {
 
     pub(crate) fn retention_store(&self) -> Arc<Store> {
         Arc::clone(&self.inner.store)
+    }
+
+    pub(crate) fn skill_tokens(&self) -> Arc<crate::staging::SkillTokenRegistry> {
+        Arc::clone(&self.inner.skill_tokens)
+    }
+
+    pub(crate) fn path_selection_service(&self) -> Arc<crate::selection::PathSelectionService> {
+        Arc::clone(&self.inner.path_selection)
+    }
+
+    pub(crate) fn bundled_skills_root(&self) -> Option<PathBuf> {
+        self.inner
+            .bundled_skills_root
+            .lock()
+            .ok()
+            .and_then(|root| root.clone())
+    }
+
+    /// Configure the packaged skills resource root. The desktop shell sets this
+    /// to `<resource_dir>/skills`; tests can point it at a synthetic fixture.
+    pub fn set_bundled_skills_root(&self, root: Option<PathBuf>) {
+        if let Ok(mut slot) = self.inner.bundled_skills_root.lock() {
+            *slot = root;
+        }
     }
 
     pub(crate) fn retention_data_dir(&self) -> PathBuf {

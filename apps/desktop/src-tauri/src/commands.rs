@@ -7,19 +7,24 @@ use engine::{
     FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
     ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord,
     MemoryEntryView, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
-    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, Payload, ProjectSummary,
-    RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus,
-    SessionInfo, SourceContent, StructureOverview, SymbolContext, TerminalCommand, TerminalEvent,
-    TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult, TestCatalogReport,
-    TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent, TestWatchId,
-    TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio, VoiceCaptureInfo, VoiceInputDevice,
-    VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus,
+    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, PathSelectionToken, Payload,
+    ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest,
+    SearchResponse, SearchStatus, SessionInfo, SkillCreateRequest, SkillCreateScope,
+    SkillDeleteRequest, SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination,
+    SkillImportPreview, SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest,
+    SkillTrustCurrentEntry, SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview,
+    SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
+    TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord,
+    TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode,
+    VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
+    VoiceTranscript, WebSettings, WebStatus,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
 use std::path::Path;
 use tauri::State;
 use tauri::ipc::Channel;
+use tauri_plugin_dialog::DialogExt;
 use url::Url;
 
 fn validate_preview_url(raw: &str) -> Result<Url, String> {
@@ -2616,5 +2621,318 @@ mod test_service_command_tests {
         assert!(error.contains("no project is open"), "{error}");
         let requests = test_recent_runs_core(&engine).await.unwrap_err();
         assert!(requests.contains("no project is open"), "{requests}");
+    }
+}
+
+#[tauri::command]
+pub async fn skills_overview(engine: State<'_, Engine>) -> Result<SkillsOverview, String> {
+    engine
+        .skills_overview()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skills_set_master(
+    engine: State<'_, Engine>,
+    enabled: bool,
+) -> Result<SkillsOverview, String> {
+    engine
+        .skills_set_master(enabled)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_detail(engine: State<'_, Engine>, key: String) -> Result<SkillDetail, String> {
+    engine
+        .skill_detail(&key)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_preview(engine: State<'_, Engine>, key: String) -> Result<SkillPreview, String> {
+    engine
+        .skill_preview(&key)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_set_enabled(
+    engine: State<'_, Engine>,
+    key: String,
+    enabled: bool,
+    expected_manifest_digest: Option<String>,
+) -> Result<SkillsOverview, String> {
+    engine
+        .skill_set_enabled(&key, enabled, expected_manifest_digest.as_deref())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_reload(engine: State<'_, Engine>) -> Result<SkillsOverview, String> {
+    engine
+        .skill_reload()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_import_preview(
+    engine: State<'_, Engine>,
+    source_token: String,
+    destination: SkillImportDestination,
+) -> Result<SkillImportPreview, String> {
+    engine
+        .skill_import_preview(&source_token, destination)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_import(
+    engine: State<'_, Engine>,
+    review_token: String,
+    expected_digest: String,
+    destination: SkillImportDestination,
+) -> Result<SkillsOverview, String> {
+    engine
+        .skill_import(&review_token, &expected_digest, destination)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_export(
+    engine: State<'_, Engine>,
+    key: String,
+    destination_token: Option<String>,
+    review_token: Option<String>,
+    acknowledge: bool,
+) -> Result<SkillExportResult, String> {
+    engine
+        .skill_export(SkillExportRequest {
+            key,
+            destination_token,
+            review_token,
+            acknowledge,
+        })
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_create(
+    engine: State<'_, Engine>,
+    scope: SkillCreateScope,
+    content: String,
+    enable: bool,
+) -> Result<SkillsOverview, String> {
+    engine
+        .skill_create(SkillCreateRequest {
+            scope,
+            content,
+            enable,
+        })
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_update(
+    engine: State<'_, Engine>,
+    key: String,
+    content: String,
+    expected_manifest_digest: String,
+    enable: bool,
+) -> Result<SkillsOverview, String> {
+    engine
+        .skill_update(SkillUpdateRequest {
+            key,
+            content,
+            expected_manifest_digest,
+            enable,
+        })
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_delete(
+    engine: State<'_, Engine>,
+    key: String,
+    expected_manifest_digest: Option<String>,
+) -> Result<SkillsOverview, String> {
+    engine
+        .skill_delete(SkillDeleteRequest {
+            key,
+            expected_manifest_digest,
+        })
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_roots(engine: State<'_, Engine>) -> Result<Vec<SkillRootRecord>, String> {
+    engine
+        .skill_roots()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_roots_update(
+    engine: State<'_, Engine>,
+    action: String,
+    scope: Option<SkillRootScope>,
+    selection_token: Option<String>,
+    suggestion_id: Option<String>,
+    root_id: Option<String>,
+) -> Result<SkillsOverview, String> {
+    let request = match action.as_str() {
+        "add" => {
+            if root_id.is_some() {
+                return Err("adding a root must not include a root id".to_owned());
+            }
+            if selection_token.is_some() == suggestion_id.is_some() {
+                return Err(
+                    "adding a root requires exactly one selection token or suggestion id"
+                        .to_owned(),
+                );
+            }
+            let scope = scope.ok_or_else(|| "adding a root requires a scope".to_owned())?;
+            SkillRootsUpdateRequest::Add {
+                scope,
+                selection_token,
+                suggestion_id,
+            }
+        }
+        "remove" => {
+            if scope.is_some() || selection_token.is_some() || suggestion_id.is_some() {
+                return Err("removing a root accepts only a root id".to_owned());
+            }
+            let root_id = root_id.ok_or_else(|| "removing a root requires a root id".to_owned())?;
+            SkillRootsUpdateRequest::Remove { root_id }
+        }
+        _ => return Err("the root update action must be add or remove".to_owned()),
+    };
+    engine
+        .skill_roots_update(request)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_trust_current(
+    engine: State<'_, Engine>,
+    entries: Vec<SkillTrustCurrentEntry>,
+) -> Result<SkillsOverview, String> {
+    engine
+        .skill_trust_current(entries)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn skill_reveal(engine: State<'_, Engine>, key: String) -> Result<(), String> {
+    let path = engine
+        .skill_reveal(&key)
+        .await
+        .map_err(|error| error.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || open::that_detached(path))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("could not reveal the skill folder: {error}"))
+}
+
+#[tauri::command]
+pub async fn pick_skill_import_source(
+    app: tauri::AppHandle,
+    engine: State<'_, Engine>,
+) -> Result<Option<PathSelectionToken>, String> {
+    let Some(picked) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|error| format!("could not resolve the selected folder: {error}"))?;
+    engine
+        .issue_skill_import_selection(path)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn pick_skill_export_destination(
+    app: tauri::AppHandle,
+    engine: State<'_, Engine>,
+) -> Result<Option<PathSelectionToken>, String> {
+    let Some(picked) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|error| format!("could not resolve the selected folder: {error}"))?;
+    engine
+        .issue_skill_export_selection(path)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn pick_skill_root(
+    app: tauri::AppHandle,
+    engine: State<'_, Engine>,
+    scope: SkillRootScope,
+) -> Result<Option<PathSelectionToken>, String> {
+    let Some(picked) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|error| format!("could not resolve the selected folder: {error}"))?;
+    engine
+        .issue_skill_root_selection(scope, path)
+        .await
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod skill_command_registration_tests {
+    #[test]
+    fn skill_commands_are_registered_without_the_superseded_alias() {
+        let source = include_str!("lib.rs");
+        for command in [
+            "skills_overview",
+            "skills_set_master",
+            "skill_detail",
+            "skill_preview",
+            "skill_set_enabled",
+            "skill_reload",
+            "skill_import_preview",
+            "skill_import",
+            "skill_export",
+            "skill_create",
+            "skill_update",
+            "skill_delete",
+            "skill_roots",
+            "skill_roots_update",
+            "skill_trust_current",
+            "skill_reveal",
+            "pick_skill_import_source",
+            "pick_skill_export_destination",
+            "pick_skill_root",
+        ] {
+            let registration = format!("commands::{command},");
+            assert!(
+                source.contains(&registration),
+                "missing Tauri command registration: {registration}"
+            );
+        }
+        assert!(!source.contains("commands::skills_set_enabled"));
     }
 }
