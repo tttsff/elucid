@@ -37,8 +37,9 @@ impl fmt::Debug for RedactedText {
 ///
 /// The complete input is scanned with the same rules as [`crate::scan_text`];
 /// surrounding bytes are preserved and each merged match is replaced with
-/// `[redacted]`. Inputs above `MAX_SCAN_BYTES`, or scans with more than
-/// `MAX_FINDINGS` merged findings, return `Err` and no partial copy. Callers
+/// `[redacted]`. Inputs above `MAX_SCAN_BYTES`, scans with more than
+/// `MAX_FINDINGS` merged findings, or scans over the 65,536 raw rule-match
+/// budget return `Err` and no partial copy. Callers
 /// must treat that error as a failed operation, never as clean text.
 pub fn redact_text(input: &str) -> Result<RedactedText, SecretError> {
     let matches = collect_matches(input)?;

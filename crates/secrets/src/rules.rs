@@ -18,6 +18,8 @@ pub const MAX_SCAN_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_FINDINGS: usize = 4096;
 /// Internal raw-match budget. It is deliberately larger than the final
 /// finding limit to absorb overlapping rule families before spans are merged.
+/// Exceeding it fails closed with `TooManyFindings { limit: MAX_CANDIDATES }`;
+/// the budget is observable through that reported limit.
 const MAX_CANDIDATES: usize = MAX_FINDINGS * 16;
 /// Minimum length of the context-gated high-entropy token family.
 pub const MIN_ENTROPY_TOKEN_CHARS: usize = 32;
@@ -243,30 +245,52 @@ const SENSITIVE_KEY_SUFFIXES: &[&str] = &[
     "passwords",
     "passwd",
     "passcode",
+    "passcodes",
     "passphrase",
+    "passphrases",
     "pwd",
     "secret",
     "secrets",
     "token",
+    "tokens",
     "apikey",
+    "apikeys",
     "accesskey",
+    "accesskeys",
     "secretkey",
+    "secretkeys",
     "privatekey",
+    "privatekeys",
     "accountkey",
+    "accountkeys",
     "subscriptionkey",
+    "subscriptionkeys",
     "signingkey",
+    "signingkeys",
     "encryptionkey",
+    "encryptionkeys",
     "masterkey",
+    "masterkeys",
     "sessionid",
+    "sessionids",
     "sessiontoken",
+    "sessiontokens",
     "authorizationcode",
+    "authorizationcodes",
     "clientsecret",
+    "clientsecrets",
     "accesstoken",
+    "accesstokens",
     "refreshtoken",
+    "refreshtokens",
     "idtoken",
+    "idtokens",
     "authtoken",
+    "authtokens",
     "bearertoken",
+    "bearertokens",
     "authorization",
+    "authorizations",
     "proxyauthorization",
     "cookie",
     "cookies",
@@ -280,11 +304,16 @@ const STRONG_KEY_COMPONENTS: &[&str] = &[
     "passwd",
     "pwd",
     "passcode",
+    "passcodes",
     "passphrase",
+    "passphrases",
+    "pass",
     "secret",
     "secrets",
     "token",
+    "tokens",
     "authorization",
+    "authorizations",
     "cookie",
     "cookies",
     "credential",
@@ -295,15 +324,31 @@ const STRONG_KEY_COMPONENTS: &[&str] = &[
 
 const STRONG_KEY_PAIRS: &[(&str, &str)] = &[
     ("api", "key"),
+    ("api", "keys"),
     ("access", "key"),
+    ("access", "keys"),
     ("secret", "key"),
+    ("secret", "keys"),
     ("private", "key"),
+    ("private", "keys"),
     ("account", "key"),
+    ("account", "keys"),
     ("subscription", "key"),
+    ("subscription", "keys"),
     ("signing", "key"),
+    ("signing", "keys"),
     ("encryption", "key"),
+    ("encryption", "keys"),
     ("master", "key"),
+    ("master", "keys"),
     ("session", "id"),
+    ("session", "ids"),
+];
+
+const QUANTITY_KEY_COMPONENTS: &[&str] = &[
+    "amount", "amounts", "budget", "budgets", "count", "counts", "length", "lengths", "limit",
+    "limits", "max", "maximum", "min", "minimum", "num", "number", "numbers", "quantity", "quota",
+    "quotas", "size", "sizes", "total", "totals",
 ];
 
 const BENIGN_KEY_LAST: &[&str] = &[
@@ -424,7 +469,7 @@ fn known_token_regex() -> &'static Regex {
     REGEX.get_or_init(|| {
         Regex::new(
             r"(?x)
-            \b(?:AKIA|ASIA|AIDA|AROA|AIPA|ANPA|ANVA|APKA|AGPA)[A-Z0-9]{16}\b
+            \b(?:AKIA|ASIA)[A-Z0-9]{16}\b
             | \b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b
             | \bwhsec_[A-Za-z0-9]{20,}\b
             | \bsq0(?:atp|csp)-[A-Za-z0-9_-]{16,}\b
@@ -460,8 +505,7 @@ fn known_token_regex() -> &'static Regex {
 fn jwt_regex() -> &'static Regex {
     static REGEX: OnceLock<Regex> = OnceLock::new();
     REGEX.get_or_init(|| {
-        Regex::new(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*){1,3}")
-            .expect("JWT regex is valid")
+        Regex::new(r"\beyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*){2,4}").expect("JWT regex is valid")
     })
 }
 
@@ -495,17 +539,21 @@ fn labelled_secret_regex() -> &'static Regex {
         Regex::new(
             r#"(?ix)
             \b(?P<label>
-                [A-Za-z0-9_]*
                 (?:
-                    password|passwd|pwd|passcode|passphrase|
-                    secret|token|
-                    api[\x20_.-]?key|access[\x20_.-]?key|secret[\x20_.-]?key|
-                    private[\x20_.-]?key|account[\x20_.-]?key|subscription[\x20_.-]?key|
-                    signing[\x20_.-]?key|encryption[\x20_.-]?key|master[\x20_.-]?key|
-                    authorization|proxy[\x20_.-]?authorization|authorization[\x20_.-]?code|
-                    cookie|credential|credentials|
-                    session[\x20_.-]?id|
-                    auth|bearer
+                    [A-Za-z0-9_]*
+                    (?:
+                        passwords?|passwd|pwd|passcodes?|passphrases?|
+                        secrets?|tokens?|
+                        api[\x20_.-]?keys?|access[\x20_.-]?keys?|secret[\x20_.-]?keys?|
+                        private[\x20_.-]?keys?|account[\x20_.-]?keys?|subscription[\x20_.-]?keys?|
+                        signing[\x20_.-]?keys?|encryption[\x20_.-]?keys?|master[\x20_.-]?keys?|
+                        authorizations?|proxy[\x20_.-]?authorizations?|authorization[\x20_.-]?codes?|
+                        cookies?|credentials?|
+                        sessions?[\x20_.-]?ids?|
+                        auth|bearer
+                    )
+                  | (?:[A-Za-z0-9]+[ _-])*pass
+                  | (?-i:[A-Za-z0-9_]*Pass)
                 )
                 (?:[\x20_.-]?(?:values?|data|contents?|text|headers?))?
             )\b
@@ -532,7 +580,7 @@ fn sensitive_context_regex() -> &'static Regex {
     static REGEX: OnceLock<Regex> = OnceLock::new();
     REGEX.get_or_init(|| {
         Regex::new(
-            r"(?i)\b[A-Za-z0-9_]*(?:password|passwd|pwd|passcode|passphrase|secret|token|authorization(?:[ _.-]?code)?|cookie|credential|credentials|bearer|auth|jwt|signature)\b|\b[A-Za-z0-9_]*(?:api|access|secret|private|signing|encryption|master|account|subscription)[ _.-]?key\b|\b[A-Za-z0-9_]*session[ _.-]?id\b",
+            r"(?i)\b[A-Za-z0-9_]*(?:passwords?|passwd|pwd|passcodes?|passphrases?|secrets?|tokens?|authorizations?|authorization[ _.-]?codes?|cookies?|credentials?|bearer|auth|jwt|signature)\b|\b(?:[A-Za-z0-9]+[ _-])*pass\b|(?-i:\b[A-Za-z0-9_]*Pass\b)|\b[A-Za-z0-9_]*(?:api|access|secret|private|signing|encryption|master|account|subscription)[ _.-]?keys?\b|\b[A-Za-z0-9_]*sessions?[ _.-]?ids?\b",
         )
         .expect("sensitive-context regex is valid")
     })
@@ -745,7 +793,7 @@ fn looks_like_code_reference(raw: &str, quoted: bool) -> bool {
         .any(|word| value.eq_ignore_ascii_case(word))
 }
 
-fn is_known_auth_scheme(value: &str) -> bool {
+fn is_auth_scheme_or_mode(value: &str) -> bool {
     [
         "bearer",
         "basic",
@@ -756,17 +804,39 @@ fn is_known_auth_scheme(value: &str) -> bool {
         "api-key",
         "aws4-hmac-sha256",
         "oauth",
+        "oauth2",
+        "jwt",
+        "jws",
+        "jwe",
         "sso",
         "hmac",
         "sharedkey",
         "ntlm",
+        "include",
+        "same-origin",
+        "omit",
+        "cors",
+        "no-cors",
     ]
     .iter()
     .any(|scheme| value.eq_ignore_ascii_case(scheme))
 }
 
+fn is_auth_context_label(label: &str) -> bool {
+    let lower = label.to_ascii_lowercase();
+    lower.contains("auth")
+        || lower.contains("credential")
+        || lower.contains("bearer")
+        || lower.contains("token")
+}
+
+fn is_auth_shape_context_label(label: &str) -> bool {
+    let lower = label.to_ascii_lowercase();
+    lower.contains("auth") || lower.contains("credential")
+}
+
 fn looks_like_credential_token(value: &str) -> bool {
-    if value.len() < 4 || is_placeholder_value(value) || is_known_auth_scheme(value) {
+    if value.len() < 4 || is_placeholder_value(value) || is_auth_scheme_or_mode(value) {
         return false;
     }
     let mut has_digit_or_symbol = false;
@@ -787,7 +857,7 @@ fn looks_like_credential_token(value: &str) -> bool {
 }
 
 fn looks_like_standalone_token(value: &str) -> bool {
-    if value.len() < 4 || is_placeholder_value(value) || is_known_auth_scheme(value) {
+    if value.len() < 4 || is_placeholder_value(value) || is_auth_scheme_or_mode(value) {
         return false;
     }
     value
@@ -848,7 +918,7 @@ fn authorization_value_span(value: &str, value_start: usize) -> Option<(usize, u
         return Some((rest_start, end));
     }
     if rest.chars().any(char::is_whitespace)
-        || is_known_auth_scheme(rest)
+        || is_auth_scheme_or_mode(rest)
         || !looks_like_credential_token(rest)
     {
         return None;
@@ -886,7 +956,7 @@ fn private_key_spans(text: &str) -> Result<Vec<(usize, usize)>, SecretError> {
             let (_, start) = stack[position];
             if spans.len() >= MAX_CANDIDATES {
                 return Err(SecretError::TooManyFindings {
-                    limit: MAX_FINDINGS,
+                    limit: MAX_CANDIDATES,
                 });
             }
             spans.push((start, whole.end()));
@@ -908,7 +978,7 @@ fn push_candidate(
     }
     if candidates.len() >= MAX_CANDIDATES {
         return Err(SecretError::TooManyFindings {
-            limit: MAX_FINDINGS,
+            limit: MAX_CANDIDATES,
         });
     }
     candidates.push(RuleMatch {
@@ -959,42 +1029,136 @@ fn is_uuid_or_hash(value: &str) -> bool {
         || (value.len() >= 32 && value.as_bytes().iter().all(|byte| byte.is_ascii_hexdigit()))
 }
 
-fn has_sensitive_context(text: &str, start: usize, end: usize) -> bool {
-    let bytes = text.as_bytes();
-    let lower_bound = start.saturating_sub(MAX_CONTEXT_BYTES);
-    let mut index = start;
-    let mut newlines = 0usize;
-    while index > lower_bound {
-        index -= 1;
-        if bytes[index] == b'\n' {
-            newlines += 1;
-            if newlines > SENSITIVE_CONTEXT_LINES {
+/// Collect context-gated high-entropy matches.
+///
+/// Sensitive-context matches are indexed in one regex pass and checked by
+/// intersection, while line boundaries and the following 8 KiB line-end cache
+/// are maintained incrementally. Per-token context work is amortized O(1)
+/// instead of rescanning a fixed window for every candidate; retained matches
+/// are pruned to the current window so memory stays bounded.
+fn high_entropy_candidates(text: &str, candidates: &mut Vec<RuleMatch>) -> Result<(), SecretError> {
+    let mut context_matches_iter = sensitive_context_regex()
+        .find_iter(text)
+        .filter(|matched| !is_quantity_sensitive_name(matched.as_str()))
+        .peekable();
+    let mut context_matches: Vec<(usize, usize)> = Vec::new();
+    let mut context_head = 0usize;
+
+    let mut line_cursor = 0usize;
+    let mut line_starts: Vec<usize> = vec![0];
+    let mut forward_line_end: Option<usize> = None;
+    let mut forward_scan_pos = 0usize;
+
+    for matched in high_entropy_token_regex().find_iter(text) {
+        let token = matched.as_str();
+        if token.len() < MIN_ENTROPY_TOKEN_CHARS
+            || is_placeholder_value(token)
+            || is_uuid_or_hash(token)
+            || !has_mixed_classes(token)
+            || shannon_entropy(token) < MIN_ENTROPY_BITS_PER_CHAR
+        {
+            continue;
+        }
+
+        let token_start = matched.start();
+        let token_end = matched.end();
+
+        let mut line_changed = false;
+        while let Some(offset) = text[line_cursor..token_start].find('\n') {
+            let newline = line_cursor + offset;
+            line_cursor = newline + 1;
+            line_starts.push(line_cursor);
+            if line_starts.len() > SENSITIVE_CONTEXT_LINES + 1 {
+                line_starts.remove(0);
+            }
+            line_changed = true;
+        }
+        line_cursor = token_start;
+        if line_changed {
+            forward_line_end = None;
+            forward_scan_pos = *line_starts.last().expect("line starts are never empty");
+        }
+
+        let earliest_line_start = *line_starts.first().expect("line starts are never empty");
+        let mut context_start =
+            earliest_line_start.max(token_start.saturating_sub(MAX_CONTEXT_BYTES));
+        while context_start < token_start && !text.is_char_boundary(context_start) {
+            context_start += 1;
+        }
+
+        let after_limit = token_end.saturating_add(MAX_CONTEXT_BYTES).min(text.len());
+        let mut target = after_limit;
+        while target > token_end && !text.is_char_boundary(target) {
+            target -= 1;
+        }
+        let after_end = if let Some(line_end) = forward_line_end {
+            line_end.min(target)
+        } else if forward_scan_pos < target {
+            match text[forward_scan_pos..target].find('\n') {
+                Some(offset) => {
+                    let line_end = forward_scan_pos + offset;
+                    forward_line_end = Some(line_end);
+                    forward_scan_pos = line_end;
+                    line_end
+                }
+                None => {
+                    forward_scan_pos = target;
+                    target
+                }
+            }
+        } else {
+            target
+        };
+        let after_end = after_end.max(token_end);
+
+        while let Some(next) = context_matches_iter.peek() {
+            if next.start() >= after_end {
                 break;
             }
+            let start = next.start();
+            let end = next.end();
+            context_matches_iter.next();
+            if end <= context_start {
+                continue;
+            }
+            if start >= token_start && end <= token_end.saturating_sub(MAX_CONTEXT_BYTES) {
+                continue;
+            }
+            context_matches.push((start, end));
+        }
+        while context_head < context_matches.len()
+            && context_matches[context_head].1 <= context_start
+        {
+            context_head += 1;
+        }
+
+        let retained = &context_matches[context_head..];
+        let has_before = retained
+            .first()
+            .is_some_and(|(start, _)| *start < token_start);
+        let has_after = retained.last().is_some_and(|(_, end)| *end > token_end);
+        if has_before || has_after {
+            push_candidate(
+                candidates,
+                SecretKind::HighEntropyToken,
+                PRIORITY_HIGH_ENTROPY,
+                token_start,
+                token_end,
+            )?;
+        }
+
+        let future_prune = context_start.max(token_end.saturating_sub(MAX_CONTEXT_BYTES));
+        while context_head < context_matches.len()
+            && context_matches[context_head].1 <= future_prune
+        {
+            context_head += 1;
+        }
+        if context_head > 1024 && context_head * 2 >= context_matches.len() {
+            context_matches.drain(..context_head);
+            context_head = 0;
         }
     }
-    let mut context_start = if newlines > SENSITIVE_CONTEXT_LINES {
-        index + 1
-    } else {
-        lower_bound
-    };
-    while context_start < start && !text.is_char_boundary(context_start) {
-        context_start += 1;
-    }
-    let after_limit = end.saturating_add(MAX_CONTEXT_BYTES).min(text.len());
-    let Some(tail) = text.get(end..) else {
-        return false;
-    };
-    let mut line_end = tail.find('\n').map_or(text.len(), |offset| end + offset);
-    if line_end > after_limit {
-        line_end = after_limit;
-    }
-    while line_end > end && !text.is_char_boundary(line_end) {
-        line_end -= 1;
-    }
-    let before = &text[context_start..start];
-    let after = &text[end..line_end];
-    sensitive_context_regex().is_match(before) || sensitive_context_regex().is_match(after)
+    Ok(())
 }
 
 /// Collect, merge and sort all rule-family matches. Overlapping matches are
@@ -1123,7 +1287,19 @@ pub(crate) fn collect_matches(text: &str) -> Result<Vec<RuleMatch>, SecretError>
         let Some((value, quoted, start, end)) = labelled_value(&captures) else {
             continue;
         };
-        if label.as_str().eq_ignore_ascii_case("oauth") {
+        if is_quantity_sensitive_name(label.as_str())
+            || label.as_str().eq_ignore_ascii_case("oauth")
+        {
+            continue;
+        }
+        let auth_value = value.trim();
+        if is_auth_context_label(label.as_str()) && is_auth_scheme_or_mode(auth_value) {
+            continue;
+        }
+        if is_auth_shape_context_label(label.as_str())
+            && !auth_value.chars().any(char::is_whitespace)
+            && !looks_like_standalone_token(auth_value)
+        {
             continue;
         }
         if !quoted && is_header_label(label.as_str()) {
@@ -1156,25 +1332,7 @@ pub(crate) fn collect_matches(text: &str) -> Result<Vec<RuleMatch>, SecretError>
         )?;
     }
 
-    for matched in high_entropy_token_regex().find_iter(text) {
-        let token = matched.as_str();
-        if token.len() < MIN_ENTROPY_TOKEN_CHARS
-            || is_placeholder_value(token)
-            || is_uuid_or_hash(token)
-            || !has_mixed_classes(token)
-            || shannon_entropy(token) < MIN_ENTROPY_BITS_PER_CHAR
-            || !has_sensitive_context(text, matched.start(), matched.end())
-        {
-            continue;
-        }
-        push_candidate(
-            &mut candidates,
-            SecretKind::HighEntropyToken,
-            PRIORITY_HIGH_ENTROPY,
-            matched.start(),
-            matched.end(),
-        )?;
-    }
+    high_entropy_candidates(text, &mut candidates)?;
 
     candidates.sort_by(|left, right| {
         left.start
@@ -1235,6 +1393,22 @@ pub(crate) fn collect_matches(text: &str) -> Result<Vec<RuleMatch>, SecretError>
         .collect())
 }
 
+fn is_quantity_sensitive_name(name: &str) -> bool {
+    let components = key_components(name);
+    if components.is_empty()
+        || !components
+            .iter()
+            .any(|component| QUANTITY_KEY_COMPONENTS.contains(&component.as_str()))
+    {
+        return false;
+    }
+    let compact = components.concat();
+    SENSITIVE_KEY_SUFFIXES
+        .iter()
+        .any(|suffix| suffix.ends_with('s') && compact.ends_with(*suffix))
+        || compact.ends_with("pass")
+}
+
 fn key_components(key: &str) -> Vec<String> {
     let mut components = Vec::new();
     let mut current = String::new();
@@ -1272,6 +1446,15 @@ pub(crate) fn is_sensitive_key(key: &str) -> bool {
         return false;
     }
     let compact = components.concat();
+    let has_quantity = components
+        .iter()
+        .any(|component| QUANTITY_KEY_COMPONENTS.contains(&component.as_str()));
+    let plural_sensitive_suffix = SENSITIVE_KEY_SUFFIXES
+        .iter()
+        .any(|suffix| suffix.ends_with('s') && compact.ends_with(*suffix));
+    if has_quantity && (plural_sensitive_suffix || compact.ends_with("pass")) {
+        return false;
+    }
     if SENSITIVE_KEY_SUFFIXES
         .iter()
         .any(|suffix| compact.ends_with(*suffix))
@@ -1315,6 +1498,11 @@ mod tests {
             "api_key_value",
             "awsSecretAccessKey",
             "private_key_pem",
+            "tokens",
+            "apiKeys",
+            "accessTokens",
+            "pass",
+            "pass_value",
         ] {
             assert!(is_sensitive_key(key), "expected sensitive key: {key}");
         }
@@ -1322,6 +1510,10 @@ mod tests {
             "tokenizer",
             "token_count",
             "max_tokens",
+            "num_tokens",
+            "max_api_keys",
+            "max_passwords",
+            "max_pass",
             "tokenType",
             "passwordHash",
             "publicKey",
@@ -1331,6 +1523,9 @@ mod tests {
             "passwordPolicy",
             "secretName",
             "privateKeyFile",
+            "bypass",
+            "compass",
+            "passport",
         ] {
             assert!(!is_sensitive_key(key), "unexpected sensitive key: {key}");
         }

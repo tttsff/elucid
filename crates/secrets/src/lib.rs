@@ -16,8 +16,11 @@
 //! must fail closed when a scan or redaction returns an error.
 //!
 //! Scanning always covers the complete input; there is no preview truncation.
-//! Inputs above [`MAX_SCAN_BYTES`] and scans with more than [`MAX_FINDINGS`]
-//! merged findings fail closed. Findings and errors never contain input text.
+//! Inputs above [`MAX_SCAN_BYTES`], scans with more than [`MAX_FINDINGS`]
+//! merged findings, and scans that collect more than 65,536 raw rule matches
+//! (16 x `MAX_FINDINGS`) fail closed. The failing budget is reported in
+//! [`SecretError::TooManyFindings`]. Findings and errors never contain input
+//! text.
 
 #![forbid(unsafe_code)]
 
@@ -42,10 +45,12 @@ pub enum SecretError {
         /// Configured maximum, [`MAX_SCAN_BYTES`].
         limit: usize,
     },
-    /// More findings were produced than the bounded result contract allows.
-    #[error("secret scan produced more than {limit} findings; refusing an incomplete result")]
+    /// A bounded scan budget was exceeded: either [`MAX_FINDINGS`] merged
+    /// findings or 65,536 raw rule matches (16 x `MAX_FINDINGS`). `limit` is
+    /// the budget that was exceeded; no partial result is returned.
+    #[error("secret scan exceeded its {limit}-entry work limit; refusing an incomplete result")]
     TooManyFindings {
-        /// Configured maximum, [`MAX_FINDINGS`].
+        /// The exceeded budget: [`MAX_FINDINGS`] or the 65,536 raw-match limit.
         limit: usize,
     },
 }
@@ -60,9 +65,9 @@ pub enum SecretError {
 /// are merged; the finding kind comes from the widest contributing match, with
 /// rule specificity breaking width ties.
 ///
-/// Inputs above [`MAX_SCAN_BYTES`] or above [`MAX_FINDINGS`] merged findings
-/// return `Err`. Callers must treat an error as a failed scan, never as clean
-/// text.
+/// Inputs above [`MAX_SCAN_BYTES`], scans above [`MAX_FINDINGS`] merged
+/// findings, or scans that collect more than 65,536 raw rule matches return
+/// `Err`. Callers must treat an error as a failed scan, never as clean text.
 pub fn scan_text(path: Option<&str>, text: &str) -> Result<Vec<SecretFinding>, SecretError> {
     let matches = rules::collect_matches(text)?;
     let path = path.map(str::to_owned);
