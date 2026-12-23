@@ -19,10 +19,23 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
+mod agent_memory;
 mod run;
 mod search;
+mod skills_store;
+pub use agent_memory::{
+    AGENT_PROFILE_MAX_CHARS, AgentDataUsage, AgentDeleteCounts, AgentMessageSearchHit,
+    AgentProfileRecord, AgentSweepReport, MEMORY_CONTENT_MAX_CHARS, MEMORY_SEARCH_LIMIT_MAX,
+    MEMORY_SEARCH_QUERY_MAX_CHARS, MEMORY_TAG_MAX_CHARS, MEMORY_TAGS_MAX, MEMORY_TITLE_MAX_CHARS,
+    MemoryCategory, MemoryEntryRecord, MemoryImportBatchItemRecord, MemoryImportBatchRecord,
+    MemoryImportBatchStatus, MemoryOrigin, MemoryProposalAction, MemoryProposalRecord, MemoryScope,
+    MemoryTarget, memory_content_hash, profile_content_hash,
+};
 pub use run::RunSessionRecord;
 pub use search::{LexicalHit, SearchCoverage};
+pub use skills_store::{
+    SkillPreferenceRecord, SkillRootRecord, SkillRootRemoval, SkillRootScope, SkillScope,
+};
 
 const ACTION_COLUMNS: &str = "id, session_id, kind, label, trigger_text, root_trace_ids, started_at_ms, ended_at_ms, duration_ms, status, source_refs, root_provenance";
 const STEP_COLUMNS: &str = "trace_id, span_id, action_id, parent_span_id, kind, stage, name, service, status, error, started_at_ms, duration_ms, attributes, source, source_resolution, call_site, frames, links, language, process_id, adapter, raw_evidence, value_refs";
@@ -39,10 +52,11 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (10, include_str!("migrations/0010_retention.sql")),
     (11, include_str!("migrations/0011_action_project.sql")),
     (12, include_str!("migrations/0012_agent.sql")),
+    (13, include_str!("migrations/0013_agent_skills_memory.sql")),
 ];
 
 /// Highest schema migration known to this build.
-pub const SCHEMA_VERSION: i64 = 12;
+pub const SCHEMA_VERSION: i64 = 13;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -68,6 +82,8 @@ pub enum StoreError {
     CorruptIndex(String),
     #[error("AI provider not found: {0}")]
     AiProviderNotFound(String),
+    #[error("invalid agent data: {0}")]
+    InvalidAgentData(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
