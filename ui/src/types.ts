@@ -1168,3 +1168,248 @@ export type ApiOpenApiImport = {
   suggestedVariables: ApiVariable[]
   report: ApiImportReport
 }
+
+export type TestItemKind = 'provider' | 'root' | 'file' | 'suite' | 'test'
+
+export type TestProfileKind = 'run' | 'watch' | 'coverage' | 'debug'
+
+export type TestStatus =
+  | 'notRun'
+  | 'queued'
+  | 'running'
+  | 'passed'
+  | 'skipped'
+  | 'failed'
+  | 'cancelled'
+  | 'errored'
+
+export type TestLocation = {
+  file: string
+  line: number | null
+  column: number | null
+}
+
+export type TestProfile = {
+  id: string
+  label: string
+  kind: TestProfileKind
+  supported: boolean
+  reason: string | null
+}
+
+export type TestRoot = {
+  id: string
+  providerId: string
+  label: string
+  cwd: string
+  profiles: TestProfile[]
+}
+
+export type TestItem = {
+  id: string
+  rootId: string
+  parentId: string | null
+  kind: TestItemKind
+  label: string
+  location: TestLocation | null
+  runnable: boolean
+}
+
+export type TestCatalog = {
+  roots: TestRoot[]
+  items: TestItem[]
+}
+
+export type TestScope =
+  | { type: 'all' }
+  | { type: 'file'; rootId: string; file: string }
+  | { type: 'items'; rootId: string; itemIds: string[] }
+  | { type: 'failed'; rootId: string; itemIds: string[] }
+
+export type TestRunRequest = {
+  providerId: string
+  rootId: string
+  profileId: string
+  scope: TestScope
+}
+
+export type TestResult = {
+  itemId: string
+  parentId: string | null
+  suiteIds: string[]
+  status: TestStatus
+  durationMs: number | null
+  failureMessage: string | null
+  expected: string | null
+  actual: string | null
+  location: TestLocation | null
+  output: string | null
+}
+
+export type TestRunSummary = {
+  total: number
+  passed: number
+  failed: number
+  skipped: number
+  cancelled: number
+  errored: number
+  durationMs: number
+}
+
+export type TestCoverageSummary = {
+  statementsBps: number | null
+  linesBps: number | null
+  branchesBps: number | null
+  functionsBps: number | null
+}
+
+export type TestProviderStatus = {
+  providerId: string
+  label: string
+  available: boolean
+  reason: string | null
+  rootCount: number
+  discoveryRequiresTooling: boolean
+}
+
+export type TestCatalogError = {
+  providerId: string
+  rootId: string | null
+  message: string
+}
+
+export type TestCatalogReport = {
+  catalog: TestCatalog
+  providers: TestProviderStatus[]
+  errors: TestCatalogError[]
+}
+
+export type TestRunStatus =
+  | 'queued'
+  | 'running'
+  | 'cancelling'
+  | 'passed'
+  | 'failed'
+  | 'noTests'
+  | 'incomplete'
+  | 'cancelled'
+  | 'errored'
+
+export type TestWatchState =
+  | 'running'
+  | 'watching'
+  | 'stopping'
+  | 'stopped'
+  | 'error'
+
+export type TestRunPhase =
+  | 'starting'
+  | 'running'
+  | 'reporting'
+  | 'finalizing'
+
+export type TestOutputStream = 'stdout' | 'stderr'
+
+export type TestWatchTrigger = 'initial' | 'projectChange'
+
+export type TestRunInfo = {
+  runId: string
+  startSequence: number
+  projectRoot: string
+  request: TestRunRequest
+  label: string
+  watchId: string | null
+  actionId: string
+  state: TestRunStatus
+  startedAtMs: number
+  endedAtMs: number | null
+  durationMs: number | null
+  summary: TestRunSummary | null
+  coverage: TestCoverageSummary | null
+  coverageError: string | null
+  resultError: string | null
+  error: string | null
+  outputTruncated: boolean
+  resultsTruncated: boolean
+}
+
+export type TestRunOutput = {
+  stdout: string
+  stderr: string
+  truncated: boolean
+}
+
+export type TestRunRecord = TestRunInfo & {
+  results: TestResult[]
+  resultItems: TestItem[]
+  unresolvedItemIds: string[]
+  output: TestRunOutput
+  incompleteReason: string | null
+  evidenceError: string | null
+}
+
+export type TestWatchInfo = {
+  watchId: string
+  projectRoot: string
+  request: TestRunRequest
+  label: string
+  state: TestWatchState
+  activeRunId: string | null
+  lastRunStartSequence: number | null
+  createdAtMs: number
+  debounceMs: number
+}
+
+export type TestCancelResult = {
+  runId: string
+  accepted: boolean
+  state: TestRunStatus
+}
+
+export type TestWatchStopResult = {
+  watchId: string
+  accepted: boolean
+  state: TestWatchState
+  cancelledRunId: string | null
+}
+
+export type TestServiceEvent = {
+  sequence: number
+  projectRoot: string
+  runId: string | null
+  watchId: string | null
+  startSequence: number | null
+} & (
+  | { type: 'started'; run: TestRunInfo }
+  | {
+      type: 'progress'
+      phase: TestRunPhase
+      message: string
+      completedCommands: number
+      totalCommands: number
+    }
+  | { type: 'result'; result: TestResult; item: TestItem | null }
+  | {
+      type: 'output'
+      commandIndex: number
+      stream: TestOutputStream
+      chunk: string
+      offsetBytes: number
+      truncated: boolean
+    }
+  | {
+      type: 'finished'
+      run: TestRunInfo
+      incompleteReason: string | null
+      evidenceError: string | null
+      terminationErrors: string[]
+    }
+  | {
+      type: 'watch'
+      state: TestWatchState
+      previous: TestWatchState | null
+      trigger: TestWatchTrigger | null
+      changedFiles: string[]
+      error: string | null
+    }
+)

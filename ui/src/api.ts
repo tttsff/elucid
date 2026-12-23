@@ -47,6 +47,14 @@ import type {
   TerminalInfo,
   TerminalOpenRequest,
   TerminalResult,
+  TestCancelResult,
+  TestCatalogReport,
+  TestRunInfo,
+  TestRunRecord,
+  TestRunRequest,
+  TestServiceEvent,
+  TestWatchInfo,
+  TestWatchStopResult,
   SearchRequest,
   SearchResponse,
   SearchStatus,
@@ -526,5 +534,47 @@ export function restoreAgentSessionChanges(
 ): Promise<AgentFileChangeView[]> {
   return invoke<AgentFileChangeView[]>('agent_restore_session_changes', {
     sessionId,
+  })
+}
+
+export function testDiscover(refresh: boolean): Promise<TestCatalogReport> {
+  return invoke<TestCatalogReport>('test_discover', { refresh })
+}
+
+export function testStartRun(
+  request: TestRunRequest,
+  onEvent: (event: TestServiceEvent) => void,
+): Promise<TestRunInfo> {
+  const channel = new Channel<TestServiceEvent>()
+  channel.onmessage = onEvent
+  return invoke<TestRunInfo>('test_start_run', { request, channel })
+}
+
+export function testCancelRun(runId: string): Promise<TestCancelResult> {
+  return invoke<TestCancelResult>('test_cancel_run', { runId })
+}
+
+export function testStartWatch(
+  request: TestRunRequest,
+  onEvent: (event: TestServiceEvent) => void,
+): Promise<TestWatchInfo> {
+  const channel = new Channel<TestServiceEvent>()
+  channel.onmessage = onEvent
+  return invoke<TestWatchInfo>('test_start_watch', { request, channel })
+}
+
+export function testStopWatch(watchId: string): Promise<TestWatchStopResult> {
+  return invoke<TestWatchStopResult>('test_stop_watch', { watchId })
+}
+
+export function testRecentRuns(): Promise<TestRunInfo[]> {
+  return invoke<TestRunInfo[]>('test_recent_runs')
+}
+
+export function testResults(
+  runId?: string | null,
+): Promise<TestRunRecord | null> {
+  return invoke<TestRunRecord | null>('test_results', {
+    runId: runId ?? null,
   })
 }
