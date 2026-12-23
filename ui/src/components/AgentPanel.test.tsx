@@ -21,9 +21,12 @@ import {
   stopVoiceRecording,
 } from '../api'
 import type {
+  AgentApprovalDetails,
+  AgentDiscoverTestsDetails,
   AgentFileChangeView,
   AgentMessageView,
   AgentMode,
+  AgentRunTestsDetails,
   AgentSessionView,
   AgentStreamEvent,
   AiProvider,
@@ -307,6 +310,140 @@ async function waitForReady() {
   const textarea = await screen.findByLabelText('Agent message')
   await waitFor(() => expect(textarea).toBeEnabled())
   return textarea
+}
+
+const runTestsVitestItems: AgentRunTestsDetails = {
+  kind: 'runTests',
+  previewId: 'preview_4',
+  runId: 'run_01ARZ3NDEKTSV4RRFFQ69G5FAY',
+  label: 'Tests: Vitest · 2 tests',
+  providerId: 'vitest',
+  rootId: 'vitest',
+  profileId: 'run',
+  scope: {
+    type: 'items',
+    rootId: 'vitest',
+    itemIds: [
+      'vitest:src/math.test.ts:adds numbers',
+      "vitest:src/math.test.ts:formats 'quoted' output",
+    ],
+  },
+  expiresAtMs: 1893456000000,
+  commands: [
+    {
+      program: '/repo/node_modules/.bin/vitest',
+      args: [
+        'run',
+        '--reporter=tap',
+        '--reporter=json',
+        '--outputFile.json=/tmp/elucid-data/test-reports/run_01ARZ3NDEKTSV4RRFFQ69G5FAY/run_01ARZ3NDEKTSV4RRFFQ69G5FAY-0.json',
+        '--includeTaskLocation',
+        'src/math.test.ts',
+        '-t',
+        '^adds numbers$',
+      ],
+      cwd: '/repo',
+      envKeys: [],
+    },
+    {
+      program: '/repo/node_modules/.bin/vitest',
+      args: [
+        'run',
+        '--reporter=tap',
+        '--reporter=json',
+        '--outputFile.json=/tmp/elucid-data/test-reports/run_01ARZ3NDEKTSV4RRFFQ69G5FAY/run_01ARZ3NDEKTSV4RRFFQ69G5FAY-1.json',
+        '--includeTaskLocation',
+        'src/math.test.ts',
+        '-t',
+        "^formats 'quoted' output$",
+      ],
+      cwd: '/repo',
+      envKeys: [],
+    },
+  ],
+}
+
+const runTestsCargoAll: AgentRunTestsDetails = {
+  kind: 'runTests',
+  previewId: 'preview_5',
+  runId: 'run_01ARZ3NDEKTSV4RRFFQ69G5FAZ',
+  label: 'Tests: Cargo · all',
+  providerId: 'cargo',
+  rootId: 'cargo',
+  profileId: 'run',
+  scope: { type: 'all' },
+  expiresAtMs: 1893456600000,
+  commands: [
+    {
+      program: '/usr/bin/cargo',
+      args: [
+        'nextest',
+        'run',
+        '--color',
+        'never',
+        '--message-format',
+        'libtest-json-plus',
+        '--message-format-version',
+        '0.1',
+        '--package',
+        'elucid-fixture',
+      ],
+      cwd: '/repo',
+      envKeys: ['NEXTEST_EXPERIMENTAL_LIBTEST_JSON'],
+    },
+  ],
+}
+
+const discoverTestsTooling: AgentDiscoverTestsDetails = {
+  kind: 'discoverTests',
+  projectRoot: '/repo',
+  discoveryMayExecuteTooling: true,
+  providers: [
+    {
+      providerId: 'vitest',
+      label: 'Vitest',
+      available: true,
+      reason: null,
+      rootCount: 1,
+      discoveryRequiresTooling: true,
+    },
+    {
+      providerId: 'cargo',
+      label: 'Cargo',
+      available: false,
+      reason:
+        'cargo toolchain not found (install cargo to enable the Cargo provider)',
+      rootCount: 0,
+      discoveryRequiresTooling: true,
+    },
+    {
+      providerId: 'ctrf',
+      label: 'CTRF',
+      available: true,
+      reason: null,
+      rootCount: 1,
+      discoveryRequiresTooling: false,
+    },
+  ],
+  roots: [
+    {
+      id: 'vitest',
+      providerId: 'vitest',
+      label: 'elucid-fixture',
+      cwd: '/repo',
+    },
+    {
+      id: 'ctrf:unit',
+      providerId: 'ctrf',
+      label: 'Unit tests',
+      cwd: '/repo',
+    },
+  ],
+  notice: 'Discovery may execute project test tooling. This is not a test run.',
+}
+
+function exactCommand(program: string, args: string[]): string {
+  return [program, ...args].map((part) => JSON.stringify(part)).join(' ')
 }
 
 beforeEach(() => {
@@ -1042,5 +1179,372 @@ describe('AgentPanel', () => {
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'AI settings' }))
     expect(onOpenAiSettings).toHaveBeenCalled()
+  })
+  it('renders every runTests field, all commands and wires Approve', async () => {
+    const user = userEvent.setup()
+    const scope = runTestsVitestItems.scope
+    if (scope.type !== 'items') {
+      throw new Error('runTestsVitestItems must use an items scope')
+    }
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      const call = {
+        id: 'call-run-1',
+        name: 'run_tests',
+        arguments: {
+          provider_id: 'vitest',
+          root_id: 'vitest',
+          profile_id: 'run',
+          scope: {
+            type: 'items',
+            rootId: 'vitest',
+            itemIds: scope.itemIds,
+          },
+        },
+        summary: 'Run tests with vitest in vitest (run)',
+      }
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'I will run the selected tests.',
+          { toolCall: call },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-run-1',
+        tool: 'run_tests',
+        summary: 'Tests: Vitest · 2 tests (vitest/vitest)',
+        details: runTestsVitestItems,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Run the selected tests')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    const approve = await screen.findByRole('button', {
+      name: 'Approve run_tests',
+    })
+    expect(screen.getByText('Run tests')).toBeInTheDocument()
+    expect(
+      screen.getByText('Tests: Vitest · 2 tests (vitest/vitest)'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('preview_4')).toBeInTheDocument()
+    expect(
+      screen.getByText('run_01ARZ3NDEKTSV4RRFFQ69G5FAY'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Provider:').closest('p')?.textContent).toMatch(
+      /Provider:\s*vitest.*Root:\s*vitest.*Profile:\s*run/,
+    )
+    expect(screen.getByText(/2 selected tests/)).toBeInTheDocument()
+    for (const itemId of scope.itemIds) {
+      expect(screen.getByText(itemId)).toBeInTheDocument()
+    }
+    const expiry = document.querySelector('time')
+    expect(expiry).toHaveAttribute('dateTime', '2030-01-01T00:00:00.000Z')
+    expect(screen.getByText('Commands (2)')).toBeInTheDocument()
+    for (const command of runTestsVitestItems.commands) {
+      expect(
+        screen.getByText(exactCommand(command.program, command.args)),
+      ).toBeInTheDocument()
+    }
+    expect(screen.getAllByText('No extra environment keys.')).toHaveLength(2)
+    expect(screen.queryByText('Proposed change')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/"kind": "runTests"/),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Deny run_tests' })).toBeInTheDocument()
+
+    await user.click(approve)
+    await waitFor(() =>
+      expect(mockApproveAgentTool).toHaveBeenCalledWith('call-run-1', 'approve'),
+    )
+  })
+
+  it('shows env keys but never env values and wires Deny', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    // Inject an unexpected runtime value to prove the renderer reads envKeys
+    // only. The canonical payload has no env value at all.
+    const leakyDetails = {
+      ...runTestsCargoAll,
+      commands: runTestsCargoAll.commands.map((command) => ({
+        ...command,
+        env: { NEXTEST_EXPERIMENTAL_LIBTEST_JSON: 'must-not-appear' },
+      })),
+    } as unknown as AgentApprovalDetails
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      const call = {
+        id: 'call-run-2',
+        name: 'run_tests',
+        arguments: {
+          provider_id: 'cargo',
+          root_id: 'cargo',
+          profile_id: 'run',
+          scope: { type: 'all' },
+        },
+        summary: 'Run tests with cargo in cargo (run)',
+      }
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'I will run the Cargo tests.',
+          { toolCall: call },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-run-2',
+        tool: 'run_tests',
+        summary: 'Tests: Cargo · all (cargo/cargo)',
+        details: leakyDetails,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Run the Cargo tests')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Approve run_tests' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Environment keys (values hidden):'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('NEXTEST_EXPERIMENTAL_LIBTEST_JSON'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/must-not-appear/)).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        exactCommand(
+          runTestsCargoAll.commands[0].program,
+          runTestsCargoAll.commands[0].args,
+        ),
+      ),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Deny run_tests' }))
+    await waitFor(() =>
+      expect(mockApproveAgentTool).toHaveBeenCalledWith('call-run-2', 'deny'),
+    )
+  })
+
+  it('renders the discoverTests providers, availability, roots and notice', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      const call = {
+        id: 'call-discover-1',
+        name: 'list_tests',
+        arguments: {},
+        summary: 'List tests',
+      }
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'I need to discover the tests first.',
+          { toolCall: call },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-discover-1',
+        tool: 'list_tests',
+        summary: 'Discover project tests',
+        details: discoverTestsTooling,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Find the tests')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Approve list_tests' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('List tests')).toBeInTheDocument()
+    expect(screen.getByText('Discover project tests')).toBeInTheDocument()
+    expect(screen.getByText('Not a test run.')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /Discovery may execute project test tooling\. This is not a test run\./,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Project root:').closest('p')?.textContent).toContain(
+      '/repo',
+    )
+    expect(screen.getByText('Vitest')).toBeInTheDocument()
+    expect(screen.getByText('Cargo')).toBeInTheDocument()
+    expect(screen.getByText('CTRF')).toBeInTheDocument()
+    expect(screen.getByText('unavailable')).toBeInTheDocument()
+    expect(screen.getAllByText('available')).toHaveLength(2)
+    expect(
+      screen.getByText(
+        'cargo toolchain not found (install cargo to enable the Cargo provider)',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('1 root')).toHaveLength(2)
+    expect(screen.getByText('0 roots')).toBeInTheDocument()
+    // Two providers require tooling (Vitest and Cargo); CTRF reads reports only.
+    expect(screen.getAllByText('requires project tooling')).toHaveLength(2)
+    expect(screen.getByText('reads reports only')).toBeInTheDocument()
+    expect(screen.getByText('elucid-fixture')).toBeInTheDocument()
+    expect(screen.getByText('ctrf:unit')).toBeInTheDocument()
+    expect(screen.getByText('elucid-fixture').closest('li')?.textContent).toMatch(
+      /provider\s*vitest/,
+    )
+    expect(screen.getByText('ctrf:unit').closest('li')?.textContent).toMatch(
+      /provider\s*ctrf/,
+    )
+    expect(screen.queryByText('Commands (0)')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/"kind": "discoverTests"/),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Approve list_tests' }))
+    await waitFor(() =>
+      expect(mockApproveAgentTool).toHaveBeenCalledWith(
+        'call-discover-1',
+        'approve',
+      ),
+    )
+  })
+
+  it('keeps the raw-JSON fallback for an unknown approval kind', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      const call = {
+        id: 'call-future-1',
+        name: 'future_tool',
+        arguments: {},
+        summary: 'Future tool',
+      }
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'A future approval.',
+          { toolCall: call },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-future-1',
+        tool: 'future_tool',
+        summary: 'Future approval',
+        details: {
+          kind: 'futureApproval',
+          nested: { ok: true },
+        } as unknown as AgentApprovalDetails,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Use the future tool')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Approve future_tool' }),
+    ).toBeInTheDocument()
+    const fallback = screen.getByText(
+      (_content, element) =>
+        element?.tagName === 'PRE' &&
+        (element.textContent ?? '').includes('"kind": "futureApproval"') &&
+        (element.textContent ?? '').includes('"ok": true'),
+    )
+    expect(fallback).toBeInTheDocument()
+    expect(screen.getByText('future_tool')).toBeInTheDocument()
+  })
+
+  it('has no axe violations in a pending runTests approval', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'I will run the Cargo tests.',
+          {
+            toolCall: {
+              id: 'call-run-axe',
+              name: 'run_tests',
+              arguments: {
+                provider_id: 'cargo',
+                root_id: 'cargo',
+                profile_id: 'run',
+                scope: { type: 'all' },
+              },
+              summary: 'Run tests with cargo in cargo (run)',
+            },
+          },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-run-axe',
+        tool: 'run_tests',
+        summary: 'Tests: Cargo · all (cargo/cargo)',
+        details: runTestsCargoAll,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Run the Cargo tests')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    await screen.findByRole('button', { name: 'Approve run_tests' })
+    const results = await axe.run(document.body, {
+      rules: {
+        'color-contrast': { enabled: false },
+        region: { enabled: false },
+      },
+    })
+    expect(results.violations).toEqual([])
   })
 })

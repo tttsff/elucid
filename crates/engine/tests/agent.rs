@@ -1,13 +1,14 @@
 use engine::{
     AgentApprovalDecision, AgentMode, AgentSendRequest, AgentSessionCreateRequest,
-    AgentStreamEvent, AiProviderInput, Engine, EngineError, WebSettings,
+    AgentStreamEvent, AiProviderInput, Engine, EngineError, TestRunRequest, TestRunStatus,
+    TestScope, WebSettings,
 };
 use engine_ai::ProviderKind;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -25,6 +26,7 @@ fn tool_answer(prose: &str, tool: &str, arguments: Value) -> String {
 
 struct QueueStub {
     base_url: String,
+    answers: Arc<Mutex<VecDeque<String>>>,
     requests: Arc<Mutex<Vec<Value>>>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -39,6 +41,7 @@ async fn queue_stub(answers: Vec<String>) -> QueueStub {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let answers = Arc::new(Mutex::new(VecDeque::from(answers)));
+    let scripted_answers = Arc::clone(&answers);
     let requests = Arc::new(Mutex::new(Vec::new()));
     let requests_task = Arc::clone(&requests);
     let task = tokio::spawn(async move {
@@ -85,7 +88,7 @@ async fn queue_stub(answers: Vec<String>) -> QueueStub {
             {
                 requests_task.lock().unwrap().push(body);
             }
-            let answer = answers.lock().unwrap().pop_front();
+            let answer = scripted_answers.lock().unwrap().pop_front();
             if let Some(answer) = answer {
                 let sse = sse_answer(&answer);
                 let response = format!(
@@ -106,6 +109,7 @@ async fn queue_stub(answers: Vec<String>) -> QueueStub {
     });
     QueueStub {
         base_url: format!("http://{address}"),
+        answers,
         requests,
         task,
     }
@@ -115,10 +119,19 @@ async fn setup(
     mode: AgentMode,
     answers: Vec<String>,
 ) -> (tempfile::TempDir, Engine, QueueStub, String) {
+    setup_with_project(mode, answers, |_, _| {}).await
+}
+
+async fn setup_with_project(
+    mode: AgentMode,
+    answers: Vec<String>,
+    prepare: impl FnOnce(&Path, &Path),
+) -> (tempfile::TempDir, Engine, QueueStub, String) {
     let root = tempdir().unwrap();
     let project = root.path().join("project");
     std::fs::create_dir_all(project.join("src")).unwrap();
     std::fs::write(project.join("src/app.js"), "console.log('agent fixture')\n").unwrap();
+    prepare(&project, root.path());
     let data = root.path().join("data");
     let engine = Engine::new(&data).unwrap();
     engine.open_project(&project).await.unwrap();
@@ -272,6 +285,34 @@ async fn drive_turn(
     }
     let result = task.await.unwrap();
     (events, result)
+}
+
+fn start_turn(
+    engine: &Engine,
+    session_id: &str,
+    prompt: &str,
+) -> (
+    tokio::sync::mpsc::UnboundedReceiver<AgentStreamEvent>,
+    tokio::task::JoinHandle<Result<(), EngineError>>,
+) {
+    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+    let engine_for_send = engine.clone();
+    let session_for_send = session_id.to_owned();
+    let prompt_for_send = prompt.to_owned();
+    let task = tokio::spawn(async move {
+        engine_for_send
+            .agent_send(
+                AgentSendRequest {
+                    session_id: session_for_send,
+                    prompt: prompt_for_send,
+                    profile_id: None,
+                    consent_remote: false,
+                },
+                sender,
+            )
+            .await
+    });
+    (receiver, task)
 }
 
 fn request_messages(requests: &[Value]) -> Vec<String> {
@@ -1261,4 +1302,1825 @@ async fn ask_agent_web_search_requires_the_search_setting_and_keeps_provider_ena
     let first = request_messages(&requests[..1]).remove(0);
     assert!(first.contains("- web_search:"));
     assert!(first.contains("- web_action:"));
+}
+
+#[cfg(unix)]
+const REPORT_TIME: u64 = 1_700_000_000_000;
+
+#[cfg(unix)]
+fn ctrf_report(tests: &[(&str, &str)], with_errors: bool) -> String {
+    let tests: Vec<Value> = tests
+        .iter()
+        .map(|(name, status)| {
+            let mut test = json!({
+                "name": name,
+                "status": status,
+                "duration": 5,
+                "filePath": "src/math.test.ts",
+            });
+            if *status == "failed" {
+                test["message"] = json!("expected 1 to be 2");
+                test["stdout"] = json!(["per-test output"]);
+            }
+            test
+        })
+        .collect();
+    let count = |status: &str| tests.iter().filter(|test| test["status"] == status).count();
+    let mut results = json!({
+        "tool": {"name": "fake"},
+        "summary": {
+            "tests": tests.len(),
+            "passed": count("passed"),
+            "failed": count("failed"),
+            "skipped": count("skipped"),
+            "pending": count("pending"),
+            "other": count("other"),
+            "start": REPORT_TIME,
+            "stop": REPORT_TIME + 50
+        },
+        "tests": tests
+    });
+    if with_errors {
+        results["errors"] = json!([{"message": "teardown failed"}]);
+    }
+    json!({
+        "reportFormat": "CTRF",
+        "specVersion": "0.3.0",
+        "results": results
+    })
+    .to_string()
+}
+
+#[cfg(unix)]
+fn ctrf_script(report: Option<&str>, _marker: &Path, tail: &str, coverage: bool) -> String {
+    let mut body = String::from("#!/bin/sh\n");
+    if let Some(report) = report {
+        let report = report
+            .replace(&REPORT_TIME.to_string(), "$now")
+            .replace(&(REPORT_TIME + 50).to_string(), "$((now + 50))");
+        body.push_str(&format!(
+            "now=$(( $(date +%s) * 1000 ))\ncat > .engine/test-reports/unit.json <<ELUCID_EOF\n{report}\nELUCID_EOF\n"
+        ));
+    }
+    body.push_str(tail);
+    body.push('\n');
+    let _ = coverage;
+    body
+}
+
+#[cfg(unix)]
+fn ctrf_config(script: &str, marker: &Path, coverage: bool) -> String {
+    let mut command = json!({
+        "id": "unit",
+        "label": "Unit tests",
+        "program": "sh",
+        "args": [script, marker.to_string_lossy().into_owned()],
+        "cwd": ".",
+        "report": {"format": "ctrf", "path": ".engine/test-reports/unit.json"}
+    });
+    if coverage {
+        command["coverage"] = json!({
+            "format": "istanbul-json-summary",
+            "path": ".engine/test-reports/coverage.json"
+        });
+    }
+    json!({"version": 1, "commands": [command]}).to_string()
+}
+
+#[cfg(unix)]
+fn write_ctrf_fixture(
+    project: &Path,
+    marker: &Path,
+    report: Option<&str>,
+    tail: &str,
+    coverage: bool,
+) {
+    std::fs::create_dir_all(project.join(".engine/test-reports")).unwrap();
+    std::fs::create_dir_all(project.join("scripts")).unwrap();
+    std::fs::write(
+        project.join(".engine/tests.json"),
+        ctrf_config("scripts/unit.sh", marker, coverage),
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("scripts/unit.sh"),
+        ctrf_script(report, marker, tail, coverage),
+    )
+    .unwrap();
+}
+
+#[cfg(unix)]
+fn write_ctrf_hang_fixture(project: &Path, marker: &Path, pid_file: &Path) {
+    std::fs::create_dir_all(project.join(".engine/test-reports")).unwrap();
+    std::fs::create_dir_all(project.join("scripts")).unwrap();
+    std::fs::write(
+        project.join(".engine/tests.json"),
+        json!({
+            "version": 1,
+            "commands": [{
+                "id": "unit",
+                "label": "Unit tests",
+                "program": "sh",
+                "args": [
+                    "scripts/hang.sh",
+                    marker.to_string_lossy().into_owned(),
+                    pid_file.to_string_lossy().into_owned()
+                ],
+                "cwd": ".",
+                "report": {"format": "ctrf", "path": ".engine/test-reports/unit.json"}
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("scripts/hang.sh"),
+        "#!/bin/sh\necho $$ > \"$2\"\nprintf 'started\\n' >> \"$1\"\nsleep 30\n",
+    )
+    .unwrap();
+}
+
+#[cfg(unix)]
+fn write_fake_vitest_project(
+    project: &Path,
+    discovery_marker: &Path,
+    run_marker: &Path,
+    discovery_sleep_secs: u64,
+) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::create_dir_all(project.join("node_modules/.bin")).unwrap();
+    std::fs::write(
+        project.join("package.json"),
+        json!({
+            "name": "elucid-fixture",
+            "devDependencies": {"vitest": "1.0.0"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("src/math.test.ts"),
+        "export {};\n// fixture test file\n",
+    )
+    .unwrap();
+    let sleep = if discovery_sleep_secs > 0 {
+        format!("sleep {discovery_sleep_secs}\n")
+    } else {
+        String::new()
+    };
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = \"list\" ]; then\n  printf 'discovery\\n' >> '{discovery}'\n  {sleep}  printf '%s' '[{{\"name\":\"adds numbers\",\"file\":\"src/math.test.ts\",\"location\":{{\"line\":1,\"column\":1}}}}]'\n  exit 0\nfi\nprintf 'run\\n' >> '{run}'\nexit 1\n",
+        discovery = discovery_marker.display(),
+        run = run_marker.display(),
+    );
+    let binary = project.join("node_modules/.bin/vitest");
+    std::fs::write(&binary, script).unwrap();
+    let mut permissions = std::fs::metadata(&binary).unwrap().permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&binary, permissions).unwrap();
+}
+
+#[cfg(unix)]
+async fn wait_for_path(path: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !path.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "path {} was not created in time",
+            path.display()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[cfg(unix)]
+async fn wait_for_terminal_test_run(
+    engine: &Engine,
+    run_id: &engine::TestRunId,
+) -> engine::TestRunStatus {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let record = engine.get_test_results(Some(run_id)).await.unwrap();
+        if let Some(record) = record
+            && !matches!(
+                record.info.state,
+                TestRunStatus::Queued | TestRunStatus::Running | TestRunStatus::Cancelling
+            )
+        {
+            return record.info.state;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "test run {run_id} did not finish in time"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[cfg(unix)]
+fn database_count(data: &Path, table: &str) -> i64 {
+    let connection = rusqlite::Connection::open(data.join("engine.db")).unwrap();
+    connection
+        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+}
+
+#[cfg(unix)]
+async fn ctrf_all_request(engine: &Engine) -> Result<TestRunRequest, String> {
+    let snapshot = engine
+        .test_catalog_snapshot()
+        .await
+        .map_err(|e| e.to_string())?;
+    let report = snapshot
+        .report
+        .ok_or_else(|| "no test catalog".to_owned())?;
+    let root = report
+        .catalog
+        .roots
+        .iter()
+        .find(|root| root.provider_id == "ctrf")
+        .ok_or_else(|| "no ctrf root".to_owned())?;
+    Ok(TestRunRequest {
+        provider_id: "ctrf".to_owned(),
+        root_id: root.id.clone(),
+        profile_id: "run".to_owned(),
+        scope: TestScope::All,
+    })
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn approved_run_tests_executes_the_previewed_ctrf_command_and_records_action_evidence() {
+    let answers = vec![
+        tool_answer(
+            "I will run the configured unit tests.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "run",
+                "scope": {"type": "all"}
+            }),
+        ),
+        "The test run passed.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, root| {
+            let marker = root.join("agent-test-marker");
+            write_ctrf_fixture(
+                project,
+                &marker,
+                Some(&ctrf_report(&[("adds numbers", "passed")], false)),
+                "printf 'started\\n' >> \"$1\"",
+                false,
+            );
+        })
+        .await;
+    let project = root.path().join("project").canonicalize().unwrap();
+    let marker = root.path().join("agent-test-marker");
+    engine.discover_tests(false).await.unwrap();
+
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Run the unit tests.",
+        Some(AgentApprovalDecision::Approve),
+    )
+    .await;
+    result.unwrap();
+
+    let (summary, details, diff) = events
+        .iter()
+        .find_map(|event| match event {
+            AgentStreamEvent::ApprovalRequested {
+                tool,
+                summary,
+                details,
+                diff,
+                ..
+            } if tool == "run_tests" => Some((summary.clone(), details.clone(), diff.clone())),
+            _ => None,
+        })
+        .expect("run_tests approval request");
+    assert!(summary.contains("Tests: CTRF · all"));
+    assert!(summary.contains("ctrf/ctrf:unit"));
+    assert!(diff.is_none());
+    assert_eq!(details["kind"], "runTests");
+    assert_eq!(details["label"], "Tests: CTRF · all");
+    assert_eq!(details["providerId"], "ctrf");
+    assert_eq!(details["rootId"], "ctrf:unit");
+    assert_eq!(details["profileId"], "run");
+    assert_eq!(details["scope"], json!({"type": "all"}));
+    assert!(
+        details["previewId"]
+            .as_str()
+            .unwrap()
+            .starts_with("preview_")
+    );
+    let reserved_run_id = details["runId"].as_str().unwrap().to_owned();
+    assert!(reserved_run_id.starts_with("run_"));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    assert!(details["expiresAtMs"].as_i64().unwrap() > now);
+    assert_eq!(details["commands"].as_array().unwrap().len(), 1);
+    assert_eq!(details["commands"][0]["program"], "sh");
+    assert_eq!(
+        details["commands"][0]["args"],
+        json!(["scripts/unit.sh", marker.to_string_lossy()])
+    );
+    assert_eq!(
+        details["commands"][0]["cwd"],
+        project.to_string_lossy().as_ref()
+    );
+    assert_eq!(details["commands"][0]["envKeys"], json!([]));
+    assert_eq!(details.as_object().unwrap().len(), 10);
+    assert!(details.get("actionId").is_none());
+    assert!(details["commands"][0].get("env").is_none());
+    assert!(marker.exists(), "the approved run should have started");
+
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .expect("run_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("ok"));
+    assert_eq!(tool.metadata["state"].as_str(), Some("passed"));
+    let action_id = tool.metadata["actionId"]
+        .as_str()
+        .expect("run evidence actionId");
+    let content: Value = serde_json::from_str(&tool.content).expect("tool content is JSON");
+    assert_eq!(content["state"], "passed");
+    assert_eq!(content["runId"], reserved_run_id.as_str());
+    assert_eq!(content["actionId"], action_id);
+    assert_eq!(content["providerId"], "ctrf");
+    assert_eq!(content["rootId"], "ctrf:unit");
+    assert_eq!(content["profileId"], "run");
+    assert_eq!(content["scope"], json!({"type": "all"}));
+    assert_eq!(content["summary"]["passed"], 1);
+    assert_eq!(content["summary"]["failed"], 0);
+    assert_eq!(content["failures"], json!([]));
+
+    let runs = engine.recent_test_runs().await.unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].state, TestRunStatus::Passed);
+    assert_eq!(runs[0].action_id.0, action_id);
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 1);
+    assert_eq!(
+        database_count(&data, "run_sessions"),
+        0,
+        "agent test runs must not create a preview session or run_sessions row"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn denied_run_tests_starts_no_process_and_releases_the_preview() {
+    let answers = vec![
+        tool_answer(
+            "I will run the configured unit tests.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "run",
+                "scope": {"type": "all"}
+            }),
+        ),
+        "The test run was denied.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, root| {
+            let marker = root.join("agent-test-marker");
+            write_ctrf_fixture(
+                project,
+                &marker,
+                Some(&ctrf_report(&[("adds numbers", "passed")], false)),
+                "printf 'started\\n' >> \"$1\"",
+                false,
+            );
+        })
+        .await;
+    let marker = root.path().join("agent-test-marker");
+    engine.discover_tests(false).await.unwrap();
+
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Run the unit tests.",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { tool, .. } if tool == "run_tests")),
+        "the run must block on the existing approval UI"
+    );
+    assert!(
+        !marker.exists(),
+        "a denied test run must not start a process"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .expect("run_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("denied"));
+    assert!(
+        tool.metadata.get("actionId").is_none(),
+        "a denied run must not claim an evidence Action id"
+    );
+    assert!(tool.content.contains("not started"), "{}", tool.content);
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
+    assert!(engine.get_test_results(None).await.unwrap().is_none());
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 0);
+    assert_eq!(database_count(&data, "run_sessions"), 0);
+
+    let request = ctrf_all_request(&engine).await.unwrap();
+    for index in 0..8 {
+        engine
+            .preview_test_run(&request)
+            .await
+            .unwrap_or_else(|error| {
+                panic!(
+                    "preview {index} failed after denial; the denied preview was retained: {error}"
+                )
+            });
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn errored_run_tests_is_not_a_pass_and_get_test_results_reads_the_stored_state() {
+    let answers = vec![
+        tool_answer(
+            "I will run the configured unit tests.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "run",
+                "scope": {"type": "all"}
+            }),
+        ),
+        "The run failed to compile.".to_owned(),
+        tool_answer(
+            "I will read the stored results.",
+            "get_test_results",
+            json!({}),
+        ),
+        "Read the latest results.".to_owned(),
+        tool_answer(
+            "I will check an unknown run id.",
+            "get_test_results",
+            json!({"run_id": "run_does_not_exist"}),
+        ),
+        "That run is not available.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, root| {
+            let marker = root.join("agent-test-marker");
+            write_ctrf_fixture(
+                project,
+                &marker,
+                None,
+                "printf 'started\\n' >> \"$1\"\nexit 2",
+                false,
+            );
+        })
+        .await;
+    let marker = root.path().join("agent-test-marker");
+    engine.discover_tests(false).await.unwrap();
+
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Run the unit tests.",
+        Some(AgentApprovalDecision::Approve),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { tool, .. } if tool == "run_tests"))
+    );
+    assert!(marker.exists(), "the approved run should have started");
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .expect("run_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("error"));
+    assert_eq!(tool.metadata["state"].as_str(), Some("errored"));
+    let action_id = tool.metadata["actionId"]
+        .as_str()
+        .expect("errored run still has an evidence action id")
+        .to_owned();
+    let content: Value = serde_json::from_str(&tool.content).expect("tool content is JSON");
+    assert_eq!(content["state"], "errored");
+    assert!(
+        content["resultError"]
+            .as_str()
+            .is_some_and(|error| !error.is_empty()),
+        "missing CTRF report must surface resultError: {content}"
+    );
+
+    for prompt in ["Read the latest test results.", "Read an unknown test run."] {
+        let (events, result) = drive_turn(
+            &engine,
+            &session_id,
+            prompt,
+            Some(AgentApprovalDecision::Deny),
+        )
+        .await;
+        result.unwrap();
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+            "get_test_results must not request approval"
+        );
+    }
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let results: Vec<_> = detail
+        .messages
+        .iter()
+        .filter(|message| message.metadata["toolName"].as_str() == Some("get_test_results"))
+        .collect();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].metadata["status"].as_str(), Some("ok"));
+    assert_eq!(results[0].metadata["state"].as_str(), Some("errored"));
+    assert_eq!(
+        results[0].metadata["actionId"].as_str(),
+        Some(action_id.as_str())
+    );
+    let read_content: Value =
+        serde_json::from_str(&results[0].content).expect("read content is JSON");
+    assert_eq!(read_content["state"], "errored");
+    assert!(
+        read_content["resultError"]
+            .as_str()
+            .is_some_and(|error| !error.is_empty())
+    );
+    assert_eq!(results[1].metadata["status"].as_str(), Some("error"));
+    assert!(
+        results[1].content.contains("not available"),
+        "{}",
+        results[1].content
+    );
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(&marker)
+            .unwrap()
+            .matches("started")
+            .count(),
+        1,
+        "reads must not re-run tests"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn run_tests_reports_ctrf_global_errors_and_preserved_results_truthfully() {
+    let answers = vec![
+        tool_answer(
+            "I will run the unit tests.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "run",
+                "scope": {"type": "all"}
+            }),
+        ),
+        "The report had errors.".to_owned(),
+    ];
+    let (_root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, root| {
+            let marker = root.join("agent-test-marker");
+            write_ctrf_fixture(
+                project,
+                &marker,
+                Some(&ctrf_report(&[("preserved pass", "passed")], true)),
+                "printf 'started\\n' >> \"$1\"",
+                false,
+            );
+        })
+        .await;
+    engine.discover_tests(false).await.unwrap();
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Run the unit tests.",
+        Some(AgentApprovalDecision::Approve),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { tool, .. } if tool == "run_tests"))
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .expect("run_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("error"));
+    assert_eq!(tool.metadata["state"].as_str(), Some("errored"));
+    let content: Value = serde_json::from_str(&tool.content).expect("tool content is JSON");
+    assert_eq!(content["state"], "errored");
+    assert_eq!(content["summary"]["passed"], 1);
+    assert!(
+        content["resultError"]
+            .as_str()
+            .is_some_and(|error| error.contains("teardown failed")),
+        "{content}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn run_tests_reports_coverage_errors_separately_from_test_results() {
+    let answers = vec![
+        tool_answer(
+            "I will run the coverage profile.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "coverage",
+                "scope": {"type": "all"}
+            }),
+        ),
+        "The tests passed but coverage was unavailable.".to_owned(),
+    ];
+    let (_root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, root| {
+            let marker = root.join("agent-test-marker");
+            write_ctrf_fixture(
+                project,
+                &marker,
+                Some(&ctrf_report(&[("adds numbers", "passed")], false)),
+                "printf 'started\\n' >> \"$1\"",
+                true,
+            );
+        })
+        .await;
+    engine.discover_tests(false).await.unwrap();
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Run coverage.",
+        Some(AgentApprovalDecision::Approve),
+    )
+    .await;
+    result.unwrap();
+    let approval = events
+        .iter()
+        .find_map(|event| match event {
+            AgentStreamEvent::ApprovalRequested { tool, details, .. } if tool == "run_tests" => {
+                Some(details.clone())
+            }
+            _ => None,
+        })
+        .expect("coverage approval request");
+    assert_eq!(approval["profileId"], "coverage");
+    assert!(
+        approval["label"].as_str().unwrap().contains("coverage"),
+        "{approval}"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .expect("run_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("ok"));
+    assert_eq!(tool.metadata["state"].as_str(), Some("passed"));
+    assert_eq!(tool.metadata["coverage"], Value::Null);
+    assert_eq!(tool.metadata["coverageError"], true);
+    let content: Value = serde_json::from_str(&tool.content).expect("tool content is JSON");
+    assert_eq!(content["state"], "passed");
+    assert_eq!(content["coverage"], Value::Null);
+    assert!(
+        content["coverageError"]
+            .as_str()
+            .is_some_and(|error| !error.is_empty()),
+        "{content}"
+    );
+    assert_eq!(content["summary"]["passed"], 1);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn list_tests_requests_approval_before_tooling_discovery_and_denial_starts_no_process() {
+    let answers = vec![
+        tool_answer("I need to discover the tests.", "list_tests", json!({})),
+        "Discovery was denied.".to_owned(),
+        tool_answer("I will discover the tests now.", "list_tests", json!({})),
+        "Discovery finished.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, root| {
+            write_fake_vitest_project(
+                project,
+                &root.join("vitest-discovery-marker"),
+                &root.join("vitest-run-marker"),
+                0,
+            );
+        })
+        .await;
+    let project = root.path().join("project").canonicalize().unwrap();
+    let discovery_marker = root.path().join("vitest-discovery-marker");
+    let run_marker = root.path().join("vitest-run-marker");
+    assert!(
+        engine
+            .test_catalog_snapshot()
+            .await
+            .unwrap()
+            .report
+            .is_none()
+    );
+
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Find the tests.",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+    let (approval_summary, details, diff) = events
+        .iter()
+        .find_map(|event| match event {
+            AgentStreamEvent::ApprovalRequested {
+                tool,
+                summary,
+                details,
+                diff,
+                ..
+            } if tool == "list_tests" => Some((summary.clone(), details.clone(), diff.clone())),
+            _ => None,
+        })
+        .expect("discovery approval request");
+    assert_eq!(approval_summary, "Discover project tests");
+    assert!(diff.is_none());
+    assert_eq!(details["kind"], "discoverTests");
+    assert_eq!(details["projectRoot"], project.to_string_lossy().as_ref());
+    assert_eq!(
+        details["notice"],
+        "Discovery may execute project test tooling. This is not a test run."
+    );
+    assert_eq!(details["discoveryMayExecuteTooling"], true);
+    let providers = details["providers"].as_array().unwrap();
+    let vitest = providers
+        .iter()
+        .find(|provider| provider["providerId"] == "vitest")
+        .expect("vitest provider status");
+    assert_eq!(vitest["available"], true);
+    assert_eq!(vitest["discoveryRequiresTooling"], true);
+    assert_eq!(vitest["rootCount"], 1);
+    let roots = details["roots"].as_array().unwrap();
+    let vitest_root = roots
+        .iter()
+        .find(|root| root["id"] == "vitest")
+        .expect("vitest discovery root");
+    assert_eq!(vitest_root["providerId"], "vitest");
+    assert_eq!(vitest_root["cwd"], project.to_string_lossy().as_ref());
+    assert!(
+        !discovery_marker.exists(),
+        "a denied discovery approval must not execute project tooling"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let denied = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("list_tests"))
+        .expect("list_tests tool result");
+    assert_eq!(denied.metadata["status"].as_str(), Some("denied"));
+    assert!(
+        denied.content.contains("No discovery was started"),
+        "{}",
+        denied.content
+    );
+    assert!(
+        engine
+            .test_catalog_snapshot()
+            .await
+            .unwrap()
+            .report
+            .is_none()
+    );
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 0);
+    assert_eq!(database_count(&data, "run_sessions"), 0);
+
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Discover the tests.",
+        Some(AgentApprovalDecision::Approve),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { tool, .. } if tool == "list_tests"))
+    );
+    assert!(discovery_marker.exists(), "approved discovery should run");
+    assert_eq!(
+        std::fs::read_to_string(&discovery_marker)
+            .unwrap()
+            .matches("discovery")
+            .count(),
+        1,
+        "discovery must run once, not once per waiter"
+    );
+    assert!(!run_marker.exists(), "discovery must not execute test runs");
+    let snapshot = engine.test_catalog_snapshot().await.unwrap();
+    assert!(snapshot.report.is_some());
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let listed = detail
+        .messages
+        .iter()
+        .rfind(|message| message.metadata["toolName"].as_str() == Some("list_tests"))
+        .expect("list_tests tool result after discovery");
+    assert_eq!(listed.metadata["status"].as_str(), Some("ok"));
+    assert_eq!(listed.metadata["catalogAvailable"], true);
+    let content: Value = serde_json::from_str(&listed.content).expect("catalog view is JSON");
+    assert_eq!(content["catalogAvailable"], true);
+    assert_eq!(content["discovering"], false);
+    let providers = content["providers"].as_array().unwrap();
+    let vitest = providers
+        .iter()
+        .find(|provider| provider["providerId"] == "vitest")
+        .expect("vitest provider in catalog view");
+    assert_eq!(vitest["available"], true);
+    assert!(
+        content["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["label"] == "adds numbers" && item["runnable"] == true)
+    );
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
+    assert_eq!(database_count(&data, "actions"), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn list_tests_reads_an_existing_catalog_without_approval_and_shows_report_only_items() {
+    let answers = vec![
+        tool_answer("I will list the catalog.", "list_tests", json!({})),
+        "The catalog shows one report-only test.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, root| {
+            let marker = root.join("agent-test-marker");
+            write_ctrf_fixture(
+                project,
+                &marker,
+                Some(&ctrf_report(&[("adds numbers", "passed")], false)),
+                "printf 'started\\n' >> \"$1\"",
+                false,
+            );
+            std::fs::write(
+                project.join(".engine/test-reports/unit.json"),
+                ctrf_report(&[("adds numbers", "passed")], false),
+            )
+            .unwrap();
+            std::fs::create_dir_all(project.join("src")).unwrap();
+            std::fs::write(project.join("src/math.test.ts"), "export {};\n").unwrap();
+        })
+        .await;
+    let marker = root.path().join("agent-test-marker");
+    engine.discover_tests(false).await.unwrap();
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "List the tests.",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "reading an existing catalog must not require approval"
+    );
+    assert!(!marker.exists());
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("list_tests"))
+        .expect("list_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("ok"));
+    assert_eq!(tool.metadata["catalogAvailable"], true);
+    let content: Value = serde_json::from_str(&tool.content).expect("catalog view is JSON");
+    assert_eq!(content["catalogAvailable"], true);
+    let providers = content["providers"].as_array().unwrap();
+    let ctrf = providers
+        .iter()
+        .find(|provider| provider["providerId"] == "ctrf")
+        .expect("ctrf provider status");
+    assert_eq!(ctrf["available"], true);
+    let roots = content["roots"].as_array().unwrap();
+    assert!(roots.iter().any(|root| root["id"] == "ctrf:unit"));
+    let items = content["items"].as_array().unwrap();
+    let report_item = items
+        .iter()
+        .find(|item| item["label"] == "adds numbers")
+        .expect("report-only item");
+    assert_eq!(report_item["runnable"], false);
+    assert_eq!(report_item["rootId"], "ctrf:unit");
+    assert_eq!(report_item["file"], "src/math.test.ts");
+    assert!(
+        items
+            .iter()
+            .any(|item| item["id"] == "ctrf:unit" && item["runnable"] == true)
+    );
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 0);
+    assert_eq!(database_count(&data, "run_sessions"), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrf_agent_runs_reject_narrow_and_report_only_scopes_before_approval() {
+    let (root, engine, stub, session_id) =
+        setup_with_project(AgentMode::Build, Vec::new(), |project, root| {
+            let marker = root.join("agent-test-marker");
+            write_ctrf_fixture(
+                project,
+                &marker,
+                Some(&ctrf_report(&[("adds numbers", "passed")], false)),
+                "printf 'started\\n' >> \"$1\"",
+                false,
+            );
+            std::fs::write(
+                project.join(".engine/test-reports/unit.json"),
+                ctrf_report(&[("adds numbers", "passed")], false),
+            )
+            .unwrap();
+        })
+        .await;
+    let marker = root.path().join("agent-test-marker");
+    engine.discover_tests(false).await.unwrap();
+    let report = engine
+        .test_catalog_snapshot()
+        .await
+        .unwrap()
+        .report
+        .unwrap();
+    let report_only_item = report
+        .catalog
+        .items
+        .iter()
+        .find(|item| item.label == "adds numbers")
+        .expect("report-only test item")
+        .id
+        .clone();
+    stub.answers.lock().unwrap().extend([
+        tool_answer(
+            "I will run that file.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "run",
+                "scope": {"type": "file", "rootId": "ctrf:unit", "file": "src/math.test.ts"}
+            }),
+        ),
+        tool_answer(
+            "I will run that test item.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "run",
+                "scope": {"type": "items", "rootId": "ctrf:unit", "itemIds": [report_only_item]}
+            }),
+        ),
+        tool_answer(
+            "I will rerun the failed scope.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "run",
+                "scope": {"type": "failed", "rootId": "ctrf:unit", "itemIds": ["ctrf:unit"]}
+            }),
+        ),
+        "Those scopes were refused.".to_owned(),
+    ]);
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Run narrow scopes.",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "narrow CTRF scopes must fail before preview or approval"
+    );
+    assert!(
+        !marker.exists(),
+        "a rejected CTRF scope must never run the whole command"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tools: Vec<_> = detail
+        .messages
+        .iter()
+        .filter(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .collect();
+    assert_eq!(tools.len(), 3);
+    for tool in tools {
+        assert_eq!(tool.metadata["status"].as_str(), Some("error"));
+        assert!(
+            tool.content
+                .contains("CTRF can only run its whole configured command"),
+            "{}",
+            tool.content
+        );
+        assert!(tool.metadata.get("actionId").is_none());
+    }
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 0);
+    assert_eq!(database_count(&data, "run_sessions"), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn run_tests_rejects_invalid_arguments_providers_profiles_and_path_scopes_before_approval() {
+    let (root, engine, stub, session_id) =
+        setup_with_project(AgentMode::Build, Vec::new(), |project, root| {
+            write_fake_vitest_project(
+                project,
+                &root.join("vitest-discovery-marker"),
+                &root.join("vitest-run-marker"),
+                0,
+            );
+            let outside = root.join("outside.test.ts");
+            std::fs::write(&outside, "export {};\n").unwrap();
+            std::os::unix::fs::symlink(&outside, project.join("escape.test.ts")).unwrap();
+            std::fs::create_dir_all(project.join(".engine")).unwrap();
+            std::fs::write(project.join(".engine/tests.json"), "{ invalid config").unwrap();
+        })
+        .await;
+    let _run_marker = root.path().join("vitest-run-marker");
+    engine.discover_tests(false).await.unwrap();
+    let snapshot = engine.test_catalog_snapshot().await.unwrap();
+    let report = snapshot.report.as_ref().unwrap();
+    let ctrf = report
+        .providers
+        .iter()
+        .find(|provider| provider.provider_id == "ctrf")
+        .expect("ctrf provider status");
+    assert!(!ctrf.available);
+    let root_id = report
+        .catalog
+        .roots
+        .iter()
+        .find(|root| root.provider_id == "vitest")
+        .expect("vitest root")
+        .id
+        .clone();
+    let scope_all = json!({"type": "all"});
+    stub.answers.lock().unwrap().extend([
+        tool_answer(
+            "I will use the watch profile.",
+            "run_tests",
+            json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "watch", "scope": scope_all}),
+        ),
+        tool_answer(
+            "I will use the unavailable provider.",
+            "run_tests",
+            json!({"provider_id": "ctrf", "root_id": "ctrf:unit", "profile_id": "run", "scope": {"type": "all"}}),
+        ),
+        tool_answer(
+            "I will use a parent traversal path.",
+            "run_tests",
+            json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "run", "scope": {"type": "file", "rootId": root_id, "file": "../escape.test.ts"}}),
+        ),
+        tool_answer(
+            "I will use a symlink that escapes the project.",
+            "run_tests",
+            json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "run", "scope": {"type": "file", "rootId": root_id, "file": "escape.test.ts"}}),
+        ),
+        tool_answer(
+            "I will use a missing file.",
+            "run_tests",
+            json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "run", "scope": {"type": "file", "rootId": root_id, "file": "src/missing.test.ts"}}),
+        ),
+        tool_answer(
+            "I will use an unknown item.",
+            "run_tests",
+            json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "run", "scope": {"type": "items", "rootId": root_id, "itemIds": ["vitest:missing"]}}),
+        ),
+        tool_answer(
+            "I will add an unexpected argument.",
+            "run_tests",
+            json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "run", "scope": {"type": "all"}, "extra": true}),
+        ),
+        tool_answer(
+            "I will add an unexpected results argument.",
+            "get_test_results",
+            json!({"unexpected": true}),
+        ),
+        "Those requests were refused.".to_owned(),
+    ]);
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Try invalid test requests.",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "invalid requests must fail before approval"
+    );
+    assert!(
+        !_run_marker.exists(),
+        "invalid requests must never execute a test command"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tools: Vec<_> = detail
+        .messages
+        .iter()
+        .filter(|message| {
+            matches!(
+                message.metadata["toolName"].as_str(),
+                Some("run_tests") | Some("get_test_results")
+            )
+        })
+        .collect();
+    assert_eq!(tools.len(), 8);
+    let expected = [
+        "watch profile",
+        "unavailable",
+        "project-relative",
+        "outside",
+        "does not exist",
+        "not present",
+        "does not accept",
+        "does not accept",
+    ];
+    for (tool, expected) in tools.iter().zip(expected) {
+        assert_eq!(tool.metadata["status"].as_str(), Some("error"));
+        assert!(
+            tool.content.contains(expected),
+            "expected '{expected}' in: {}",
+            tool.content
+        );
+        assert!(tool.metadata.get("actionId").is_none());
+    }
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_mode_list_tests_does_not_start_tooling_discovery() {
+    let answers = vec![
+        tool_answer("I need to discover the tests.", "list_tests", json!({})),
+        "I cannot run project tooling in Ask mode.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Ask, answers, |project, root| {
+            write_fake_vitest_project(
+                project,
+                &root.join("vitest-discovery-marker"),
+                &root.join("vitest-run-marker"),
+                0,
+            );
+        })
+        .await;
+    let discovery_marker = root.path().join("vitest-discovery-marker");
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Find the tests.",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "Ask mode must not even ask to execute project tooling"
+    );
+    assert!(
+        !discovery_marker.exists(),
+        "Ask mode must not start project test tooling"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("list_tests"))
+        .expect("list_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("error"));
+    assert!(tool.content.contains("Build mode"), "{}", tool.content);
+    assert!(
+        engine
+            .test_catalog_snapshot()
+            .await
+            .unwrap()
+            .report
+            .is_none()
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_mode_list_tests_reads_ctrf_reports_without_approval_or_tooling() {
+    let answers = vec![
+        tool_answer("I will read the CTRF catalog.", "list_tests", json!({})),
+        "The CTRF report was read.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Ask, answers, |project, root| {
+            let marker = root.join("agent-test-marker");
+            write_ctrf_fixture(
+                project,
+                &marker,
+                Some(&ctrf_report(&[("adds numbers", "passed")], false)),
+                "printf 'started\\n' >> \"$1\"",
+                false,
+            );
+        })
+        .await;
+    let marker = root.path().join("agent-test-marker");
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Find the tests.",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "CTRF report discovery is read-only and must not ask for approval"
+    );
+    assert!(!marker.exists(), "CTRF discovery must not run the command");
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("list_tests"))
+        .expect("list_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("ok"));
+    let content: Value = serde_json::from_str(&tool.content).expect("catalog view is JSON");
+    assert_eq!(content["catalogAvailable"], true);
+    assert!(
+        content["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|provider| provider["providerId"] == "ctrf" && provider["available"] == true)
+    );
+    assert!(
+        content["roots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|root| root["id"] == "ctrf:unit")
+    );
+    assert!(
+        engine
+            .test_catalog_snapshot()
+            .await
+            .unwrap()
+            .report
+            .is_some()
+    );
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn list_tests_joins_an_already_running_discovery_without_another_approval() {
+    let (root, engine, stub, session_id) =
+        setup_with_project(AgentMode::Ask, Vec::new(), |project, root| {
+            write_fake_vitest_project(
+                project,
+                &root.join("vitest-discovery-marker"),
+                &root.join("vitest-run-marker"),
+                1,
+            );
+        })
+        .await;
+    let discovery_marker = root.path().join("vitest-discovery-marker");
+    let handle = engine.start_test_discovery(false).await.unwrap();
+    stub.answers.lock().unwrap().extend([
+        tool_answer("I will join the discovery.", "list_tests", json!({})),
+        "I joined the running discovery.".to_owned(),
+    ]);
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "List the tests while discovery runs.",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "joining an existing discovery must not request a new tooling approval"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("list_tests"))
+        .expect("list_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("ok"));
+    let content: Value = serde_json::from_str(&tool.content).expect("catalog view is JSON");
+    assert_eq!(content["catalogAvailable"], true);
+    assert_eq!(
+        std::fs::read_to_string(&discovery_marker)
+            .unwrap()
+            .matches("discovery")
+            .count(),
+        1,
+        "joining must not start a second discovery"
+    );
+    let _ = engine.wait_test_discovery(&handle).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn list_tests_returns_provider_availability_without_approval_when_no_roots_are_available() {
+    let answers = vec![
+        tool_answer(
+            "I will inspect the test providers.",
+            "list_tests",
+            json!({}),
+        ),
+        "No provider roots are available.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, _root| {
+            std::fs::create_dir_all(project.join(".engine")).unwrap();
+            std::fs::write(project.join(".engine/tests.json"), "not json").unwrap();
+        })
+        .await;
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "List the tests.",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "no available root means there is nothing to ask approval to run"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("list_tests"))
+        .expect("list_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("ok"));
+    let content: Value = serde_json::from_str(&tool.content).expect("catalog view is JSON");
+    assert_eq!(content["catalogAvailable"], false);
+    let ctrf = content["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|provider| provider["providerId"] == "ctrf")
+        .expect("ctrf provider status");
+    assert_eq!(ctrf["available"], false);
+    assert!(
+        ctrf["reason"]
+            .as_str()
+            .is_some_and(|reason| !reason.is_empty())
+    );
+    assert_eq!(content["roots"], json!([]));
+    assert!(
+        engine
+            .test_catalog_snapshot()
+            .await
+            .unwrap()
+            .report
+            .is_none()
+    );
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn run_tests_requires_a_current_catalog_and_never_starts_discovery() {
+    let answers = vec![
+        tool_answer(
+            "I will run the tests.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "run",
+                "scope": {"type": "all"}
+            }),
+        ),
+        "There is no catalog yet.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, root| {
+            let marker = root.join("agent-test-marker");
+            write_ctrf_fixture(
+                project,
+                &marker,
+                Some(&ctrf_report(&[("adds numbers", "passed")], false)),
+                "printf 'started\\n' >> \"$1\"",
+                false,
+            );
+        })
+        .await;
+    let marker = root.path().join("agent-test-marker");
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Run the tests.",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "run_tests without a catalog must fail before approval"
+    );
+    assert!(!marker.exists());
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .expect("run_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("error"));
+    assert!(tool.content.contains("no test catalog"), "{}", tool.content);
+    assert!(
+        engine
+            .test_catalog_snapshot()
+            .await
+            .unwrap()
+            .report
+            .is_none()
+    );
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_an_agent_test_run_cancels_the_service_run_and_reports_cancelled() {
+    let answers = vec![
+        tool_answer(
+            "I will run the hanging tests.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "run",
+                "scope": {"type": "all"}
+            }),
+        ),
+        "The test run was cancelled.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, root| {
+            write_ctrf_hang_fixture(
+                project,
+                &root.join("agent-test-marker"),
+                &root.join("agent-test-pid"),
+            );
+        })
+        .await;
+    let marker = root.path().join("agent-test-marker");
+    let pid_file = root.path().join("agent-test-pid");
+    engine.discover_tests(false).await.unwrap();
+    let (mut receiver, task) = start_turn(&engine, &session_id, "Run the tests and stop them.");
+    loop {
+        let event = timeout(Duration::from_secs(20), receiver.recv())
+            .await
+            .expect("approval event timed out")
+            .expect("agent stream closed");
+        match event {
+            AgentStreamEvent::ApprovalRequested { call_id, tool, .. } if tool == "run_tests" => {
+                engine
+                    .agent_approve(&call_id, AgentApprovalDecision::Approve)
+                    .unwrap();
+                break;
+            }
+            AgentStreamEvent::Error { message, .. } => {
+                panic!("agent failed before approval: {message}")
+            }
+            AgentStreamEvent::Done { .. } | AgentStreamEvent::Cancelled { .. } => {
+                panic!("agent finished before approval")
+            }
+            _ => {}
+        }
+    }
+    wait_for_path(&marker).await;
+    wait_for_path(&pid_file).await;
+    engine.agent_cancel();
+    let mut cancelled = false;
+    loop {
+        let Some(event) = timeout(Duration::from_secs(20), receiver.recv())
+            .await
+            .expect("cancel event timed out")
+        else {
+            break;
+        };
+        match event {
+            AgentStreamEvent::Cancelled { .. } => {
+                cancelled = true;
+                break;
+            }
+            AgentStreamEvent::Error { message, .. } => {
+                panic!("agent failed during cancellation: {message}")
+            }
+            AgentStreamEvent::Done { .. } => break,
+            _ => {}
+        }
+    }
+    assert!(cancelled, "the agent did not report cancellation");
+    task.await.unwrap().unwrap();
+
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .expect("run_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("cancelled"));
+    assert_eq!(tool.metadata["state"].as_str(), Some("cancelled"));
+    let action_id = tool.metadata["actionId"]
+        .as_str()
+        .expect("a cancelled accepted run still has an evidence Action id");
+    let content: Value = serde_json::from_str(&tool.content).expect("tool content is JSON");
+    assert_eq!(content["state"], "cancelled");
+    assert!(
+        content["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("cancelled")),
+        "{content}"
+    );
+    let runs = engine.recent_test_runs().await.unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].state, TestRunStatus::Cancelled);
+    assert_eq!(runs[0].action_id.0, action_id);
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 1);
+    assert_eq!(database_count(&data, "run_sessions"), 0);
+
+    let pid: u32 = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    if Path::new("/proc").is_dir() {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let process = Path::new("/proc").join(pid.to_string());
+        while process.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "test process {pid} survived agent cancellation"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn get_test_results_reads_named_failures_by_run_id_without_rerunning() {
+    let (root, engine, stub, session_id) =
+        setup_with_project(AgentMode::Build, Vec::new(), |project, root| {
+            let marker = root.join("agent-test-marker");
+            write_ctrf_fixture(
+                project,
+                &marker,
+                Some(&ctrf_report(&[("fails assertion", "failed")], false)),
+                "printf 'started\\n' >> \"$1\"",
+                false,
+            );
+            std::fs::create_dir_all(project.join("src")).unwrap();
+            std::fs::write(project.join("src/math.test.ts"), "export {};\n").unwrap();
+        })
+        .await;
+    let marker = root.path().join("agent-test-marker");
+    engine.discover_tests(false).await.unwrap();
+    let request = ctrf_all_request(&engine).await.unwrap();
+    let info = engine.start_test_run(request, |_| {}).await.unwrap();
+    let run_id = info.run_id.0.clone();
+    let action_id = info.action_id.0.clone();
+    let state = wait_for_terminal_test_run(&engine, &info.run_id).await;
+    assert_eq!(state, TestRunStatus::Failed);
+    assert_eq!(
+        std::fs::read_to_string(&marker)
+            .unwrap()
+            .matches("started")
+            .count(),
+        1
+    );
+    stub.answers.lock().unwrap().extend([
+        tool_answer(
+            "I will read the failed run by id.",
+            "get_test_results",
+            json!({"run_id": run_id}),
+        ),
+        "The test failed an assertion.".to_owned(),
+    ]);
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Read the failed test run.",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "get_test_results is read-only and must not request approval"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("get_test_results"))
+        .expect("get_test_results tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("ok"));
+    assert_eq!(tool.metadata["state"].as_str(), Some("failed"));
+    assert_eq!(tool.metadata["actionId"].as_str(), Some(action_id.as_str()));
+    assert_eq!(tool.metadata["runId"].as_str(), Some(run_id.as_str()));
+    let content: Value = serde_json::from_str(&tool.content).expect("tool content is JSON");
+    assert_eq!(content["state"], "failed");
+    assert_eq!(content["runId"], run_id.as_str());
+    assert_eq!(content["actionId"], action_id.as_str());
+    let failure = &content["failures"][0];
+    assert_eq!(failure["name"], "fails assertion");
+    assert_eq!(failure["status"], "failed");
+    assert_eq!(failure["file"], "src/math.test.ts");
+    assert!(
+        failure["failureMessage"]
+            .as_str()
+            .is_some_and(|message| message.contains("expected 1 to be 2")),
+        "{failure}"
+    );
+    assert!(
+        failure["output"]
+            .as_str()
+            .is_some_and(|output| output.contains("per-test output")),
+        "{failure}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&marker)
+            .unwrap()
+            .matches("started")
+            .count(),
+        1,
+        "get_test_results must not re-run the test"
+    );
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 1);
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 1);
+    assert_eq!(database_count(&data, "run_sessions"), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_released_preview_between_approval_and_start_reports_not_started_without_replanning() {
+    let answers = vec![
+        tool_answer(
+            "I will run the tests.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "run",
+                "scope": {"type": "all"}
+            }),
+        ),
+        "The test run was not started.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, root| {
+            let marker = root.join("agent-test-marker");
+            write_ctrf_fixture(
+                project,
+                &marker,
+                Some(&ctrf_report(&[("adds numbers", "passed")], false)),
+                "printf 'started\\n' >> \"$1\"",
+                false,
+            );
+        })
+        .await;
+    let marker = root.path().join("agent-test-marker");
+    engine.discover_tests(false).await.unwrap();
+    let (mut receiver, task) = start_turn(&engine, &session_id, "Run the tests.");
+    loop {
+        let event = timeout(Duration::from_secs(20), receiver.recv())
+            .await
+            .expect("approval event timed out")
+            .expect("agent stream closed");
+        if let AgentStreamEvent::ApprovalRequested {
+            call_id,
+            tool,
+            details,
+            ..
+        } = event
+        {
+            assert_eq!(tool, "run_tests");
+            let preview_id = details["previewId"]
+                .as_str()
+                .expect("run_tests approval preview id")
+                .to_owned();
+            let released = engine.release_test_preview(&preview_id).await.unwrap();
+            assert!(released.released, "the preview should still be pending");
+            engine
+                .agent_approve(&call_id, AgentApprovalDecision::Approve)
+                .unwrap();
+            break;
+        }
+    }
+    loop {
+        let Some(event) = timeout(Duration::from_secs(20), receiver.recv())
+            .await
+            .expect("turn completion timed out")
+        else {
+            break;
+        };
+        match event {
+            AgentStreamEvent::Done { .. } => break,
+            AgentStreamEvent::Error { message, .. } => {
+                panic!("agent failed after a refused start: {message}")
+            }
+            AgentStreamEvent::Cancelled { .. } => panic!("the turn was cancelled unexpectedly"),
+            _ => {}
+        }
+    }
+    task.await.unwrap().unwrap();
+    assert!(
+        !marker.exists(),
+        "a stale or released preview must not start the test command"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .expect("run_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("error"));
+    assert!(tool.content.contains("not started"), "{}", tool.content);
+    assert!(tool.metadata.get("actionId").is_none());
+    assert!(engine.recent_test_runs().await.unwrap().is_empty());
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 0);
+    assert_eq!(database_count(&data, "run_sessions"), 0);
 }

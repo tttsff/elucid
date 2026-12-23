@@ -3820,6 +3820,39 @@
   white-space: pre-wrap;
 }
 
+.agent-test-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.agent-test-approval h4 {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.66rem;
+  line-height: 1.45;
+}
+
+.agent-test-approval ul,
+.agent-test-approval ol {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.agent-test-approval li {
+  overflow-wrap: anywhere;
+}
+
+.agent-test-approval p {
+  margin: 0;
+  font-size: 0.68rem;
+  line-height: 1.45;
+  color: var(--ink-body);
+}
+
 .agent-diff-frame {
   display: flex;
   flex-direction: column;

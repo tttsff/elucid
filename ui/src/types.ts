@@ -911,6 +911,47 @@ export type AgentSendRequest = {
 
 export type AgentApprovalDecision = 'approve' | 'deny'
 
+export type AgentTestScopeDetails = TestScope
+
+export type AgentTestCommandDetails = {
+  program: string
+  args: string[]
+  cwd: string
+  // Environment KEYS only. Values are never part of the payload.
+  envKeys: string[]
+}
+
+export type AgentTestProviderDetails = TestProviderStatus
+
+export type AgentTestRootDetails = {
+  id: string
+  providerId: string
+  label: string
+  cwd: string
+}
+
+export type AgentRunTestsDetails = {
+  kind: 'runTests'
+  previewId: string
+  runId: string
+  label: string
+  providerId: string
+  rootId: string
+  profileId: string
+  scope: AgentTestScopeDetails
+  expiresAtMs: number
+  commands: AgentTestCommandDetails[]
+}
+
+export type AgentDiscoverTestsDetails = {
+  kind: 'discoverTests'
+  projectRoot: string
+  discoveryMayExecuteTooling: boolean
+  providers: AgentTestProviderDetails[]
+  roots: AgentTestRootDetails[]
+  notice: string
+}
+
 export type AgentApprovalDetails =
   | {
       kind: 'writeFile'
@@ -934,6 +975,8 @@ export type AgentApprovalDetails =
       url: string | null
       title: string | null
     }
+  | AgentRunTestsDetails
+  | AgentDiscoverTestsDetails
 
 export type AgentStreamEvent =
   | { type: 'delta'; text: string }

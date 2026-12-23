@@ -372,11 +372,13 @@ git commit -m "feat: add test gutter markers and commands"
 
 **Files:**
 - Modify: `crates/engine/src/agent.rs`
-- Test: `crates/engine/tests/agent.rs`, `crates/engine/src/agent.rs` unit tests
+- Modify: `ui/src/types.ts`, `ui/src/components/AgentPanel.tsx`, `ui/src/styles.css`
+- Test: `crates/engine/tests/agent.rs`, `crates/engine/src/agent.rs` unit tests, `ui/src/components/AgentPanel.test.tsx`
 
 **Interfaces:**
 - Add Agent tools: `list_tests` (read-only view of current catalog; if discovery would execute project tooling and no catalog exists, request the existing per-call approval before discovering), `run_tests` (always mutating/approval-gated; arguments provider/root/profile/scope; awaits bounded completion and returns structured pass/fail/results plus evidence action id), and `get_test_results` (read-only bounded results by run id/latest).
 - `run_tests` uses the Engine Test Service, never directly `run_command`; its approval details name provider/root/profile/scope and the command program/args. Denied, cancelled, failed-to-start and compile errors are reported truthfully; requested tests are not silently skipped. Tool outcomes are bounded and include failing test names/messages/output excerpts. Update `AGENT_TOOLS` count and the system prompt's test guidance to prefer `run_tests`; keep the existing run_command approval behavior.
+- Approval events use structured `runTests`/`discoverTests` details: preview/label/provider/root/profile/scope, every command's exact program/args/cwd/envKeys, preview expiry, discovery providers/roots with availability, root-provider mapping and tooling flags, and the discovery notice. `AgentPanel` renders every field in a typed `TestApprovalDetails` before the raw-JSON fallback; environment values are never shown.
 
 - [ ] **Step 1: Write failing agent tests**
 
@@ -386,7 +388,8 @@ Script a model tool call for each tool. Assert:
 - the test run does not require/create an active preview session;
 - `list_tests` without a catalog requests approval before running discovery; `get_test_results` reads only bounded results;
 - unavailable provider/tool and missing project paths return clear tool errors; the tools do not bypass project path guards.
-Run: `cargo test -p engine --test agent` (and New/Changed agent unit tests).
+- In `ui/src/components/AgentPanel.test.tsx`, script `runTests`/`discoverTests` approvals and assert every field and command, env-key-only display, scope ids, expiry, Approve/Deny wiring, the unknown-kind JSON fallback and axe.
+Run: `cargo test -p engine --test agent` and `cargo test -p engine --lib agent::tests`.
 Expected: FAIL.
 
 - [ ] **Step 2: Implement the tools and approvals**
@@ -395,13 +398,13 @@ Add the three `AgentToolSpec` entries (12 total), handler dispatch, argument val
 
 - [ ] **Step 3: Run agent tests**
 
-Run: `cargo test -p engine --test agent`
+Run: `cargo test -p engine --test agent`, `cargo test -p engine --lib agent::tests`, `(cd ui && npx vitest run src/components/AgentPanel.test.tsx)` and `(cd ui && npm exec tsc -- -b)`.
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```bash
-git add crates/engine/src/agent.rs crates/engine/tests/agent.rs
+git add crates/engine/src/agent.rs crates/engine/tests/agent.rs ui/src/types.ts ui/src/components/AgentPanel.tsx ui/src/components/AgentPanel.test.tsx ui/src/styles.css docs/superpowers/plans/2026-12-21-test-explorer.md
 git commit -m "feat: expose approval-gated test tools to the agent"
 ```
 

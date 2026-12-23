@@ -4,8 +4,10 @@ import {
   CircleAlert,
   FilePenLine,
   FileText,
+  FlaskConical,
   FolderTree,
   Globe2,
+  ListChecks,
   LoaderCircle,
   Mic,
   Monitor,
@@ -40,11 +42,14 @@ import {
 import type {
   AgentApprovalDecision,
   AgentApprovalDetails,
+  AgentDiscoverTestsDetails,
   AgentFileChangeView,
+  AgentRunTestsDetails,
   AgentMessageView,
   AgentMode,
   AgentSessionView,
   AgentStreamEvent,
+  AgentTestScopeDetails,
   AiProvider,
   VoiceCaptureInfo,
   VoiceStatus,
@@ -136,6 +141,12 @@ function toolLabel(name: string): string {
       return 'Write file'
     case 'run_command':
       return 'Run command'
+    case 'list_tests':
+      return 'List tests'
+    case 'run_tests':
+      return 'Run tests'
+    case 'get_test_results':
+      return 'Read test results'
     case 'web_search':
       return 'Search the web'
     case 'web_open':
@@ -161,6 +172,11 @@ function toolIcon(name: string) {
       return <FilePenLine size={13} aria-hidden="true" />
     case 'run_command':
       return <Terminal size={13} aria-hidden="true" />
+    case 'list_tests':
+    case 'run_tests':
+      return <FlaskConical size={13} aria-hidden="true" />
+    case 'get_test_results':
+      return <ListChecks size={13} aria-hidden="true" />
     case 'web_search':
     case 'web_open':
     case 'web_snapshot':
@@ -194,6 +210,186 @@ function jsonText(value: unknown): string {
   } catch {
     return String(value)
   }
+}
+
+function TestScopeSummary({ scope }: { scope: AgentTestScopeDetails }) {
+  if (scope.type === 'all') {
+    return (
+      <p className="agent-approval-summary">
+        <strong>Scope:</strong> All tests
+      </p>
+    )
+  }
+  if (scope.type === 'file') {
+    return (
+      <p className="agent-approval-summary">
+        <strong>Scope:</strong> File <code>{scope.file}</code> (root{' '}
+        <code>{scope.rootId}</code>)
+      </p>
+    )
+  }
+  const count = scope.itemIds.length
+  const noun = scope.type === 'failed' ? 'failed test' : 'selected test'
+  // A root item in an Items scope means "the whole root" (CTRF accepts only
+  // this shape). Say so instead of presenting it as one selected test.
+  const rootItemOnly =
+    scope.type === 'items' &&
+    count === 1 &&
+    scope.itemIds[0] === scope.rootId
+  return (
+    <div className="agent-test-scope">
+      <p className="agent-approval-summary">
+        <strong>Scope:</strong> {count} {noun}
+        {count === 1 ? '' : 's'} (root <code>{scope.rootId}</code>)
+        {rootItemOnly
+          ? ' — root item selected; this runs all tests in the root'
+          : ''}
+      </p>
+      <ul>
+        {scope.itemIds.map((itemId, index) => (
+          <li key={`${itemId}-${index}`}>
+            <code>{itemId}</code>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function TestApprovalDetails({
+  details,
+}: {
+  details: AgentRunTestsDetails | AgentDiscoverTestsDetails
+}) {
+  if (details.kind === 'discoverTests') {
+    return (
+      <div className="agent-test-approval">
+        <p className="agent-approval-summary">
+          <strong>Not a test run.</strong> {details.notice}
+        </p>
+        <p className="agent-approval-summary">
+          <strong>Project root:</strong> <code>{details.projectRoot}</code>
+        </p>
+        <p className="agent-approval-summary">
+          <strong>Discovery:</strong>{' '}
+          {details.discoveryMayExecuteTooling
+            ? 'may execute project test tooling.'
+            : 'reads existing reports only.'}
+        </p>
+        <section>
+          <h4>Providers</h4>
+          {details.providers.length === 0 ? (
+            <p>No providers were reported.</p>
+          ) : (
+            <ul>
+              {details.providers.map((provider) => (
+                <li key={provider.providerId}>
+                  <strong>{provider.label}</strong>{' '}
+                  <code>{provider.providerId}</code>{' · '}
+                  <span>{provider.available ? 'available' : 'unavailable'}</span>
+                  {provider.reason ? (
+                    <>
+                      {' — '}
+                      <span>{provider.reason}</span>
+                    </>
+                  ) : null}
+                  {' · '}
+                  <span>
+                    {provider.rootCount} root
+                    {provider.rootCount === 1 ? '' : 's'}
+                  </span>
+                  {' · '}
+                  <span>
+                    {provider.discoveryRequiresTooling
+                      ? 'requires project tooling'
+                      : 'reads reports only'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section>
+          <h4>Discovery roots</h4>
+          {details.roots.length === 0 ? (
+            <p>No discovery roots were reported.</p>
+          ) : (
+            <ul>
+              {details.roots.map((root) => (
+                <li key={root.id}>
+                  <strong>{root.label}</strong> <code>{root.id}</code> —{' '}
+                  <code>{root.cwd}</code> (provider{' '}
+                  <code>{root.providerId}</code>)
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    )
+  }
+
+  const expiry = new Date(details.expiresAtMs)
+  const expiryIsValid =
+    Number.isFinite(details.expiresAtMs) && !Number.isNaN(expiry.getTime())
+
+  return (
+    <div className="agent-test-approval">
+      <p className="agent-approval-summary">
+        <strong>{details.label}</strong>
+      </p>
+      <p className="agent-approval-summary">
+        <strong>Preview:</strong> <code>{details.previewId}</code>
+      </p>
+      <p className="agent-approval-summary">
+        <strong>Run:</strong> <code>{details.runId}</code>
+      </p>
+      <p className="agent-approval-summary">
+        <strong>Provider:</strong> <code>{details.providerId}</code>{' · '}
+        <strong>Root:</strong> <code>{details.rootId}</code>{' · '}
+        <strong>Profile:</strong> <code>{details.profileId}</code>
+      </p>
+      <TestScopeSummary scope={details.scope} />
+      <p className="agent-approval-summary">
+        <strong>Expires:</strong>{' '}
+        {expiryIsValid ? (
+          <time dateTime={expiry.toISOString()}>{expiry.toLocaleString()}</time>
+        ) : (
+          <span>Invalid expiry</span>
+        )}
+      </p>
+      <section>
+        <h4>Commands ({details.commands.length})</h4>
+        {details.commands.length === 0 ? (
+          <p>No command was disclosed. Do not approve this request.</p>
+        ) : null}
+        <ol>
+          {details.commands.map((command, index) => (
+            <li key={index}>
+              <pre className="agent-command">
+                {[command.program, ...command.args]
+                  .map((part) => JSON.stringify(part))
+                  .join(' ')}
+              </pre>
+              <p className="agent-approval-summary">
+                <strong>Working directory:</strong> <code>{command.cwd}</code>
+              </p>
+              {command.envKeys.length > 0 ? (
+                <p className="agent-approval-summary">
+                  <strong>Environment keys (values hidden):</strong>{' '}
+                  <code>{command.envKeys.join(', ')}</code>
+                </p>
+              ) : (
+                <p className="agent-approval-summary">
+                  No extra environment keys.
+                </p>
+              )}
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  )
 }
 
 function ApprovalDetails({ details }: { details: AgentApprovalDetails }) {
@@ -253,6 +449,9 @@ function ApprovalDetails({ details }: { details: AgentApprovalDetails }) {
         ) : null}
       </div>
     )
+  }
+  if (details.kind === 'runTests' || details.kind === 'discoverTests') {
+    return <TestApprovalDetails details={details} />
   }
   return <pre className="agent-command">{jsonText(details)}</pre>
 }
