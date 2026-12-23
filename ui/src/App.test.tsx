@@ -301,6 +301,13 @@ vi.mock('./api', () => ({
   closeTerminal: vi.fn(),
   writeFile: vi.fn(),
   writeTerminal: vi.fn(),
+  testDiscover: vi.fn(),
+  testStartRun: vi.fn(),
+  testCancelRun: vi.fn(),
+  testStartWatch: vi.fn(),
+  testStopWatch: vi.fn(),
+  testRecentRuns: vi.fn().mockResolvedValue([]),
+  testResults: vi.fn().mockResolvedValue(null),
 }))
 
 const mockOpenProject = vi.mocked(openProject)

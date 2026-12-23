@@ -3,6 +3,7 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
   ReactNode,
+  RefObject,
 } from 'react'
 import { Maximize2, Minimize2, X } from 'lucide-react'
 import {
@@ -22,6 +23,7 @@ export type BottomPanelProps = {
   onLayoutChange: (next: BottomPanelLayout) => void
   tabs: BottomPanelTab[]
   ariaLabel?: string
+  focusReturnRef?: RefObject<HTMLElement | null>
 }
 
 const KEYBOARD_HEIGHT_STEP = 16
@@ -39,14 +41,42 @@ export function BottomPanel({
   onLayoutChange,
   tabs,
   ariaLabel = 'Bottom panel',
+  focusReturnRef,
 }: BottomPanelProps) {
   const sectionRef = useRef<HTMLElement | null>(null)
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const openerRef = useRef<HTMLElement | null>(null)
+  const wasOpenRef = useRef(layout.open)
   const dragRef = useRef<{
     pointerId: number
     startY: number
     startHeight: number
   } | null>(null)
   const [containerHeight, setContainerHeight] = useState(0)
+
+  useEffect(() => {
+    if (layout.open && !wasOpenRef.current) {
+      const active = document.activeElement
+      openerRef.current =
+        active instanceof HTMLElement && active !== document.body
+          ? active
+          : null
+    }
+    if (!layout.open && wasOpenRef.current) {
+      const active = document.activeElement
+      const focusInside =
+        active instanceof Node && sectionRef.current?.contains(active)
+      if (active === document.body || focusInside) {
+        const opener =
+          openerRef.current && openerRef.current.isConnected
+            ? openerRef.current
+            : null
+        const target = opener ?? focusReturnRef?.current ?? null
+        target?.focus()
+      }
+    }
+    wasOpenRef.current = layout.open
+  }, [focusReturnRef, layout.open])
 
   useEffect(() => {
     const parent = sectionRef.current?.parentElement
@@ -69,6 +99,36 @@ export function BottomPanel({
       ...layout,
       height: clampBottomPanelHeight(height, containerHeight),
     })
+  }
+
+  function handleTabListKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (
+      event.key !== 'ArrowRight' &&
+      event.key !== 'ArrowLeft' &&
+      event.key !== 'Home' &&
+      event.key !== 'End'
+    ) {
+      return
+    }
+    if (tabs.length === 0) return
+    event.preventDefault()
+    const currentIndex = tabs.findIndex(
+      (tab) => tab.id === layout.activeTab,
+    )
+    let nextIndex = currentIndex < 0 ? 0 : currentIndex
+    if (event.key === 'ArrowRight') {
+      nextIndex = (nextIndex + 1) % tabs.length
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (nextIndex - 1 + tabs.length) % tabs.length
+    } else if (event.key === 'Home') {
+      nextIndex = 0
+    } else if (event.key === 'End') {
+      nextIndex = tabs.length - 1
+    }
+    const next = tabs[nextIndex]
+    if (!next) return
+    onLayoutChange({ ...layout, activeTab: next.id })
+    tabRefs.current[nextIndex]?.focus()
   }
 
   function handleSeparatorKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
@@ -146,12 +206,17 @@ export function BottomPanel({
           className="bottom-panel-tabs"
           role="tablist"
           aria-label="Bottom panel tabs"
+          aria-orientation="horizontal"
+          onKeyDown={handleTabListKeyDown}
         >
-          {tabs.map((tab) => {
+          {tabs.map((tab, index) => {
             const active = tab.id === layout.activeTab
             return (
               <button
                 key={tab.id}
+                ref={(element) => {
+                  tabRefs.current[index] = element
+                }}
                 type="button"
                 role="tab"
                 id={tabDomId(tab.id)}

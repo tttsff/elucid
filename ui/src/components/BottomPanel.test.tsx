@@ -221,4 +221,62 @@ describe('BottomPanel', () => {
       screen.getByRole('region', { name: 'Terminal panel' }),
     ).toBeInTheDocument()
   })
+
+  it('moves and activates tabs with ArrowLeft/ArrowRight/Home/End', async () => {
+    const user = userEvent.setup()
+    const { onLayoutChange } = renderPanel()
+    const terminalTab = screen.getByRole('tab', { name: 'Terminal' })
+    const testsTab = screen.getByRole('tab', { name: 'Tests' })
+    terminalTab.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(testsTab).toHaveAttribute('aria-selected', 'true')
+    expect(testsTab).toHaveFocus()
+    expect(onLayoutChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ activeTab: 'tests' }),
+    )
+    await user.keyboard('{ArrowLeft}')
+    expect(terminalTab).toHaveAttribute('aria-selected', 'true')
+    expect(terminalTab).toHaveFocus()
+    await user.keyboard('{End}')
+    expect(testsTab).toHaveAttribute('aria-selected', 'true')
+    expect(testsTab).toHaveFocus()
+    await user.keyboard('{Home}')
+    expect(terminalTab).toHaveAttribute('aria-selected', 'true')
+    expect(terminalTab).toHaveFocus()
+  })
+
+  it('restores focus to the opener when the panel closes', async () => {
+    const user = userEvent.setup()
+
+    function FocusHost() {
+      const [layout, setLayout] = useState(
+        initialLayout({ open: false }),
+      )
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() => setLayout({ ...layout, open: true })}
+          >
+            Open panel
+          </button>
+          <div data-testid="panel-container">
+            <BottomPanel
+              layout={layout}
+              onLayoutChange={setLayout}
+              tabs={tabs}
+            />
+          </div>
+        </div>
+      )
+    }
+
+    render(<FocusHost />)
+    const opener = screen.getByRole('button', { name: 'Open panel' })
+    await user.click(opener)
+    await user.click(
+      await screen.findByRole('button', { name: 'Close panel' }),
+    )
+    expect(opener).toHaveFocus()
+  })
 })

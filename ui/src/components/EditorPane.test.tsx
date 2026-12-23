@@ -15,7 +15,23 @@ import {
   writeFile,
 } from '../api'
 import { indexReportFixture } from '../test/fixtures'
-import { EditorPane, type EditorPaneProps } from './EditorPane'
+import type { TestClient } from '../testing/testClient'
+import type {
+  TestCatalog,
+  TestCatalogReport,
+  TestProfile,
+  TestRoot,
+  TestRunInfo,
+  TestRunRecord,
+  TestRunRequest,
+  TestServiceEvent,
+  TestResult,
+} from '../types'
+import {
+  EDITOR_SIDEBAR_STORAGE_KEY,
+  EditorPane,
+  type EditorPaneProps,
+} from './EditorPane'
 
 vi.mock('../api', () => ({
   closeTerminal: vi.fn(),
@@ -30,6 +46,13 @@ vi.mock('../api', () => ({
   resizeTerminal: vi.fn(),
   writeFile: vi.fn(),
   writeTerminal: vi.fn(),
+  testDiscover: vi.fn(),
+  testStartRun: vi.fn(),
+  testCancelRun: vi.fn(),
+  testStartWatch: vi.fn(),
+  testStopWatch: vi.fn(),
+  testRecentRuns: vi.fn().mockResolvedValue([]),
+  testResults: vi.fn().mockResolvedValue(null),
 }))
 
 vi.mock('./CodeEditor', () => ({
@@ -148,6 +171,211 @@ const files = {
   'src/app.ts': 'export const value = 1\n',
   'src/lib/util.ts': 'export const util = true\n',
   'README.md': 'readme\n',
+}
+
+const TEST_PROJECT = '/repo'
+
+function testProfile(
+  id: string,
+  label: string,
+  kind: TestProfile['kind'],
+  supported = true,
+  reason: string | null = null,
+): TestProfile {
+  return { id, label, kind, supported, reason }
+}
+
+function testRoot(): TestRoot {
+  return {
+    id: 'vitest:root',
+    providerId: 'vitest',
+    label: 'ui',
+    cwd: TEST_PROJECT,
+    profiles: [
+      testProfile('vitest:run', 'Run', 'run'),
+      testProfile('vitest:watch', 'Watch', 'watch'),
+      testProfile('vitest:coverage', 'Coverage', 'coverage'),
+      testProfile('vitest:debug', 'Debug', 'debug', false, 'no debugger'),
+    ],
+  }
+}
+
+function testCatalog(): TestCatalog {
+  const root = testRoot()
+  return {
+    roots: [root],
+    items: [
+      {
+        id: root.id,
+        rootId: root.id,
+        parentId: null,
+        kind: 'root',
+        label: root.label,
+        location: null,
+        runnable: true,
+      },
+      {
+        id: 'vitest:file:src/app.ts',
+        rootId: root.id,
+        parentId: root.id,
+        kind: 'file',
+        label: 'src/app.ts',
+        location: { file: 'src/app.ts', line: null, column: null },
+        runnable: true,
+      },
+      {
+        id: 'vitest:suite:app',
+        rootId: root.id,
+        parentId: 'vitest:file:src/app.ts',
+        kind: 'suite',
+        label: 'app',
+        location: { file: 'src/app.ts', line: 1, column: null },
+        runnable: true,
+      },
+      {
+        id: 'vitest:test:renders',
+        rootId: root.id,
+        parentId: 'vitest:suite:app',
+        kind: 'test',
+        label: 'renders',
+        location: { file: 'src/app.ts', line: 5, column: null },
+        runnable: true,
+      },
+    ],
+  }
+}
+
+function testReport(): TestCatalogReport {
+  return {
+    catalog: testCatalog(),
+    providers: [
+      {
+        providerId: 'vitest',
+        label: 'Vitest',
+        available: true,
+        reason: null,
+        rootCount: 1,
+        discoveryRequiresTooling: true,
+      },
+    ],
+    errors: [],
+  }
+}
+
+function runInfo(
+  request: TestRunRequest,
+  overrides: Partial<TestRunInfo> = {},
+): TestRunInfo {
+  return {
+    runId: 'run_1',
+    startSequence: 1,
+    projectRoot: TEST_PROJECT,
+    request,
+    label: 'Tests: Vitest · all',
+    watchId: null,
+    actionId: 'action_1',
+    state: 'running',
+    startedAtMs: 1_000,
+    endedAtMs: null,
+    durationMs: null,
+    summary: null,
+    coverage: null,
+    coverageError: null,
+    resultError: null,
+    error: null,
+    outputTruncated: false,
+    resultsTruncated: false,
+    ...overrides,
+  }
+}
+
+function failingResult(): TestResult {
+  return {
+    itemId: 'vitest:test:renders',
+    parentId: 'vitest:suite:app',
+    suiteIds: ['vitest:suite:app'],
+    status: 'failed',
+    durationMs: 120,
+    failureMessage: 'Expected 2 but received 3',
+    expected: '2',
+    actual: '3',
+    location: { file: 'src/app.ts', line: 42, column: 1 },
+    output: null,
+  }
+}
+
+function makeTestClient({ finished = false } = {}) {
+  let record: TestRunRecord | null = null
+  const client: TestClient = {
+    discover: vi.fn(async () => testReport()),
+    startRun: vi.fn(async (request, onEvent) => {
+      const info = runInfo(request)
+      if (!finished) return info
+      const done: TestRunInfo = {
+        ...info,
+        state: 'failed',
+        endedAtMs: 1_120,
+        durationMs: 120,
+        summary: {
+          total: 1,
+          passed: 0,
+          failed: 1,
+          skipped: 0,
+          cancelled: 0,
+          errored: 0,
+          durationMs: 120,
+        },
+      }
+      const result = failingResult()
+      record = {
+        ...done,
+        results: [result],
+        resultItems: [],
+        unresolvedItemIds: [],
+        output: { stdout: 'stdout line\n', stderr: '', truncated: false },
+        incompleteReason: null,
+        evidenceError: null,
+      }
+      const base = {
+        projectRoot: info.projectRoot,
+        runId: info.runId,
+        watchId: null,
+        startSequence: info.startSequence,
+      }
+      const events: TestServiceEvent[] = [
+        { ...base, sequence: 1, type: 'started', run: info },
+        { ...base, sequence: 2, type: 'result', result, item: null },
+        {
+          ...base,
+          sequence: 3,
+          type: 'finished',
+          run: done,
+          incompleteReason: null,
+          evidenceError: null,
+          terminationErrors: [],
+        },
+      ]
+      for (const event of events) onEvent(event)
+      return info
+    }),
+    cancelRun: vi.fn(async (runId) => ({
+      runId,
+      accepted: true,
+      state: 'cancelling' as const,
+    })),
+    startWatch: vi.fn(async () => {
+      throw new Error('watch is not used in these tests')
+    }),
+    stopWatch: vi.fn(async (watchId) => ({
+      watchId,
+      accepted: true,
+      state: 'stopped' as const,
+      cancelledRunId: null,
+    })),
+    recentRuns: vi.fn(async () => []),
+    results: vi.fn(async () => record),
+  }
+  return client
 }
 
 let ptySeq = 0
@@ -914,5 +1142,262 @@ describe('EditorPane', () => {
     await openFile()
     expect(await screen.findByText('File could not be opened')).toBeInTheDocument()
     expect(screen.getByText('binary files cannot be read')).toBeInTheDocument()
+  })
+
+  it('switches Explorer and Tests without losing state and discovers lazily', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    renderEditor(true, undefined, { testClient: client })
+    await screen.findByRole('button', { name: 'src' })
+    expect(client.discover).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'src' }))
+    expect(
+      screen.getByRole('button', { name: 'src/app.ts' }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    expect(client.discover).toHaveBeenCalledWith(false)
+    expect(
+      document.querySelector('.editor-pane'),
+    ).toHaveStyle('--editor-sidebar-width: clamp(240px, 24vw, 280px)')
+
+    const file = await screen.findByRole('treeitem', {
+      name: /src\/app\.ts, file/,
+    })
+    await user.dblClick(file)
+    const suite = await screen.findByRole('treeitem', {
+      name: /app, suite/,
+    })
+    await user.dblClick(suite)
+    const testRow = await screen.findByRole('treeitem', {
+      name: 'renders, test, Not run',
+    })
+    await user.click(testRow)
+    expect(testRow).toHaveAttribute('aria-selected', 'true')
+
+    await user.click(screen.getByRole('tab', { name: 'Explorer' }))
+    expect(
+      screen.getByRole('button', { name: 'src/app.ts' }),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('treeitem', {
+        name: 'renders, test, Not run',
+        hidden: true,
+      }),
+    ).toHaveAttribute('aria-selected', 'true')
+
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    expect(
+      screen.getByRole('treeitem', {
+        name: 'renders, test, Not run',
+      }),
+    ).toHaveAttribute('aria-selected', 'true')
+    expect(client.discover).toHaveBeenCalledTimes(1)
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(EDITOR_SIDEBAR_STORAGE_KEY) ?? '{}',
+      ),
+    ).toEqual({ view: 'tests' })
+
+    await user.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(2),
+    )
+    expect(client.discover).toHaveBeenLastCalledWith(true)
+  })
+
+  it('restores a persisted Tests view and discovers once on open', async () => {
+    window.localStorage.setItem(
+      EDITOR_SIDEBAR_STORAGE_KEY,
+      JSON.stringify({ view: 'tests' }),
+    )
+    const client = makeTestClient()
+    renderEditor(true, undefined, { testClient: client })
+    expect(screen.getByRole('tab', { name: 'Tests' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    expect(client.discover).toHaveBeenCalledWith(false)
+    await screen.findByRole('treeitem', {
+      name: /src\/app\.ts, file/,
+    })
+  })
+
+  it('navigates the sidebar view tabs with arrow keys', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    renderEditor(true, undefined, { testClient: client })
+    const explorerTab = screen.getByRole('tab', { name: 'Explorer' })
+    explorerTab.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByRole('tab', { name: 'Tests' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('tab', { name: 'Tests' })).toHaveFocus()
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+  })
+
+  it('opens Test Results on a user run and keeps the terminal mounted', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    renderEditor(true, undefined, { testClient: client })
+    await user.click(await screen.findByRole('button', { name: 'Terminal' }))
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    const before = xterm.terminals.length
+    await user.click(
+      within(panel).getByRole('button', { name: 'New terminal' }),
+    )
+    await within(panel).findByRole('tab', { name: /Terminal 1/ })
+    await waitFor(() =>
+      expect(xterm.terminals.length).toBeGreaterThan(before),
+    )
+
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Run All' }),
+      ).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Run All' }))
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole('tab', { name: 'Test Results' }),
+      ).toHaveAttribute('aria-selected', 'true'),
+    )
+    expect(
+      within(panel).getByRole('tab', {
+        name: /Terminal 1/,
+        hidden: true,
+      }),
+    ).toBeInTheDocument()
+    const latestTerminal = xterm.terminals[xterm.terminals.length - 1]
+    expect(latestTerminal).toBeDefined()
+    expect(latestTerminal.disposed).toBe(false)
+
+    await user.click(
+      within(panel).getByRole('button', { name: 'Close panel' }),
+    )
+    expect(
+      screen.queryByRole('region', { name: 'Bottom panel' }),
+    ).not.toBeInTheDocument()
+    expect(client.cancelRun).not.toHaveBeenCalled()
+    expect(client.stopWatch).not.toHaveBeenCalled()
+  })
+
+  it('opens a failure source link in the editor', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient({ finished: true })
+    renderEditor(true, undefined, { testClient: client })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Run All' }),
+      ).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Run All' }))
+    const panel = await screen.findByRole('region', { name: 'Bottom panel' })
+    await within(panel).findByRole('button', {
+      name: 'Open src/app.ts at line 42',
+    })
+    await user.click(
+      within(panel).getByRole('button', {
+        name: 'Open src/app.ts at line 42',
+      }),
+    )
+    expect(
+      await screen.findByRole('textbox', { name: 'Editing src/app.ts' }),
+    ).toBeInTheDocument()
+    expect(mockReadFile).toHaveBeenCalledWith('src/app.ts')
+  })
+
+  it('clears test selection and rediscovers after a project switch', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    const view = renderEditor(true, undefined, { testClient: client })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    const file = await screen.findByRole('treeitem', {
+      name: /src\/app\.ts, file/,
+    })
+    await user.dblClick(file)
+    const suite = await screen.findByRole('treeitem', {
+      name: /app, suite/,
+    })
+    await user.dblClick(suite)
+    await user.click(
+      await screen.findByRole('treeitem', {
+        name: 'renders, test, Not run',
+      }),
+    )
+    expect(
+      screen.getByRole('treeitem', { name: 'renders, test, Not run' }),
+    ).toHaveAttribute('aria-selected', 'true')
+
+    view.rerender(
+      <EditorPane
+        projectRoot="/other"
+        indexRevision={1}
+        theme="dark"
+        active
+        testClient={client}
+      />,
+    )
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(2),
+    )
+    const fileAfter = await screen.findByRole('treeitem', {
+      name: /src\/app\.ts, file/,
+    })
+    fileAfter.focus()
+    await user.keyboard('{Enter}')
+    const suiteAfter = await screen.findByRole('treeitem', {
+      name: /app, suite/,
+    })
+    suiteAfter.focus()
+    await user.keyboard('{Enter}')
+    const row = await screen.findByRole('treeitem', {
+      name: 'renders, test, Not run',
+    })
+    expect(row).toHaveAttribute('aria-selected', 'false')
+    expect(
+      screen.queryByRole('group', { name: 'Selected test' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('has no axe violations with the Tests view open', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    renderEditor(true, undefined, { testClient: client })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    await screen.findByRole('treeitem', {
+      name: /src\/app\.ts, file/,
+    })
+    const results = await axe.run(document.body, {
+      rules: {
+        'color-contrast': { enabled: false },
+        region: { enabled: false },
+      },
+    })
+    expect(results.violations).toEqual([])
   })
 })

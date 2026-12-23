@@ -6,7 +6,9 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import {
   ChevronDown,
@@ -45,11 +47,21 @@ import {
 import { tauriTerminalClient } from '../terminal/terminalClient'
 import { useTerminalSettings } from '../terminal/settings'
 import { useTerminalWorkspace } from '../terminal/workspace'
+import { tauriTestClient, type TestClient } from '../testing/testClient'
+import { useTestWorkspace } from '../testing/testWorkspace'
 import type { Theme } from '../theme'
 import type { IndexReport } from '../types'
 import { Button } from './ui/button'
 import { BottomPanel } from './BottomPanel'
 import { useBottomPanelLayout } from './bottomPanelLayout'
+import {
+  TestExplorer,
+  type TestExplorerActions,
+} from './TestExplorer'
+import {
+  isSafeTestSourcePath,
+  TestResultsPanel,
+} from './TestResultsPanel'
 import {
   TerminalWorkspace,
   type TerminalCommandRequest,
@@ -65,7 +77,40 @@ export type EditorOpenRequest = {
   token: number
 }
 
-const TERMINAL_PANEL_TAB_IDS = ['terminal']
+const BOTTOM_PANEL_TAB_IDS = ['terminal', 'test-results']
+
+export const EDITOR_SIDEBAR_STORAGE_KEY = 'engine.workspace.editorSidebar.v1'
+
+export type EditorSidebarView = 'explorer' | 'tests'
+
+function loadEditorSidebarView(): EditorSidebarView {
+  try {
+    const raw = window.localStorage.getItem(EDITOR_SIDEBAR_STORAGE_KEY)
+    if (!raw) return 'explorer'
+    const parsed = JSON.parse(raw) as unknown
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      (parsed as Record<string, unknown>).view === 'tests'
+    ) {
+      return 'tests'
+    }
+  } catch {
+    // A corrupt or unavailable preference falls back to Explorer.
+  }
+  return 'explorer'
+}
+
+function saveEditorSidebarView(view: EditorSidebarView): void {
+  try {
+    window.localStorage.setItem(
+      EDITOR_SIDEBAR_STORAGE_KEY,
+      JSON.stringify({ view }),
+    )
+  } catch {
+    // The view still applies for this session when storage fails.
+  }
+}
 
 export type EditorTerminalSummary = {
   open: number
@@ -83,6 +128,7 @@ export type EditorPaneProps = {
   zen?: boolean
   terminalCommand?: TerminalCommandRequest | null
   onTerminalSessionsChange?: (summary: EditorTerminalSummary) => void
+  testClient?: TestClient
 }
 
 type EditorTab = {
@@ -248,6 +294,7 @@ export function EditorPane({
   zen = false,
   terminalCommand = null,
   onTerminalSessionsChange,
+  testClient,
 }: EditorPaneProps) {
   const [report, setReport] = useState<IndexReport | null>(null)
   const [filesError, setFilesError] = useState<string | null>(null)
@@ -270,14 +317,57 @@ export function EditorPane({
     projectRoot: projectRoot ?? '',
     shellIntegration: terminalSettings.shellIntegration,
   })
+  const [sidebarView, setSidebarView] =
+    useState<EditorSidebarView>(loadEditorSidebarView)
+  const [testsOpened, setTestsOpened] = useState(
+    () => loadEditorSidebarView() === 'tests',
+  )
+  const sidebarTabRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const terminalToggleRef = useRef<HTMLButtonElement | null>(null)
   const {
     layout: terminalLayout,
     setLayout: setTerminalLayout,
     toggle: toggleTerminalPanel,
-    openTab: openTerminalPanelTab,
-  } = useBottomPanelLayout(TERMINAL_PANEL_TAB_IDS)
+    openTab: openPanelTab,
+  } = useBottomPanelLayout(BOTTOM_PANEL_TAB_IDS)
   const terminalPanelActive =
     terminalLayout.open && terminalLayout.activeTab === 'terminal'
+  const resolvedTestClient = testClient ?? tauriTestClient
+  const testWorkspace = useTestWorkspace({
+    client: resolvedTestClient,
+    projectRoot: projectRoot ?? '',
+    onRunStarted: (_info, cause) => {
+      if (cause === 'user') openPanelTab('test-results')
+    },
+  })
+  const {
+    discover: discoverTests,
+    loadedOnce: testCatalogLoaded,
+    loading: testDiscoveryLoading,
+  } = testWorkspace
+  const discoveryRequestedRef = useRef<string | null>(null)
+  useEffect(() => {
+    discoveryRequestedRef.current = null
+  }, [projectRoot])
+  useEffect(() => {
+    saveEditorSidebarView(sidebarView)
+  }, [sidebarView])
+  useEffect(() => {
+    if (sidebarView === 'tests') setTestsOpened(true)
+  }, [sidebarView])
+  useEffect(() => {
+    if (sidebarView !== 'tests' || !projectRoot) return
+    if (testCatalogLoaded || testDiscoveryLoading) return
+    if (discoveryRequestedRef.current === projectRoot) return
+    discoveryRequestedRef.current = projectRoot
+    void discoverTests()
+  }, [
+    discoverTests,
+    projectRoot,
+    sidebarView,
+    testCatalogLoaded,
+    testDiscoveryLoading,
+  ])
   const handledTerminalTokenRef = useRef(0)
   useEffect(() => {
     if (!terminalCommand) return
@@ -286,9 +376,9 @@ export function EditorPane({
     if (terminalCommand.id === 'toggle') {
       toggleTerminalPanel()
     } else {
-      openTerminalPanelTab('terminal')
+      openPanelTab('terminal')
     }
-  }, [terminalCommand, toggleTerminalPanel, openTerminalPanelTab])
+  }, [terminalCommand, toggleTerminalPanel, openPanelTab])
   const tabsRef = useRef(tabs)
   const editorFocusRequestRef = useRef<{ path: string; token: number } | null>(null)
   const dirtyTabs = tabs.reduce(
@@ -474,6 +564,13 @@ export function EditorPane({
   const lastOpenRequestRef = useRef<number | null>(null)
   const openFileRef = useRef(openFile)
   openFileRef.current = openFile
+  const openLocation = useCallback(
+    (path: string, _line: number | null, _column: number | null) => {
+      if (!projectRoot || !isSafeTestSourcePath(path)) return
+      void openFileRef.current(path, null)
+    },
+    [projectRoot],
+  )
   const clearEditorFocusRequest = useCallback(() => {
     editorFocusRequestRef.current = null
   }, [])
@@ -496,6 +593,29 @@ export function EditorPane({
       else next.add(path)
       return next
     })
+  }
+
+  function handleSidebarTabKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (
+      event.key !== 'ArrowRight' &&
+      event.key !== 'ArrowLeft' &&
+      event.key !== 'Home' &&
+      event.key !== 'End'
+    ) {
+      return
+    }
+    event.preventDefault()
+    const views: EditorSidebarView[] = ['explorer', 'tests']
+    const currentIndex = views.indexOf(sidebarView)
+    let nextIndex = currentIndex
+    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % views.length
+    else if (event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + views.length) % views.length
+    } else if (event.key === 'Home') nextIndex = 0
+    else nextIndex = views.length - 1
+    const nextView = views[nextIndex]
+    setSidebarView(nextView)
+    sidebarTabRefs.current[nextIndex]?.focus()
   }
 
   const closeTab = useCallback(
@@ -931,6 +1051,78 @@ export function EditorPane({
     pendingDelete !== null ||
     pendingFolderDelete !== null
 
+  const testCatalog = testWorkspace.catalog
+  const testTotalCount =
+    testCatalog?.items.filter((item) => item.kind === 'test').length ?? 0
+  const selectedTestItem =
+    testWorkspace.selectedTestId === null
+      ? null
+      : (testCatalog?.items.find(
+          (item) => item.id === testWorkspace.selectedTestId,
+        ) ?? null)
+  const selectedTestRoot =
+    testWorkspace.selectedTestId === null
+      ? null
+      : (testCatalog?.roots.find(
+          (root) => root.id === testWorkspace.selectedTestId,
+        ) ?? null)
+  const canRunAll =
+    testWorkspace.loadedOnce &&
+    testCatalog !== null &&
+    testTotalCount > 0 &&
+    testCatalog.roots.some((root) =>
+      root.profiles.some(
+        (profile) => profile.kind === 'run' && profile.supported,
+      ),
+    )
+  const canRunSelected = selectedTestItem
+    ? selectedTestItem.kind !== 'provider' && selectedTestItem.runnable
+    : selectedTestRoot !== null
+  const canStop =
+    testWorkspace.activeRuns > 0 || testWorkspace.activeWatches > 0
+
+  function revealTest(itemId: string) {
+    const location =
+      testCatalog?.items.find((item) => item.id === itemId)?.location ??
+      testWorkspace.labels[itemId]?.location ??
+      null
+    if (location?.file) {
+      openLocation(location.file, location.line, location.column)
+    }
+  }
+
+  const testActions: TestExplorerActions = {
+    setFilters: testWorkspace.setFilters,
+    selectTest: testWorkspace.selectTest,
+    revealTest,
+    runAll: () => {
+      void testWorkspace.runAll()
+    },
+    runSelected: () => {
+      void testWorkspace.runSelected()
+    },
+    rerunFailed: () => {
+      void testWorkspace.rerunFailed()
+    },
+    stopAll: () => {
+      void testWorkspace.stopAll()
+    },
+    refresh: () => {
+      void testWorkspace.refresh()
+    },
+    profileAction: (rootId, scope, profileId) => {
+      void testWorkspace.runScope(rootId, scope, profileId)
+    },
+    stopWatch: (watchId) => {
+      void testWorkspace.stopWatch(watchId)
+    },
+    clearNotice: testWorkspace.clearNotice,
+  }
+  const editorPaneStyle = {
+    '--editor-sidebar-width':
+      sidebarView === 'tests' ? 'clamp(240px, 24vw, 280px)' : '190px',
+  } as CSSProperties
+
   const fileDialogForm = fileDialog ? (
     <form
       className="editor-file-form"
@@ -1000,10 +1192,62 @@ export function EditorPane({
 
   return (
     <section
-      className={`editor-pane${zen ? ' is-zen' : ''}`}
+      className={`editor-pane${zen ? ' is-zen' : ''}${
+        sidebarView === 'tests' ? ' has-tests-view' : ''
+      }`}
+      style={editorPaneStyle}
       aria-label="File editor"
     >
-      <div className="editor-files" role="group" aria-label="Explorer">
+      <div className="editor-files" role="group" aria-label="Explorer and tests">
+        <div
+          className="editor-sidebar-tabs"
+          role="tablist"
+          aria-label="Editor sidebar views"
+          aria-orientation="horizontal"
+          onKeyDown={handleSidebarTabKeyDown}
+        >
+          <button
+            ref={(element) => {
+              sidebarTabRefs.current[0] = element
+            }}
+            type="button"
+            role="tab"
+            id="editor-sidebar-tab-explorer"
+            aria-selected={sidebarView === 'explorer'}
+            aria-controls="editor-sidebar-panel-explorer"
+            tabIndex={sidebarView === 'explorer' ? 0 : -1}
+            className={`editor-sidebar-tab${
+              sidebarView === 'explorer' ? ' is-active' : ''
+            }`}
+            onClick={() => setSidebarView('explorer')}
+          >
+            Explorer
+          </button>
+          <button
+            ref={(element) => {
+              sidebarTabRefs.current[1] = element
+            }}
+            type="button"
+            role="tab"
+            id="editor-sidebar-tab-tests"
+            aria-selected={sidebarView === 'tests'}
+            aria-controls="editor-sidebar-panel-tests"
+            tabIndex={sidebarView === 'tests' ? 0 : -1}
+            className={`editor-sidebar-tab${
+              sidebarView === 'tests' ? ' is-active' : ''
+            }`}
+            onClick={() => setSidebarView('tests')}
+          >
+            Tests
+          </button>
+        </div>
+        <div
+          className="editor-sidebar-panel"
+          role="tabpanel"
+          id="editor-sidebar-panel-explorer"
+          aria-labelledby="editor-sidebar-tab-explorer"
+          hidden={sidebarView !== 'explorer'}
+        >
         <header className="editor-files-head">
           <div>
             <p className="pane-kicker">Workspace</p>
@@ -1044,6 +1288,7 @@ export function EditorPane({
               <FolderPlus size={14} aria-hidden="true" />
             </button>
             <button
+              ref={terminalToggleRef}
               type="button"
               className={`editor-icon-button${terminalPanelActive ? ' is-active' : ''}`}
               aria-label="Terminal"
@@ -1053,7 +1298,7 @@ export function EditorPane({
                 if (terminalPanelActive) {
                   setTerminalLayout({ ...terminalLayout, open: false })
                 } else {
-                  openTerminalPanelTab('terminal')
+                  openPanelTab('terminal')
                 }
               }}
             >
@@ -1110,6 +1355,39 @@ export function EditorPane({
               />
             </ul>
           )}
+        </div>
+        </div>
+        <div
+          className="editor-sidebar-panel"
+          role="tabpanel"
+          id="editor-sidebar-panel-tests"
+          aria-labelledby="editor-sidebar-tab-tests"
+          hidden={sidebarView !== 'tests'}
+        >
+          {testsOpened ? (
+            <TestExplorer
+              catalog={testWorkspace.catalog}
+              tree={testWorkspace.tree}
+              providers={testWorkspace.providers}
+              catalogErrors={testWorkspace.catalogErrors}
+              filters={testWorkspace.filters}
+              selectedTestId={testWorkspace.selectedTestId}
+              loading={testWorkspace.loading}
+              loadedOnce={testWorkspace.loadedOnce}
+              discoveryError={testWorkspace.discoveryError}
+              actionError={testWorkspace.actionError}
+              notice={testWorkspace.notice}
+              profilesByRoot={testWorkspace.profilesByRoot}
+              watches={testWorkspace.watches}
+              activeRuns={testWorkspace.activeRuns}
+              canRunAll={canRunAll}
+              canRunSelected={canRunSelected}
+              canRerunFailed={testWorkspace.canRerunFailed}
+              rerunFailedReason={testWorkspace.rerunFailedReason}
+              canStop={canStop}
+              actions={testActions}
+            />
+          ) : null}
         </div>
       </div>
 
@@ -1420,6 +1698,7 @@ export function EditorPane({
         layout={{ ...terminalLayout, open: terminalLayout.open && !zen }}
         onLayoutChange={setTerminalLayout}
         ariaLabel="Bottom panel"
+        focusReturnRef={terminalToggleRef}
         tabs={[
           {
             id: 'terminal',
@@ -1431,6 +1710,33 @@ export function EditorPane({
                 commands={terminalCommand}
                 shellIntegration={terminalSettings.shellIntegration}
                 onShellIntegrationChange={setShellIntegration}
+              />
+            ),
+          },
+          {
+            id: 'test-results',
+            label: 'Test Results',
+            content: (
+              <TestResultsPanel
+                runs={testWorkspace.runs}
+                selectedRun={testWorkspace.selectedRun}
+                selectedRunId={testWorkspace.selectedRunId}
+                selectedTestId={testWorkspace.selectedTestId}
+                loadingRun={testWorkspace.selectedRun?.hydrate === 'info'}
+                error={testWorkspace.resultsError}
+                labelFor={testWorkspace.labelFor}
+                onSelectRun={testWorkspace.selectRun}
+                onSelectTest={testWorkspace.selectTest}
+                onOpenLocation={openLocation}
+                canRerunFailed={testWorkspace.canRerunFailed}
+                rerunFailedReason={testWorkspace.rerunFailedReason}
+                canStop={canStop}
+                onRerunFailed={() => {
+                  void testWorkspace.rerunFailed()
+                }}
+                onStop={() => {
+                  void testWorkspace.stopAll()
+                }}
               />
             ),
           },
