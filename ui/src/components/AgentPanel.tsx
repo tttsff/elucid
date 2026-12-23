@@ -263,7 +263,8 @@ function isTestProvider(
     typeof value.available === 'boolean' &&
     isNullableString(value.reason) &&
     typeof value.rootCount === 'number' &&
-    typeof value.discoveryRequiresTooling === 'boolean'
+    typeof value.discoveryRequiresTooling === 'boolean' &&
+    typeof value.fileScopeFallback === 'boolean'
   )
 }
 

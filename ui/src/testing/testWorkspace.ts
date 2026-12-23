@@ -6,6 +6,8 @@ import type {
   TestCatalogReport,
   TestItem,
   TestProfile,
+  TestProviderStatus,
+  TestRoot,
   TestRunInfo,
   TestRunRecord,
   TestRunRequest,
@@ -308,6 +310,78 @@ function filterNode(
 }
 
 /**
+ * Derive the §3.3 locations-unavailable state from the catalog: a root with
+ * discovered test/suite items where none of those items carries a validated
+ * project file. This never guesses locations and does not infer the provider
+ * fallback; items without a file are simply unlocated.
+ */
+export function unlocatedTestRoots(catalog: TestCatalog | null): TestRoot[] {
+  if (!catalog) return []
+  const rootsWithTests = new Set<string>()
+  const rootsWithLocations = new Set<string>()
+  for (const item of catalog.items) {
+    if (item.kind !== 'test' && item.kind !== 'suite') continue
+    rootsWithTests.add(item.rootId)
+    if (item.location?.file) rootsWithLocations.add(item.rootId)
+  }
+  return catalog.roots.filter(
+    (root) => rootsWithTests.has(root.id) && !rootsWithLocations.has(root.id),
+  )
+}
+
+function normalizeProjectPath(path: string): string {
+  return path.replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+function isProjectFileUnderRoot(
+  projectRoot: string,
+  rootCwd: string,
+  file: string,
+): boolean {
+  const project = normalizeProjectPath(projectRoot)
+  const cwd = normalizeProjectPath(rootCwd)
+  let prefix: string
+  if (cwd === '' || cwd === '.' || cwd === project) {
+    prefix = ''
+  } else if (cwd.startsWith(`${project}/`)) {
+    prefix = cwd.slice(project.length + 1)
+  } else if (!cwd.startsWith('/') && !/^[A-Za-z]:\//.test(cwd)) {
+    prefix = cwd.replace(/^\.\//, '')
+  } else {
+    return false
+  }
+  const relative = normalizeProjectPath(file).replace(/^\.\//, '')
+  if (relative === '' || relative.startsWith('/')) return false
+  return prefix === '' || relative.startsWith(`${prefix}/`)
+}
+
+/**
+ * Roots whose provider documents a `File`-scope owning-target fallback and
+ * whose project file is inside the root with a supported Run profile. The UI
+ * uses this only to make the documented provider fallback reachable; it never
+ * invents a target, broadens to the root, or applies to providers without the
+ * capability.
+ */
+export function fileScopeFallbackRoots(
+  catalog: TestCatalog | null,
+  providers: TestProviderStatus[],
+  projectRoot: string,
+  file: string,
+): TestRoot[] {
+  if (!catalog || !file) return []
+  return catalog.roots.filter((root) => {
+    if (!isProjectFileUnderRoot(projectRoot, root.cwd, file)) return false
+    const provider = providers.find(
+      (candidate) => candidate.providerId === root.providerId,
+    )
+    if (!provider?.fileScopeFallback) return false
+    return root.profiles.some(
+      (profile) => profile.kind === 'run' && profile.supported,
+    )
+  })
+}
+
+/**
  * Pure tree builder: provider -> root -> file -> suite -> test, omitting
  * trivial provider/root levels and never inventing missing levels. Filters
  * only hide rows; counts, status and runnable scope stay over the real
@@ -539,6 +613,7 @@ function narrowScopeError(
   catalog: TestCatalog,
   rootId: string,
   scope: TestScope,
+  allowFileFallback = false,
 ): string | null {
   if (scope.type === 'all') return null
   const rootItems = catalog.items.filter((item) => item.rootId === rootId)
@@ -551,7 +626,10 @@ function narrowScopeError(
           item.kind === 'suite' ||
           item.kind === 'file'),
     )
-    return runnable ? null : 'No runnable test is located in that file.'
+    if (runnable) return null
+    return allowFileFallback
+      ? null
+      : 'No runnable test is located in that file.'
   }
   if (scope.itemIds.length === 0) return 'No tests are selected.'
   for (const itemId of scope.itemIds) {
@@ -2140,7 +2218,19 @@ export function useTestWorkspace({
         })
         return
       }
-      const scopeError = narrowScopeError(catalog, root.id, scope)
+      const scopeError = narrowScopeError(
+        catalog,
+        root.id,
+        scope,
+        profile.kind === 'run' &&
+          scope.type === 'file' &&
+          fileScopeFallbackRoots(
+            catalog,
+            stateRef.current.providers,
+            stateRef.current.projectRoot,
+            scope.file,
+          ).some((candidate) => candidate.id === root.id),
+      )
       if (scopeError) {
         dispatch({ type: 'notice', message: scopeError })
         return
@@ -2268,16 +2358,24 @@ export function useTestWorkspace({
         })
         return
       }
-      const matchingRoots = catalog.roots.filter((root) =>
-        catalog.items.some(
-          (item) =>
-            item.rootId === root.id &&
-            item.runnable &&
-            item.location?.file === file &&
-            (item.kind === 'test' ||
-              item.kind === 'suite' ||
-              item.kind === 'file'),
-        ),
+      const fallbackRoots = fileScopeFallbackRoots(
+        catalog,
+        stateRef.current.providers,
+        stateRef.current.projectRoot,
+        file,
+      )
+      const matchingRoots = catalog.roots.filter(
+        (root) =>
+          fallbackRoots.some((candidate) => candidate.id === root.id) ||
+          catalog.items.some(
+            (item) =>
+              item.rootId === root.id &&
+              item.runnable &&
+              item.location?.file === file &&
+              (item.kind === 'test' ||
+                item.kind === 'suite' ||
+                item.kind === 'file'),
+          ),
       )
       if (matchingRoots.length === 0) {
         dispatch({

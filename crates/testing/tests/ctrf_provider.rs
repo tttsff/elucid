@@ -3365,12 +3365,14 @@ fn built_in_registry_registers_three_providers_without_running_roots() {
         assert_eq!(status.root_count, 0);
         assert!(status.reason.is_none());
         assert!(status.discovery_requires_tooling);
+        assert_eq!(status.file_scope_fallback, id == "cargo");
     }
     let ctrf = status("ctrf");
     assert!(ctrf.available);
     assert_eq!(ctrf.root_count, 2);
     assert!(ctrf.reason.is_none());
     assert!(!ctrf.discovery_requires_tooling);
+    assert!(!ctrf.file_scope_fallback);
     assert_eq!(report.roots.len(), 2);
 }
 
@@ -3927,6 +3929,7 @@ fn registry_types_serialize_camel_case_and_round_trip() {
         reason: None,
         root_count: 2,
         discovery_requires_tooling: false,
+        file_scope_fallback: false,
     };
     let value = serde_json::to_value(&status).expect("status serializes");
     assert_eq!(value["providerId"], "ctrf");
@@ -3935,6 +3938,7 @@ fn registry_types_serialize_camel_case_and_round_trip() {
     assert_eq!(value["reason"], Value::Null);
     assert_eq!(value["rootCount"], 2);
     assert_eq!(value["discoveryRequiresTooling"], false);
+    assert_eq!(value["fileScopeFallback"], false);
     let round_trip: ProviderStatus = serde_json::from_value(value).expect("status deserializes");
     assert_eq!(round_trip, status);
 

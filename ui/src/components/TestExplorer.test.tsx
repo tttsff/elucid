@@ -282,6 +282,7 @@ function providers(): TestProviderStatus[] {
       reason: null,
       rootCount: 1,
       discoveryRequiresTooling: true,
+      fileScopeFallback: false,
     },
     {
       providerId: 'cargo',
@@ -290,6 +291,7 @@ function providers(): TestProviderStatus[] {
       reason: null,
       rootCount: 1,
       discoveryRequiresTooling: true,
+      fileScopeFallback: true,
     },
     {
       providerId: 'ctrf',
@@ -298,6 +300,7 @@ function providers(): TestProviderStatus[] {
       reason: 'invalid .engine/tests.json: report path is outside the project',
       rootCount: 0,
       discoveryRequiresTooling: false,
+      fileScopeFallback: false,
     },
   ]
 }
@@ -311,6 +314,7 @@ function ctrfProviders(): TestProviderStatus[] {
       reason: null,
       rootCount: 1,
       discoveryRequiresTooling: false,
+      fileScopeFallback: false,
     },
   ]
 }
@@ -499,6 +503,78 @@ describe('TestExplorer', () => {
         name: /^engine, root, 3 tests, 1 error, 1 skipped, 1 passed, 25 ms$/,
       }),
     ).toBeInTheDocument()
+  })
+
+  it('shows a conservative locations-unavailable note for an unlocated non-empty root', () => {
+    const cargo = cargoRoot()
+    const catalog: TestCatalog = {
+      roots: [cargo],
+      items: [
+        rootItem(cargo),
+        {
+          id: 'cargo:file:src/lib.rs',
+          rootId: cargo.id,
+          parentId: cargo.id,
+          kind: 'file',
+          label: 'src/lib.rs',
+          location: null,
+          runnable: false,
+        },
+        {
+          id: 'cargo:suite:lib',
+          rootId: cargo.id,
+          parentId: 'cargo:file:src/lib.rs',
+          kind: 'suite',
+          label: 'lib',
+          location: null,
+          runnable: true,
+        },
+        {
+          id: 'cargo:test:works',
+          rootId: cargo.id,
+          parentId: 'cargo:suite:lib',
+          kind: 'test',
+          label: 'works',
+          location: null,
+          runnable: true,
+        },
+      ],
+    }
+    renderExplorer(
+      {},
+      {
+        catalog,
+        providers: [
+          {
+            providerId: 'cargo',
+            label: 'Cargo',
+            available: true,
+            reason: null,
+            rootCount: 1,
+            discoveryRequiresTooling: true,
+            fileScopeFallback: true,
+          },
+        ],
+        owners: {},
+        profilesByRoot: { [cargo.id]: cargo.profiles },
+      },
+    )
+    const note = screen.getByRole('note')
+    expect(note).toHaveTextContent('Source locations unavailable')
+    expect(note).toHaveTextContent('Cargo / engine')
+    expect(note).toHaveTextContent('gutter markers and cursor navigation')
+    expect(screen.queryByText('No tests detected')).toBeNull()
+    expect(
+      screen.getByRole('treeitem', { name: /src\/lib\.rs, file/ }),
+    ).toBeInTheDocument()
+  })
+
+  it('does not show the locations-unavailable note when a test or suite has a location', () => {
+    renderExplorer()
+    expect(screen.queryByRole('note')).toBeNull()
+    expect(
+      screen.queryByText('Source locations unavailable'),
+    ).toBeNull()
   })
 
   it('keeps treeitems free of nested interactive controls', async () => {

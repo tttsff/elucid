@@ -341,6 +341,7 @@ function testReport(): TestCatalogReport {
         reason: null,
         rootCount: 1,
         discoveryRequiresTooling: true,
+        fileScopeFallback: false,
       },
     ],
     errors: [],
@@ -501,6 +502,7 @@ function rootOnlyCommandReport(): TestCatalogReport {
         reason: null,
         rootCount: 1,
         discoveryRequiresTooling: false,
+        fileScopeFallback: false,
       },
     ],
     errors: [],
@@ -571,6 +573,7 @@ function cargoReportWithoutLocations(): TestCatalogReport {
         reason: null,
         rootCount: 1,
         discoveryRequiresTooling: true,
+        fileScopeFallback: true,
       },
     ],
     errors: [],
@@ -716,6 +719,7 @@ function reportWithCargoProvider(catalog: TestCatalog): TestCatalogReport {
         reason: null,
         rootCount: 1,
         discoveryRequiresTooling: true,
+        fileScopeFallback: true,
       },
     ],
   }
@@ -1967,6 +1971,33 @@ describe('EditorPane', () => {
     expect(editor.dataset.reveal).toMatch(/^2:3:\d+$/)
   })
 
+  it('clears a pending reveal after an interrupted navigation', async () => {
+    const user = userEvent.setup()
+    renderEditor(true, undefined, {
+      openRequest: {
+        path: 'src/app.ts',
+        language: 'typescript',
+        token: 1,
+        line: 2,
+      },
+    })
+    const editor = (await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })) as HTMLTextAreaElement
+    expect(editor.dataset.reveal).toMatch(/^2:/)
+
+    await user.click(await screen.findByRole('button', { name: 'README.md' }))
+    await screen.findByRole('textbox', { name: 'Editing README.md' })
+    const openFiles = screen.getByRole('group', { name: 'Open files' })
+    await user.click(
+      within(openFiles).getByRole('button', { name: 'src/app.ts' }),
+    )
+    const reopened = (await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })) as HTMLTextAreaElement
+    expect(reopened.dataset.reveal).toBe('')
+  })
+
   it('opens a requested file without a reveal when no line is known', async () => {
     renderEditor(true, undefined, {
       openRequest: {
@@ -2022,6 +2053,62 @@ describe('EditorPane', () => {
       'aria-selected',
       'true',
     )
+  })
+
+  it('uses the documented Cargo owning-target fallback for run-file without located tests', async () => {
+    const client = makeTestClient()
+    vi.mocked(client.discover).mockResolvedValue(
+      cargoReportWithoutLocations(),
+    )
+    const view = renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    view.rerender(
+      pane(client, {
+        testCommand: { id: 'runFile', token: 1 },
+      }),
+    )
+    await waitFor(() => expect(client.startRun).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(client.startRun).mock.calls[0][0]).toMatchObject({
+      providerId: 'cargo',
+      rootId: 'cargo:root',
+      profileId: 'cargo:run',
+      scope: {
+        type: 'file',
+        rootId: 'cargo:root',
+        file: 'src/app.ts',
+      },
+    })
+  })
+
+  it('offers Run but not Watch/Coverage file actions for a Cargo fallback-only file', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    vi.mocked(client.discover).mockResolvedValue(
+      cargoReportWithoutLocations(),
+    )
+    renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Test actions' }),
+    )
+    const menu = await screen.findByRole('menu', {
+      name: 'Test actions at cursor and file',
+    })
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Run tests in this file' }),
+    ).not.toHaveAttribute('aria-disabled', 'true')
+    expect(
+      within(menu).getByRole('menuitem', { name: /Watch tests in this file/ }),
+    ).toHaveAttribute('aria-disabled', 'true')
+    expect(
+      within(menu).getByRole('menuitem', {
+        name: /Coverage tests in this file/,
+      }),
+    ).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('runs only the exact test at the cursor line with an Items scope', async () => {

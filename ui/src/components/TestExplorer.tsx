@@ -22,7 +22,10 @@ import type {
   TestTreeNode,
   TestWatchView,
 } from '../testing/types'
-import { testItemScope } from '../testing/testWorkspace'
+import {
+  testItemScope,
+  unlocatedTestRoots,
+} from '../testing/testWorkspace'
 import {
   ProfileActionsMenu,
   TEST_FILTER_STATUS_ORDER,
@@ -169,6 +172,7 @@ export function TestExplorer({
     [catalog, tree],
   )
   const visibleTestCount = useMemo(() => countTestNodes(tree), [tree])
+  const unlocatedRoots = useMemo(() => unlocatedTestRoots(catalog), [catalog])
   const filtersActive =
     filters.providerId !== 'all' ||
     filters.query.trim() !== '' ||
@@ -776,6 +780,25 @@ export function TestExplorer({
               onProfileAction={actions.profileAction}
               expandAll={filtersActive}
             />
+          </div>
+        ) : null}
+
+        {unlocatedRoots.length > 0 ? (
+          <div className="test-explorer-locations" role="note">
+            <p className="test-explorer-locations-title">
+              Source locations unavailable
+            </p>
+            <p>
+              No source locations were reported for{' '}
+              {unlocatedRoots
+                .map(
+                  (root) =>
+                    `${providerLabel(providers, root.providerId)} / ${root.label}`,
+                )
+                .join(', ')}
+              . Tests are still listed, but gutter markers and cursor navigation
+              cannot jump to them.
+            </p>
           </div>
         ) : null}
 

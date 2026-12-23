@@ -45,6 +45,7 @@ const AGENT_TEST_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(600);
 const AGENT_TEST_DISCOVERY_CANCEL_TIMEOUT: Duration = Duration::from_secs(30);
 const AGENT_TEST_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const AGENT_TEST_METADATA_LIMIT: usize = 4_000;
+const AGENT_TEST_UNRESOLVED_LIST_LIMIT: usize = 10;
 const AGENT_TEST_APPROVAL_DETAILS_LIMIT: usize = 64 * 1024;
 const AGENT_TEST_DISCOVERY_NOTICE: &str =
     "Discovery may execute project test tooling. This is not a test run.";
@@ -4056,6 +4057,7 @@ fn agent_test_provider_details(provider: &TestProviderStatus) -> Value {
             .map(|reason| bounded_redacted(reason, 1_000).0),
         "rootCount": provider.root_count,
         "discoveryRequiresTooling": provider.discovery_requires_tooling,
+        "fileScopeFallback": provider.file_scope_fallback,
     })
 }
 
@@ -4419,6 +4421,19 @@ fn test_run_projection(record: &TestRunRecord, live: bool, message: &str) -> Val
     fields_truncated |= evidence_error_truncated;
     let (output, output_truncated) = test_run_output_excerpt(record);
     fields_truncated |= output_truncated;
+    let unresolved_item_count = record.unresolved_item_ids.len();
+    let unresolved_item_ids: Vec<Value> = record
+        .unresolved_item_ids
+        .iter()
+        .take(AGENT_TEST_UNRESOLVED_LIST_LIMIT)
+        .map(|id| {
+            let (id, truncated) = bounded_redacted(id, 300);
+            fields_truncated |= truncated;
+            Value::String(id)
+        })
+        .collect();
+    let unresolved_item_ids_omitted =
+        unresolved_item_count.saturating_sub(unresolved_item_ids.len());
     let mut failures = Vec::new();
     let mut failing: Vec<&crate::TestResult> = record
         .results
@@ -4570,6 +4585,9 @@ fn test_run_projection(record: &TestRunRecord, live: bool, message: &str) -> Val
         "failures": failures,
         "skipped": skipped,
         "notRun": not_run,
+        "unresolvedItemCount": unresolved_item_count,
+        "unresolvedItemIds": unresolved_item_ids,
+        "unresolvedItemIdsOmitted": unresolved_item_ids_omitted,
         "failuresOmitted": failures_omitted,
         "skippedOmitted": skipped_omitted,
         "notRunOmitted": not_run_omitted,
@@ -4598,6 +4616,7 @@ fn fit_test_run_projection(value: &mut Value, total_scope_items: Option<usize>) 
             ("failures", "failuresOmitted"),
             ("skipped", "skippedOmitted"),
             ("notRun", "notRunOmitted"),
+            ("unresolvedItemIds", "unresolvedItemIdsOmitted"),
         ] {
             let Some(object) = value.as_object_mut() else {
                 break;
@@ -4691,9 +4710,11 @@ fn test_run_metadata(record: &TestRunRecord, live: bool) -> Value {
                 .result_items
                 .iter()
                 .find(|item| item.id == result.item_id)
-                .map(|item| bounded_redacted(&item.label, 300).0)
-                .unwrap_or_else(|| result.item_id.clone());
-            Value::String(name)
+                .map(|item| bounded_redacted(&item.label, 300).0);
+            match name {
+                Some(name) => Value::String(name),
+                None => Value::Null,
+            }
         })
         .collect();
     let failures_omitted = record
@@ -4726,6 +4747,7 @@ fn test_run_metadata(record: &TestRunRecord, live: bool) -> Value {
         "resultsTruncated": record.info.results_truncated,
         "failures": failures,
         "failuresOmitted": failures_omitted,
+        "unresolvedItemCount": record.unresolved_item_ids.len(),
         "live": live,
     });
     loop {
@@ -5235,6 +5257,7 @@ mod tests {
                     reason: None,
                     root_count: 1,
                     discovery_requires_tooling: true,
+                    file_scope_fallback: false,
                 },
                 TestProviderStatus {
                     provider_id: "cargo".to_owned(),
@@ -5246,6 +5269,7 @@ mod tests {
                     ),
                     root_count: 0,
                     discovery_requires_tooling: true,
+                    file_scope_fallback: true,
                 },
                 TestProviderStatus {
                     provider_id: "ctrf".to_owned(),
@@ -5254,6 +5278,7 @@ mod tests {
                     reason: None,
                     root_count: 1,
                     discovery_requires_tooling: false,
+                    file_scope_fallback: false,
                 },
             ],
             discovery_may_execute_tooling: true,
@@ -5276,7 +5301,8 @@ mod tests {
                         "available": true,
                         "reason": null,
                         "rootCount": 1,
-                        "discoveryRequiresTooling": true
+                        "discoveryRequiresTooling": true,
+                        "fileScopeFallback": false
                     },
                     {
                         "providerId": "cargo",
@@ -5284,7 +5310,8 @@ mod tests {
                         "available": false,
                         "reason": "cargo toolchain not found (install cargo to enable the Cargo provider)",
                         "rootCount": 0,
-                        "discoveryRequiresTooling": true
+                        "discoveryRequiresTooling": true,
+                        "fileScopeFallback": true
                     },
                     {
                         "providerId": "ctrf",
@@ -5292,7 +5319,8 @@ mod tests {
                         "available": true,
                         "reason": null,
                         "rootCount": 1,
-                        "discoveryRequiresTooling": false
+                        "discoveryRequiresTooling": false,
+                        "fileScopeFallback": false
                     }
                 ],
                 "roots": [
@@ -5311,6 +5339,59 @@ mod tests {
                 ],
                 "notice": "Discovery may execute project test tooling. This is not a test run."
             })
+        );
+    }
+
+    #[test]
+    fn test_run_projection_reports_unresolved_ids_without_using_ids_as_names() {
+        let mut results = vec![test_result("ctrf:unit:known", TestStatus::Failed)];
+        let unresolved: Vec<String> = (0..12)
+            .map(|index| format!("ctrf:unit:ghost-{index:02}"))
+            .collect();
+        for id in &unresolved {
+            results.push(test_result(id, TestStatus::Failed));
+        }
+        let mut record = minimal_test_record(
+            TestRunStatus::Failed,
+            results,
+            vec![test_item("ctrf:unit:known", "known failure")],
+            None,
+        );
+        record.unresolved_item_ids = unresolved.clone();
+
+        let projection = test_run_projection(&record, false, "The test run failed.");
+        assert_eq!(projection["unresolvedItemCount"], 12);
+        assert_eq!(
+            projection["unresolvedItemIds"].as_array().unwrap().len(),
+            10
+        );
+        assert_eq!(projection["unresolvedItemIdsOmitted"], 2);
+        let failures = projection["failures"].as_array().unwrap();
+        assert_eq!(failures.len(), 5);
+        assert_eq!(failures[0]["name"], "known failure");
+        for failure in &failures[1..] {
+            assert!(
+                failure["name"].is_null(),
+                "an unresolved id must not become a failure name: {failure}"
+            );
+            assert!(
+                failure["itemId"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with("ctrf:unit:ghost-"))
+            );
+        }
+
+        let metadata = test_run_metadata(&record, false);
+        assert_eq!(metadata["unresolvedItemCount"], 12);
+        let names = metadata["failures"].as_array().unwrap();
+        assert_eq!(names[0], "known failure");
+        assert!(names[1..].iter().all(Value::is_null));
+        let metadata_text = serde_json::to_string(&metadata).expect("metadata serializes");
+        assert!(!metadata_text.contains("ctrf:unit:ghost-"));
+        assert!(
+            !serde_json::to_string(&projection)
+                .expect("projection serializes")
+                .contains("\"name\":\"ctrf:unit:ghost-")
         );
     }
 
@@ -5882,6 +5963,7 @@ mod tests {
                 reason: None,
                 root_count: 1,
                 discovery_requires_tooling: false,
+                file_scope_fallback: false,
             }],
             errors: Vec::new(),
         };
@@ -5929,6 +6011,7 @@ mod tests {
                 reason: Some(format!("reason {index} {}", "E".repeat(1_000))),
                 root_count: 1,
                 discovery_requires_tooling: false,
+                file_scope_fallback: false,
             })
             .collect();
         let fallback_snapshot = TestCatalogSnapshot {
@@ -6032,6 +6115,7 @@ mod tests {
             reason: None,
             root_count: 1,
             discovery_requires_tooling: true,
+            file_scope_fallback: false,
         };
         let ctrf = TestProviderStatus {
             provider_id: "ctrf".to_owned(),
@@ -6040,6 +6124,7 @@ mod tests {
             reason: None,
             root_count: 1,
             discovery_requires_tooling: false,
+            file_scope_fallback: false,
         };
         let cargo_missing = TestProviderStatus {
             provider_id: "cargo".to_owned(),
@@ -6050,6 +6135,7 @@ mod tests {
             ),
             root_count: 0,
             discovery_requires_tooling: true,
+            file_scope_fallback: true,
         };
         let profile =
             |id: &str, kind: TestProfileKind, supported: bool, reason: Option<&str>| TestProfile {

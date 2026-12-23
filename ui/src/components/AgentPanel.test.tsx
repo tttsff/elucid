@@ -416,6 +416,7 @@ const discoverTestsTooling: AgentDiscoverTestsDetails = {
       reason: null,
       rootCount: 1,
       discoveryRequiresTooling: true,
+      fileScopeFallback: false,
     },
     {
       providerId: 'cargo',
@@ -425,6 +426,7 @@ const discoverTestsTooling: AgentDiscoverTestsDetails = {
         'cargo toolchain not found (install cargo to enable the Cargo provider)',
       rootCount: 0,
       discoveryRequiresTooling: true,
+      fileScopeFallback: true,
     },
     {
       providerId: 'ctrf',
@@ -433,6 +435,7 @@ const discoverTestsTooling: AgentDiscoverTestsDetails = {
       reason: null,
       rootCount: 1,
       discoveryRequiresTooling: false,
+      fileScopeFallback: false,
     },
   ],
   roots: [

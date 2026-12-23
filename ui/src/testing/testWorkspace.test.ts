@@ -25,8 +25,10 @@ import type {
 import type { TestClient } from './testClient'
 import {
   buildTestTree,
+  fileScopeFallbackRoots,
   testItemScope,
   testWorkspaceReducer,
+  unlocatedTestRoots,
   TEST_OUTPUT_DISPLAY_LIMIT,
   TEST_OUTPUT_DISPLAY_MARKER,
   TEST_RECENT_RUN_LIMIT,
@@ -248,6 +250,7 @@ function providerStatus(
     reason: null,
     rootCount: 1,
     discoveryRequiresTooling: true,
+    fileScopeFallback: false,
     ...overrides,
   }
 }
@@ -1295,6 +1298,82 @@ describe('buildTestTree', () => {
   })
 })
 
+describe('unknown locations and file-scope fallback capabilities', () => {
+  it('derives the locations-unavailable root state only when no test or suite has a location', () => {
+    const root = vitestRoot()
+    const located: TestCatalog = {
+      roots: [root],
+      items: [rootItem(root), ...vitestItems()],
+    }
+    expect(unlocatedTestRoots(located)).toEqual([])
+
+    const unlocated: TestCatalog = {
+      roots: [root],
+      items: located.items.map((item) =>
+        item.kind === 'test' || item.kind === 'suite'
+          ? { ...item, location: null }
+          : item,
+      ),
+    }
+    expect(unlocatedTestRoots(unlocated).map((candidate) => candidate.id)).toEqual([
+      root.id,
+    ])
+    expect(
+      unlocatedTestRoots({ roots: [root], items: [rootItem(root)] }),
+    ).toEqual([])
+    expect(unlocatedTestRoots(null)).toEqual([])
+  })
+
+  it('selects file-scope fallback roots only for capable providers under the root', () => {
+    const root: TestRoot = {
+      ...cargoRoot(),
+      cwd: `${PROJECT}/packages/api`,
+    }
+    const catalog: TestCatalog = { roots: [root], items: [] }
+    const capable = [
+      providerStatus('cargo', 'Cargo', { fileScopeFallback: true }),
+    ]
+    expect(
+      fileScopeFallbackRoots(
+        catalog,
+        capable,
+        PROJECT,
+        'packages/api/src/lib.rs',
+      ).map((candidate) => candidate.id),
+    ).toEqual([root.id])
+    expect(
+      fileScopeFallbackRoots(catalog, capable, PROJECT, 'packages/other/src/lib.rs'),
+    ).toEqual([])
+    expect(
+      fileScopeFallbackRoots(
+        catalog,
+        [providerStatus('cargo', 'Cargo', { fileScopeFallback: false })],
+        PROJECT,
+        'packages/api/src/lib.rs',
+      ),
+    ).toEqual([])
+    const unsupported: TestCatalog = {
+      roots: [
+        {
+          ...root,
+          profiles: root.profiles.map((profile) =>
+            profile.kind === 'run' ? { ...profile, supported: false } : profile,
+          ),
+        },
+      ],
+      items: [],
+    }
+    expect(
+      fileScopeFallbackRoots(
+        unsupported,
+        capable,
+        PROJECT,
+        'packages/api/src/lib.rs',
+      ),
+    ).toEqual([])
+  })
+})
+
 describe('test workspace runs and ownership', () => {
   it('applies latest-started ownership and keeps the older completion in its own run', async () => {
     const fake = createFakeClient()
@@ -1867,6 +1946,101 @@ describe('test workspace runs and ownership', () => {
       await result.current.runFile('src/missing.test.ts')
     })
     expect(fake.startRunCalls).toHaveLength(before)
+    expect(result.current.notice).toBe(
+      'No runnable test is located in that file.',
+    )
+  })
+
+  it('uses the documented Cargo file-scope fallback when no located runnable item matches', async () => {
+    const fake = createFakeClient()
+    const root = cargoRoot()
+    const report = makeReport(
+      [root],
+      [
+        rootItem(root),
+        {
+          id: 'cargo:test:works',
+          rootId: root.id,
+          parentId: root.id,
+          kind: 'test',
+          label: 'works',
+          location: null,
+          runnable: true,
+        },
+      ],
+      [providerStatus('cargo', 'Cargo', { fileScopeFallback: true })],
+    )
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake, report)
+    const { call, promise } = await beginRun(result, fake, (workspace) =>
+      workspace.runFile('src/lib.rs'),
+    )
+    expect(call.request.scope).toEqual({
+      type: 'file',
+      rootId: root.id,
+      file: 'src/lib.rs',
+    })
+    await act(async () => {
+      call.resolve(infoFor(call.request))
+      await promise
+    })
+    expect(fake.startRunCalls).toHaveLength(1)
+  })
+
+  it('does not broaden runFile without the capability or outside the root', async () => {
+    const fake = createFakeClient()
+    const vitest = vitestRoot()
+    const vitestReport = makeReport(
+      [vitest],
+      [
+        rootItem(vitest),
+        {
+          id: 'vitest:test:unlocated',
+          rootId: vitest.id,
+          parentId: vitest.id,
+          kind: 'test',
+          label: 'unlocated',
+          location: null,
+          runnable: true,
+        },
+      ],
+      [providerStatus('vitest', 'Vitest')],
+    )
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake, vitestReport)
+    await act(async () => {
+      await result.current.runFile('src/unlocated.test.ts')
+    })
+    expect(fake.startRunCalls).toHaveLength(0)
+    expect(result.current.notice).toBe(
+      'No runnable test is located in that file.',
+    )
+
+    const cargo: TestRoot = {
+      ...cargoRoot(),
+      cwd: `${PROJECT}/packages/api`,
+    }
+    const outsideReport = makeReport(
+      [cargo],
+      [
+        rootItem(cargo),
+        {
+          id: 'cargo:test:works',
+          rootId: cargo.id,
+          parentId: cargo.id,
+          kind: 'test',
+          label: 'works',
+          location: null,
+          runnable: true,
+        },
+      ],
+      [providerStatus('cargo', 'Cargo', { fileScopeFallback: true })],
+    )
+    await discover(result, fake, outsideReport)
+    await act(async () => {
+      await result.current.runFile('packages/other/src/lib.rs')
+    })
+    expect(fake.startRunCalls).toHaveLength(0)
     expect(result.current.notice).toBe(
       'No runnable test is located in that file.',
     )

@@ -144,6 +144,14 @@ pub trait TestProvider: Send + Sync + std::fmt::Debug {
         scope: &TestScope,
         context: &TestPlanContext,
     ) -> Result<TestPlan, TestError>;
+
+    /// Whether `TestScope::File` has a documented provider-owned fallback when
+    /// no located runnable item matches the file. The Cargo provider resolves
+    /// owning targets from its bounded module scan; other providers default to
+    /// no fallback so the UI never broadens a file request on their behalf.
+    fn file_scope_fallback(&self) -> bool {
+        false
+    }
 }
 
 /// Availability and discovery-tooling metadata for one provider, surfaced to
@@ -162,6 +170,9 @@ pub struct ProviderStatus {
     pub reason: Option<String>,
     pub root_count: u32,
     pub discovery_requires_tooling: bool,
+    /// Additive capability: a `File` scope may use the provider's documented
+    /// owning-target fallback when no located item matches.
+    pub file_scope_fallback: bool,
 }
 
 /// Roots plus the availability of every provider from a `refresh_roots` call.
@@ -396,6 +407,7 @@ impl TestProviderRegistry {
                 .get(provider_id)
                 .copied()
                 .unwrap_or(true);
+            let file_scope_fallback = provider.file_scope_fallback();
             match provider.roots(project_root) {
                 Ok(roots) => match self.stage_provider_roots(provider_id, roots) {
                     Ok(accepted) => {
@@ -407,6 +419,7 @@ impl TestProviderRegistry {
                             reason: None,
                             root_count,
                             discovery_requires_tooling,
+                            file_scope_fallback,
                         });
                         all_roots.extend(accepted);
                     }
@@ -418,6 +431,7 @@ impl TestProviderRegistry {
                             reason: Some(bound_text(&message, MAX_BOUNDED_TEXT_BYTES)),
                             root_count: 0,
                             discovery_requires_tooling,
+                            file_scope_fallback,
                         });
                     }
                 },
@@ -429,6 +443,7 @@ impl TestProviderRegistry {
                         reason: Some(provider_error_message(error)),
                         root_count: 0,
                         discovery_requires_tooling,
+                        file_scope_fallback,
                     });
                 }
             }

@@ -54,6 +54,7 @@ const report: TestCatalogReport = {
       reason: null,
       rootCount: 1,
       discoveryRequiresTooling: true,
+      fileScopeFallback: false,
     },
     {
       providerId: 'ctrf',
@@ -62,6 +63,7 @@ const report: TestCatalogReport = {
       reason: 'no .engine/tests.json',
       rootCount: 0,
       discoveryRequiresTooling: false,
+      fileScopeFallback: false,
     },
   ],
   errors: [

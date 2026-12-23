@@ -11157,6 +11157,28 @@
   line-height: 1.45;
 }
 
+.test-explorer-locations {
+  margin: 8px 4px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--secondary);
+  color: var(--ink-muted);
+  font-size: 0.64rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.test-explorer-locations p {
+  margin: 0;
+}
+
+.test-explorer-locations .test-explorer-locations-title {
+  margin: 0 0 2px;
+  color: var(--ink-body);
+  font-weight: 600;
+}
+
 .test-tree-host[hidden] {
   display: none;
 }

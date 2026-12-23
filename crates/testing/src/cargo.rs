@@ -529,6 +529,10 @@ impl TestProvider for CargoProvider {
         PROVIDER_LABEL
     }
 
+    fn file_scope_fallback(&self) -> bool {
+        true
+    }
+
     fn roots(&self, project_root: &Path) -> Result<Vec<TestRoot>, TestError> {
         self.detect_roots(project_root)
     }

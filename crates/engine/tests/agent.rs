@@ -2137,6 +2137,7 @@ async fn list_tests_requests_approval_before_tooling_discovery_and_denial_starts
         .expect("vitest provider status");
     assert_eq!(vitest["available"], true);
     assert_eq!(vitest["discoveryRequiresTooling"], true);
+    assert_eq!(vitest["fileScopeFallback"], false);
     assert_eq!(vitest["rootCount"], 1);
     let roots = details["roots"].as_array().unwrap();
     let vitest_root = roots

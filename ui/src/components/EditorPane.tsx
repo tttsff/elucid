@@ -50,7 +50,10 @@ import { tauriTerminalClient } from '../terminal/terminalClient'
 import { useTerminalSettings } from '../terminal/settings'
 import { useTerminalWorkspace } from '../terminal/workspace'
 import { tauriTestClient, type TestClient } from '../testing/testClient'
-import { useTestWorkspace } from '../testing/testWorkspace'
+import {
+  fileScopeFallbackRoots,
+  useTestWorkspace,
+} from '../testing/testWorkspace'
 import type { TestRunView, TestWatchView } from '../testing/types'
 import type { Theme } from '../theme'
 import type {
@@ -1799,6 +1802,20 @@ export function EditorPane({
       : { line: revealRequest.line, token: revealRequest.token }
   }, [revealRequest, activeTestFile])
 
+  const previousActiveTestFileRef = useRef<string | null>(null)
+  useEffect(() => {
+    const previous = previousActiveTestFileRef.current
+    previousActiveTestFileRef.current = activeTestFile
+    if (!revealRequest) return
+    if (activeTestFile === revealRequest.path) return
+    if (activeTestFile === previous) return
+    // A reveal is path-keyed but not token-bound to navigation. If the active
+    // file moved elsewhere before the reveal was handled, drop it instead of
+    // firing it later when the old path is reopened.
+    // oxlint-disable-next-line react/set-state-in-effect -- clear a reveal interrupted by navigation
+    setRevealRequest(null)
+  }, [activeTestFile, revealRequest])
+
   const activeFileTargets = useMemo(
     () => testFileTargets(testWorkspace.catalog, activeTestFile),
     [testWorkspace.catalog, activeTestFile],
@@ -2009,6 +2026,15 @@ export function EditorPane({
     const targets = isCursor
       ? testItemsAtLine(catalog, action.file, action.line)
       : testFileTargets(catalog, action.file)
+    const fallbackRoots =
+      !isCursor && action.profileKind === 'run' && projectRoot
+        ? fileScopeFallbackRoots(
+            catalog,
+            testWorkspace.providers,
+            projectRoot,
+            action.file,
+          )
+        : []
     const resolution = resolveTestTargets(
       catalog,
       targets,
@@ -2023,8 +2049,17 @@ export function EditorPane({
       },
     )
     if (!resolution.ok) {
-      setLocalTestNotice(resolution.reason)
-      setSidebarView('tests')
+      const useFileFallback =
+        !isCursor &&
+        action.profileKind === 'run' &&
+        !targets.some((item) => item.runnable) &&
+        fallbackRoots.length > 0
+      if (!useFileFallback) {
+        setLocalTestNotice(resolution.reason)
+        setSidebarView('tests')
+        return
+      }
+      void runFileTests(action.file)
       return
     }
     if (!isCursor && action.profileKind === 'run') {
@@ -2047,6 +2082,7 @@ export function EditorPane({
     testCatalogLoaded,
     testDiscoveryLoading,
     testWorkspace.catalog,
+    testWorkspace.providers,
     discoverTests,
     runAllTests,
     runFileTests,
@@ -2091,6 +2127,17 @@ export function EditorPane({
         'No runnable test in this file. These tests can only run as part of their configured command.',
     }
     const items: EditorTestActionMenuItem[] = []
+    const fileFallbackRoots = projectRoot
+      ? fileScopeFallbackRoots(
+          catalog,
+          testWorkspace.providers,
+          projectRoot,
+          activeTestFile,
+        )
+      : []
+    const hasRunnableFileTargets = activeFileTargets.some(
+      (item) => item.runnable,
+    )
     const profileKinds: TestActionProfileKind[] = [
       'run',
       'watch',
@@ -2137,11 +2184,16 @@ export function EditorPane({
         kind,
         fileMessages,
       )
+      const fallbackAvailable =
+        kind === 'run' &&
+        !hasRunnableFileTargets &&
+        fileFallbackRoots.length > 0
+      const enabled = resolution.ok || fallbackAvailable
       items.push({
         key: `file:${kind}`,
         label: `${profileKindTitle(kind)} tests in this file`,
-        disabled: !resolution.ok,
-        reason: resolution.ok ? null : resolution.reason,
+        disabled: !enabled,
+        reason: enabled ? null : resolution.reason,
         onSelect: () =>
           queueTestAction({
             kind: 'file',
