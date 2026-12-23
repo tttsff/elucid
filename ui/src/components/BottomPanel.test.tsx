@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -243,6 +243,12 @@ describe('BottomPanel', () => {
     await user.keyboard('{Home}')
     expect(terminalTab).toHaveAttribute('aria-selected', 'true')
     expect(terminalTab).toHaveFocus()
+    await user.keyboard('{ArrowLeft}')
+    expect(testsTab).toHaveAttribute('aria-selected', 'true')
+    expect(testsTab).toHaveFocus()
+    await user.keyboard('{ArrowRight}')
+    expect(terminalTab).toHaveAttribute('aria-selected', 'true')
+    expect(terminalTab).toHaveFocus()
   })
 
   it('restores focus to the opener when the panel closes', async () => {
@@ -278,5 +284,64 @@ describe('BottomPanel', () => {
       await screen.findByRole('button', { name: 'Close panel' }),
     )
     expect(opener).toHaveFocus()
+  })
+
+  it('does not focus a hidden fallback when no opener was captured', async () => {
+    const user = userEvent.setup()
+
+    function HiddenFallbackHost() {
+      const fallbackRef = useRef<HTMLButtonElement | null>(null)
+      const [layout, setLayout] = useState(initialLayout())
+      return (
+        <div>
+          <button ref={fallbackRef} type="button" hidden>
+            Hidden fallback
+          </button>
+          <BottomPanel
+            layout={layout}
+            onLayoutChange={setLayout}
+            tabs={tabs}
+            focusReturnRef={fallbackRef}
+          />
+        </div>
+      )
+    }
+
+    render(<HiddenFallbackHost />)
+    const fallback = screen.getByText('Hidden fallback')
+    await user.click(
+      screen.getByRole('button', { name: 'Close panel' }),
+    )
+    expect(fallback).not.toHaveFocus()
+  })
+
+  it('does not steal focus when the panel closes from outside', async () => {
+    const user = userEvent.setup()
+
+    function NoStealHost() {
+      const [layout, setLayout] = useState(initialLayout())
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() => setLayout({ ...layout, open: false })}
+          >
+            Close externally
+          </button>
+          <BottomPanel
+            layout={layout}
+            onLayoutChange={setLayout}
+            tabs={tabs}
+          />
+        </div>
+      )
+    }
+
+    render(<NoStealHost />)
+    const external = screen.getByRole('button', {
+      name: 'Close externally',
+    })
+    await user.click(external)
+    expect(external).toHaveFocus()
   })
 })

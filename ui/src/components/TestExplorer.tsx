@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef } from 'react'
 import {
   CircleAlert,
   LoaderCircle,
+  PanelBottom,
   Play,
   RefreshCw,
   RotateCcw,
@@ -39,6 +40,7 @@ export type TestExplorerActions = {
   rerunFailed: () => void
   stopAll: () => void
   refresh: () => void
+  showResults: () => void
   profileAction: (
     rootId: string,
     scope: TestScope,
@@ -287,14 +289,14 @@ export function TestExplorer({
     ? (profilesByRoot[singleRoot.id] ?? singleRoot.profiles)
     : []
   const testsHeadingRef = useRef<HTMLHeadingElement | null>(null)
+  const treeHostRef = useRef<HTMLDivElement | null>(null)
   const previousShowTreeRef = useRef(showTree)
   useEffect(() => {
-    if (
-      previousShowTreeRef.current &&
-      !showTree &&
-      document.activeElement === document.body
-    ) {
-      testsHeadingRef.current?.focus()
+    if (previousShowTreeRef.current && !showTree) {
+      const focusWasInTree =
+        document.activeElement === document.body ||
+        (treeHostRef.current?.contains(document.activeElement) ?? false)
+      if (focusWasInTree) testsHeadingRef.current?.focus()
     }
     previousShowTreeRef.current = showTree
   }, [showTree])
@@ -388,6 +390,17 @@ export function TestExplorer({
               <RefreshCw size={14} aria-hidden="true" />
             )}
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label="Show Test Results"
+            title="Show Test Results"
+            onClick={actions.showResults}
+          >
+            <PanelBottom size={13} aria-hidden="true" />
+            Test Results
+          </Button>
           {singleRoot ? (
             <ProfileActionsMenu
               profiles={singleRootProfiles}
@@ -403,7 +416,7 @@ export function TestExplorer({
             />
           ) : null}
         </div>
-        {rerunFailedReason && loadedOnce && totalTestCount > 0 ? (
+        {rerunFailedReason ? (
           <p id={rerunReasonId} className="test-explorer-reason">
             {rerunFailedReason}
           </p>
@@ -739,17 +752,25 @@ export function TestExplorer({
               Clear filters
             </Button>
           </div>
-        ) : showTree ? (
-          <TestTree
-            nodes={tree}
-            catalog={catalog}
-            selectedTestId={selectedTestId}
-            profilesByRoot={profilesByRoot}
-            onSelectTest={actions.selectTest}
-            onRevealTest={actions.revealTest}
-            onProfileAction={actions.profileAction}
-            expandAll={filtersActive}
-          />
+        ) : null}
+
+        {catalog !== null && totalTestCount > 0 ? (
+          <div
+            ref={treeHostRef}
+            className="test-tree-host"
+            hidden={!showTree}
+          >
+            <TestTree
+              nodes={tree}
+              catalog={catalog}
+              selectedTestId={selectedTestId}
+              profilesByRoot={profilesByRoot}
+              onSelectTest={actions.selectTest}
+              onRevealTest={actions.revealTest}
+              onProfileAction={actions.profileAction}
+              expandAll={filtersActive}
+            />
+          </div>
         ) : null}
 
         {hasNonRunnable && showTree ? (
@@ -758,10 +779,23 @@ export function TestExplorer({
           </p>
         ) : null}
 
-        <details
-          className="test-provider-disclosure"
-          open={anyProviderUnavailable || undefined}
-        >
+        {anyProviderUnavailable ? (
+          <div className="test-provider-warnings" role="alert">
+            <p className="test-provider-warnings-title">
+              Some test providers are unavailable:
+            </p>
+            <ul>
+              {unavailableProviders.map((provider) => (
+                <li key={provider.providerId}>
+                  <strong>{provider.label}</strong>: unavailable
+                  {provider.reason ? ` — ${provider.reason}` : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        <details className="test-provider-disclosure">
           <summary>Providers and setup</summary>
           <ul>
             {providers.map((provider) => (

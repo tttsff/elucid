@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import axe from 'axe-core'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -26,6 +26,9 @@ import type {
   TestRunRequest,
   TestServiceEvent,
   TestResult,
+  TestWatchInfo,
+  TestWatchState,
+  TestWatchTrigger,
 } from '../types'
 import {
   EDITOR_SIDEBAR_STORAGE_KEY,
@@ -474,6 +477,212 @@ function cargoReportWithoutLocations(): TestCatalogReport {
     ],
     errors: [],
   }
+}
+
+function cargoRootWithoutSupportedRun(): TestRoot {
+  return {
+    id: 'cargo:root',
+    providerId: 'cargo',
+    label: 'cargo',
+    cwd: TEST_PROJECT,
+    profiles: [
+      testProfile(
+        'cargo:run',
+        'Run',
+        'run',
+        false,
+        'cargo-nextest is missing',
+      ),
+      testProfile('cargo:watch', 'Watch', 'watch'),
+    ],
+  }
+}
+
+function cargoRootItems(root: TestRoot) {
+  return [
+    {
+      id: root.id,
+      rootId: root.id,
+      parentId: null,
+      kind: 'root' as const,
+      label: root.label,
+      location: null,
+      runnable: true,
+    },
+    {
+      id: 'cargo:test:works',
+      rootId: root.id,
+      parentId: root.id,
+      kind: 'test' as const,
+      label: 'works',
+      location: null,
+      runnable: true,
+    },
+  ]
+}
+
+function catalogWithRootWithoutSupportedRun(): TestCatalog {
+  const base = testCatalog()
+  const cargo = cargoRootWithoutSupportedRun()
+  return {
+    roots: [...base.roots, cargo],
+    items: [...base.items, ...cargoRootItems(cargo)],
+  }
+}
+
+function catalogWithOnlyUnsupportedRun(): TestCatalog {
+  const cargo = cargoRootWithoutSupportedRun()
+  return { roots: [cargo], items: cargoRootItems(cargo) }
+}
+
+function makeLifecycleTestClient() {
+  let activeRun: TestRunInfo | null = null
+  let runSequence = 0
+  let runOnEvent: ((event: TestServiceEvent) => void) | null = null
+  let watchOnEvent: ((event: TestServiceEvent) => void) | null = null
+  let watchSequence = 0
+  let resultRecord: TestRunRecord | null = null
+  const client = makeTestClient()
+
+  vi.mocked(client.startRun).mockImplementation(async (request, onEvent) => {
+    runSequence += 1
+    const info = runInfo(request, {
+      runId: `run_${runSequence}`,
+      startSequence: runSequence,
+    })
+    activeRun = info
+    runOnEvent = onEvent
+    resultRecord = {
+      ...info,
+      results: [],
+      resultItems: [],
+      unresolvedItemIds: [],
+      output: { stdout: '', stderr: '', truncated: false },
+      incompleteReason: null,
+      evidenceError: null,
+    }
+    onEvent({
+      sequence: 1,
+      projectRoot: info.projectRoot,
+      runId: info.runId,
+      watchId: null,
+      startSequence: info.startSequence,
+      type: 'started',
+      run: info,
+    })
+    return info
+  })
+
+  vi.mocked(client.cancelRun).mockImplementation(async (runId) => ({
+    runId,
+    accepted: true,
+    state: 'cancelling' as const,
+  }))
+  vi.mocked(client.results).mockImplementation(async () => resultRecord)
+  vi.mocked(client.startWatch).mockImplementation(async (request, onEvent) => {
+    watchOnEvent = onEvent
+    const info: TestWatchInfo = {
+      watchId: 'watch_1',
+      projectRoot: TEST_PROJECT,
+      request,
+      label: 'Watch Vitest',
+      state: 'running',
+      activeRunId: null,
+      lastRunStartSequence: null,
+      createdAtMs: 1,
+      debounceMs: 300,
+    }
+    return info
+  })
+
+  function finishRun(state: TestRunInfo['state']) {
+    if (!activeRun || !runOnEvent) return
+    const done: TestRunInfo = {
+      ...activeRun,
+      state,
+      endedAtMs: 2_000,
+      durationMs: 1_000,
+      summary: {
+        total: 1,
+        passed: state === 'passed' ? 1 : 0,
+        failed: state === 'failed' ? 1 : 0,
+        skipped: 0,
+        cancelled: state === 'cancelled' ? 1 : 0,
+        errored: state === 'errored' ? 1 : 0,
+        durationMs: 1_000,
+      },
+    }
+    resultRecord = {
+      ...done,
+      results: [],
+      resultItems: [],
+      unresolvedItemIds: [],
+      output: { stdout: '', stderr: '', truncated: false },
+      incompleteReason: null,
+      evidenceError: null,
+    }
+    runOnEvent({
+      sequence: 2,
+      projectRoot: done.projectRoot,
+      runId: done.runId,
+      watchId: null,
+      startSequence: done.startSequence,
+      type: 'finished',
+      run: done,
+      incompleteReason: null,
+      evidenceError: null,
+      terminationErrors: [],
+    })
+  }
+
+  function emitWatchEvent(
+    state: TestWatchState,
+    trigger: TestWatchTrigger | null,
+  ) {
+    if (!watchOnEvent) return
+    watchSequence += 1
+    watchOnEvent({
+      sequence: watchSequence,
+      projectRoot: TEST_PROJECT,
+      runId: null,
+      watchId: 'watch_1',
+      startSequence: null,
+      type: 'watch',
+      state,
+      previous: null,
+      trigger,
+      changedFiles: trigger === 'projectChange' ? ['src/app.ts'] : [],
+      error: state === 'error' ? 'the watcher stopped unexpectedly' : null,
+    })
+  }
+
+  function emitWatchRunStart() {
+    if (!watchOnEvent) return
+    const request: TestRunRequest = {
+      providerId: 'vitest',
+      rootId: 'vitest:root',
+      profileId: 'vitest:watch',
+      scope: { type: 'all' },
+    }
+    const info = runInfo(request, {
+      runId: 'watch_run_1',
+      startSequence: 10,
+      watchId: 'watch_1',
+      state: 'running',
+      label: 'Watch run',
+    })
+    watchOnEvent({
+      sequence: 100,
+      projectRoot: TEST_PROJECT,
+      runId: info.runId,
+      watchId: 'watch_1',
+      startSequence: info.startSequence,
+      type: 'started',
+      run: info,
+    })
+  }
+
+  return { client, finishRun, emitWatchEvent, emitWatchRunStart }
 }
 
 let ptySeq = 0
@@ -1343,21 +1552,33 @@ describe('EditorPane', () => {
     })
   })
 
-  it('navigates the sidebar view tabs with arrow keys', async () => {
+  it('navigates the sidebar view tabs with arrow keys and Home/End', async () => {
     const user = userEvent.setup()
     const client = makeTestClient()
     renderEditor(true, undefined, { testClient: client })
     const explorerTab = screen.getByRole('tab', { name: 'Explorer' })
+    const testsTab = screen.getByRole('tab', { name: 'Tests' })
     explorerTab.focus()
+    expect(explorerTab).toHaveAttribute('tabindex', '0')
+    expect(testsTab).toHaveAttribute('tabindex', '-1')
     await user.keyboard('{ArrowRight}')
-    expect(screen.getByRole('tab', { name: 'Tests' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
-    expect(screen.getByRole('tab', { name: 'Tests' })).toHaveFocus()
+    expect(testsTab).toHaveAttribute('aria-selected', 'true')
+    expect(testsTab).toHaveFocus()
+    expect(testsTab).toHaveAttribute('tabindex', '0')
+    expect(explorerTab).toHaveAttribute('tabindex', '-1')
     await waitFor(() =>
       expect(client.discover).toHaveBeenCalledTimes(1),
     )
+    await user.keyboard('{ArrowLeft}')
+    expect(explorerTab).toHaveAttribute('aria-selected', 'true')
+    expect(explorerTab).toHaveFocus()
+    await user.keyboard('{End}')
+    expect(testsTab).toHaveAttribute('aria-selected', 'true')
+    expect(testsTab).toHaveFocus()
+    await user.keyboard('{Home}')
+    expect(explorerTab).toHaveAttribute('aria-selected', 'true')
+    expect(explorerTab).toHaveFocus()
+    expect(client.discover).toHaveBeenCalledTimes(1)
   })
 
   it('opens Test Results on a user run and keeps the terminal mounted', async () => {
@@ -1439,6 +1660,9 @@ describe('EditorPane', () => {
     expect(editor).toBeInTheDocument()
     expect(editor.dataset.reveal).toMatch(/^42:1:\d+$/)
     expect(mockReadFile).toHaveBeenCalledWith('src/app.ts')
+    expect(
+      screen.getByRole('status', { name: 'Test activity' }),
+    ).toHaveTextContent('Test run failed: Tests: Vitest · all.')
   })
 
   it('clears test selection and rediscovers after a project switch', async () => {
@@ -1785,6 +2009,248 @@ describe('EditorPane', () => {
         itemIds: ['vitest:test:renders'],
       },
     })
+  })
+
+
+  it('announces discovery, run start and stop in one polite live region', async () => {
+    const user = userEvent.setup()
+    const control = makeLifecycleTestClient()
+    renderEditor(true, undefined, { testClient: control.client })
+    const live = screen.getByRole('status', { name: 'Test activity' })
+    expect(live).toHaveClass('visually-hidden')
+    expect(live).toHaveAttribute('aria-live', 'polite')
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(live).toHaveTextContent('Tests discovered: 1 test.'),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Run All' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Run All' }))
+    await waitFor(() =>
+      expect(live).toHaveTextContent(
+        'Test run started: Tests: Vitest · all.',
+      ),
+    )
+    const explorer = screen.getByRole('region', {
+      name: 'Test Explorer',
+    })
+    expect(
+      within(explorer).getByRole('button', { name: 'Stop' }),
+    ).toBeEnabled()
+    await user.click(
+      within(explorer).getByRole('button', { name: 'Stop' }),
+    )
+    await waitFor(() =>
+      expect(live).toHaveTextContent(
+        'Stopping test run: Tests: Vitest · all.',
+      ),
+    )
+    act(() => {
+      control.finishRun('cancelled')
+    })
+    await waitFor(() =>
+      expect(live).toHaveTextContent(
+        'Test run stopped: Tests: Vitest · all.',
+      ),
+    )
+  })
+
+  it('does not auto-open results or steal focus for hydrated recent runs', async () => {
+    const request: TestRunRequest = {
+      providerId: 'vitest',
+      rootId: 'vitest:root',
+      profileId: 'vitest:run',
+      scope: { type: 'all' },
+    }
+    const recentRun = runInfo(request, {
+      runId: 'recent_1',
+      startSequence: 1,
+      state: 'passed',
+      endedAtMs: 2_000,
+      durationMs: 1_000,
+      summary: {
+        total: 1,
+        passed: 1,
+        failed: 0,
+        skipped: 0,
+        cancelled: 0,
+        errored: 0,
+        durationMs: 1_000,
+      },
+    })
+    const client = makeTestClient()
+    vi.mocked(client.recentRuns).mockResolvedValue([recentRun])
+    renderEditor(true, undefined, { testClient: client })
+    const explorerTab = screen.getByRole('tab', { name: 'Explorer' })
+    explorerTab.focus()
+    await waitFor(() => expect(client.recentRuns).toHaveBeenCalled())
+    expect(
+      screen.queryByRole('region', { name: 'Bottom panel' }),
+    ).not.toBeInTheDocument()
+    expect(explorerTab).toHaveFocus()
+    expect(
+      screen.getByRole('status', { name: 'Test activity' }),
+    ).toHaveTextContent('')
+  })
+
+  it('announces watch transitions and ignores background watch runs for focus and tabs', async () => {
+    const user = userEvent.setup()
+    const control = makeLifecycleTestClient()
+    renderEditor(true, undefined, { testClient: control.client })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(control.client.discover).toHaveBeenCalledTimes(1),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Run All' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'All tests' }))
+    const menu = await screen.findByRole('menu', {
+      name: 'All test profiles',
+    })
+    await user.click(within(menu).getByRole('menuitem', { name: 'Watch' }))
+    await waitFor(() =>
+      expect(control.client.startWatch).toHaveBeenCalledTimes(1),
+    )
+    await screen.findByText('Watch Vitest')
+    const live = screen.getByRole('status', { name: 'Test activity' })
+    act(() => {
+      control.emitWatchEvent('watching', 'initial')
+    })
+    await waitFor(() =>
+      expect(live).toHaveTextContent(
+        'Test watch started: Watch Vitest.',
+      ),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Toggle bottom panel' }),
+    )
+    const panel = await screen.findByRole('region', {
+      name: 'Bottom panel',
+    })
+    const focusTarget = within(panel).getByRole('button', {
+      name: 'New terminal',
+    })
+    focusTarget.focus()
+    act(() => {
+      control.emitWatchEvent('running', 'projectChange')
+      control.emitWatchRunStart()
+    })
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole('tab', { name: 'Terminal' }),
+      ).toHaveAttribute('aria-selected', 'true'),
+    )
+    expect(focusTarget).toHaveFocus()
+    expect(live).not.toHaveTextContent('Test run started')
+    act(() => {
+      control.emitWatchEvent('stopped', null)
+    })
+    await waitFor(() =>
+      expect(live).toHaveTextContent(
+        'Test watch stopped: Watch Vitest.',
+      ),
+    )
+  })
+
+  it('shows Tests activity and keeps Results and the panel toggle reachable', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    renderEditor(true, undefined, { testClient: client })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Run All' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Run All' }))
+    const testsTab = screen.getByRole('tab', { name: 'Tests' })
+    await waitFor(() =>
+      expect(testsTab).toHaveAccessibleDescription('1 active test run'),
+    )
+    expect(within(testsTab).getByText('1')).toBeInTheDocument()
+
+    const panel = await screen.findByRole('region', {
+      name: 'Bottom panel',
+    })
+    await user.click(
+      within(panel).getByRole('button', { name: 'Close panel' }),
+    )
+    expect(
+      screen.queryByRole('region', { name: 'Bottom panel' }),
+    ).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Show Test Results' }),
+    )
+    const reopened = await screen.findByRole('region', {
+      name: 'Bottom panel',
+    })
+    expect(
+      within(reopened).getByRole('tab', { name: 'Test Results' }),
+    ).toHaveAttribute('aria-selected', 'true')
+    await user.click(
+      screen.getByRole('button', { name: 'Toggle bottom panel' }),
+    )
+    expect(
+      screen.queryByRole('region', { name: 'Bottom panel' }),
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Explorer' }))
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Tests' })).toHaveAccessibleDescription(
+        '1 active test run',
+      ),
+    )
+    expect(
+      screen.getByRole('button', { name: 'Toggle bottom panel' }),
+    ).toBeVisible()
+  })
+
+  it('disables Run Selected for a selected root without a supported Run profile', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClientWithCatalog(
+      catalogWithRootWithoutSupportedRun(),
+    )
+    renderEditor(true, undefined, { testClient: client })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    await user.click(
+      await screen.findByRole('treeitem', { name: /^cargo, root/ }),
+    )
+    const strip = screen.getByRole('group', { name: 'Selected test' })
+    const cargoRun = within(strip).getByRole('button', {
+      name: 'Run Selected',
+    })
+    expect(cargoRun).toBeDisabled()
+    expect(cargoRun).toHaveAttribute(
+      'title',
+      'The selected test cannot be run.',
+    )
+    await user.click(screen.getByRole('treeitem', { name: /^ui, root/ }))
+    expect(
+      within(strip).getByRole('button', { name: 'Run Selected' }),
+    ).toBeEnabled()
+  })
+
+  it('disables Run All when no root has a supported Run profile', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClientWithCatalog(
+      catalogWithOnlyUnsupportedRun(),
+    )
+    renderEditor(true, undefined, { testClient: client })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    const runAll = await screen.findByRole('button', { name: 'Run All' })
+    expect(runAll).toBeDisabled()
+    expect(runAll).toHaveAttribute(
+      'title',
+      'No runnable test profile is available.',
+    )
   })
 
   it('has no axe violations with the Tests view open', async () => {

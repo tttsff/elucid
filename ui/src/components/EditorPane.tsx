@@ -21,6 +21,7 @@ import {
   FolderOpen,
   FolderPlus,
   LoaderCircle,
+  PanelBottom,
   PencilLine,
   RefreshCw,
   Save,
@@ -50,7 +51,7 @@ import { useTerminalSettings } from '../terminal/settings'
 import { useTerminalWorkspace } from '../terminal/workspace'
 import { tauriTestClient, type TestClient } from '../testing/testClient'
 import { useTestWorkspace } from '../testing/testWorkspace'
-import type { TestRunView } from '../testing/types'
+import type { TestRunView, TestWatchView } from '../testing/types'
 import type { Theme } from '../theme'
 import type {
   IndexReport,
@@ -58,7 +59,9 @@ import type {
   TestItem,
   TestProfile,
   TestRoot,
+  TestRunStatus,
   TestScope,
+  TestWatchState,
 } from '../types'
 import { Button } from './ui/button'
 import { BottomPanel } from './BottomPanel'
@@ -294,6 +297,60 @@ function countFailedResults(runs: TestRunView[]): number {
   return newest.results.filter(
     (result) => result.status === 'failed' || result.status === 'errored',
   ).length
+}
+
+function isActiveRunStatus(state: TestRunStatus): boolean {
+  return state === 'queued' || state === 'running' || state === 'cancelling'
+}
+
+function runTerminalAnnouncement(run: TestRunView): string {
+  const label = run.info.label
+  switch (run.info.state) {
+    case 'passed':
+      return `Test run passed: ${label}.`
+    case 'failed':
+      return `Test run failed: ${label}.`
+    case 'noTests':
+      return `Test run found no tests: ${label}.`
+    case 'incomplete':
+      return `Test run incomplete: ${label}.`
+    case 'cancelled':
+      return `Test run stopped: ${label}.`
+    case 'errored':
+      return `Test run error: ${label}.`
+    default:
+      return `Test run finished: ${label}.`
+  }
+}
+
+function watchStateAnnouncement(watch: TestWatchView): string | null {
+  if (watch.state === 'error') {
+    return `Test watch error: ${watch.info.label}${
+      watch.error ? `: ${watch.error}` : ''
+    }.`
+  }
+  if (watch.state === 'stopped') {
+    return `Test watch stopped: ${watch.info.label}.`
+  }
+  return null
+}
+
+function describeTestActivity(
+  activeRuns: number,
+  activeWatches: number,
+): string {
+  const parts: string[] = []
+  if (activeRuns > 0) {
+    parts.push(
+      `${activeRuns} active test run${activeRuns === 1 ? '' : 's'}`,
+    )
+  }
+  if (activeWatches > 0) {
+    parts.push(
+      `${activeWatches} active test watch${activeWatches === 1 ? '' : 'es'}`,
+    )
+  }
+  return parts.join(', ')
 }
 
 export type EditorPaneProps = {
@@ -690,12 +747,17 @@ export function EditorPane({
   )
   const [pendingTestAction, setPendingTestAction] =
     useState<PendingTestAction | null>(null)
+  const [testAnnouncement, setTestAnnouncement] = useState('')
   const revealTokenRef = useRef(0)
   const editorFocusTokenRef = useRef(0)
   const testActionTokenRef = useRef(0)
   const processedTestActionTokenRef = useRef<number | null>(null)
   const handledTestCommandTokenRef = useRef(0)
   const discoveryLoadingRef = useRef(false)
+  const previousRunStatesRef = useRef(new Map<string, TestRunStatus>())
+  const previousWatchStatesRef = useRef(new Map<string, TestWatchState>())
+  const announcedWatchStartsRef = useRef(new Set<string>())
+  const silentRunIdsRef = useRef(new Set<string>())
   const onTestActivityChangeRef = useRef(onTestActivityChange)
   const { settings: terminalSettings, setShellIntegration } =
     useTerminalSettings()
@@ -711,6 +773,7 @@ export function EditorPane({
   )
   const sidebarTabRefs = useRef<Array<HTMLButtonElement | null>>([])
   const terminalToggleRef = useRef<HTMLButtonElement | null>(null)
+  const panelToggleRef = useRef<HTMLButtonElement | null>(null)
   const {
     layout: terminalLayout,
     setLayout: setTerminalLayout,
@@ -723,8 +786,14 @@ export function EditorPane({
   const testWorkspace = useTestWorkspace({
     client: resolvedTestClient,
     projectRoot: projectRoot ?? '',
-    onRunStarted: (_info, cause) => {
-      if (cause === 'user') openPanelTab('test-results')
+    onRunStarted: (info, cause) => {
+      if (cause === 'user') {
+        openPanelTab('test-results')
+        setTestAnnouncement(`Test run started: ${info.label}.`)
+      } else if (isActiveRunStatus(info.state)) {
+        silentRunIdsRef.current.add(info.runId)
+      }
+      previousRunStatesRef.current.set(info.runId, info.state)
     },
   })
   const {
@@ -1535,11 +1604,28 @@ export function EditorPane({
         (profile) => profile.kind === 'run' && profile.supported,
       ),
     )
-  const canRunSelected = selectedTestItem
+  const selectedRunRootId =
+    selectedTestItem?.rootId ?? selectedTestRoot?.id ?? null
+  const selectedRootSupportsRun =
+    selectedRunRootId === null
+      ? false
+      : (testCatalog?.roots
+          .find((root) => root.id === selectedRunRootId)
+          ?.profiles.some(
+            (profile) => profile.kind === 'run' && profile.supported,
+          ) ?? false)
+  const selectedRunnable = selectedTestItem
     ? selectedTestItem.kind !== 'provider' && selectedTestItem.runnable
     : selectedTestRoot !== null
-  const canStop =
-    testWorkspace.activeRuns > 0 || testWorkspace.activeWatches > 0
+  const canRunSelected = selectedRunnable && selectedRootSupportsRun
+  const activeTestRuns = testWorkspace.activeRuns
+  const activeTestWatches = testWorkspace.activeWatches
+  const activeTestActivity = activeTestRuns + activeTestWatches
+  const activeTestDescription = describeTestActivity(
+    activeTestRuns,
+    activeTestWatches,
+  )
+  const canStop = activeTestActivity > 0
 
   function revealTest(itemId: string) {
     const location =
@@ -1650,6 +1736,9 @@ export function EditorPane({
     refresh: () => {
       void testWorkspace.refresh()
     },
+    showResults: () => {
+      openPanelTab('test-results')
+    },
     profileAction: (rootId, scope, profileId) => {
       void testWorkspace.runScope(rootId, scope, profileId)
     },
@@ -1758,24 +1847,94 @@ export function EditorPane({
   useEffect(() => {
     const wasLoading = discoveryLoadingRef.current
     discoveryLoadingRef.current = testDiscoveryLoading
-    if (
-      wasLoading &&
-      !testDiscoveryLoading &&
-      testWorkspace.catalog !== null &&
-      testWorkspace.discoveryError === null
-    ) {
-      setStaleTestPaths((previous) =>
-        previous.size === 0 ? previous : new Set(),
-      )
-      setDismissedStalePaths((previous) =>
-        previous.size === 0 ? previous : new Set(),
-      )
+    if (wasLoading && !testDiscoveryLoading) {
+      if (testWorkspace.discoveryError) {
+        setTestAnnouncement(
+          `Test discovery failed: ${testWorkspace.discoveryError}.`,
+        )
+      } else if (testWorkspace.catalog) {
+        setTestAnnouncement(
+          `Tests discovered: ${testTotalCount} test${
+            testTotalCount === 1 ? '' : 's'
+          }.`,
+        )
+      }
+      if (
+        testWorkspace.catalog !== null &&
+        testWorkspace.discoveryError === null
+      ) {
+        setStaleTestPaths((previous) =>
+          previous.size === 0 ? previous : new Set(),
+        )
+        setDismissedStalePaths((previous) =>
+          previous.size === 0 ? previous : new Set(),
+        )
+      }
     }
   }, [
     testDiscoveryLoading,
+    testTotalCount,
     testWorkspace.catalog,
     testWorkspace.discoveryError,
   ])
+
+  useEffect(() => {
+    const messages: string[] = []
+    const previousRuns = previousRunStatesRef.current
+    const currentRunIds = new Set<string>()
+    for (const run of testWorkspace.runs) {
+      const id = run.info.runId
+      currentRunIds.add(id)
+      const state = run.info.state
+      const old = previousRuns.get(id)
+      previousRuns.set(id, state)
+      if (old === undefined || old === state) continue
+      if (state === 'cancelling' && old !== 'cancelling') {
+        messages.push(`Stopping test run: ${run.info.label}.`)
+        continue
+      }
+      if (isActiveRunStatus(old) && !isActiveRunStatus(state)) {
+        if (silentRunIdsRef.current.has(id)) {
+          silentRunIdsRef.current.delete(id)
+          continue
+        }
+        messages.push(runTerminalAnnouncement(run))
+      }
+    }
+    for (const id of [...previousRuns.keys()]) {
+      if (!currentRunIds.has(id)) previousRuns.delete(id)
+    }
+    for (const id of [...silentRunIdsRef.current]) {
+      if (!currentRunIds.has(id)) silentRunIdsRef.current.delete(id)
+    }
+
+    const previousWatches = previousWatchStatesRef.current
+    const currentWatchIds = new Set<string>()
+    for (const watch of testWorkspace.watches) {
+      const id = watch.info.watchId
+      currentWatchIds.add(id)
+      const state = watch.state
+      const old = previousWatches.get(id)
+      previousWatches.set(id, state)
+      if (state === 'watching' && !announcedWatchStartsRef.current.has(id)) {
+        announcedWatchStartsRef.current.add(id)
+        messages.push(`Test watch started: ${watch.info.label}.`)
+        continue
+      }
+      if (old === undefined) {
+        const message = watchStateAnnouncement(watch)
+        if (message) messages.push(message)
+        continue
+      }
+      if (old === state) continue
+      const message = watchStateAnnouncement(watch)
+      if (message) messages.push(message)
+    }
+    for (const id of [...previousWatches.keys()]) {
+      if (!currentWatchIds.has(id)) previousWatches.delete(id)
+    }
+    if (messages.length > 0) setTestAnnouncement(messages.join(' '))
+  }, [testWorkspace.runs, testWorkspace.watches])
 
   const handleTestCommandRef = useRef(handleTestCommand)
   useEffect(() => {
@@ -2066,47 +2225,92 @@ export function EditorPane({
       aria-label="File editor"
     >
       <div className="editor-files" role="group" aria-label="Explorer and tests">
-        <div
-          className="editor-sidebar-tabs"
-          role="tablist"
-          aria-label="Editor sidebar views"
-          aria-orientation="horizontal"
-          onKeyDown={handleSidebarTabKeyDown}
-        >
-          <button
-            ref={(element) => {
-              sidebarTabRefs.current[0] = element
-            }}
-            type="button"
-            role="tab"
-            id="editor-sidebar-tab-explorer"
-            aria-selected={sidebarView === 'explorer'}
-            aria-controls="editor-sidebar-panel-explorer"
-            tabIndex={sidebarView === 'explorer' ? 0 : -1}
-            className={`editor-sidebar-tab${
-              sidebarView === 'explorer' ? ' is-active' : ''
-            }`}
-            onClick={() => setSidebarView('explorer')}
+        <div className="editor-sidebar-tabbar">
+          <div
+            className="editor-sidebar-tabs"
+            role="tablist"
+            aria-label="Editor sidebar views"
+            aria-orientation="horizontal"
+            onKeyDown={handleSidebarTabKeyDown}
           >
-            Explorer
-          </button>
+            <button
+              ref={(element) => {
+                sidebarTabRefs.current[0] = element
+              }}
+              type="button"
+              role="tab"
+              id="editor-sidebar-tab-explorer"
+              aria-selected={sidebarView === 'explorer'}
+              aria-controls="editor-sidebar-panel-explorer"
+              tabIndex={sidebarView === 'explorer' ? 0 : -1}
+              className={`editor-sidebar-tab${
+                sidebarView === 'explorer' ? ' is-active' : ''
+              }`}
+              onClick={() => setSidebarView('explorer')}
+            >
+              Explorer
+            </button>
+            <button
+              ref={(element) => {
+                sidebarTabRefs.current[1] = element
+              }}
+              type="button"
+              role="tab"
+              id="editor-sidebar-tab-tests"
+              aria-selected={sidebarView === 'tests'}
+              aria-controls="editor-sidebar-panel-tests"
+              aria-describedby={
+                activeTestActivity > 0
+                  ? 'editor-sidebar-tests-activity'
+                  : undefined
+              }
+              tabIndex={sidebarView === 'tests' ? 0 : -1}
+              className={`editor-sidebar-tab${
+                sidebarView === 'tests' ? ' is-active' : ''
+              }`}
+              onClick={() => setSidebarView('tests')}
+            >
+              Tests
+              {activeTestActivity > 0 ? (
+                <span
+                  className="editor-sidebar-activity"
+                  aria-hidden="true"
+                >
+                  <LoaderCircle
+                    className="spin"
+                    size={12}
+                    aria-hidden="true"
+                  />
+                  {activeTestActivity}
+                </span>
+              ) : null}
+            </button>
+          </div>
           <button
-            ref={(element) => {
-              sidebarTabRefs.current[1] = element
-            }}
+            ref={panelToggleRef}
             type="button"
-            role="tab"
-            id="editor-sidebar-tab-tests"
-            aria-selected={sidebarView === 'tests'}
-            aria-controls="editor-sidebar-panel-tests"
-            tabIndex={sidebarView === 'tests' ? 0 : -1}
-            className={`editor-sidebar-tab${
-              sidebarView === 'tests' ? ' is-active' : ''
+            className={`editor-icon-button editor-sidebar-panel-toggle${
+              terminalLayout.open ? ' is-active' : ''
             }`}
-            onClick={() => setSidebarView('tests')}
+            aria-label="Toggle bottom panel"
+            aria-pressed={terminalLayout.open}
+            title={
+              terminalLayout.open
+                ? 'Hide bottom panel'
+                : 'Show bottom panel'
+            }
+            onClick={toggleTerminalPanel}
           >
-            Tests
+            <PanelBottom size={14} aria-hidden="true" />
           </button>
+          {activeTestActivity > 0 ? (
+            <span
+              id="editor-sidebar-tests-activity"
+              className="visually-hidden"
+            >
+              {activeTestDescription}
+            </span>
+          ) : null}
         </div>
         <div
           className="editor-sidebar-panel"
@@ -2622,7 +2826,7 @@ export function EditorPane({
         layout={{ ...terminalLayout, open: terminalLayout.open && !zen }}
         onLayoutChange={setTerminalLayout}
         ariaLabel="Bottom panel"
-        focusReturnRef={terminalToggleRef}
+        focusReturnRef={panelToggleRef}
         tabs={[
           {
             id: 'terminal',
@@ -2666,6 +2870,15 @@ export function EditorPane({
           },
         ]}
       />
+      </div>
+      <div
+        className="visually-hidden"
+        role="status"
+        aria-label="Test activity"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {testAnnouncement}
       </div>
     </section>
   )

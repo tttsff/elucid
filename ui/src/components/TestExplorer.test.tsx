@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { describe, expect, it, vi } from 'vitest'
@@ -345,6 +351,7 @@ function createActions(): TestExplorerActions {
     rerunFailed: vi.fn(),
     stopAll: vi.fn(),
     refresh: vi.fn(),
+    showResults: vi.fn(),
     profileAction: vi.fn(),
     stopWatch: vi.fn(),
     clearNotice: vi.fn(),
@@ -399,8 +406,8 @@ function renderExplorer(
     actions,
     ...overrides,
   }
-  render(<TestExplorer {...props} />)
-  return { actions, props }
+  const view = render(<TestExplorer {...props} />)
+  return { actions, props, view }
 }
 
 function watchView(
@@ -671,13 +678,18 @@ describe('TestExplorer', () => {
     expect(actions.stopAll).toHaveBeenCalledTimes(1)
     expect(actions.refresh).toHaveBeenCalledTimes(1)
     expect(actions.rerunFailed).not.toHaveBeenCalled()
+  })
 
-    const enabled = renderExplorer({
+  it('enables and calls Rerun Failed when the workspace allows it', async () => {
+    const user = userEvent.setup()
+    const { actions } = renderExplorer({
       canRerunFailed: true,
       canStop: true,
     })
-    await user.click(screen.getAllByRole('button', { name: 'Rerun Failed' })[1])
-    expect(enabled.actions.rerunFailed).toHaveBeenCalledTimes(1)
+    const rerun = screen.getByRole('button', { name: 'Rerun Failed' })
+    expect(rerun).toBeEnabled()
+    await user.click(rerun)
+    expect(actions.rerunFailed).toHaveBeenCalledTimes(1)
   })
 
   it('offers an All tests profile menu for a single root', async () => {
@@ -785,6 +797,9 @@ describe('TestExplorer', () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(/Some tests couldn't be discovered:/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Some test providers are unavailable:/),
     ).toBeInTheDocument()
     expect(screen.getAllByText('Vitest').length).toBeGreaterThan(0)
     expect(
@@ -909,6 +924,314 @@ describe('TestExplorer', () => {
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(actions.clearNotice).toHaveBeenCalledTimes(1)
+  })
+
+
+  it('shows a Test Results control wired to the panel action', async () => {
+    const user = userEvent.setup()
+    const { actions } = renderExplorer()
+    await user.click(
+      screen.getByRole('button', { name: 'Show Test Results' }),
+    )
+    expect(actions.showResults).toHaveBeenCalledTimes(1)
+  })
+
+  it('disables discovery-state actions and describes the Rerun reason', () => {
+    renderExplorer({
+      catalog: null,
+      tree: [],
+      providers: [],
+      loadedOnce: false,
+      loading: true,
+      canRunAll: false,
+      canStop: false,
+      rerunFailedReason:
+        'No finished test run is available to rerun.',
+    })
+    const runAll = screen.getByRole('button', { name: 'Run All' })
+    expect(runAll).toBeDisabled()
+    expect(runAll).toHaveAttribute(
+      'title',
+      'Tests are not available yet.',
+    )
+    const rerun = screen.getByRole('button', { name: 'Rerun Failed' })
+    expect(rerun).toBeDisabled()
+    expect(rerun).toHaveAccessibleDescription(
+      'No finished test run is available to rerun.',
+    )
+    expect(
+      screen.getByText('No finished test run is available to rerun.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled()
+  })
+
+  it('disables Run All when no root has a supported Run profile', () => {
+    renderExplorer({ canRunAll: false })
+    const runAll = screen.getByRole('button', { name: 'Run All' })
+    expect(runAll).toBeDisabled()
+    expect(runAll).toHaveAttribute(
+      'title',
+      'No runnable test profile is available.',
+    )
+  })
+
+  it('disables Run Selected for a selection that cannot run', () => {
+    renderExplorer({
+      selectedTestId: 'vitest:test:subtracts',
+      canRunSelected: false,
+    })
+    const strip = screen.getByRole('group', { name: 'Selected test' })
+    const runSelected = within(strip).getByRole('button', {
+      name: 'Run Selected',
+    })
+    expect(runSelected).toBeDisabled()
+    expect(runSelected).toHaveAttribute(
+      'title',
+      'The selected test cannot be run.',
+    )
+  })
+
+  it('repairs focus to the nearest visible ancestor when a focused row is filtered out', async () => {
+    const user = userEvent.setup()
+    const { view, props } = renderExplorer()
+    const file = screen.getByRole('treeitem', {
+      name: /src\/args\.test\.ts, file/,
+    })
+    await user.dblClick(file)
+    const suite = screen.getByRole('treeitem', { name: /args, suite/ })
+    await user.dblClick(suite)
+    const adds = await screen.findByRole('treeitem', {
+      name: 'adds, test, Passed, 12 ms',
+    })
+    adds.focus()
+    const filters: TestFilters = {
+      providerId: 'all',
+      query: '',
+      status: 'failed',
+    }
+    view.rerender(
+      <TestExplorer
+        {...props}
+        filters={filters}
+        tree={buildTestTree(
+          BASE_FIXTURE.catalog,
+          BASE_FIXTURE.providers,
+          BASE_FIXTURE.owners,
+          filters,
+        )}
+      />,
+    )
+    const suiteAfter = await screen.findByRole('treeitem', {
+      name: /args, suite/,
+    })
+    await waitFor(() => expect(suiteAfter).toHaveFocus())
+  })
+
+  it('moves focus to the Tests heading when a filter hides the whole tree', async () => {
+    const { view, props } = renderExplorer()
+    const provider = screen.getByRole('treeitem', {
+      name: 'Vitest, provider',
+    })
+    provider.focus()
+    const filters: TestFilters = {
+      providerId: 'all',
+      query: 'zzz',
+      status: 'all',
+    }
+    view.rerender(
+      <TestExplorer
+        {...props}
+        filters={filters}
+        tree={buildTestTree(
+          BASE_FIXTURE.catalog,
+          BASE_FIXTURE.providers,
+          BASE_FIXTURE.owners,
+          filters,
+        )}
+      />,
+    )
+    const heading = screen.getByRole('heading', {
+      level: 3,
+      name: /Tests/,
+    })
+    await waitFor(() => expect(heading).toHaveFocus())
+  })
+
+  it('forces matching branches open for filters and restores user expansion', async () => {
+    const { view, props } = renderExplorer()
+    const file = screen.getByRole('treeitem', {
+      name: /src\/args\.test\.ts, file/,
+    })
+    expect(file).toHaveAttribute('aria-expanded', 'false')
+    const filters: TestFilters = {
+      providerId: 'all',
+      query: 'adds',
+      status: 'all',
+    }
+    view.rerender(
+      <TestExplorer
+        {...props}
+        filters={filters}
+        tree={buildTestTree(
+          BASE_FIXTURE.catalog,
+          BASE_FIXTURE.providers,
+          BASE_FIXTURE.owners,
+          filters,
+        )}
+      />,
+    )
+    expect(
+      await screen.findByRole('treeitem', {
+        name: 'adds, test, Passed, 12 ms',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('treeitem', {
+        name: /src\/args\.test\.ts, file/,
+      }),
+    ).toHaveAttribute('aria-expanded', 'true')
+    view.rerender(
+      <TestExplorer {...props} filters={noFilters()} tree={props.tree} />,
+    )
+    expect(
+      screen.getByRole('treeitem', {
+        name: /src\/args\.test\.ts, file/,
+      }),
+    ).toHaveAttribute('aria-expanded', 'false')
+    expect(
+      screen.queryByRole('treeitem', {
+        name: 'adds, test, Passed, 12 ms',
+      }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps the tree mounted and expansion through a zero-result filter', async () => {
+    const user = userEvent.setup()
+    const { view, props } = renderExplorer()
+    const file = screen.getByRole('treeitem', {
+      name: /src\/args\.test\.ts, file/,
+    })
+    await user.dblClick(file)
+    const suite = screen.getByRole('treeitem', { name: /args, suite/ })
+    await user.dblClick(suite)
+    expect(
+      await screen.findByRole('treeitem', {
+        name: 'adds, test, Passed, 12 ms',
+      }),
+    ).toBeInTheDocument()
+    const filters: TestFilters = {
+      providerId: 'all',
+      query: 'zzz',
+      status: 'all',
+    }
+    view.rerender(
+      <TestExplorer
+        {...props}
+        filters={filters}
+        tree={buildTestTree(
+          BASE_FIXTURE.catalog,
+          BASE_FIXTURE.providers,
+          BASE_FIXTURE.owners,
+          filters,
+        )}
+      />,
+    )
+    expect(
+      await screen.findByRole('heading', {
+        name: 'No tests match these filters',
+      }),
+    ).toBeInTheDocument()
+    const host = document.querySelector('.test-tree-host')
+    expect(host).not.toBeNull()
+    expect(host).toHaveAttribute('hidden')
+    view.rerender(
+      <TestExplorer {...props} filters={noFilters()} tree={props.tree} />,
+    )
+    expect(
+      await screen.findByRole('treeitem', {
+        name: /src\/args\.test\.ts, file/,
+      }),
+    ).toHaveAttribute('aria-expanded', 'true')
+    expect(
+      await screen.findByRole('treeitem', {
+        name: 'adds, test, Passed, 12 ms',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('navigates the context menu with the keyboard and reveals the focused test', async () => {
+    const user = userEvent.setup()
+    const { actions } = renderExplorer()
+    const file = screen.getByRole('treeitem', {
+      name: /src\/args\.test\.ts, file/,
+    })
+    await user.dblClick(file)
+    const suite = screen.getByRole('treeitem', { name: /args, suite/ })
+    await user.dblClick(suite)
+    const adds = await screen.findByRole('treeitem', {
+      name: 'adds, test, Passed, 12 ms',
+    })
+    adds.focus()
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    const menu = screen.getByRole('menu', {
+      name: 'Test actions for adds',
+    })
+    const run = within(menu).getByRole('menuitem', { name: 'Run' })
+    expect(run).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Watch' }),
+    ).toHaveFocus()
+    await user.keyboard('{Home}')
+    expect(run).toHaveFocus()
+    await user.keyboard('{End}')
+    const reveal = within(menu).getByRole('menuitem', {
+      name: 'Reveal in editor',
+    })
+    expect(reveal).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(actions.revealTest).toHaveBeenCalledWith(
+      'vitest:test:adds',
+    )
+  })
+
+  it('offers no run actions for a non-runnable context menu', async () => {
+    const user = userEvent.setup()
+    const fixture: ExplorerFixture = {
+      catalog: nonRunnableCatalog(),
+      providers: ctrfProviders(),
+      owners: {},
+      profilesByRoot: profilesByRoot(),
+    }
+    renderExplorer({}, fixture)
+    const file = await screen.findByRole('treeitem', {
+      name: /tests\/checkout\.spec\.ts, file/,
+    })
+    await user.dblClick(file)
+    const suite = await screen.findByRole('treeitem', {
+      name: /checkout, suite/,
+    })
+    await user.dblClick(suite)
+    const testRow = await screen.findByRole('treeitem', {
+      name: /checks out, test/,
+    })
+    testRow.focus()
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    const menu = screen.getByRole('menu', {
+      name: 'Test actions for checks out',
+    })
+    expect(
+      within(menu).getByRole('menuitem', {
+        name: /Not individually runnable/,
+      }),
+    ).toHaveAttribute('aria-disabled', 'true')
+    expect(
+      within(menu).queryByRole('menuitem', { name: 'Run' }),
+    ).not.toBeInTheDocument()
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Reveal in editor' }),
+    ).toBeInTheDocument()
   })
 
   it('has no axe violations when showing the tree and selection', async () => {

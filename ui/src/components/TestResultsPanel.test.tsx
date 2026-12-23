@@ -1,4 +1,10 @@
-import { render, screen, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { describe, expect, it, vi } from 'vitest'
@@ -288,9 +294,16 @@ describe('TestResultsPanel', () => {
   })
 
   it('shows no result for the selected test instead of another run', () => {
-    const selectedRun = run({ view: { results: [] } })
+    const selectedRun = run({
+      info: { runId: 'run_2', startSequence: 2 },
+      view: { results: [] },
+    })
+    const otherRun = run({
+      info: { runId: 'run_1', startSequence: 1 },
+      view: { results: [result('test-adds')] },
+    })
     renderPanel({
-      runs: [selectedRun],
+      runs: [otherRun, selectedRun],
       selectedRun,
       selectedRunId: selectedRun.info.runId,
       selectedTestId: 'test-adds',
@@ -299,6 +312,104 @@ describe('TestResultsPanel', () => {
     expect(
       screen.getByText('No result for this test in this run.'),
     ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Failure message')).not.toBeInTheDocument()
+  })
+
+  it('renders active-run progress and elapsed time updates', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:10Z'))
+      const selectedRun = run({
+        info: {
+          state: 'running',
+          startedAtMs: Date.parse('2026-01-01T00:00:00Z'),
+          endedAtMs: null,
+          durationMs: null,
+          summary: null,
+        },
+        view: {
+          progress: {
+            phase: 'running',
+            message: 'Running tests',
+            completedCommands: 1,
+            totalCommands: 3,
+          },
+        },
+      })
+      renderPanel({
+        runs: [selectedRun],
+        selectedRun,
+        selectedRunId: selectedRun.info.runId,
+      })
+      const progress = screen.getByRole('progressbar', {
+        name: 'Test run progress',
+      })
+      expect(progress).toHaveAttribute('aria-valuenow', '1')
+      expect(progress).toHaveAttribute('aria-valuemax', '3')
+      expect(screen.getByText(/1 of 3 commands/)).toBeInTheDocument()
+      expect(screen.getByText(/10\.0 s/)).toBeInTheDocument()
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(screen.getByText(/11\.0 s/)).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('renders incomplete, evidence, termination and result truncation warnings', () => {
+    const selectedRun = run({
+      info: { resultsTruncated: true },
+      view: {
+        incompleteReason: 'the runner stopped early',
+        evidenceError: 'evidence could not be stored',
+        terminationErrors: [
+          'process 1 did not exit',
+          'process 2 did not exit',
+        ],
+      },
+    })
+    renderPanel({
+      runs: [selectedRun],
+      selectedRun,
+      selectedRunId: selectedRun.info.runId,
+    })
+    expect(
+      screen.getByText('Incomplete: the runner stopped early'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Evidence: evidence could not be stored'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('process 1 did not exit')).toBeInTheDocument()
+    expect(screen.getByText('process 2 did not exit')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Test results were truncated by the test service.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('orders recent runs newest-first with active runs included', () => {
+    const active = run({
+      info: { runId: 'active', startSequence: 30, state: 'running' },
+    })
+    const newest = run({
+      info: { runId: 'newest', startSequence: 25 },
+    })
+    const oldest = run({
+      info: { runId: 'oldest', startSequence: 1 },
+    })
+    renderPanel({
+      runs: [oldest, active, newest],
+      selectedRun: active,
+      selectedRunId: active.info.runId,
+    })
+    const options = within(
+      screen.getByRole('combobox', { name: 'Recent runs' }),
+    )
+      .getAllByRole('option')
+      .map((option) => option.getAttribute('value'))
+    expect(options).toEqual(['active', 'newest', 'oldest'])
   })
 
   it.each([
@@ -371,6 +482,50 @@ describe('TestResultsPanel', () => {
     ).toHaveTextContent('[earlier output truncated for display]')
     expect(screen.getByText('Output was truncated by the test service.')).toBeInTheDocument()
     expect(screen.getByText('Earlier output was truncated for display.')).toBeInTheDocument()
+  })
+
+  it('follows the output tail and offers Jump to latest when scrolled up', async () => {
+    const user = userEvent.setup()
+    const selectedRun = run({
+      view: {
+        output: {
+          stdout: 'line\n'.repeat(100),
+          stderr: '',
+          truncated: false,
+        },
+      },
+    })
+    renderPanel({
+      runs: [selectedRun],
+      selectedRun,
+      selectedRunId: selectedRun.info.runId,
+    })
+    await user.click(screen.getByText('Standard output'))
+    const pre = screen.getByLabelText(
+      'Standard output',
+    ) as HTMLPreElement
+    Object.defineProperty(pre, 'scrollHeight', {
+      configurable: true,
+      value: 1000,
+    })
+    Object.defineProperty(pre, 'clientHeight', {
+      configurable: true,
+      value: 200,
+    })
+    Object.defineProperty(pre, 'scrollTop', {
+      configurable: true,
+      writable: true,
+      value: 100,
+    })
+    fireEvent.scroll(pre)
+    const jump = await screen.findByRole('button', {
+      name: 'Jump to latest',
+    })
+    await user.click(jump)
+    expect(
+      screen.queryByRole('button', { name: 'Jump to latest' }),
+    ).not.toBeInTheDocument()
+    expect(pre.scrollTop).toBe(1000)
   })
 
   it('shows coverage only for coverage runs and keeps coverage errors separate', () => {

@@ -2711,18 +2711,31 @@
   background: var(--panel);
 }
 
-.editor-sidebar-tabs {
+.editor-sidebar-tabbar {
   flex: 0 0 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 2px;
+  justify-content: space-between;
+  gap: 6px;
   padding: 6px 8px 0;
   border-bottom: 1px solid var(--hairline);
   background: var(--panel);
 }
 
+.editor-sidebar-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .editor-sidebar-tab {
   min-height: 27px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 5px 10px;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -2751,6 +2764,26 @@
 .editor-sidebar-tab:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
+}
+
+.editor-sidebar-tab:focus-visible .editor-sidebar-activity,
+.editor-sidebar-tab:hover .editor-sidebar-activity {
+  color: var(--ink-info);
+}
+
+.editor-sidebar-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-info);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.editor-sidebar-panel-toggle {
+  flex: 0 0 auto;
 }
 
 .editor-sidebar-panel {
@@ -10963,6 +10996,37 @@
   line-height: 1.45;
 }
 
+.test-tree-host[hidden] {
+  display: none;
+}
+
+.test-tree-host {
+  min-width: 0;
+}
+
+.test-provider-warnings {
+  margin: 9px 4px 0;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--ink-warning) 36%, transparent);
+  border-radius: 7px;
+  color: var(--ink-warning);
+  font-size: 0.64rem;
+  line-height: 1.45;
+}
+
+.test-provider-warnings-title {
+  margin: 0 0 4px;
+}
+
+.test-provider-warnings ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.test-provider-warnings strong {
+  color: var(--ink-body);
+}
+
 .test-provider-disclosure {
   margin: 10px 4px 0;
   color: var(--ink-muted);
@@ -10971,6 +11035,7 @@
 }
 
 .test-provider-disclosure summary {
+  min-height: 24px;
   padding: 4px 2px;
   color: var(--ink-body);
   cursor: pointer;
@@ -11610,6 +11675,7 @@
 }
 
 .test-output summary {
+  min-height: 24px;
   padding: 6px 8px;
   color: var(--ink-body);
   font-size: 0.68rem;
@@ -11623,6 +11689,12 @@
 
 .test-output[open] summary {
   border-bottom: 1px solid var(--hairline);
+}
+
+.test-output-jump {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px 0;
 }
 
 .test-output .test-output-pre {

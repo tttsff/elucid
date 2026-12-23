@@ -496,7 +496,8 @@ export function TestTree({
     () => new Set(rows.map((row) => row.node.key)),
     [rows],
   )
-  const parentByKey = useMemo(() => {
+  const rememberedParentsRef = useRef(new Map<string, string | null>())
+  const currentParentByKey = useMemo(() => {
     const parents = new Map<string, string | null>()
     const walk = (list: TestTreeNode[], parent: string | null) => {
       for (const node of list) {
@@ -507,6 +508,12 @@ export function TestTree({
     walk(nodes, null)
     return parents
   }, [nodes])
+
+  useEffect(() => {
+    for (const [key, parent] of currentParentByKey) {
+      rememberedParentsRef.current.set(key, parent)
+    }
+  }, [currentParentByKey])
 
   const tabStopKey = focusedKey && visibleKeys.has(focusedKey)
     ? focusedKey
@@ -522,8 +529,10 @@ export function TestTree({
       return
     }
     let replacement = focusedKey
+    const rememberedParents = rememberedParentsRef.current
     while (replacement) {
-      replacement = parentByKey.get(replacement) ?? null
+      if (!rememberedParents.has(replacement)) break
+      replacement = rememberedParents.get(replacement) ?? null
       if (replacement && visibleKeys.has(replacement)) break
     }
     if (!replacement && selectedTestId && visibleKeys.has(selectedTestId)) {
@@ -537,7 +546,7 @@ export function TestTree({
         rowRefs.current.get(replacement)?.focus()
       }
     }
-  }, [focusedKey, parentByKey, rows, selectedTestId, visibleKeys])
+  }, [focusedKey, rows, selectedTestId, visibleKeys])
 
   function focusRow(key: string) {
     setFocusedKey(key)

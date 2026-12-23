@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   Circle,
   CircleAlert,
@@ -317,6 +317,75 @@ function CoverageSummary({ coverage }: { coverage: TestCoverageSummary }) {
       <CoverageMeter label="Branches" bps={coverage.branchesBps} />
       <CoverageMeter label="Functions" bps={coverage.functionsBps} />
     </div>
+  )
+}
+
+function OutputRegion({
+  summary,
+  text,
+  label,
+  emptyText,
+}: {
+  summary: string
+  text: string
+  label: string
+  emptyText: string
+}) {
+  const preRef = useRef<HTMLPreElement | null>(null)
+  const [atBottom, setAtBottom] = useState(true)
+
+  useEffect(() => {
+    const pre = preRef.current
+    if (!pre || !atBottom) return
+    pre.scrollTop = pre.scrollHeight
+  }, [atBottom, text])
+
+  function handleScroll() {
+    const pre = preRef.current
+    if (!pre) return
+    const remaining =
+      pre.scrollHeight - pre.scrollTop - pre.clientHeight
+    setAtBottom(remaining <= 4)
+  }
+
+  function jumpToLatest() {
+    const pre = preRef.current
+    if (!pre) return
+    pre.scrollTop = pre.scrollHeight
+    setAtBottom(true)
+  }
+
+  return (
+    <details className="test-output">
+      <summary>{summary}</summary>
+      {text ? (
+        <>
+          {!atBottom ? (
+            <div className="test-output-jump">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={jumpToLatest}
+              >
+                Jump to latest
+              </Button>
+            </div>
+          ) : null}
+          <pre
+            ref={preRef}
+            tabIndex={0}
+            aria-label={label}
+            className="test-output-pre"
+            onScroll={handleScroll}
+          >
+            {stripTestAnsi(text)}
+          </pre>
+        </>
+      ) : (
+        <p className="test-results-muted">{emptyText}</p>
+      )}
+    </details>
   )
 }
 
@@ -837,44 +906,22 @@ export function TestResultsPanel({
               className="test-results-outputs"
               aria-label="Test run output"
             >
-              <details className="test-output">
-                <summary>
-                  Standard output
-                  {displayRun.displayTruncated.stdout ? ' (truncated)' : ''}
-                </summary>
-                {displayRun.output.stdout ? (
-                  <pre
-                    tabIndex={0}
-                    aria-label="Standard output"
-                    className="test-output-pre"
-                  >
-                    {stripTestAnsi(displayRun.output.stdout)}
-                  </pre>
-                ) : (
-                  <p className="test-results-muted">
-                    No standard output was captured.
-                  </p>
-                )}
-              </details>
-              <details className="test-output">
-                <summary>
-                  Standard error
-                  {displayRun.displayTruncated.stderr ? ' (truncated)' : ''}
-                </summary>
-                {displayRun.output.stderr ? (
-                  <pre
-                    tabIndex={0}
-                    aria-label="Standard error"
-                    className="test-output-pre"
-                  >
-                    {stripTestAnsi(displayRun.output.stderr)}
-                  </pre>
-                ) : (
-                  <p className="test-results-muted">
-                    No standard error was captured.
-                  </p>
-                )}
-              </details>
+              <OutputRegion
+                summary={`Standard output${
+                  displayRun.displayTruncated.stdout ? ' (truncated)' : ''
+                }`}
+                text={displayRun.output.stdout}
+                label="Standard output"
+                emptyText="No standard output was captured."
+              />
+              <OutputRegion
+                summary={`Standard error${
+                  displayRun.displayTruncated.stderr ? ' (truncated)' : ''
+                }`}
+                text={displayRun.output.stderr}
+                label="Standard error"
+                emptyText="No standard error was captured."
+              />
             </section>
 
             {showCoverage ? (

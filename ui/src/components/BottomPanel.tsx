@@ -36,6 +36,16 @@ function panelDomId(id: string): string {
   return `bottom-panel-panel-${id}`
 }
 
+function usableFocusTarget(target: HTMLElement | null): HTMLElement | null {
+  if (!target || !target.isConnected) return null
+  if (target.closest('[hidden]')) return null
+  if (target.getAttribute('aria-hidden') === 'true') return null
+  if ('disabled' in target && (target as HTMLButtonElement).disabled) {
+    return null
+  }
+  return target
+}
+
 export function BottomPanel({
   layout,
   onLayoutChange,
@@ -67,11 +77,9 @@ export function BottomPanel({
       const focusInside =
         active instanceof Node && sectionRef.current?.contains(active)
       if (active === document.body || focusInside) {
-        const opener =
-          openerRef.current && openerRef.current.isConnected
-            ? openerRef.current
-            : null
-        const target = opener ?? focusReturnRef?.current ?? null
+        const target =
+          usableFocusTarget(openerRef.current) ??
+          usableFocusTarget(focusReturnRef?.current ?? null)
         target?.focus()
       }
     }
