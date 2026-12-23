@@ -55,6 +55,40 @@ const WATCHER_CONFIG_FILE: &str = ".engine/tests.json";
 const TRUNCATION_MARKER: &str = "[output truncated at the configured limit]";
 const ACTION_TRIGGER: &str = "test-service";
 
+#[cfg(test)]
+thread_local! {
+    static TEST_HOOK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+    static TEST_WAIT_LIMIT_MS: std::cell::Cell<Option<u64>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn set_test_hook(hook: impl FnOnce() + 'static) {
+    TEST_HOOK.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+}
+
+#[cfg(test)]
+fn run_test_hook() {
+    let hook = TEST_HOOK.with(|slot| slot.borrow_mut().take());
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
+#[cfg(test)]
+fn set_test_wait_limit_ms(limit_ms: Option<u64>) {
+    TEST_WAIT_LIMIT_MS.with(|limit| limit.set(limit_ms));
+}
+
+fn wait_limit() -> Duration {
+    #[cfg(test)]
+    if let Some(limit_ms) = TEST_WAIT_LIMIT_MS.with(|limit| limit.get()) {
+        return Duration::from_millis(limit_ms);
+    }
+    WAIT_LIMIT
+}
+
 fn now_millis() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -877,6 +911,10 @@ impl TestService {
             state.phase = ServicePhase::Switching;
             state.generation
         };
+        // Test-only barrier after the switch decision; exercises the
+        // acceptance/insertion critical section in service tests.
+        #[cfg(test)]
+        run_test_hook();
         let watch_specs: Vec<(TestWatchId, EventChannel)> = {
             let state = self.lock_state();
             state
@@ -1629,7 +1667,7 @@ impl TestService {
         };
         let mut termination_error = None;
         if let Some((job_id, error_slot)) = wait_for_job {
-            let deadline = Instant::now() + WAIT_LIMIT;
+            let deadline = Instant::now() + wait_limit();
             let mut timed_out = false;
             loop {
                 {
@@ -3805,6 +3843,10 @@ impl TestService {
                     &project_root,
                 ) {
                     Ok((info, job)) => {
+                        // Test-only barrier between run acceptance and watch
+                        // insertion, while the watch state critical section is held.
+                        #[cfg(test)]
+                        run_test_hook();
                         let watch_info = TestWatchInfo {
                             watch_id: watch_id.clone(),
                             project_root: project_root.clone(),
@@ -4294,6 +4336,10 @@ impl TestService {
             };
             match accepted {
                 Ok((_info, job, current_previous)) => {
+                    // Test-only barrier after run acceptance and before watch
+                    // event emission, while the channel emission lock is held.
+                    #[cfg(test)]
+                    run_test_hook();
                     channel.emit_watch_locked(TestServiceEventKind::Watch {
                         state: TestWatchState::Running,
                         previous: Some(current_previous),
@@ -4432,6 +4478,8 @@ mod service_tests {
         results: Vec<TestResult>,
         discovery_sleep: bool,
         discovery_delay_ms: u64,
+        discovery_block_ms: u64,
+        discovery_entered: Option<Arc<AtomicBool>>,
         huge_args: bool,
         plan_delay_ms: u64,
         plan_fail: Option<Arc<AtomicBool>>,
@@ -4444,6 +4492,8 @@ mod service_tests {
                 results,
                 discovery_sleep: false,
                 discovery_delay_ms: 0,
+                discovery_block_ms: 0,
+                discovery_entered: None,
                 huge_args: false,
                 plan_delay_ms: 0,
                 plan_fail: None,
@@ -4523,6 +4573,12 @@ mod service_tests {
             root: &TestRoot,
             runner: &dyn CommandRunner,
         ) -> Result<TestCatalog, TestError> {
+            if let Some(entered) = &self.discovery_entered {
+                entered.store(true, Ordering::SeqCst);
+            }
+            if self.discovery_block_ms > 0 {
+                std::thread::sleep(Duration::from_millis(self.discovery_block_ms));
+            }
             let sleep = if self.discovery_sleep {
                 Some("30".to_owned())
             } else if self.discovery_delay_ms > 0 {
@@ -5692,6 +5748,11 @@ ELUCID_EOF
                 break;
             }
         }
+        while let Ok(Some(event)) =
+            tokio::time::timeout(Duration::from_millis(300), rx.recv()).await
+        {
+            after_stop.push(event);
+        }
         assert!(
             after_stop.iter().all(|event| matches!(
                 &event.event,
@@ -5745,6 +5806,21 @@ ELUCID_EOF
                 break;
             }
         }
+        while let Ok(Some(event)) =
+            tokio::time::timeout(Duration::from_millis(300), rx.recv()).await
+        {
+            after_stop.push(event);
+        }
+        assert!(
+            after_stop.iter().all(|event| !matches!(
+                &event.event,
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Error,
+                    ..
+                }
+            )),
+            "a removed watch must not emit a stale plan error: {after_stop:?}"
+        );
         assert!(
             after_stop.iter().all(|event| matches!(
                 &event.event,
@@ -5753,7 +5829,7 @@ ELUCID_EOF
                     ..
                 }
             )),
-            "a removed watch must not emit a stale plan error: {after_stop:?}"
+            "only stopping/stopped events may follow a removed watch: {after_stop:?}"
         );
     }
 
@@ -5968,5 +6044,240 @@ ELUCID_EOF
         assert_eq!(TestDiscoveryId::parse(&discovery.0).unwrap(), discovery);
         assert!(TestRunId::parse("run_not-a-ulid").is_err());
         assert!(TestWatchId::parse("watch_not-a-ulid").is_err());
+    }
+
+    #[tokio::test]
+    async fn watch_stop_after_rerun_acceptance_still_orders_running_before_stopping() {
+        let harness = harness(
+            FakeProvider::new(
+                &["test one"],
+                vec![result("fake:test1", TestStatus::Passed, None)],
+            ),
+            PREVIEW_TTL_MS,
+        );
+        discover(&harness).await;
+        let (watch, mut rx) = start_watch_channel(&harness.service);
+        wait_for_initial_watching(&mut rx).await;
+        let generation = harness.service.lock_state().generation;
+        push_pending(&harness.service, &watch.watch_id, "src/a.rs");
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let service = Arc::clone(&harness.service);
+        let watch_id = watch.watch_id.clone();
+        let trigger = std::thread::spawn(move || {
+            set_test_hook(move || {
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv();
+            });
+            service.trigger_watch_rerun(watch_id, generation);
+        });
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("rerun reached the post-acceptance seam");
+        // Stop is attempted while the rerun has accepted its run but has not
+        // emitted Watch(Running). The fixed service holds the watch event
+        // emission lock across acceptance and emission, so this stop cannot
+        // produce Stopping before the Running event.
+        let stop_service = Arc::clone(&harness.service);
+        let stop_watch_id = watch.watch_id.clone();
+        let (stop_tx, stop_rx) = std::sync::mpsc::channel();
+        let stopper = std::thread::spawn(move || {
+            let result = stop_service.stop_test_watch(&stop_watch_id);
+            let _ = stop_tx.send(result);
+        });
+        let wait_until = Instant::now() + Duration::from_millis(300);
+        while Instant::now() < wait_until {
+            if let Ok(event) = rx.try_recv() {
+                panic!(
+                    "stop emitted {event:?} while the rerun acceptance had not emitted Watch(Running)"
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        release_tx.send(()).expect("release rerun seam");
+        trigger.join().unwrap();
+        let stop_result = stop_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("stop completed")
+            .unwrap();
+        stopper.join().unwrap();
+        assert!(stop_result.accepted);
+        assert_eq!(stop_result.state, TestWatchState::Stopped);
+        let mut events = Vec::new();
+        let mut saw_running = false;
+        let mut saw_stopping = false;
+        loop {
+            let event = next_watch_event(&mut rx).await;
+            match &event.event {
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Running,
+                    trigger: Some(TestWatchTrigger::ProjectChange),
+                    ..
+                } => {
+                    assert!(
+                        !saw_stopping,
+                        "Watch(Running) was emitted after Watch(Stopping): {events:?} {event:?}"
+                    );
+                    saw_running = true;
+                }
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Stopping,
+                    ..
+                } => saw_stopping = true,
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Stopped,
+                    ..
+                } => {
+                    events.push(event);
+                    break;
+                }
+                _ => {}
+            }
+            events.push(event);
+        }
+        assert!(
+            saw_running && saw_stopping,
+            "expected the accepted rerun and a stop transition: {events:?}"
+        );
+        while let Ok(Some(event)) =
+            tokio::time::timeout(Duration::from_millis(300), rx.recv()).await
+        {
+            assert!(
+                !matches!(
+                    &event.event,
+                    TestServiceEventKind::Watch {
+                        state: TestWatchState::Running,
+                        trigger: Some(TestWatchTrigger::ProjectChange),
+                        ..
+                    }
+                ),
+                "Watch(Running) arrived after Watch(Stopped): {event:?}"
+            );
+            events.push(event);
+        }
+    }
+
+    #[tokio::test]
+    async fn project_switch_cannot_interleave_watch_acceptance_and_watch_insertion() {
+        let harness = harness(
+            FakeProvider::new(
+                &["test one"],
+                vec![result("fake:test1", TestStatus::Passed, None)],
+            ),
+            PREVIEW_TTL_MS,
+        );
+        discover(&harness).await;
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
+        let service = Arc::clone(&harness.service);
+        let starter = std::thread::spawn(move || {
+            set_test_hook(move || {
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv();
+            });
+            service.start_test_watch(request("watch", TestScope::All), move |event| {
+                let _ = event_tx.send(event);
+            })
+        });
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("watch start reached the post-acceptance seam");
+        let shutdown_service = Arc::clone(&harness.service);
+        let (shutdown_tx, shutdown_rx) = std::sync::mpsc::channel();
+        let (shutdown_entered_tx, shutdown_entered_rx) = std::sync::mpsc::channel::<()>();
+        let shutdown_thread = std::thread::spawn(move || {
+            set_test_hook(move || {
+                let _ = shutdown_entered_tx.send(());
+            });
+            let result = shutdown_service.shutdown();
+            let _ = shutdown_tx.send(result);
+        });
+        let wait_until = Instant::now() + Duration::from_millis(300);
+        while Instant::now() < wait_until {
+            if shutdown_entered_rx.try_recv().is_ok() {
+                panic!("shutdown crossed the accept+insert critical section");
+            }
+            if shutdown_rx.try_recv().is_ok() {
+                panic!("shutdown completed before watch insertion finished");
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        release_tx.send(()).expect("release start seam");
+        let started = starter.join().unwrap();
+        let shutdown_result = shutdown_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("shutdown completed");
+        shutdown_thread.join().unwrap();
+        assert!(
+            shutdown_result.is_ok(),
+            "the switch should reap the accepted watch cleanly"
+        );
+        let started = started.expect("watch accepted before the shutdown critical section");
+        assert_eq!(started.state, TestWatchState::Running);
+        let state = harness.service.lock_state();
+        assert!(
+            state.watches.is_empty(),
+            "the watch inserted in the critical section must be stopped and removed"
+        );
+        assert!(state.runs.is_empty());
+        assert_eq!(state.phase, ServicePhase::Down);
+        drop(state);
+        let mut events = Vec::new();
+        while let Ok(event) = event_rx.try_recv() {
+            events.push(event);
+        }
+        assert!(
+            events.iter().any(|event| matches!(
+                &event.event,
+                TestServiceEventKind::Watch {
+                    state: TestWatchState::Stopped,
+                    ..
+                }
+            )),
+            "an accepted watch must receive Stopped before shutdown clears state: {events:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn discovery_cancel_timeout_reports_a_termination_error() {
+        let entered = Arc::new(AtomicBool::new(false));
+        let provider = FakeProvider {
+            discovery_block_ms: 300,
+            discovery_entered: Some(Arc::clone(&entered)),
+            ..FakeProvider::new(&["test one"], Vec::new())
+        };
+        let harness = harness(provider, PREVIEW_TTL_MS);
+        let handle = harness.service.start_test_discovery(false).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !entered.load(Ordering::SeqCst) {
+            assert!(
+                Instant::now() < deadline,
+                "discovery did not enter provider"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        set_test_wait_limit_ms(Some(50));
+        let cancel = harness
+            .service
+            .cancel_test_discovery(&handle)
+            .await
+            .unwrap();
+        set_test_wait_limit_ms(None);
+        assert!(cancel.accepted);
+        assert!(cancel.job_cancelled);
+        assert!(
+            cancel
+                .termination_error
+                .as_deref()
+                .is_some_and(|error| error.contains("timed out waiting for test discovery")),
+            "{cancel:?}"
+        );
+        assert!(!cancel.catalog_available);
+        assert!(matches!(
+            harness.service.wait_test_discovery(&handle).await,
+            Err(TestServiceError::DiscoveryCancelled)
+        ));
+        tokio::time::sleep(Duration::from_millis(350)).await;
     }
 }

@@ -530,8 +530,22 @@ fn leader_exit_with_a_surviving_child_is_reaped_without_hanging() {
         )
         .expect("stream starts");
     let pgid = handle.pgid();
+    let (outcome_tx, outcome_rx) = mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        let _ = outcome_tx.send(handle.wait_outcome());
+    });
     let started = Instant::now();
-    let outcome = handle.wait_outcome().expect("leader-exit cleanup returns");
+    let outcome = match outcome_rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(outcome) => {
+            waiter.join().unwrap();
+            outcome.expect("leader-exit cleanup returns")
+        }
+        Err(_) => {
+            let raw = i32::try_from(pgid).expect("test process group fits i32");
+            let _ = killpg(Pid::from_raw(raw), Signal::SIGKILL);
+            panic!("wait_outcome must not hang on a surviving child's pipe");
+        }
+    };
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "waiting must not hang on a surviving child's pipe"
