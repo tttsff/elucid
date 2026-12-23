@@ -68,6 +68,8 @@ export type TestMenuRequest = {
   line: number
   anchor: TestMenuAnchor
   returnFocus: HTMLElement | null
+  /** Gutter control that opened the menu, when the menu came from a gutter button. */
+  returnFocusControl?: TestGutterFocusControl
 }
 
 export type TestDecorationCallbacks = {
@@ -446,6 +448,7 @@ function renderGutterMarker(
           line: group.line,
           anchor: { x: rect.left, y: rect.bottom + 4 },
           returnFocus: menuButton,
+          returnFocusControl: 'menu',
         })
       })
       root.appendChild(menuButton)
@@ -488,6 +491,7 @@ function renderGutterMarker(
           line: group.line,
           anchor: { x: rect.left, y: rect.bottom + 4 },
           returnFocus: menuButton,
+          returnFocusControl: 'menu',
         })
       })
       root.appendChild(menuButton)
@@ -517,6 +521,7 @@ function renderGutterMarker(
         line: group.line,
         anchor: { x: rect.left, y: rect.bottom + 4 },
         returnFocus: menuButton,
+        returnFocusControl: 'aggregate',
       })
     })
     root.appendChild(menuButton)
@@ -690,6 +695,119 @@ export function syncTestGutterAccessibility(view: EditorView): void {
       child.setAttribute('aria-hidden', 'true')
     }
   }
+}
+
+export type TestGutterFocusControl = 'run' | 'menu' | 'aggregate' | 'button'
+
+export type TestMarkerFocus =
+  | { area: 'gutter'; line: number; control: TestGutterFocusControl }
+  | { area: 'failure'; label: string }
+
+function gutterFocusControl(element: HTMLElement): TestGutterFocusControl {
+  if (element.classList.contains('cm-test-gutter-run')) return 'run'
+  if (element.classList.contains('cm-test-gutter-menu-trigger')) return 'menu'
+  if (element.classList.contains('cm-test-gutter-aggregate')) return 'aggregate'
+  return 'button'
+}
+
+/**
+ * Describe a gutter control by its line and control kind. This works for a
+ * detached element too, which lets menu dismissal find the replacement after
+ * an owner update has rebuilt the marker.
+ */
+export function describeTestGutterControl(
+  element: HTMLElement,
+): { line: number; control: TestGutterFocusControl } | null {
+  const marker = element.closest('.cm-test-gutter-marker')
+  if (!(marker instanceof HTMLElement)) return null
+  const raw = marker.getAttribute('data-test-line')
+  const line = raw === null ? Number.NaN : Number(raw)
+  if (!Number.isInteger(line) || line <= 0) return null
+  return { line, control: gutterFocusControl(element) }
+}
+
+/**
+ * Capture focus only when it is on one of our controls. Background editor
+ * focus, dialogs and menu items are intentionally left alone.
+ */
+export function captureTestMarkerFocus(
+  view: EditorView,
+): TestMarkerFocus | null {
+  const active = view.dom.ownerDocument.activeElement
+  if (!(active instanceof HTMLElement) || !view.dom.contains(active)) {
+    return null
+  }
+  if (active.closest('.cm-test-gutter-marker')) {
+    const described = describeTestGutterControl(active)
+    return described ? { area: 'gutter', ...described } : null
+  }
+  if (active.closest('.cm-test-failure-chip')) {
+    const label = active.getAttribute('aria-label')
+    if (label) return { area: 'failure', label }
+  }
+  return null
+}
+
+function findGutterFocusTarget(
+  view: EditorView,
+  line: number,
+  control: TestGutterFocusControl,
+): HTMLElement | null {
+  const markers = Array.from(
+    view.dom.querySelectorAll<HTMLElement>('.cm-test-gutter-marker'),
+  )
+  const marker = markers.find(
+    (candidate) => candidate.dataset.testLine === String(line),
+  )
+  if (!marker) return null
+  const selectors =
+    control === 'run'
+      ? ['.cm-test-gutter-run', '.cm-test-gutter-button']
+      : control === 'menu'
+        ? [
+            '.cm-test-gutter-menu-trigger',
+            '.cm-test-gutter-aggregate',
+            '.cm-test-gutter-button',
+          ]
+        : control === 'aggregate'
+          ? ['.cm-test-gutter-aggregate', '.cm-test-gutter-button']
+          : ['.cm-test-gutter-button']
+  for (const selector of selectors) {
+    const target = marker.querySelector<HTMLElement>(selector)
+    if (target) return target
+  }
+  return null
+}
+
+/**
+ * Restore focus to the rebuilt replacement, or deliberately to the editor when
+ * the control no longer exists. This keeps owner/status updates from dropping
+ * keyboard focus to <body>.
+ */
+export function restoreTestMarkerFocus(
+  view: EditorView,
+  focus: TestMarkerFocus,
+): void {
+  if (focus.area === 'gutter') {
+    const target = findGutterFocusTarget(view, focus.line, focus.control)
+    if (target) {
+      target.focus()
+      return
+    }
+    view.focus()
+    return
+  }
+  const chips = Array.from(
+    view.dom.querySelectorAll<HTMLElement>('.cm-test-failure-chip'),
+  )
+  const chip = chips.find(
+    (candidate) => candidate.getAttribute('aria-label') === focus.label,
+  )
+  if (chip) {
+    chip.focus()
+    return
+  }
+  view.focus()
 }
 
 const testGutterAccessibility = ViewPlugin.define((view) => {

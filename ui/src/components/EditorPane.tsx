@@ -176,7 +176,7 @@ type PendingTestActionInput =
       file: string
       line: number
     }
-  | { kind: 'revealCursor'; file: string; line: number }
+  | { kind: 'selectCursor'; file: string; line: number }
 
 type PendingTestAction = PendingTestActionInput & { token: number }
 
@@ -536,6 +536,9 @@ function EditorTestActionsMenu({
   const itemsKey = items
     .map((item) => `${item.key}:${item.disabled ? 'd' : 'e'}:${item.label}`)
     .join('|')
+  const enabledIndexes = items
+    .map((item, index) => (item.disabled ? -1 : index))
+    .filter((index) => index >= 0)
 
   function focusTrigger() {
     wrapRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
@@ -548,10 +551,8 @@ function EditorTestActionsMenu({
 
   useEffect(() => {
     if (!open) return
-    const firstEnabled = items.findIndex((item) => !item.disabled)
-    const target =
-      firstEnabled >= 0 ? firstEnabled : items.length > 0 ? 0 : -1
-    if (target >= 0) itemRefs.current[target]?.focus()
+    const first = enabledIndexes[0]
+    if (first !== undefined) itemRefs.current[first]?.focus()
     else menuRef.current?.focus()
     // Focus the first usable item when the menu opens.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -569,16 +570,13 @@ function EditorTestActionsMenu({
     if (lastItemsKeyRef.current === itemsKey) return
     lastItemsKeyRef.current = itemsKey
     const active = document.activeElement
-    if (
+    const activeIsMenuItem =
       active instanceof HTMLElement &&
-      menuRef.current?.contains(active)
-    ) {
-      return
-    }
-    const firstEnabled = items.findIndex((item) => !item.disabled)
-    const target =
-      firstEnabled >= 0 ? firstEnabled : items.length > 0 ? 0 : -1
-    if (target >= 0) itemRefs.current[target]?.focus()
+      active.getAttribute('role') === 'menuitem' &&
+      Boolean(menuRef.current?.contains(active))
+    if (activeIsMenuItem) return
+    const first = enabledIndexes[0]
+    if (first !== undefined) itemRefs.current[first]?.focus()
     else menuRef.current?.focus()
     // Async catalog updates replace the initial "Discovering tests…" row.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -596,31 +594,36 @@ function EditorTestActionsMenu({
     return () => document.removeEventListener('pointerdown', handlePointerDown)
   }, [open])
 
-  function focusIndex(index: number) {
-    if (items.length === 0) return
-    const bounded = ((index % items.length) + items.length) % items.length
-    itemRefs.current[bounded]?.focus()
-  }
-
   function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
+      if (enabledIndexes.length === 0) return
       const current = itemRefs.current.findIndex(
         (item) => item === document.activeElement,
       )
-      focusIndex(current + 1)
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      const current = itemRefs.current.findIndex(
-        (item) => item === document.activeElement,
-      )
-      focusIndex(current < 0 ? items.length - 1 : current - 1)
+      if (current < 0) {
+        const edge =
+          event.key === 'ArrowDown'
+            ? enabledIndexes[0]
+            : enabledIndexes[enabledIndexes.length - 1]
+        itemRefs.current[edge]?.focus()
+        return
+      }
+      const next =
+        event.key === 'ArrowDown'
+          ? (enabledIndexes.find((index) => index > current) ??
+            enabledIndexes[0])
+          : ([...enabledIndexes].reverse().find((index) => index < current) ??
+            enabledIndexes[enabledIndexes.length - 1])
+      itemRefs.current[next]?.focus()
     } else if (event.key === 'Home') {
       event.preventDefault()
-      focusIndex(0)
+      const first = enabledIndexes[0]
+      if (first !== undefined) itemRefs.current[first]?.focus()
     } else if (event.key === 'End') {
       event.preventDefault()
-      focusIndex(items.length - 1)
+      const last = enabledIndexes[enabledIndexes.length - 1]
+      if (last !== undefined) itemRefs.current[last]?.focus()
     } else if (event.key === 'Escape') {
       event.preventDefault()
       close(true)
@@ -1758,6 +1761,8 @@ export function EditorPane({
   const activeTestFile = activeTab?.path ?? null
   const editorReady =
     activeTab !== null && !activeTab.loading && activeTab.loadError === null
+  const activeFileDirty =
+    activeTab !== null && activeTab.content !== activeTab.savedContent
 
   const editorProfilesByRoot = useMemo(() => {
     const profiles: Record<string, TestProfile[]> = {}
@@ -1989,7 +1994,7 @@ export function EditorPane({
       void runAllTests()
       return
     }
-    if (action.kind === 'revealCursor') {
+    if (action.kind === 'selectCursor') {
       const targets = testItemsAtLine(catalog, action.file, action.line)
       if (targets.length === 0) {
         setLocalTestNotice('No test at this line.')
@@ -2114,13 +2119,13 @@ export function EditorPane({
     }
     items.push({
       key: 'reveal-cursor',
-      label: 'Reveal test in Tests',
+      label: 'Select test in Tests',
       disabled: cursorTargets.length === 0,
       reason:
         cursorTargets.length === 0 ? 'No test at this line.' : null,
       onSelect: () =>
         queueTestAction({
-          kind: 'revealCursor',
+          kind: 'selectCursor',
           file: activeTestFile,
           line: cursorLine,
         }),
@@ -2716,7 +2721,7 @@ export function EditorPane({
               </div>
             ) : null}
             {activeTestDecorations.length > 0 &&
-            staleTestPaths.has(activeTab.path) &&
+            (staleTestPaths.has(activeTab.path) || activeFileDirty) &&
             !dismissedStalePaths.has(activeTab.path) ? (
               <div className="editor-stale-tests" role="status">
                 <CircleAlert size={14} aria-hidden="true" />

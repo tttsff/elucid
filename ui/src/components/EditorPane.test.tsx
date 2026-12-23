@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import axe from 'axe-core'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -65,6 +72,9 @@ vi.mock('./CodeEditor', () => ({
     ariaLabel,
     testDecorations,
     reveal,
+    onCursorLineChange,
+    onRunTest,
+    onOpenTest,
   }: {
     value: string
     onChange: (value: string) => void
@@ -75,29 +85,76 @@ vi.mock('./CodeEditor', () => ({
       line: number
       status: string
       runnable: boolean
+      profiles: Array<{
+        id: string
+        kind: string
+        supported: boolean
+      }>
     }>
     reveal?: { line: number; column?: number; token: number } | null
-  }) => (
-    <textarea
-      aria-label={ariaLabel ?? 'Code editor'}
-      value={value}
-      data-test-decorations={JSON.stringify(
-        (testDecorations ?? []).map((decoration) => ({
-          id: decoration.id,
-          label: decoration.label,
-          line: decoration.line,
-          status: decoration.status,
-          runnable: decoration.runnable,
-        })),
-      )}
-      data-reveal={
-        reveal
-          ? `${reveal.line}:${reveal.column ?? ''}:${reveal.token}`
-          : ''
-      }
-      onChange={(event) => onChange(event.target.value)}
-    />
-  ),
+    onCursorLineChange?: (line: number) => void
+    onRunTest?: (itemId: string, profileId: string) => void
+    onOpenTest?: (itemId: string) => void
+  }) => {
+    const reportCursor = (element: HTMLTextAreaElement) => {
+      onCursorLineChange?.(
+        element.value.slice(0, element.selectionStart).split('\n').length,
+      )
+    }
+    const runnable = testDecorations?.find(
+      (decoration) => decoration.runnable,
+    )
+    const runProfile = runnable?.profiles.find(
+      (profile) => profile.kind === 'run' && profile.supported,
+    )
+    const failure = testDecorations?.find(
+      (decoration) =>
+        decoration.status === 'failed' || decoration.status === 'errored',
+    )
+    return (
+      <>
+        <textarea
+          aria-label={ariaLabel ?? 'Code editor'}
+          value={value}
+          data-test-decorations={JSON.stringify(
+            (testDecorations ?? []).map((decoration) => ({
+              id: decoration.id,
+              label: decoration.label,
+              line: decoration.line,
+              status: decoration.status,
+              runnable: decoration.runnable,
+            })),
+          )}
+          data-reveal={
+            reveal
+              ? `${reveal.line}:${reveal.column ?? ''}:${reveal.token}`
+              : ''
+          }
+          onChange={(event) => onChange(event.target.value)}
+          onFocus={(event) => reportCursor(event.currentTarget)}
+          onSelect={(event) => reportCursor(event.currentTarget)}
+          onKeyUp={(event) => reportCursor(event.currentTarget)}
+          onMouseUp={(event) => reportCursor(event.currentTarget)}
+        />
+        {runnable && runProfile && onRunTest ? (
+          <button
+            type="button"
+            data-testid="mock-gutter-run"
+            hidden
+            onClick={() => onRunTest(runnable.id, runProfile.id)}
+          />
+        ) : null}
+        {failure && onOpenTest ? (
+          <button
+            type="button"
+            data-testid="mock-open-failure"
+            hidden
+            onClick={() => onOpenTest(failure.id)}
+          />
+        ) : null}
+      </>
+    )
+  },
 }))
 
 const xterm = vi.hoisted(() => ({
@@ -533,6 +590,94 @@ function catalogWithRootWithoutSupportedRun(): TestCatalog {
 function catalogWithOnlyUnsupportedRun(): TestCatalog {
   const cargo = cargoRootWithoutSupportedRun()
   return { roots: [cargo], items: cargoRootItems(cargo) }
+}
+
+function multiRootLineCatalog(secondRunSupported = true): TestCatalog {
+  const vitestRoot = testRoot()
+  const cargoRoot: TestRoot = {
+    id: 'cargo:root',
+    providerId: 'cargo',
+    label: 'cargo',
+    cwd: TEST_PROJECT,
+    profiles: [
+      testProfile(
+        'cargo:run',
+        'Run',
+        'run',
+        secondRunSupported,
+        secondRunSupported ? null : 'cargo run unavailable',
+      ),
+      testProfile('cargo:watch', 'Watch', 'watch'),
+    ],
+  }
+  return {
+    roots: [vitestRoot, cargoRoot],
+    items: [
+      {
+        id: vitestRoot.id,
+        rootId: vitestRoot.id,
+        parentId: null,
+        kind: 'root',
+        label: vitestRoot.label,
+        location: null,
+        runnable: true,
+      },
+      {
+        id: 'vitest:test:one',
+        rootId: vitestRoot.id,
+        parentId: vitestRoot.id,
+        kind: 'test',
+        label: 'adds',
+        location: { file: 'src/app.ts', line: 2, column: null },
+        runnable: true,
+      },
+      {
+        id: 'vitest:test:two',
+        rootId: vitestRoot.id,
+        parentId: vitestRoot.id,
+        kind: 'test',
+        label: 'subtracts',
+        location: { file: 'src/app.ts', line: 2, column: null },
+        runnable: true,
+      },
+      {
+        id: cargoRoot.id,
+        rootId: cargoRoot.id,
+        parentId: null,
+        kind: 'root',
+        label: cargoRoot.label,
+        location: null,
+        runnable: true,
+      },
+      {
+        id: 'cargo:test:works',
+        rootId: cargoRoot.id,
+        parentId: cargoRoot.id,
+        kind: 'test',
+        label: 'works',
+        location: { file: 'src/app.ts', line: 2, column: null },
+        runnable: true,
+      },
+    ],
+  }
+}
+
+function reportWithCargoProvider(catalog: TestCatalog): TestCatalogReport {
+  const report = reportWithCatalog(catalog)
+  return {
+    ...report,
+    providers: [
+      ...report.providers,
+      {
+        providerId: 'cargo',
+        label: 'Cargo',
+        available: true,
+        reason: null,
+        rootCount: 1,
+        discoveryRequiresTooling: true,
+      },
+    ],
+  }
 }
 
 function makeLifecycleTestClient() {
@@ -1871,6 +2016,103 @@ describe('EditorPane', () => {
     })
   })
 
+  it('uses the reported cursor line to run multiple roots and items on that exact line', async () => {
+    mockReadFile.mockImplementation(async (path) => ({
+      path,
+      content:
+        path === 'src/app.ts'
+          ? 'line one\nline two\nline three\n'
+          : (files[path as keyof typeof files] ?? ''),
+      fileHash: `hash-${path}`,
+    }))
+    const catalog = multiRootLineCatalog()
+    const client = makeTestClient()
+    vi.mocked(client.discover).mockResolvedValue(
+      reportWithCargoProvider(catalog),
+    )
+    const view = renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    const editor = (await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })) as HTMLTextAreaElement
+    editor.focus()
+    const offset = 'line one\n'.length
+    editor.setSelectionRange(offset, offset)
+    fireEvent.select(editor)
+    view.rerender(
+      pane(client, {
+        testCommand: { id: 'runAtCursor', token: 1 },
+      }),
+    )
+    await waitFor(() =>
+      expect(client.startRun).toHaveBeenCalledTimes(2),
+    )
+    const requests = vi
+      .mocked(client.startRun)
+      .mock.calls.map(([request]) => request)
+    expect(requests).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          providerId: 'vitest',
+          rootId: 'vitest:root',
+          profileId: 'vitest:run',
+          scope: {
+            type: 'items',
+            rootId: 'vitest:root',
+            itemIds: ['vitest:test:one', 'vitest:test:two'],
+          },
+        }),
+        expect.objectContaining({
+          providerId: 'cargo',
+          rootId: 'cargo:root',
+          profileId: 'cargo:run',
+          scope: {
+            type: 'items',
+            rootId: 'cargo:root',
+            itemIds: ['cargo:test:works'],
+          },
+        }),
+      ]),
+    )
+  })
+
+  it('does not run any root when another root at the cursor line has no supported Run profile', async () => {
+    mockReadFile.mockImplementation(async (path) => ({
+      path,
+      content:
+        path === 'src/app.ts'
+          ? 'line one\nline two\nline three\n'
+          : (files[path as keyof typeof files] ?? ''),
+      fileHash: `hash-${path}`,
+    }))
+    const client = makeTestClient()
+    vi.mocked(client.discover).mockResolvedValue(
+      reportWithCargoProvider(multiRootLineCatalog(false)),
+    )
+    const view = renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    const editor = (await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })) as HTMLTextAreaElement
+    editor.focus()
+    const offset = 'line one\n'.length
+    editor.setSelectionRange(offset, offset)
+    fireEvent.select(editor)
+    view.rerender(
+      pane(client, {
+        testCommand: { id: 'runAtCursor', token: 1 },
+      }),
+    )
+    expect(
+      await screen.findByText('cargo run unavailable'),
+    ).toBeInTheDocument()
+    expect(client.startRun).not.toHaveBeenCalled()
+    expect(screen.getByRole('tab', { name: 'Tests' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+
   it('routes the Show Tests command to the Tests view and lazy discovery', async () => {
     const client = makeTestClient()
     renderEditor(true, undefined, {
@@ -1888,7 +2130,77 @@ describe('EditorPane', () => {
     )
   })
 
-  it('shows a stale marker cue after an edit and clears it on Refresh', async () => {
+  it('routes the stop command to cancel active test runs', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    const view = renderEditor(true, undefined, { testClient: client })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Run All' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Run All' }))
+    await waitFor(() => expect(client.startRun).toHaveBeenCalled())
+    const explorer = screen.getByRole('region', { name: 'Test Explorer' })
+    await waitFor(() =>
+      expect(
+        within(explorer).getByRole('button', { name: 'Stop' }),
+      ).toBeEnabled(),
+    )
+    view.rerender(
+      pane(client, {
+        testCommand: { id: 'stop', token: 1 },
+      }),
+    )
+    await waitFor(() =>
+      expect(client.cancelRun).toHaveBeenCalledWith('run_1'),
+    )
+  })
+
+  it('routes the rerun-failed command to a failed scope', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient({ finished: true })
+    const view = renderEditor(true, undefined, { testClient: client })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Run All' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Run All' }))
+    await waitFor(() =>
+      expect(client.startRun).toHaveBeenCalledTimes(1),
+    )
+    const explorer = screen.getByRole('region', { name: 'Test Explorer' })
+    await waitFor(() =>
+      expect(
+        within(explorer).getByRole('button', { name: 'Rerun Failed' }),
+      ).toBeEnabled(),
+    )
+    view.rerender(
+      pane(client, {
+        testCommand: { id: 'rerunFailed', token: 1 },
+      }),
+    )
+    await waitFor(() =>
+      expect(client.startRun).toHaveBeenCalledTimes(2),
+    )
+    expect(vi.mocked(client.startRun).mock.calls[1][0]).toMatchObject({
+      providerId: 'vitest',
+      rootId: 'vitest:root',
+      profileId: 'vitest:run',
+      scope: {
+        type: 'failed',
+        rootId: 'vitest:root',
+        itemIds: ['vitest:test:renders'],
+      },
+    })
+  })
+
+  it('shows a stale marker cue for edits and keeps it while dirty until a clean Refresh', async () => {
     const user = userEvent.setup()
     const client = makeTestClient()
     renderEditor(true, undefined, { testClient: client })
@@ -1910,20 +2222,128 @@ describe('EditorPane', () => {
     const cueText = await screen.findByText(/Tests may be out of date/)
     const cue = cueText.closest('.editor-stale-tests') as HTMLElement
     expect(cue).not.toBeNull()
+    expect(client.discover).toHaveBeenCalledTimes(1)
+
     await user.click(within(cue).getByRole('button', { name: 'Refresh' }))
     await waitFor(() =>
       expect(client.discover).toHaveBeenLastCalledWith(true),
+    )
+    expect(client.discover).toHaveBeenCalledTimes(2)
+    // The buffer is still dirty, so the refreshed catalog cannot account for
+    // the unsaved lines.
+    expect(
+      screen.getByText(/Tests may be out of date/),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled(),
+    )
+    expect(client.discover).toHaveBeenCalledTimes(2)
+    expect(
+      screen.getByText(/Tests may be out of date/),
+    ).toBeInTheDocument()
+
+    const cleanCue = screen
+      .getByText(/Tests may be out of date/)
+      .closest('.editor-stale-tests') as HTMLElement
+    await user.click(
+      within(cleanCue).getByRole('button', { name: 'Refresh' }),
+    )
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(3),
     )
     await waitFor(() =>
       expect(
         screen.queryByText(/Tests may be out of date/),
       ).not.toBeInTheDocument(),
     )
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(client.startRun).not.toHaveBeenCalled()
+  })
+
+  it('shows the stale cue for an external disk change without rediscovering', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    const view = renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    const editor = (await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })) as HTMLTextAreaElement
+    await waitFor(() => {
+      const decorations = JSON.parse(
+        editor.dataset.testDecorations ?? '[]',
+      ) as unknown[]
+      expect(decorations.length).toBeGreaterThan(0)
+    })
+    mockReadFile.mockImplementation(async (path) => ({
+      path,
+      content:
+        path === 'src/app.ts'
+          ? 'export const value = 2\n'
+          : (files[path as keyof typeof files] ?? ''),
+      fileHash:
+        path === 'src/app.ts' ? 'hash-changed' : `hash-${path}`,
+    }))
+    view.rerender(pane(client, { fileRevision: 1 }))
     expect(
       await screen.findByText(/Tests may be out of date/),
     ).toBeInTheDocument()
+    expect(client.discover).toHaveBeenCalledTimes(1)
     expect(client.startRun).not.toHaveBeenCalled()
+  })
+
+  it('keeps the cue after a failed Refresh and supports Dismiss', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    const editor = (await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })) as HTMLTextAreaElement
+    await waitFor(() => {
+      const decorations = JSON.parse(
+        editor.dataset.testDecorations ?? '[]',
+      ) as unknown[]
+      expect(decorations.length).toBeGreaterThan(0)
+    })
+    await user.type(editor, 'x')
+    const cue = (
+      await screen.findByText(/Tests may be out of date/)
+    ).closest('.editor-stale-tests') as HTMLElement
+    vi.mocked(client.discover).mockRejectedValueOnce(
+      new Error('refresh failed'),
+    )
+    await user.click(within(cue).getByRole('button', { name: 'Refresh' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(2),
+    )
+    expect(
+      await screen.findByText(/Refresh failed:/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Tests may be out of date/),
+    ).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Dismiss stale test marker warning',
+      }),
+    )
+    expect(
+      screen.queryByText(/Tests may be out of date/),
+    ).not.toBeInTheDocument()
+    await user.type(editor, 'y')
+    expect(
+      await screen.findByText(/Tests may be out of date/),
+    ).toBeInTheDocument()
   })
 
   it('emits activity summaries for the active file and active test runs', async () => {
@@ -2011,6 +2431,136 @@ describe('EditorPane', () => {
     })
   })
 
+
+  it('drives the editor Test actions menu by keyboard, skipping disabled items', async () => {
+    const user = userEvent.setup()
+    const catalog = testCatalog()
+    catalog.roots[0].profiles = catalog.roots[0].profiles.map((profile) =>
+      profile.kind === 'coverage'
+        ? { ...profile, supported: false, reason: 'no coverage' }
+        : profile,
+    )
+    const client = makeTestClientWithCatalog(catalog)
+    renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Run All' })).toBeEnabled(),
+    )
+    const trigger = screen.getByRole('button', { name: 'Test actions' })
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    let menu = await screen.findByRole('menu', {
+      name: 'Test actions at cursor and file',
+    })
+    const runCursor = within(menu).getByRole('menuitem', {
+      name: 'Run test at cursor',
+    })
+    const watchCursor = within(menu).getByRole('menuitem', {
+      name: 'Watch test at cursor',
+    })
+    const selectTest = within(menu).getByRole('menuitem', {
+      name: 'Select test in Tests',
+    })
+    const watchFile = within(menu).getByRole('menuitem', {
+      name: 'Watch tests in this file',
+    })
+    expect(runCursor).toHaveFocus()
+    expect(within(menu).getAllByText('no coverage')).toHaveLength(2)
+    await user.keyboard('{ArrowDown}')
+    expect(watchCursor).toHaveFocus()
+    // Coverage test at cursor is disabled and is skipped.
+    await user.keyboard('{ArrowDown}')
+    expect(selectTest).toHaveFocus()
+    await user.keyboard('{End}')
+    // Coverage tests in this file is disabled and is skipped.
+    expect(watchFile).toHaveFocus()
+    await user.keyboard('{Home}')
+    expect(runCursor).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+    menu = await screen.findByRole('menu', {
+      name: 'Test actions at cursor and file',
+    })
+    await user.keyboard('{ArrowDown}')
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Watch test at cursor' }),
+    ).toHaveFocus()
+    await user.keyboard('{ArrowUp}')
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Run test at cursor' }),
+    ).toHaveFocus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(client.startRun).toHaveBeenCalled())
+    expect(vi.mocked(client.startRun).mock.calls[0][0]).toMatchObject({
+      providerId: 'vitest',
+      rootId: 'vitest:root',
+      profileId: 'vitest:run',
+      scope: {
+        type: 'items',
+        rootId: 'vitest:root',
+        itemIds: ['vitest:suite:app'],
+      },
+    })
+  })
+
+  it('routes a gutter run callback through runItem with the decoration item', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('mock-gutter-run')).toBeInTheDocument(),
+    )
+    fireEvent.click(screen.getByTestId('mock-gutter-run'))
+    await waitFor(() => expect(client.startRun).toHaveBeenCalled())
+    expect(vi.mocked(client.startRun).mock.calls[0][0]).toMatchObject({
+      providerId: 'vitest',
+      rootId: 'vitest:root',
+      profileId: 'vitest:run',
+      scope: {
+        type: 'items',
+        rootId: 'vitest:root',
+        itemIds: ['vitest:suite:app'],
+      },
+    })
+  })
+
+  it('routes an inline failure chip to the selected failure detail', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient({ finished: true })
+    renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Run All' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Run All' }))
+    await waitFor(() => expect(client.startRun).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(screen.getByTestId('mock-open-failure')).toBeInTheDocument(),
+    )
+    fireEvent.click(screen.getByTestId('mock-open-failure'))
+    expect(
+      await screen.findByText('Selected: renders'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('tab', { name: 'Test Results' }),
+    ).toHaveAttribute('aria-selected', 'true')
+  })
 
   it('announces discovery, run start and stop in one polite live region', async () => {
     const user = userEvent.setup()
@@ -2251,6 +2801,33 @@ describe('EditorPane', () => {
       'title',
       'No runnable test profile is available.',
     )
+  })
+
+  it('has no axe violations with an active decorated file and the Test actions menu open', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    await screen.findByRole('treeitem', {
+      name: /src\/app\.ts, file/,
+    })
+    await user.click(
+      screen.getByRole('button', { name: 'Test actions' }),
+    )
+    await screen.findByRole('menu', {
+      name: 'Test actions at cursor and file',
+    })
+    const results = await axe.run(document.body, {
+      rules: {
+        'color-contrast': { enabled: false },
+        region: { enabled: false },
+      },
+    })
+    expect(results.violations).toEqual([])
   })
 
   it('has no axe violations with the Tests view open', async () => {

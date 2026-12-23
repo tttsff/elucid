@@ -40,6 +40,8 @@ import {
   testCancelRun,
   testDiscover,
   testStartRun,
+  testStartWatch,
+  testStopWatch,
   writeFile,
   startManual,
   startPlan,
@@ -60,8 +62,11 @@ import type {
   TerminalResult,
   TestCatalogReport,
   TestProfile,
+  TestResult,
   TestRunInfo,
   TestRunRequest,
+  TestServiceEvent,
+  TestWatchInfo,
   UcmNode,
 } from './types'
 
@@ -556,8 +561,70 @@ function testRunInfoFixture(
   }
 }
 
+function emitFailedRun(
+  request: TestRunRequest,
+  onEvent: (event: TestServiceEvent) => void,
+): TestRunInfo {
+  const info = testRunInfoFixture(request)
+  const result: TestResult = {
+    itemId: 'vitest:test:renders',
+    parentId: 'vitest:root',
+    suiteIds: [],
+    status: 'failed',
+    durationMs: 120,
+    failureMessage: 'Expected 2 but received 3',
+    expected: '2',
+    actual: '3',
+    location: { file: 'src/app.ts', line: 5, column: 1 },
+    output: null,
+  }
+  const done = testRunInfoFixture(request, {
+    state: 'failed',
+    endedAtMs: 1_120,
+    durationMs: 120,
+    summary: {
+      total: 1,
+      passed: 0,
+      failed: 1,
+      skipped: 0,
+      cancelled: 0,
+      errored: 0,
+      durationMs: 120,
+    },
+  })
+  const base = {
+    projectRoot: info.projectRoot,
+    runId: info.runId,
+    watchId: null,
+    startSequence: info.startSequence,
+  }
+  onEvent({ ...base, sequence: 1, type: 'started', run: info })
+  onEvent({ ...base, sequence: 2, type: 'result', result, item: null })
+  onEvent({
+    ...base,
+    sequence: 3,
+    type: 'finished',
+    run: done,
+    incompleteReason: null,
+    evidenceError: null,
+    terminationErrors: [],
+  })
+  return info
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(testCancelRun).mockImplementation(async (runId) => ({
+    runId,
+    accepted: true,
+    state: 'cancelling',
+  }))
+  vi.mocked(testStopWatch).mockImplementation(async (watchId) => ({
+    watchId,
+    accepted: true,
+    state: 'stopped',
+    cancelledRunId: null,
+  }))
   dialogOpen.mockReset()
   dialogOpen.mockResolvedValue(null)
   tauriClose.handlers.length = 0
@@ -2774,12 +2841,196 @@ describe('test explorer commands', () => {
     )
   })
 
-  it('does not ask for the test guard when no test runs are active', async () => {
+  it('runs all tests and reruns failed tests from the command palette', async () => {
     const user = userEvent.setup()
+    vi.mocked(testDiscover).mockResolvedValue(testCatalogReportFixture())
+    let calls = 0
+    vi.mocked(testStartRun).mockImplementation(async (request, onEvent) => {
+      calls += 1
+      if (calls === 1) return emitFailedRun(request, onEvent)
+      return testRunInfoFixture(request, {
+        runId: 'run_rerun',
+        startSequence: 2,
+      })
+    })
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(
+      screen.getByLabelText('Command search'),
+      'stop test runs and watches',
+    )
+    expect(await screen.findByText('No command matches.')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Command palette' }),
+      ).not.toBeInTheDocument(),
+    )
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(
+      screen.getByLabelText('Command search'),
+      'rerun failed tests',
+    )
+    expect(await screen.findByText('No command matches.')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Command palette' }),
+      ).not.toBeInTheDocument(),
+    )
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(
+      screen.getByLabelText('Command search'),
+      'run all tests',
+    )
+    await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(vi.mocked(testStartRun)).toHaveBeenCalledTimes(1),
+    )
+    await waitFor(() =>
+      expect(vi.mocked(testDiscover)).toHaveBeenCalledTimes(1),
+    )
+
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    const explorer = await screen.findByRole('region', {
+      name: 'Test Explorer',
+    })
+    await waitFor(() =>
+      expect(
+        within(explorer).getByRole('button', { name: 'Rerun Failed' }),
+      ).toBeEnabled(),
+    )
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(
+      screen.getByLabelText('Command search'),
+      'rerun failed tests',
+    )
+    expect(
+      await screen.findByText('Rerun failed tests'),
+    ).toBeInTheDocument()
+    await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(vi.mocked(testStartRun)).toHaveBeenCalledTimes(2),
+    )
+    expect(vi.mocked(testStartRun).mock.calls[1][0]).toMatchObject({
+      providerId: 'vitest',
+      rootId: 'vitest:root',
+      profileId: 'vitest:run',
+      scope: {
+        type: 'failed',
+        rootId: 'vitest:root',
+        itemIds: ['vitest:test:renders'],
+      },
+    })
+  })
+
+  it('confirms a project switch for watch-only activity and stops watches', async () => {
+    const user = userEvent.setup()
+    vi.mocked(testDiscover).mockResolvedValue(testCatalogReportFixture())
+    vi.mocked(testStartWatch).mockImplementation(async (request) => {
+      const info: TestWatchInfo = {
+        watchId: 'watch_1',
+        projectRoot: '/repo',
+        request,
+        label: 'Watch ui',
+        state: 'watching',
+        activeRunId: null,
+        lastRunStartSequence: null,
+        createdAtMs: 1_000,
+        debounceMs: 300,
+      }
+      return info
+    })
+    mockOpenProject.mockImplementation(async (path) => ({
+      root: path,
+      files: 0,
+      ucmNodes: 0,
+      ucmEdges: 0,
+    }))
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+    await user.click(screen.getByRole('tab', { name: 'Editor' }))
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(vi.mocked(testDiscover)).toHaveBeenCalledTimes(1),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Run All' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'All tests' }))
+    const profileMenu = await screen.findByRole('menu', {
+      name: 'All test profiles',
+    })
+    await user.click(
+      within(profileMenu).getByRole('menuitem', { name: 'Watch' }),
+    )
+    await waitFor(() =>
+      expect(vi.mocked(testStartWatch)).toHaveBeenCalledTimes(1),
+    )
+    await screen.findByText('Watch ui')
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(
+      screen.getByLabelText('Command search'),
+      'stop test runs and watches',
+    )
+    expect(
+      await screen.findByText('Stop test runs and watches'),
+    ).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Command palette' }),
+      ).not.toBeInTheDocument(),
+    )
+
+    const confirm = vi.mocked(window.confirm)
+    confirm.mockClear()
+    confirm.mockReturnValue(false)
+    const projectPath = screen.getByLabelText('Project path')
+    await user.clear(projectPath)
+    await user.type(projectPath, '/other{Enter}')
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        expect.stringContaining('test runs and watches'),
+      ),
+    )
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining('0 runs, 1 watch'),
+    )
+    expect(mockOpenProject).not.toHaveBeenCalledWith('/other')
+
+    confirm.mockReturnValue(true)
+    await user.type(projectPath, '{Enter}')
+    await waitFor(() =>
+      expect(mockOpenProject).toHaveBeenLastCalledWith('/other'),
+    )
+    await waitFor(() =>
+      expect(vi.mocked(testStopWatch)).toHaveBeenCalledWith('watch_1'),
+    )
+  })
+
+  it('does not ask for the test guard when a catalog is loaded but no runs are active', async () => {
+    const user = userEvent.setup()
+    vi.mocked(testDiscover).mockResolvedValue(testCatalogReportFixture())
     const confirm = vi.mocked(window.confirm)
     render(<App />)
     await openProjectViaPath(user, '/repo')
     await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+    await user.click(screen.getByRole('tab', { name: 'Editor' }))
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(vi.mocked(testDiscover)).toHaveBeenCalledTimes(1),
+    )
+    await screen.findByRole('treeitem', {
+      name: /vitest:test:renders|renders/,
+    })
     confirm.mockClear()
 
     const projectPath = screen.getByLabelText('Project path')

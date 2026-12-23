@@ -15,8 +15,11 @@ import { tags } from '@lezer/highlight'
 import { shikiLanguageFor } from '../syntax'
 import type { Theme } from '../theme'
 import {
+  captureTestMarkerFocus,
   computeRevealSelection,
   createTestDecorationExtension,
+  describeTestGutterControl,
+  restoreTestMarkerFocus,
   syncTestGutterAccessibility,
   testDecorationProfiles,
   testStatusLabel,
@@ -360,12 +363,13 @@ function TestActionsMenu({
   const menuRef = useRef<HTMLDivElement | null>(null)
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([])
   const items = buildTestActionMenuItems(request, onRunTest, onOpenTest)
+  const enabledIndexes = items
+    .map((item, index) => (item.disabled ? -1 : index))
+    .filter((index) => index >= 0)
 
   useEffect(() => {
-    const firstEnabled = items.findIndex((item) => !item.disabled)
-    const target =
-      firstEnabled >= 0 ? firstEnabled : items.length > 0 ? 0 : -1
-    if (target >= 0) itemRefs.current[target]?.focus()
+    const first = enabledIndexes[0]
+    if (first !== undefined) itemRefs.current[first]?.focus()
     else menuRef.current?.focus()
     // Focus the first usable item when the menu mounts.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -376,40 +380,50 @@ function TestActionsMenu({
       const target = event.target
       if (!(target instanceof Node)) return
       if (menuRef.current?.contains(target)) return
-      if (target instanceof Element && target.closest('.cm-test-gutter')) {
-        return
+      const gutter =
+        target instanceof Element ? target.closest('.cm-test-gutter') : null
+      if (gutter) {
+        const trigger = request.returnFocus
+        if (trigger && (trigger === target || trigger.contains(target))) {
+          return
+        }
       }
       onClose(false)
     }
     document.addEventListener('pointerdown', handlePointerDown)
     return () => document.removeEventListener('pointerdown', handlePointerDown)
-  }, [onClose])
-
-  function focusIndex(index: number) {
-    if (items.length === 0) return
-    const bounded = ((index % items.length) + items.length) % items.length
-    itemRefs.current[bounded]?.focus()
-  }
+  }, [onClose, request.returnFocus])
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
+      if (enabledIndexes.length === 0) return
       const current = itemRefs.current.findIndex(
         (item) => item === document.activeElement,
       )
-      focusIndex(current + 1)
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      const current = itemRefs.current.findIndex(
-        (item) => item === document.activeElement,
-      )
-      focusIndex(current < 0 ? items.length - 1 : current - 1)
+      if (current < 0) {
+        const edge =
+          event.key === 'ArrowDown'
+            ? enabledIndexes[0]
+            : enabledIndexes[enabledIndexes.length - 1]
+        itemRefs.current[edge]?.focus()
+        return
+      }
+      const next =
+        event.key === 'ArrowDown'
+          ? (enabledIndexes.find((index) => index > current) ??
+            enabledIndexes[0])
+          : ([...enabledIndexes].reverse().find((index) => index < current) ??
+            enabledIndexes[enabledIndexes.length - 1])
+      itemRefs.current[next]?.focus()
     } else if (event.key === 'Home') {
       event.preventDefault()
-      focusIndex(0)
+      const first = enabledIndexes[0]
+      if (first !== undefined) itemRefs.current[first]?.focus()
     } else if (event.key === 'End') {
       event.preventDefault()
-      focusIndex(items.length - 1)
+      const last = enabledIndexes[enabledIndexes.length - 1]
+      if (last !== undefined) itemRefs.current[last]?.focus()
     } else if (event.key === 'Escape') {
       event.preventDefault()
       onClose(true)
@@ -592,12 +606,16 @@ export function CodeEditor({
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
+    const focusedMarker = captureTestMarkerFocus(view)
     view.dispatch({
       effects: testDecorationsCompartment.reconfigure(
         createTestDecorationExtension(testDecorations, decorationCallbacks),
       ),
     })
     syncTestGutterAccessibility(view)
+    // Owner/status updates rebuild marker DOM. Put keyboard focus back on the
+    // replacement control (or the editor) instead of letting it fall to body.
+    if (focusedMarker) restoreTestMarkerFocus(view, focusedMarker)
   }, [testDecorations, testDecorationsCompartment, decorationCallbacks])
 
   useEffect(() => {
@@ -664,7 +682,28 @@ export function CodeEditor({
   const closeTestMenu = useCallback((returnFocus: boolean) => {
     const current = testMenuRef.current
     setTestMenu(null)
-    if (returnFocus) current?.returnFocus?.focus()
+    if (!returnFocus) return
+    const target = current?.returnFocus ?? null
+    if (target && target.isConnected) {
+      target.focus()
+      return
+    }
+    const view = viewRef.current
+    if (!view) return
+    if (current?.returnFocusControl) {
+      restoreTestMarkerFocus(view, {
+        area: 'gutter',
+        line: current.line,
+        control: current.returnFocusControl,
+      })
+      return
+    }
+    const described = target ? describeTestGutterControl(target) : null
+    if (described) {
+      restoreTestMarkerFocus(view, { area: 'gutter', ...described })
+      return
+    }
+    view.focus()
   }, [])
 
   return (

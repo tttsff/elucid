@@ -7,11 +7,12 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import axe from 'axe-core'
 import { describe, expect, it, vi } from 'vitest'
 import { undo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import type { TestProfile } from '../types'
-import { CodeEditor } from './CodeEditor'
+import { CodeEditor, type CodeEditorProps } from './CodeEditor'
 import type { TestEditorDecoration } from './testDecorations'
 
 function profiles(): TestProfile[] {
@@ -46,6 +47,24 @@ function decoration(
     profiles: profiles(),
     ...overrides,
   }
+}
+
+function editor(
+  testDecorations: TestEditorDecoration[],
+  extra: Partial<CodeEditorProps> = {},
+) {
+  return (
+    <CodeEditor
+      value={'one\ntwo\nthree'}
+      language="typescript"
+      path="src/app.ts"
+      theme="dark"
+      ariaLabel="Editing src/app.ts"
+      onChange={() => undefined}
+      testDecorations={testDecorations}
+      {...extra}
+    />
+  )
 }
 
 function editorNode(container: HTMLElement): HTMLElement {
@@ -213,18 +232,47 @@ describe('CodeEditor test decorations', () => {
     await user.keyboard('{ArrowDown}')
     const watch = within(menu).getByRole('menuitem', { name: 'Watch renders' })
     expect(watch).toHaveFocus()
+    // Disabled Coverage is skipped while roving, including on wrap-around.
+    await user.keyboard('{ArrowDown}')
+    expect(first).toHaveFocus()
+    await user.keyboard('{End}')
+    expect(watch).toHaveFocus()
+    await user.keyboard('{Home}')
+    expect(first).toHaveFocus()
+    await user.keyboard('{ArrowUp}')
+    expect(watch).toHaveFocus()
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
 
     await user.click(trigger)
     const opened = await screen.findByRole('menu')
+    const disabledCoverage = within(opened).getByRole('menuitem', {
+      name: /Coverage renders/,
+    })
+    await user.click(disabledCoverage)
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    expect(onRunTest).not.toHaveBeenCalled()
     await user.click(
       within(opened).getByRole('menuitem', { name: 'Watch renders' }),
     )
     expect(onRunTest).toHaveBeenCalledWith('renders', 'watch')
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
+  })
+
+  it('closes the gutter menu on Tab', async () => {
+    const user = userEvent.setup()
+    render(
+      editor([decoration({ id: 'renders', label: 'renders', line: 2 })]),
+    )
+    const trigger = await screen.findByRole('button', {
+      name: 'Test actions for renders, Not run',
+    })
+    await user.click(trigger)
+    await screen.findByRole('menu')
+    await user.keyboard('{Tab}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
   it('aggregates several tests on one line into one control and menu', async () => {
@@ -424,6 +472,261 @@ describe('CodeEditor test decorations', () => {
     expect(view.state.doc.toString()).toBe('one\ntwo\nthree')
   })
 
+  it('keeps keyboard focus on a gutter Run control across status updates', async () => {
+    const { rerender } = render(
+      editor([
+        decoration({ id: 'renders', label: 'renders', line: 2 }),
+      ]),
+    )
+    const run = await screen.findByRole('button', {
+      name: 'Run renders, Not run',
+    })
+    run.focus()
+    expect(run).toHaveFocus()
+    rerender(
+      editor([
+        decoration({
+          id: 'renders',
+          label: 'renders',
+          line: 2,
+          status: 'queued',
+        }),
+      ]),
+    )
+    const updated = await screen.findByRole('button', {
+      name: 'Run renders, Queued',
+    })
+    await waitFor(() => expect(updated).toHaveFocus())
+  })
+
+  it('keeps keyboard focus on a failure chip when its line widget is rebuilt', async () => {
+    const { rerender } = render(
+      editor([
+        decoration({
+          id: 'fails',
+          label: 'fails',
+          line: 2,
+          status: 'failed',
+        }),
+      ]),
+    )
+    const chip = await screen.findByRole('button', {
+      name: 'Open failure for fails',
+    })
+    chip.focus()
+    expect(chip).toHaveFocus()
+    rerender(
+      editor([
+        decoration({
+          id: 'fails',
+          label: 'fails',
+          line: 2,
+          status: 'failed',
+        }),
+        decoration({
+          id: 'second',
+          label: 'second',
+          line: 2,
+          status: 'failed',
+        }),
+      ]),
+    )
+    const updated = await screen.findByRole('button', {
+      name: 'Open failure for fails',
+    })
+    await waitFor(() => expect(updated).toHaveFocus())
+  })
+
+  it('keeps keyboard focus on a gutter menu trigger across status updates', async () => {
+    const { rerender } = render(
+      editor([
+        decoration({ id: 'renders', label: 'renders', line: 2 }),
+      ]),
+    )
+    const trigger = await screen.findByRole('button', {
+      name: 'Test actions for renders, Not run',
+    })
+    trigger.focus()
+    expect(trigger).toHaveFocus()
+    rerender(
+      editor([
+        decoration({
+          id: 'renders',
+          label: 'renders',
+          line: 2,
+          status: 'running',
+        }),
+      ]),
+    )
+    const updated = await screen.findByRole('button', {
+      name: 'Test actions for renders, Running',
+    })
+    await waitFor(() => expect(updated).toHaveFocus())
+  })
+
+  it('returns focus to the rebuilt trigger after a gutter menu action', async () => {
+    const user = userEvent.setup()
+    const onRunTest = vi.fn()
+    const { rerender } = render(
+      editor(
+        [decoration({ id: 'renders', label: 'renders', line: 2 })],
+        { onRunTest },
+      ),
+    )
+    const trigger = await screen.findByRole('button', {
+      name: 'Test actions for renders, Not run',
+    })
+    await user.click(trigger)
+    const menu = await screen.findByRole('menu', {
+      name: /Test actions for renders, Not run/,
+    })
+    await user.click(
+      within(menu).getByRole('menuitem', { name: 'Run renders' }),
+    )
+    expect(onRunTest).toHaveBeenCalledWith('renders', 'run')
+    expect(trigger).toHaveFocus()
+
+    rerender(
+      editor(
+        [
+          decoration({
+            id: 'renders',
+            label: 'renders',
+            line: 2,
+            status: 'queued',
+          }),
+        ],
+        { onRunTest },
+      ),
+    )
+    const updatedTrigger = await screen.findByRole('button', {
+      name: 'Test actions for renders, Queued',
+    })
+    await waitFor(() => expect(updatedTrigger).toHaveFocus())
+  })
+
+  it('keeps an open menu across a background marker update and returns focus to the replacement', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(
+      editor([
+        decoration({ id: 'renders', label: 'renders', line: 2 }),
+      ]),
+    )
+    const trigger = await screen.findByRole('button', {
+      name: 'Test actions for renders, Not run',
+    })
+    await user.click(trigger)
+    expect(
+      await screen.findByRole('menu', {
+        name: /Test actions for renders, Not run/,
+      }),
+    ).toBeInTheDocument()
+
+    rerender(
+      editor([
+        decoration({
+          id: 'renders',
+          label: 'renders',
+          line: 2,
+          status: 'running',
+        }),
+      ]),
+    )
+    const updatedTrigger = await screen.findByRole('button', {
+      name: 'Test actions for renders, Running',
+    })
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument(),
+    )
+    await waitFor(() => expect(updatedTrigger).toHaveFocus())
+  })
+
+  it('moves focus to the editor when the focused marker disappears', async () => {
+    const { rerender } = render(
+      editor([
+        decoration({ id: 'renders', label: 'renders', line: 2 }),
+      ]),
+    )
+    const run = await screen.findByRole('button', {
+      name: 'Run renders, Not run',
+    })
+    run.focus()
+    expect(run).toHaveFocus()
+    rerender(editor([]))
+    const editorBox = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    await waitFor(() => expect(editorBox).toHaveFocus())
+  })
+
+  it('dismisses an open gutter menu when another gutter control is activated', async () => {
+    const user = userEvent.setup()
+    const onRunTest = vi.fn()
+    render(
+      editor(
+        [
+          decoration({ id: 'first', label: 'first', line: 1 }),
+          decoration({ id: 'second', label: 'second', line: 2 }),
+        ],
+        { onRunTest },
+      ),
+    )
+    const trigger = await screen.findByRole('button', {
+      name: 'Test actions for first, Not run',
+    })
+    await user.click(trigger)
+    expect(
+      await screen.findByRole('menu', { name: /Test actions for first/ }),
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Run second, Not run' }),
+    )
+    expect(onRunTest).toHaveBeenCalledWith('second', 'run')
+    await waitFor(() =>
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument(),
+    )
+  })
+
+  it('renders located non-runnable suites and tests as one status-only aggregate and skips out-of-document lines', async () => {
+    const { container } = render(
+      editor([
+        decoration({
+          id: 'suite',
+          label: 'suite',
+          line: 2,
+          runnable: false,
+          status: 'passed',
+        }),
+        decoration({
+          id: 'test',
+          label: 'test',
+          line: 2,
+          runnable: false,
+          status: 'failed',
+        }),
+        decoration({ id: 'beyond', label: 'beyond', line: 9 }),
+      ]),
+    )
+    expect(
+      await screen.findByRole('img', {
+        name: '2 test definitions at line 2: suite: Passed, not individually runnable; test: Failed, not individually runnable',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Test actions/ }),
+    ).not.toBeInTheDocument()
+    expect(
+      container.querySelector(
+        '.cm-test-gutter-marker[data-test-line="9"]',
+      ),
+    ).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Open failure for test' }),
+    ).toBeInTheDocument()
+  })
+
   it('keeps markers line-addressed when the document is edited and removes them on updates', async () => {
     const { container, rerender } = render(
       <CodeEditor
@@ -466,70 +769,61 @@ describe('CodeEditor test decorations', () => {
     )
   })
 
-  it('reveals a known line/column, clamps, and handles each reveal token once', async () => {
+  it('reveals a known line/column with focus and re-scrolls on a fresh token', async () => {
+    const scrollIntoView = vi.spyOn(EditorView, 'scrollIntoView')
     const onRevealHandled = vi.fn()
+    const props = (reveal: NonNullable<CodeEditorProps['reveal']>) =>
+      editor([], {
+        value: 'one\ntwo three\nfour',
+        reveal,
+        onRevealHandled,
+      })
     const { container, rerender } = render(
-      <CodeEditor
-        value={'one\ntwo three\nfour'}
-        language="typescript"
-        path="src/app.ts"
-        theme="dark"
-        ariaLabel="Editing src/app.ts"
-        onChange={() => undefined}
-        reveal={{ line: 2, column: 5, token: 1 }}
-        onRevealHandled={onRevealHandled}
-      />,
+      props({ line: 2, column: 5, token: 1 }),
     )
     await waitFor(() => expect(onRevealHandled).toHaveBeenCalledTimes(1))
     const view = viewFor(container)
-    expect(view.state.sliceDoc(
-      view.state.selection.main.from,
-      view.state.selection.main.to,
-    )).toBe('three')
+    const editorBox = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    expect(
+      view.state.sliceDoc(
+        view.state.selection.main.from,
+        view.state.selection.main.to,
+      ),
+    ).toBe('three')
+    expect(editorBox).toHaveFocus()
+    expect(scrollIntoView).toHaveBeenCalledWith(8, { y: 'center' })
+    const initialScrolls = scrollIntoView.mock.calls.length
 
-    rerender(
-      <CodeEditor
-        value={'one\ntwo three\nfour'}
-        language="typescript"
-        path="src/app.ts"
-        theme="dark"
-        ariaLabel="Editing src/app.ts"
-        onChange={() => undefined}
-        reveal={{ line: 2, column: 5, token: 1 }}
-        onRevealHandled={onRevealHandled}
-      />,
-    )
+    rerender(props({ line: 2, column: 5, token: 1 }))
     expect(onRevealHandled).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView.mock.calls.length).toBe(initialScrolls)
 
-    rerender(
-      <CodeEditor
-        value={'one\ntwo three\nfour'}
-        language="typescript"
-        path="src/app.ts"
-        theme="dark"
-        ariaLabel="Editing src/app.ts"
-        onChange={() => undefined}
-        reveal={{ line: 99, token: 2 }}
-        onRevealHandled={onRevealHandled}
-      />,
-    )
+    act(() => {
+      view.dispatch({ selection: { anchor: view.state.doc.line(3).from } })
+    })
+    expect(view.state.selection.main.from).toBe(14)
+
+    rerender(props({ line: 2, column: 5, token: 2 }))
     await waitFor(() => expect(onRevealHandled).toHaveBeenCalledTimes(2))
+    expect(view.state.selection.main.from).toBe(8)
+    expect(view.state.selection.main.to).toBe(13)
+    expect(scrollIntoView.mock.calls.length).toBeGreaterThan(initialScrolls)
+    expect(scrollIntoView.mock.calls.at(-1)).toEqual([
+      8,
+      { y: 'center' },
+    ])
+    expect(editorBox).toHaveFocus()
+
+    rerender(props({ line: 99, token: 3 }))
+    await waitFor(() => expect(onRevealHandled).toHaveBeenCalledTimes(3))
     expect(view.state.selection.main.from).toBe(14)
     expect(view.state.selection.main.to).toBe(18)
 
-    rerender(
-      <CodeEditor
-        value={'one\ntwo three\nfour'}
-        language="typescript"
-        path="src/app.ts"
-        theme="dark"
-        ariaLabel="Editing src/app.ts"
-        onChange={() => undefined}
-        reveal={{ line: 0, token: 3 }}
-        onRevealHandled={onRevealHandled}
-      />,
-    )
-    expect(onRevealHandled).toHaveBeenCalledTimes(2)
+    rerender(props({ line: 0, token: 4 }))
+    expect(onRevealHandled).toHaveBeenCalledTimes(3)
+    expect(view.state.selection.main.from).toBe(14)
   })
 
   it('reports cursor line changes and never runs a test on mount', async () => {
@@ -565,6 +859,21 @@ describe('CodeEditor test decorations', () => {
     expect(onRunTest).not.toHaveBeenCalled()
   })
 
+  it('opens the gutter menu from a right-click context menu', async () => {
+    render(
+      editor([decoration({ id: 'renders', label: 'renders', line: 1 })]),
+    )
+    const trigger = await screen.findByRole('button', {
+      name: 'Test actions for renders, Not run',
+    })
+    fireEvent.contextMenu(trigger)
+    expect(
+      await screen.findByRole('menu', {
+        name: /Test actions for renders, Not run/,
+      }),
+    ).toBeInTheDocument()
+  })
+
   it('opens test actions from the editor context menu at the cursor line', async () => {
     const { container } = render(
       <CodeEditor
@@ -595,6 +904,38 @@ describe('CodeEditor test decorations', () => {
         name: /Test actions for renders, Not run/,
       }),
     ).toBeInTheDocument()
+  })
+
+  it('has no axe violations with a decorated gutter, failure chip and open menu', async () => {
+    const user = userEvent.setup()
+    render(
+      editor([
+        decoration({
+          id: 'renders',
+          label: 'renders',
+          line: 2,
+          status: 'failed',
+        }),
+        decoration({
+          id: 'passes',
+          label: 'passes',
+          line: 3,
+          status: 'passed',
+        }),
+      ]),
+    )
+    const trigger = await screen.findByRole('button', {
+      name: 'Test actions for renders, Failed',
+    })
+    await user.click(trigger)
+    await screen.findByRole('menu')
+    const results = await axe.run(document.body, {
+      rules: {
+        'color-contrast': { enabled: false },
+        region: { enabled: false },
+      },
+    })
+    expect(results.violations).toEqual([])
   })
 
   it('exposes the test actions at the cursor line from the keyboard', async () => {
