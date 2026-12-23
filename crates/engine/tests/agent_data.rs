@@ -1,17 +1,21 @@
 use engine::{
     AgentMode, AgentSendRequest, AgentSessionCreateRequest, AiProviderInput, Engine,
-    MemoryCategory, MemoryClear, MemoryEntryRecord, MemoryInput, MemoryOrigin, MemoryPatch,
-    MemoryProposalAction, MemoryProposalRecord, MemoryReviewAction, MemoryReviewDecision,
-    MemoryScope, MemoryService, MemoryTarget,
+    MEMORY_IMPORT_MAX_BYTES, MEMORY_TOKEN_TTL_MS, MemoryCategory, MemoryClear, MemoryEntryRecord,
+    MemoryImportOptions, MemoryImportProjectMapping, MemoryImportService,
+    MemoryImportUndoConflictKind, MemoryInput, MemoryOrigin, MemoryPatch,
+    MemoryProfileDiffLineKind, MemoryProposalAction, MemoryProposalRecord, MemoryReviewAction,
+    MemoryReviewDecision, MemoryScope, MemoryService, MemoryTarget, MemoryTokenRegistry,
+    PathSelectionPurpose,
 };
 use engine_ai::ProviderKind;
 use engine_store::{
     AgentSessionRecord, MemoryImportBatchItemRecord, MemoryImportBatchRecord,
-    MemoryImportBatchStatus, Store,
+    MemoryImportBatchStatus, Store, profile_content_hash,
 };
 use rusqlite::{Connection, params};
-use serde_json::json;
-use std::path::Path;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tempfile::tempdir;
@@ -2036,5 +2040,2119 @@ async fn memory_engine_blocks_destructive_calls_during_an_active_turn() {
             .await
             .unwrap()
             .is_empty()
+    );
+}
+
+fn sha256_bytes(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn import_entry_json(
+    scope: &str,
+    category: &str,
+    title: &str,
+    content: &str,
+    pinned: bool,
+    tags: &[&str],
+) -> Value {
+    json!({
+        "scope": scope,
+        "category": category,
+        "title": title,
+        "content": content,
+        "tags": tags,
+        "pinned": pinned,
+        "sourceLabel": null,
+        "createdAtMs": 1_000,
+        "updatedAtMs": 1_000
+    })
+}
+
+fn import_document_json(
+    entries: Vec<Value>,
+    profile: Option<&str>,
+    project: Option<(&str, &str)>,
+) -> Value {
+    json!({
+        "format": "elucid.agent-memory",
+        "version": 1,
+        "exportedAtMs": 1_000,
+        "project": project.map(|(label, root)| json!({"label": label, "root": root})),
+        "profile": profile.map(|content| json!({"content": content, "updatedAtMs": 1_000})),
+        "entries": entries
+    })
+}
+
+fn write_import_file(data_dir: &Path, name: &str, document: &Value) -> PathBuf {
+    std::fs::create_dir_all(data_dir).unwrap();
+    let path = data_dir.join(name);
+    std::fs::write(&path, serde_json::to_vec(document).unwrap()).unwrap();
+    path
+}
+
+fn open_import_service() -> (
+    tempfile::TempDir,
+    PathBuf,
+    Arc<Store>,
+    Arc<MemoryTokenRegistry>,
+    MemoryImportService,
+) {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("data");
+    let store = Arc::new(Store::open(&data).unwrap());
+    let tokens = Arc::new(MemoryTokenRegistry::new(&data));
+    let service = MemoryImportService::new(Arc::clone(&store), &data, Arc::clone(&tokens));
+    (dir, data, store, tokens, service)
+}
+
+fn import_staging_dir(data_dir: &Path, review_token: &str) -> PathBuf {
+    data_dir
+        .join("import-staging")
+        .join("memory")
+        .join(review_token)
+}
+
+fn seed_live_batch(store: &Store, id: &str, now: i64) {
+    let batch = MemoryImportBatchRecord {
+        id: id.to_owned(),
+        source_format: "elucid.agent-memory".to_owned(),
+        source_version: 1,
+        source_digest: "a".repeat(64),
+        source_label: None,
+        target_mapping: "{}".to_owned(),
+        imported_at_ms: now,
+        expires_at_ms: now + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        status: MemoryImportBatchStatus::Applied,
+        profile_replaced: false,
+        previous_profile_content: None,
+        profile_post_hash: None,
+        pins_applied: false,
+        entry_count: 0,
+    };
+    store.insert_import_batch(&batch, &[]).unwrap();
+}
+
+fn direct_global_entry(id: &str, title: &str, content: &str) -> MemoryEntryRecord {
+    let category = MemoryCategory::Fact;
+    let tags: Vec<String> = Vec::new();
+    MemoryEntryRecord {
+        id: id.to_owned(),
+        scope: MemoryScope::Global,
+        project_root: None,
+        category,
+        title: title.to_owned(),
+        content: content.to_owned(),
+        content_hash: engine_store::memory_content_hash(category, title, content, &tags),
+        tags,
+        pinned: false,
+        origin: MemoryOrigin::User,
+        source_session_id: None,
+        source_label: None,
+        import_batch_id: None,
+        created_at_ms: 1_000,
+        updated_at_ms: 1_000,
+        last_used_at_ms: None,
+    }
+}
+
+#[test]
+fn memory_import_tokens_are_opaque_one_use_purpose_bound_and_expire() {
+    let (_dir, data, _store, tokens, service) = open_import_service();
+    let now = 10_000;
+    let source = write_import_file(
+        &data,
+        "valid.json",
+        &import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                "Token entry",
+                "token entry content",
+                false,
+                &[],
+            )],
+            None,
+            None,
+        ),
+    );
+    let source_token = service.issue_import_source(&source, now).unwrap();
+    assert_eq!(source_token.purpose, PathSelectionPurpose::MemoryImport);
+    assert_eq!(
+        serde_json::to_value(PathSelectionPurpose::MemoryImport).unwrap(),
+        json!("memory_import")
+    );
+    assert_eq!(
+        serde_json::to_value(PathSelectionPurpose::MemoryExport).unwrap(),
+        json!("memory_export")
+    );
+    assert_eq!(source_token.expires_at_ms, now + MEMORY_TOKEN_TTL_MS);
+    assert!(source_token.token.starts_with("memsel_"));
+    let export_path = data.join("out.json");
+    let export_token = service.issue_export_destination(&export_path, now).unwrap();
+    assert_eq!(export_token.purpose, PathSelectionPurpose::MemoryExport);
+    assert_eq!(export_token.expires_at_ms, now + MEMORY_TOKEN_TTL_MS);
+
+    let error = service
+        .preview(&export_token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("different operation"), "{error}");
+
+    let preview = service
+        .preview(&source_token.token, None, None, now)
+        .unwrap();
+    assert_eq!(preview.import_count, 1);
+    let source_bytes = std::fs::read(&source).unwrap();
+    assert_eq!(preview.source_digest, sha256_bytes(&source_bytes));
+    assert_eq!(preview.source_bytes, source_bytes.len() as u64);
+    assert_eq!(preview.expires_at_ms, now + MEMORY_TOKEN_TTL_MS);
+    assert!(preview.review_token.starts_with("memimp_"));
+    assert_eq!(tokens.counts().staged_previews, 1);
+
+    let error = service
+        .preview(&source_token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not valid") || error.contains("expired"),
+        "{error}"
+    );
+    let error = service
+        .preview(&preview.review_token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("not a file selection token"), "{error}");
+
+    let error = service
+        .import(&preview.review_token, &"0".repeat(64), None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("source digest"), "{error}");
+    assert!(!import_staging_dir(&data, &preview.review_token).exists());
+    assert_eq!(tokens.counts().staged_previews, 0);
+    assert_eq!(
+        tokens.counts().staged_tokens,
+        0,
+        "only import review tokens count as staged tokens"
+    );
+
+    let expired_source = service.issue_import_source(&source, now).unwrap();
+    let error = service
+        .preview(&expired_source.token, None, None, now + MEMORY_TOKEN_TTL_MS)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("expired"), "{error}");
+
+    let source_token = service.issue_import_source(&source, now).unwrap();
+    let preview = service
+        .preview(&source_token.token, None, None, now)
+        .unwrap();
+    let error = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now + MEMORY_TOKEN_TTL_MS,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("expired"), "{error}");
+    assert!(!import_staging_dir(&data, &preview.review_token).exists());
+
+    let source_token = service.issue_import_source(&source, now).unwrap();
+    let preview = service
+        .preview(&source_token.token, None, None, now)
+        .unwrap();
+    std::fs::write(
+        import_staging_dir(&data, &preview.review_token).join("source.json"),
+        b"{}",
+    )
+    .unwrap();
+    let error = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("no longer matches"), "{error}");
+    assert!(!import_staging_dir(&data, &preview.review_token).exists());
+
+    let source_token = service.issue_import_source(&source, now).unwrap();
+    let preview = service
+        .preview(&source_token.token, None, None, now)
+        .unwrap();
+    let result = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert_eq!(result.imported_entries, 1);
+    let error = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("not valid"), "{error}");
+    assert_eq!(tokens.counts().staged_previews, 0);
+    assert_eq!(tokens.counts().staged_tokens, 0);
+}
+
+#[test]
+fn memory_import_preview_refuses_unknown_malformed_oversized_and_empty_inputs() {
+    let (_dir, data, store, tokens, service) = open_import_service();
+    let now = 10_000;
+    let valid_entry =
+        || import_entry_json("global", "fact", "Valid entry", "valid content", false, &[]);
+    let cases = [
+        (
+            "bad-format.json",
+            {
+                let mut value = import_document_json(vec![valid_entry()], None, None);
+                value["format"] = json!("hermes.memory");
+                value
+            },
+            "format",
+        ),
+        (
+            "bad-version.json",
+            {
+                let mut value = import_document_json(vec![valid_entry()], None, None);
+                value["version"] = json!(2);
+                value
+            },
+            "version",
+        ),
+        (
+            "empty-title.json",
+            import_document_json(
+                vec![import_entry_json(
+                    "global",
+                    "fact",
+                    "",
+                    "content",
+                    false,
+                    &[],
+                )],
+                None,
+                None,
+            ),
+            "title",
+        ),
+        (
+            "empty-content.json",
+            import_document_json(
+                vec![import_entry_json("global", "fact", "Title", "", false, &[])],
+                None,
+                None,
+            ),
+            "content",
+        ),
+        (
+            "project-without-binding.json",
+            import_document_json(
+                vec![import_entry_json(
+                    "project",
+                    "fact",
+                    "Project entry",
+                    "content",
+                    false,
+                    &[],
+                )],
+                None,
+                None,
+            ),
+            "project",
+        ),
+    ];
+    for (name, document, expected) in cases {
+        let path = write_import_file(&data, name, &document);
+        let token = service.issue_import_source(&path, now).unwrap();
+        let error = service
+            .preview(&token.token, None, None, now)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(expected), "{name}: {error}");
+        assert_eq!(tokens.counts().staged_previews, 0, "{name}");
+    }
+
+    let malformed = data.join("malformed.json");
+    std::fs::write(&malformed, b"{ not json").unwrap();
+    let token = service.issue_import_source(&malformed, now).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not valid") && error.contains("JSON"),
+        "{error}"
+    );
+
+    let many_entries = (0..=1_000)
+        .map(|index| {
+            import_entry_json(
+                "global",
+                "fact",
+                &format!("Entry {index}"),
+                "entry content",
+                false,
+                &[],
+            )
+        })
+        .collect::<Vec<_>>();
+    let many = write_import_file(
+        &data,
+        "many.json",
+        &import_document_json(many_entries, None, None),
+    );
+    let token = service.issue_import_source(&many, now).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("1001") && error.contains("limit"), "{error}");
+
+    let large = data.join("large.json");
+    std::fs::write(&large, vec![b'x'; MEMORY_IMPORT_MAX_BYTES + 1]).unwrap();
+    let token = service.issue_import_source(&large, now).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("limit"), "{error}");
+    assert!(
+        store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
+
+    let secret = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789";
+    let secret_doc = import_document_json(
+        vec![import_entry_json(
+            "global",
+            "fact",
+            "Secret entry",
+            &format!("secret content {secret}"),
+            false,
+            &[],
+        )],
+        None,
+        None,
+    );
+    let secret_path = write_import_file(&data, "secret.json", &secret_doc);
+    let token = service.issue_import_source(&secret_path, now).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret scan"), "{error}");
+    assert!(
+        !error.contains(secret),
+        "error must not carry the value: {error}"
+    );
+    assert!(
+        store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(store.import_batches(10).unwrap().is_empty());
+    assert_eq!(tokens.counts().staged_previews, 0);
+
+    // The raw file scan cannot see a JSON-escaped secret; the parsed-field
+    // scan must still block it without storing or echoing the value.
+    let escaped_path = data.join("escaped-secret.json");
+    let escaped_document = serde_json::to_string(&import_document_json(
+        vec![import_entry_json(
+            "global",
+            "fact",
+            "Escaped secret",
+            "__ESCAPED_SECRET__",
+            false,
+            &[],
+        )],
+        None,
+        None,
+    ))
+    .unwrap()
+    .replace(
+        "__ESCAPED_SECRET__",
+        "\\u0073k-proj-abcdefghijklmnopqrstuvwxyz0123456789",
+    );
+    std::fs::write(&escaped_path, escaped_document).unwrap();
+    let token = service.issue_import_source(&escaped_path, now).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret scan"), "{error}");
+    assert!(!error.contains(secret), "{error}");
+
+    // A scanner work-budget failure also blocks before any storage.
+    let many_secrets = (0..100)
+        .map(|index| {
+            import_entry_json(
+                "global",
+                "fact",
+                &format!("Bulk secret {index}"),
+                &vec![secret; 50].join("\n"),
+                false,
+                &[],
+            )
+        })
+        .collect::<Vec<_>>();
+    let bulk = write_import_file(
+        &data,
+        "bulk-secrets.json",
+        &import_document_json(many_secrets, None, None),
+    );
+    let token = service.issue_import_source(&bulk, now).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret scan failed"), "{error}");
+    assert!(!error.contains(secret), "{error}");
+    assert!(
+        store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn memory_import_preview_reports_duplicates_mapping_and_profile_diff() {
+    let (_dir, data, store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    let project_root = "/tmp/project-a";
+    let memory = MemoryService::new(Arc::clone(&store), data.clone());
+    memory.set_profile("current profile", now).unwrap();
+    memory
+        .create(
+            &MemoryTarget::global(),
+            memory_input(
+                MemoryScope::Global,
+                MemoryCategory::Fact,
+                "Existing global",
+                "existing global content",
+            ),
+            now,
+        )
+        .unwrap();
+    memory
+        .create(
+            &MemoryTarget::project(project_root),
+            memory_input(
+                MemoryScope::Project,
+                MemoryCategory::Fact,
+                "Existing project",
+                "existing project content",
+            ),
+            now,
+        )
+        .unwrap();
+    let document = import_document_json(
+        vec![
+            import_entry_json(
+                "global",
+                "fact",
+                "Existing global",
+                "existing global content",
+                false,
+                &[],
+            ),
+            import_entry_json(
+                "global",
+                "fact",
+                "New global",
+                "new global content",
+                false,
+                &[],
+            ),
+            import_entry_json(
+                "project",
+                "fact",
+                "Existing project",
+                "existing project content",
+                false,
+                &[],
+            ),
+            import_entry_json(
+                "project",
+                "fact",
+                "New project",
+                "new project content",
+                false,
+                &[],
+            ),
+            import_entry_json(
+                "global",
+                "fact",
+                "Same file",
+                "same file content",
+                false,
+                &[],
+            ),
+            import_entry_json(
+                "global",
+                "fact",
+                "Same file",
+                "same file content",
+                false,
+                &[],
+            ),
+        ],
+        Some("imported profile"),
+        Some(("source-project", "/tmp/source-project")),
+    );
+    let source = write_import_file(&data, "mapping.json", &document);
+    let current = MemoryImportOptions {
+        project_mapping: MemoryImportProjectMapping::CurrentProject,
+        replace_profile: false,
+        preserve_pins: false,
+    };
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service
+        .preview(&token.token, Some(current.clone()), Some(project_root), now)
+        .unwrap();
+    assert_eq!(preview.entry_count, 6);
+    assert_eq!(preview.duplicate_count, 3);
+    assert_eq!(preview.import_count, 3);
+    assert_eq!(preview.pinned_source_count, 0);
+    assert_eq!(preview.pinned_import_count, 0);
+    assert!(preview.profile_present);
+    assert!(!preview.profile_replacement);
+    assert!(preview.can_import);
+    assert_eq!(preview.options, current);
+    assert_eq!(
+        preview.source_project.as_ref().unwrap().label,
+        "source-project"
+    );
+    assert_eq!(
+        preview.source_project.as_ref().unwrap().root,
+        "/tmp/source-project"
+    );
+    assert_eq!(preview.current_project.as_ref().unwrap().root, project_root);
+    assert!(preview.entries[0].duplicate);
+    assert!(preview.entries[0].duplicate_of.is_none());
+    assert_eq!(preview.entries[0].target, MemoryScope::Global);
+    assert!(!preview.entries[1].duplicate);
+    assert!(preview.entries[2].duplicate);
+    assert_eq!(preview.entries[2].target, MemoryScope::Project);
+    assert!(!preview.entries[3].duplicate);
+    assert_eq!(preview.entries[3].target, MemoryScope::Project);
+    assert!(!preview.entries[4].duplicate);
+    assert!(preview.entries[5].duplicate);
+    assert_eq!(preview.entries[5].duplicate_of, Some(4));
+    assert_eq!(
+        preview.entries[4].content_hash,
+        preview.entries[5].content_hash
+    );
+    assert_eq!(preview.entries[0].content_hash.len(), 64);
+    let diff = preview.profile_diff.as_ref().unwrap();
+    assert!(diff.changed);
+    assert!(diff.lines.iter().any(|line| {
+        line.kind == MemoryProfileDiffLineKind::Removed && line.text == "current profile"
+    }));
+    assert!(diff.lines.iter().any(|line| {
+        line.kind == MemoryProfileDiffLineKind::Added && line.text == "imported profile"
+    }));
+    assert_eq!(preview.effects.import_entries, 3);
+    assert_eq!(preview.effects.duplicate_entries, 3);
+    assert_eq!(preview.effects.global.entries_before, 1);
+    assert_eq!(preview.effects.global.entries_after, 3);
+    assert_eq!(preview.effects.project.as_ref().unwrap().entries_before, 1);
+    assert_eq!(preview.effects.project.as_ref().unwrap().entries_after, 2);
+
+    let token = service.issue_import_source(&source, now).unwrap();
+    let global_options = MemoryImportOptions {
+        project_mapping: MemoryImportProjectMapping::Global,
+        replace_profile: false,
+        preserve_pins: false,
+    };
+    let global_preview = service
+        .preview(&token.token, Some(global_options), None, now)
+        .unwrap();
+    assert_eq!(global_preview.duplicate_count, 2);
+    assert_eq!(global_preview.import_count, 4);
+    assert!(!global_preview.entries[2].duplicate);
+    assert_eq!(global_preview.entries[2].target, MemoryScope::Global);
+    assert_eq!(
+        global_preview.options.project_mapping,
+        MemoryImportProjectMapping::Global
+    );
+
+    let token = service.issue_import_source(&source, now).unwrap();
+    let error = service
+        .preview(&token.token, Some(current.clone()), None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("no project is open"), "{error}");
+
+    let token = service.issue_import_source(&source, now).unwrap();
+    let default_preview = service.preview(&token.token, None, None, now).unwrap();
+    assert_eq!(
+        default_preview.options.project_mapping,
+        MemoryImportProjectMapping::Global
+    );
+
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service
+        .preview(&token.token, Some(current), Some(project_root), now)
+        .unwrap();
+    let result = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            Some(project_root),
+            now,
+        )
+        .unwrap();
+    assert_eq!(result.imported_entries, 3);
+    assert_eq!(result.skipped_duplicates, 3);
+    assert!(!result.profile_replaced);
+    assert_eq!(
+        store
+            .memory_entries(&MemoryTarget::global(), 20)
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        store
+            .memory_entries(&MemoryTarget::project(project_root), 20)
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        "current profile",
+        "the profile is left alone unless replacement is opted in"
+    );
+    let stored_batch = store.import_batch(&result.batch_id).unwrap().unwrap();
+    assert_eq!(
+        stored_batch.entry_count,
+        u64::try_from(store.import_batch_items(&result.batch_id).unwrap().len()).unwrap()
+    );
+    assert_eq!(stored_batch.entry_count, 3);
+    assert_eq!(
+        store
+            .memory_entries(&MemoryTarget::global(), 20)
+            .unwrap()
+            .iter()
+            .filter(|entry| entry.title == "Existing global")
+            .count(),
+        1
+    );
+    assert_eq!(
+        store
+            .memory_entries(&MemoryTarget::project(project_root), 20)
+            .unwrap()
+            .iter()
+            .filter(|entry| entry.title == "Existing project")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn memory_import_pin_preservation_is_opt_in_and_prechecks_the_budget() {
+    let (_dir, data, store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    let memory = MemoryService::new(Arc::clone(&store), data.clone());
+    let existing = memory
+        .create(
+            &MemoryTarget::global(),
+            MemoryInput {
+                scope: MemoryScope::Global,
+                category: MemoryCategory::Fact,
+                title: "Pinned existing".to_owned(),
+                content: "p".repeat(3_990),
+                tags: Vec::new(),
+                pinned: true,
+            },
+            now,
+        )
+        .unwrap();
+    let document = import_document_json(
+        vec![import_entry_json(
+            "global",
+            "fact",
+            "Pinned import",
+            "pinned imported content",
+            true,
+            &[],
+        )],
+        None,
+        None,
+    );
+    let source = write_import_file(&data, "pinned.json", &document);
+    let preserve = MemoryImportOptions {
+        project_mapping: MemoryImportProjectMapping::Global,
+        replace_profile: false,
+        preserve_pins: true,
+    };
+    let token = service.issue_import_source(&source, now).unwrap();
+    let refused = service
+        .preview(&token.token, Some(preserve.clone()), None, now)
+        .unwrap();
+    assert!(!refused.can_import);
+    assert_eq!(refused.pinned_source_count, 1);
+    assert_eq!(refused.pinned_import_count, 1);
+    assert_eq!(refused.effects.pinned_import, 1);
+    assert!(
+        refused
+            .blocking_reasons
+            .iter()
+            .any(|reason| reason.contains("pinned memory budget")),
+        "{:?}",
+        refused.blocking_reasons
+    );
+
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service.preview(&token.token, None, None, now).unwrap();
+    assert!(preview.can_import);
+    assert_eq!(preview.pinned_import_count, 0);
+    let result = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert_eq!(result.pinned_entries, 0);
+    assert!(!result.pins_applied);
+    let imported = store
+        .memory_entries(&MemoryTarget::global(), 20)
+        .unwrap()
+        .into_iter()
+        .find(|entry| entry.title == "Pinned import")
+        .unwrap();
+    assert!(!imported.pinned);
+    assert!(
+        !store
+            .import_batch(&result.batch_id)
+            .unwrap()
+            .unwrap()
+            .pins_applied
+    );
+
+    memory
+        .set_pinned(&[MemoryTarget::global()], &existing.id, false, now + 1)
+        .unwrap();
+    let second_document = import_document_json(
+        vec![import_entry_json(
+            "global",
+            "fact",
+            "Pinned import two",
+            "pinned imported content two",
+            true,
+            &[],
+        )],
+        None,
+        None,
+    );
+    let second_source = write_import_file(&data, "pinned-two.json", &second_document);
+    let token = service.issue_import_source(&second_source, now).unwrap();
+    let preview = service
+        .preview(&token.token, Some(preserve), None, now)
+        .unwrap();
+    assert!(preview.can_import);
+    assert_eq!(preview.pinned_import_count, 1);
+    assert_eq!(preview.effects.pinned_import, 1);
+    let result = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert_eq!(result.pinned_entries, 1);
+    assert!(result.pins_applied);
+    let imported = store
+        .memory_entries(&MemoryTarget::global(), 20)
+        .unwrap()
+        .into_iter()
+        .find(|entry| entry.title == "Pinned import two")
+        .unwrap();
+    assert!(imported.pinned);
+    assert!(
+        store
+            .import_batch(&result.batch_id)
+            .unwrap()
+            .unwrap()
+            .pins_applied
+    );
+}
+
+#[test]
+fn memory_import_profile_is_left_alone_or_replaced_and_restored_on_undo() {
+    let (_dir, data, store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    let memory = MemoryService::new(Arc::clone(&store), data.clone());
+    memory.set_profile("old profile", now).unwrap();
+
+    let with_profile = import_document_json(
+        vec![import_entry_json(
+            "global",
+            "fact",
+            "Profile entry",
+            "profile entry content",
+            false,
+            &[],
+        )],
+        Some("new profile"),
+        None,
+    );
+    let path = write_import_file(&data, "with-profile.json", &with_profile);
+    let token = service.issue_import_source(&path, now).unwrap();
+    let preview = service.preview(&token.token, None, None, now).unwrap();
+    assert!(preview.profile_present);
+    assert!(!preview.profile_replacement);
+    assert!(preview.profile_diff.as_ref().unwrap().changed);
+    let result = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert!(!result.profile_replaced);
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        "old profile"
+    );
+    assert!(
+        !store
+            .import_batch(&result.batch_id)
+            .unwrap()
+            .unwrap()
+            .profile_replaced
+    );
+
+    let profile_only = import_document_json(vec![], Some("only profile"), None);
+    let path = write_import_file(&data, "profile-only.json", &profile_only);
+    let replace = MemoryImportOptions {
+        project_mapping: MemoryImportProjectMapping::Global,
+        replace_profile: true,
+        preserve_pins: false,
+    };
+    let token = service.issue_import_source(&path, now).unwrap();
+    let preview = service
+        .preview(&token.token, Some(replace.clone()), None, now)
+        .unwrap();
+    assert_eq!(preview.entry_count, 0);
+    assert_eq!(preview.import_count, 0);
+    assert!(preview.profile_replacement);
+    assert!(preview.can_import);
+    let result = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert_eq!(result.imported_entries, 0);
+    assert!(result.profile_replaced);
+    assert!(result.profile_previously_present);
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        "only profile"
+    );
+    let batch = store.import_batch(&result.batch_id).unwrap().unwrap();
+    assert_eq!(batch.entry_count, 0);
+    assert!(batch.profile_replaced);
+    assert_eq!(
+        batch.previous_profile_content.as_deref(),
+        Some("old profile")
+    );
+    assert_eq!(
+        batch.profile_post_hash.as_deref(),
+        Some(profile_content_hash("only profile").as_str())
+    );
+    assert_eq!(
+        batch.expires_at_ms - batch.imported_at_ms,
+        engine_store::MEMORY_IMPORT_BATCH_TTL_MS
+    );
+    assert!(
+        store
+            .import_batch_items(&result.batch_id)
+            .unwrap()
+            .is_empty()
+    );
+    let batches = service.batches(None, now).unwrap();
+    let listed = batches
+        .iter()
+        .find(|view| view.id == result.batch_id)
+        .unwrap();
+    assert!(listed.profile_restore_available);
+    assert!(listed.profile_previous_present);
+    assert_eq!(listed.entry_count, 0);
+
+    let outcome = service.undo(&result.batch_id, None, now + 1).unwrap();
+    assert!(outcome.profile_restored);
+    assert!(!outcome.profile_cleared);
+    assert!(!outcome.profile_conflict);
+    assert!(outcome.profile_snapshot_dropped);
+    assert_eq!(outcome.entries_removed, 0);
+    assert_eq!(outcome.items_remaining, 0);
+    assert!(outcome.batch_deleted);
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        "old profile"
+    );
+    assert!(store.import_batch(&result.batch_id).unwrap().is_none());
+
+    let skipped_profile = import_document_json(vec![], Some("unused profile"), None);
+    let path = write_import_file(&data, "skipped-profile.json", &skipped_profile);
+    let token = service.issue_import_source(&path, now).unwrap();
+    let preview = service
+        .preview(
+            &token.token,
+            Some(MemoryImportOptions {
+                project_mapping: MemoryImportProjectMapping::Global,
+                replace_profile: false,
+                preserve_pins: false,
+            }),
+            None,
+            now,
+        )
+        .unwrap();
+    assert!(!preview.profile_replacement);
+    assert!(!preview.can_import);
+    assert!(
+        preview
+            .blocking_reasons
+            .iter()
+            .any(|reason| reason.contains("nothing to import")),
+        "{:?}",
+        preview.blocking_reasons
+    );
+}
+
+#[test]
+fn memory_import_batch_limit_blocks_the_101st_preview_and_apply() {
+    let (_dir, data, store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    for index in 0..99 {
+        seed_live_batch(&store, &format!("live-{index}"), now);
+    }
+    let document = import_document_json(
+        vec![import_entry_json(
+            "global",
+            "fact",
+            "Batch cap entry",
+            "batch cap content",
+            false,
+            &[],
+        )],
+        None,
+        None,
+    );
+    let source = write_import_file(&data, "cap.json", &document);
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service.preview(&token.token, None, None, now).unwrap();
+    assert!(preview.can_import);
+    assert_eq!(preview.effects.live_batches, 99);
+    assert_eq!(preview.effects.live_batch_limit, 100);
+
+    seed_live_batch(&store, "live-99", now);
+    let error = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("batch limit"), "{error}");
+    assert!(
+        store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(store.import_batches(200).unwrap().len(), 100);
+    for index in 0..100 {
+        assert!(
+            store
+                .import_batch(&format!("live-{index}"))
+                .unwrap()
+                .is_some()
+        );
+    }
+    assert!(!import_staging_dir(&data, &preview.review_token).exists());
+
+    let token = service.issue_import_source(&source, now).unwrap();
+    let blocked = service.preview(&token.token, None, None, now).unwrap();
+    assert!(!blocked.can_import);
+    assert!(
+        blocked
+            .blocking_reasons
+            .iter()
+            .any(|reason| reason.contains("batch limit")),
+        "{:?}",
+        blocked.blocking_reasons
+    );
+    assert_eq!(blocked.import_count, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn memory_import_export_is_versioned_scoped_and_refuses_overwrite() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project_a = root.path().join("project-a");
+    let project_b = root.path().join("project-b");
+    std::fs::create_dir_all(project_a.join("src")).unwrap();
+    std::fs::create_dir_all(project_b.join("src")).unwrap();
+    std::fs::write(project_a.join("src/app.js"), "console.log('a')\n").unwrap();
+    std::fs::write(project_b.join("src/app.js"), "console.log('b')\n").unwrap();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project_a).await.unwrap();
+    engine.set_agent_profile("profile content").await.unwrap();
+    let mut global_input = memory_input(
+        MemoryScope::Global,
+        MemoryCategory::Fact,
+        "Global pinned",
+        "global pinned content",
+    );
+    global_input.pinned = true;
+    engine.memory_create(global_input).await.unwrap();
+    let mut project_input = memory_input(
+        MemoryScope::Project,
+        MemoryCategory::Fact,
+        "Project A entry",
+        "project a content",
+    );
+    project_input.pinned = true;
+    engine.memory_create(project_input).await.unwrap();
+
+    engine.open_project(&project_b).await.unwrap();
+    engine
+        .memory_create(memory_input(
+            MemoryScope::Project,
+            MemoryCategory::Fact,
+            "Project B canary",
+            "project b canary content",
+        ))
+        .await
+        .unwrap();
+    engine.open_project(&project_a).await.unwrap();
+
+    let now = current_ms();
+    let side_store = Store::open(&data).unwrap();
+    let mut source_proposal = add_proposal(
+        "source-label-proposal",
+        &MemoryTarget::global(),
+        "Source label entry",
+        "source label content",
+        now,
+        now + 30 * 24 * 60 * 60 * 1_000,
+    );
+    source_proposal.source_label = Some("Source session label".to_owned());
+    side_store.insert_memory_proposal(&source_proposal).unwrap();
+    side_store
+        .insert_memory_proposal(&add_proposal(
+            "pending-proposal",
+            &MemoryTarget::global(),
+            "Pending export canary",
+            "pending export canary content",
+            now,
+            now + 30 * 24 * 60 * 60 * 1_000,
+        ))
+        .unwrap();
+    drop(side_store);
+    engine
+        .memory_review(approve("source-label-proposal"))
+        .await
+        .unwrap();
+
+    let export_path = root.path().join("memory-export.json");
+    let token = engine
+        .issue_memory_export_selection(export_path.clone())
+        .unwrap();
+    assert_eq!(token.purpose, PathSelectionPurpose::MemoryExport);
+    let result = engine.memory_export(&token.token).await.unwrap();
+    assert_eq!(result.format, "elucid.agent-memory");
+    assert_eq!(result.version, 1);
+    assert_eq!(result.entries, 3);
+    assert_eq!(result.pinned_entries, 2);
+    assert!(result.profile_included);
+    assert!(result.destination_label.ends_with("memory-export.json"));
+    let bytes = std::fs::read(&export_path).unwrap();
+    assert_eq!(result.bytes, bytes.len() as u64);
+    assert_eq!(result.sha256, sha256_bytes(&bytes));
+    let error = engine
+        .memory_export(&token.token)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not valid") || error.contains("expired"),
+        "an export token is one-use: {error}"
+    );
+
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    let object = value.as_object().unwrap();
+    let mut keys = object.keys().cloned().collect::<Vec<_>>();
+    keys.sort();
+    assert_eq!(
+        keys,
+        vec![
+            "entries",
+            "exportedAtMs",
+            "format",
+            "profile",
+            "project",
+            "version"
+        ]
+    );
+    assert_eq!(value["format"], "elucid.agent-memory");
+    assert_eq!(value["version"], 1);
+    assert_eq!(value["profile"]["content"], "profile content");
+    assert!(value["profile"]["updatedAtMs"].is_i64());
+    let canonical_a = project_a.canonicalize().unwrap();
+    assert_eq!(
+        value["project"]["root"],
+        canonical_a.to_string_lossy().as_ref()
+    );
+    assert_eq!(value["project"]["label"], "project-a");
+    let entries = value["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    let mut entry_keys = entries[0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect::<Vec<_>>();
+    entry_keys.sort();
+    assert_eq!(
+        entry_keys,
+        vec![
+            "category",
+            "content",
+            "createdAtMs",
+            "pinned",
+            "scope",
+            "sourceLabel",
+            "tags",
+            "title",
+            "updatedAtMs"
+        ]
+    );
+    let find_entry = |title: &str| {
+        entries
+            .iter()
+            .find(|entry| entry["title"] == title)
+            .unwrap_or_else(|| panic!("missing exported entry {title}"))
+    };
+    assert_eq!(find_entry("Global pinned")["scope"], "global");
+    assert_eq!(find_entry("Global pinned")["pinned"], true);
+    assert_eq!(find_entry("Project A entry")["scope"], "project");
+    assert_eq!(find_entry("Project A entry")["pinned"], true);
+    let source_label_entry = find_entry("Source label entry");
+    assert_eq!(source_label_entry["sourceLabel"], "Source session label");
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry["title"] != "Project B canary")
+    );
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry.get("id").is_none() && entry.get("sourceSessionId").is_none())
+    );
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert!(
+        !text.contains("Project B canary"),
+        "other projects must not leak"
+    );
+    assert!(!text.contains("pending export canary"));
+    assert!(!text.contains("proposals"));
+    assert!(!text.contains("importBatches"));
+
+    let error = engine
+        .memory_export(
+            &engine
+                .issue_memory_export_selection(export_path.clone())
+                .unwrap()
+                .token,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("already exists"), "{error}");
+    assert_eq!(std::fs::read(&export_path).unwrap(), bytes);
+}
+
+#[test]
+fn memory_import_export_rescans_and_refuses_retained_secrets_and_scanner_failure() {
+    let (_dir, data, store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    let secret = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789";
+    store
+        .set_agent_profile(&format!("profile {secret}"), 500)
+        .unwrap();
+    let destination = data.join("profile-export.json");
+    let token = service.issue_export_destination(&destination, now).unwrap();
+    let error = service
+        .export(&token.token, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret scan"), "{error}");
+    assert!(
+        !error.contains(secret),
+        "the error must not echo the value: {error}"
+    );
+    assert!(!destination.exists());
+    store.clear_agent_profile().unwrap();
+
+    let entry = direct_global_entry(
+        "secret-entry",
+        "Secret entry",
+        &format!("entry contains {secret}"),
+    );
+    store.insert_memory_entry(&entry).unwrap();
+    let destination = data.join("entry-export.json");
+    let token = service.issue_export_destination(&destination, now).unwrap();
+    let error = service
+        .export(&token.token, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret scan"), "{error}");
+    assert!(!error.contains(secret), "{error}");
+    assert!(!destination.exists());
+
+    let (_bulk_dir, bulk_data, bulk_store, _bulk_tokens, bulk_service) = open_import_service();
+    for index in 0..100 {
+        let content = (0..50)
+            .map(|occurrence| {
+                format!("sk-proj-{index:04}{occurrence:04}abcdefghijklmnopqrstuvwxyz0123456789")
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        bulk_store
+            .insert_memory_entry(&direct_global_entry(
+                &format!("bulk-{index}"),
+                &format!("Bulk {index}"),
+                &content,
+            ))
+            .unwrap();
+    }
+    let destination = bulk_data.join("bulk-export.json");
+    let token = bulk_service
+        .issue_export_destination(&destination, now)
+        .unwrap();
+    let error = bulk_service
+        .export(&token.token, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret scan failed"), "{error}");
+    assert!(!error.contains(secret), "{error}");
+    assert!(!destination.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn memory_import_applies_previewed_file_and_undo_reports_exact_counts() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project = root.path().join("project");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(project.join("src/app.js"), "console.log('import')\n").unwrap();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project).await.unwrap();
+    engine.set_agent_profile("old profile").await.unwrap();
+    let document = import_document_json(
+        vec![
+            import_entry_json(
+                "global",
+                "fact",
+                "Import remove",
+                "remove content",
+                false,
+                &[],
+            ),
+            import_entry_json(
+                "global",
+                "fact",
+                "Import change",
+                "change content",
+                false,
+                &[],
+            ),
+            import_entry_json(
+                "global",
+                "fact",
+                "Import delete",
+                "delete content",
+                false,
+                &[],
+            ),
+            import_entry_json(
+                "project",
+                "fact",
+                "Import project keep",
+                "project keep content",
+                false,
+                &[],
+            ),
+        ],
+        Some("new profile"),
+        Some(("source-project", "/tmp/source-project")),
+    );
+    let source = write_import_file(&data, "undo.json", &document);
+    let options = MemoryImportOptions {
+        project_mapping: MemoryImportProjectMapping::CurrentProject,
+        replace_profile: true,
+        preserve_pins: false,
+    };
+    let token = engine.issue_memory_import_selection(source).unwrap();
+    let preview = engine
+        .memory_import_preview(&token.token, Some(options.clone()))
+        .await
+        .unwrap();
+    assert!(preview.can_import);
+    assert!(preview.profile_replacement);
+    assert!(preview.profile_diff.as_ref().unwrap().changed);
+    assert_eq!(preview.import_count, 4);
+    assert_eq!(preview.duplicate_count, 0);
+    let counts = engine.memory_staging_counts();
+    assert_eq!(counts.staged_previews, 1);
+    assert_eq!(counts.staged_tokens, 1);
+    let result = engine
+        .memory_import(&preview.review_token, &preview.source_digest, None)
+        .await
+        .unwrap();
+    assert_eq!(result.imported_entries, 4);
+    assert_eq!(result.skipped_duplicates, 0);
+    assert_eq!(result.entry_ids.len(), 4);
+    assert!(result.profile_replaced);
+    assert!(result.profile_previously_present);
+    assert_eq!(result.target_mapping.global_entries, 3);
+    assert_eq!(result.target_mapping.project_entries, 1);
+    assert_eq!(
+        result.target_mapping.project_mapping,
+        MemoryImportProjectMapping::CurrentProject
+    );
+    let counts = engine.memory_staging_counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+    assert_eq!(
+        engine.agent_profile().await.unwrap().unwrap().content,
+        "new profile"
+    );
+    let side_store = Store::open(&data).unwrap();
+    let batch = side_store.import_batch(&result.batch_id).unwrap().unwrap();
+    assert_eq!(batch.entry_count, 4);
+    assert_eq!(
+        side_store
+            .import_batch_items(&result.batch_id)
+            .unwrap()
+            .len(),
+        4,
+        "entry_count must match the items"
+    );
+    assert_eq!(
+        batch.previous_profile_content.as_deref(),
+        Some("old profile")
+    );
+    assert_eq!(
+        batch.profile_post_hash.as_deref(),
+        Some(profile_content_hash("new profile").as_str())
+    );
+    let batches = engine.memory_import_batches().await.unwrap();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(
+        batches[0].expires_at_ms - batches[0].imported_at_ms,
+        engine_store::MEMORY_IMPORT_BATCH_TTL_MS
+    );
+    assert_eq!(batches[0].entry_count, 4);
+    assert!(batches[0].profile_restore_available);
+    assert_eq!(batches[0].status, MemoryImportBatchStatus::Applied);
+    assert_eq!(
+        batches[0].target_mapping["projectMapping"],
+        "currentProject"
+    );
+    assert_eq!(batches[0].target_mapping["globalEntries"], 3);
+    assert_eq!(batches[0].target_mapping["projectEntries"], 1);
+    assert_eq!(
+        batches[0].source_project.as_ref().unwrap().label,
+        "source-project"
+    );
+
+    let entries = engine.memory_entries(None, None).await.unwrap();
+    let entry = |title: &str| {
+        entries
+            .iter()
+            .find(|view| view.entry.title == title)
+            .unwrap_or_else(|| panic!("missing entry {title}"))
+            .entry
+            .clone()
+    };
+    let remove = entry("Import remove");
+    let change = entry("Import change");
+    let delete = entry("Import delete");
+    let pin = entry("Import project keep");
+    engine
+        .memory_update(MemoryPatch {
+            id: change.id.clone(),
+            expected_content_hash: Some(change.content_hash.clone()),
+            category: None,
+            title: Some("Edited after import".to_owned()),
+            content: Some("edited after import".to_owned()),
+            tags: None,
+            pinned: None,
+        })
+        .await
+        .unwrap();
+    engine.memory_delete(&delete.id).await.unwrap();
+    engine.memory_set_pinned(&pin.id, true).await.unwrap();
+    engine
+        .set_agent_profile("user changed profile")
+        .await
+        .unwrap();
+
+    let outcome = engine.memory_import_undo(&result.batch_id).await.unwrap();
+    assert_eq!(outcome.entries_removed, 1);
+    assert_eq!(outcome.entries_changed, 1);
+    assert_eq!(outcome.entries_deleted, 1);
+    assert_eq!(outcome.entries_pin_changed, 1);
+    assert!(!outcome.profile_restored);
+    assert!(outcome.profile_conflict);
+    assert!(outcome.profile_snapshot_dropped);
+    assert_eq!(outcome.items_removed, 1);
+    assert_eq!(outcome.items_remaining, 3);
+    assert!(!outcome.batch_deleted);
+    assert_eq!(outcome.conflicts.len(), 4);
+    assert!(
+        outcome
+            .conflicts
+            .iter()
+            .any(|conflict| { conflict.kind == MemoryImportUndoConflictKind::Profile })
+    );
+    assert!(outcome.conflicts.iter().any(|conflict| {
+        conflict.kind == MemoryImportUndoConflictKind::PinChanged
+            && conflict.entry_id.as_deref() == Some(pin.id.as_str())
+    }));
+    assert_eq!(
+        engine.agent_profile().await.unwrap().unwrap().content,
+        "user changed profile"
+    );
+    let entries = engine.memory_entries(None, None).await.unwrap();
+    assert!(entries.iter().all(|view| view.entry.id != remove.id));
+    assert!(
+        entries.iter().any(|view| {
+            view.entry.title == "Edited after import" && view.entry.id == change.id
+        })
+    );
+    assert!(entries.iter().all(|view| view.entry.id != delete.id));
+    assert!(
+        entries
+            .iter()
+            .any(|view| { view.entry.id == pin.id && view.entry.pinned })
+    );
+    let batches = engine.memory_import_batches().await.unwrap();
+    let listed = batches
+        .iter()
+        .find(|view| view.id == result.batch_id)
+        .unwrap();
+    assert!(!listed.profile_restore_available);
+    assert_eq!(listed.entry_count, 3);
+    let stored = side_store.import_batch(&result.batch_id).unwrap().unwrap();
+    assert!(!stored.profile_replaced);
+    assert_eq!(stored.entry_count, 3);
+    assert_eq!(
+        side_store
+            .import_batch_items(&result.batch_id)
+            .unwrap()
+            .len(),
+        3
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn memory_import_batches_and_undo_are_scoped_to_the_current_project() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project_a = root.path().join("project-a");
+    let project_b = root.path().join("project-b");
+    std::fs::create_dir_all(project_a.join("src")).unwrap();
+    std::fs::create_dir_all(project_b.join("src")).unwrap();
+    std::fs::write(project_a.join("src/app.js"), "console.log('a')\n").unwrap();
+    std::fs::write(project_b.join("src/app.js"), "console.log('b')\n").unwrap();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project_a).await.unwrap();
+    let document = import_document_json(
+        vec![
+            import_entry_json(
+                "global",
+                "fact",
+                "Scoped global",
+                "scoped global content",
+                false,
+                &[],
+            ),
+            import_entry_json(
+                "project",
+                "fact",
+                "Scoped project",
+                "scoped project content",
+                false,
+                &[],
+            ),
+        ],
+        None,
+        Some(("source", "/tmp/source")),
+    );
+    let source = write_import_file(&data, "scoped.json", &document);
+    let token = engine.issue_memory_import_selection(source).unwrap();
+    let preview = engine
+        .memory_import_preview(&token.token, None)
+        .await
+        .unwrap();
+    let result = engine
+        .memory_import(&preview.review_token, &preview.source_digest, None)
+        .await
+        .unwrap();
+    assert_eq!(result.imported_entries, 2);
+    let ids = result.entry_ids.clone();
+    let side_store = Store::open(&data).unwrap();
+
+    engine.open_project(&project_b).await.unwrap();
+    assert!(
+        engine.memory_import_batches().await.unwrap().is_empty(),
+        "a batch with project-A items is not visible in project B"
+    );
+    let error = engine
+        .memory_import_undo(&result.batch_id)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not found") || error.contains("current memory view"),
+        "{error}"
+    );
+    for id in &ids {
+        assert!(side_store.memory_entry(id).unwrap().is_some());
+    }
+
+    let global_document = import_document_json(
+        vec![import_entry_json(
+            "global",
+            "fact",
+            "Global cross batch",
+            "global cross batch content",
+            false,
+            &[],
+        )],
+        None,
+        None,
+    );
+    let global_source = write_import_file(&data, "global-cross.json", &global_document);
+    let options = Some(MemoryImportOptions {
+        project_mapping: MemoryImportProjectMapping::Global,
+        replace_profile: false,
+        preserve_pins: false,
+    });
+    let token = engine.issue_memory_import_selection(global_source).unwrap();
+    let preview = engine
+        .memory_import_preview(&token.token, options.clone())
+        .await
+        .unwrap();
+    let global_result = engine
+        .memory_import(&preview.review_token, &preview.source_digest, options)
+        .await
+        .unwrap();
+    let batches = engine.memory_import_batches().await.unwrap();
+    assert!(batches.iter().any(|view| view.id == global_result.batch_id));
+    let global_outcome = engine
+        .memory_import_undo(&global_result.batch_id)
+        .await
+        .unwrap();
+    assert_eq!(global_outcome.entries_removed, 1);
+    assert!(global_outcome.batch_deleted);
+
+    engine.open_project(&project_a).await.unwrap();
+    let batches = engine.memory_import_batches().await.unwrap();
+    assert!(batches.iter().any(|view| view.id == result.batch_id));
+    let outcome = engine.memory_import_undo(&result.batch_id).await.unwrap();
+    assert_eq!(outcome.entries_removed, 2);
+    assert!(outcome.batch_deleted);
+    for id in &ids {
+        assert!(side_store.memory_entry(id).unwrap().is_none());
+    }
+}
+
+#[test]
+fn memory_import_staging_counts_sweep_startup_and_namespace_ownership() {
+    let (_dir, data, _store, tokens, service) = open_import_service();
+    let now = 10_000;
+    let source = write_import_file(
+        &data,
+        "staging.json",
+        &import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                "Staging entry",
+                "staging content",
+                false,
+                &[],
+            )],
+            None,
+            None,
+        ),
+    );
+    let counts = tokens.counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+
+    let token = service.issue_import_source(&source, now).unwrap();
+    let counts = tokens.counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+    let preview = service.preview(&token.token, None, None, now).unwrap();
+    let counts = tokens.counts();
+    assert_eq!(counts.staged_previews, 1);
+    assert_eq!(counts.staged_tokens, 1);
+    assert!(import_staging_dir(&data, &preview.review_token).is_dir());
+    assert_eq!(tokens.sweep(now).unwrap(), 0);
+    let counts = tokens.counts();
+    assert_eq!(counts.staged_previews, 1);
+    assert_eq!(counts.staged_tokens, 1);
+    assert!(tokens.sweep(now + MEMORY_TOKEN_TTL_MS).unwrap() >= 2);
+    let counts = tokens.counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+    assert!(!import_staging_dir(&data, &preview.review_token).exists());
+
+    // A fresh-process startup sweep removes leftover memory staging even when
+    // it is fresh, but never the skills namespace owned by Task 4.
+    let memory_leftover = data.join("import-staging/memory/manual-memory-token");
+    let skill_leftover = data.join("import-staging/skills/manual-skill-token");
+    std::fs::create_dir_all(&memory_leftover).unwrap();
+    std::fs::create_dir_all(&skill_leftover).unwrap();
+    std::fs::write(memory_leftover.join("source.json"), b"memory").unwrap();
+    std::fs::write(skill_leftover.join("skill.md"), b"skill").unwrap();
+    let fresh = MemoryTokenRegistry::new(&data);
+    let removed = fresh.sweep_startup(now).unwrap();
+    assert!(removed >= 1);
+    assert!(!memory_leftover.exists());
+    assert!(skill_leftover.exists());
+
+    let token = service.issue_import_source(&source, now).unwrap();
+    let _preview = service.preview(&token.token, None, None, now).unwrap();
+    let counts = tokens.counts();
+    assert_eq!(counts.staged_previews, 1);
+    assert_eq!(counts.staged_tokens, 1);
+    service.wipe_staging().unwrap();
+    let counts = tokens.counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn memory_import_engine_exposes_staging_counts_and_wipe_hook() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project = root.path().join("project");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(project.join("src/app.js"), "console.log('staging')\n").unwrap();
+    let startup_leftover = data.join("import-staging/memory/startup-leftover");
+    std::fs::create_dir_all(&startup_leftover).unwrap();
+    std::fs::write(startup_leftover.join("source.json"), b"leftover").unwrap();
+    let engine = Engine::new(&data).unwrap();
+    assert!(
+        !startup_leftover.exists(),
+        "Engine startup must sweep leftover memory staging"
+    );
+    engine.open_project(&project).await.unwrap();
+    let source = write_import_file(
+        &data,
+        "engine-staging.json",
+        &import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                "Engine staging entry",
+                "engine staging content",
+                false,
+                &[],
+            )],
+            None,
+            None,
+        ),
+    );
+    let token = engine.issue_memory_import_selection(source).unwrap();
+    let preview = engine
+        .memory_import_preview(&token.token, None)
+        .await
+        .unwrap();
+    let counts = engine.memory_staging_counts();
+    assert_eq!(counts.staged_previews, 1);
+    assert_eq!(counts.staged_tokens, 1);
+    let staging = import_staging_dir(&data, &preview.review_token);
+    assert!(staging.is_dir());
+    let removed = engine.wipe_memory_import_staging().unwrap();
+    assert!(removed >= 1);
+    let counts = engine.memory_staging_counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+    assert!(!staging.exists());
+
+    let destination = root.path().join("engine-export.json");
+    let export_token = engine.issue_memory_export_selection(destination).unwrap();
+    let counts = engine.memory_staging_counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+    engine.wipe_memory_import_staging().unwrap();
+    let error = engine
+        .memory_export(&export_token.token)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not valid") || error.contains("expired"),
+        "the wipe hook must also invalidate picker tokens: {error}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn memory_import_and_undo_respect_the_active_turn_guard() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project = root.path().join("project");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(project.join("src/app.js"), "console.log('turn')\n").unwrap();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project).await.unwrap();
+
+    let first_source = write_import_file(
+        &data,
+        "first-turn.json",
+        &import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                "Before the turn",
+                "before the turn content",
+                false,
+                &[],
+            )],
+            None,
+            None,
+        ),
+    );
+    let token = engine.issue_memory_import_selection(first_source).unwrap();
+    let preview = engine
+        .memory_import_preview(&token.token, None)
+        .await
+        .unwrap();
+    let first = engine
+        .memory_import(&preview.review_token, &preview.source_digest, None)
+        .await
+        .unwrap();
+    let first_batch = first.batch_id;
+
+    let second_source = write_import_file(
+        &data,
+        "second-turn.json",
+        &import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                "After the turn",
+                "after the turn content",
+                false,
+                &[],
+            )],
+            None,
+            None,
+        ),
+    );
+    let token = engine.issue_memory_import_selection(second_source).unwrap();
+    let second = engine
+        .memory_import_preview(&token.token, None)
+        .await
+        .unwrap();
+    let second_staging = import_staging_dir(&data, &second.review_token);
+    assert!(second_staging.is_dir());
+
+    let mut stub = delayed_provider().await;
+    engine
+        .ai_save_provider(AiProviderInput {
+            id: Some("memory-import-turn".to_owned()),
+            name: "Memory import turn provider".to_owned(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: stub.base_url.clone(),
+            model: "memory-import-turn-model".to_owned(),
+            timeout_ms: 5_000,
+            context_tokens: 32_000,
+            is_default: true,
+        })
+        .unwrap();
+    let session = engine
+        .agent_create_session(AgentSessionCreateRequest {
+            mode: AgentMode::Ask,
+        })
+        .await
+        .unwrap();
+    let (sender, _receiver) = mpsc::unbounded_channel();
+    let engine_for_send = engine.clone();
+    let session_id = session.id.clone();
+    let send_task = tokio::spawn(async move {
+        engine_for_send
+            .agent_send(
+                AgentSendRequest {
+                    session_id,
+                    prompt: "Say hello.".to_owned(),
+                    profile_id: None,
+                    consent_remote: false,
+                },
+                sender,
+            )
+            .await
+    });
+    let seen = stub.seen.take().unwrap();
+    timeout(Duration::from_secs(20), seen)
+        .await
+        .expect("provider request timed out")
+        .expect("provider request was observed");
+
+    let error = engine
+        .memory_import(&second.review_token, &second.source_digest, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("agent turn"), "{error}");
+    assert!(
+        second_staging.is_dir(),
+        "a blocked import must not discard the preview"
+    );
+    let error = engine
+        .memory_import_undo(&first_batch)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("agent turn"), "{error}");
+    assert_eq!(engine.memory_import_batches().await.unwrap().len(), 1);
+
+    stub.release.notify_one();
+    let result = timeout(Duration::from_secs(20), send_task)
+        .await
+        .expect("agent turn timed out")
+        .expect("agent task panicked");
+    result.unwrap();
+
+    let second_result = engine
+        .memory_import(&second.review_token, &second.source_digest, None)
+        .await
+        .unwrap();
+    assert_eq!(second_result.imported_entries, 1);
+    assert!(!second_staging.exists());
+    let outcome = engine.memory_import_undo(&first_batch).await.unwrap();
+    assert_eq!(outcome.entries_removed, 1);
+    assert!(outcome.batch_deleted);
+}
+
+#[test]
+fn memory_import_omits_profile_diff_and_blocks_snapshot_for_retained_profile_secret() {
+    let (_dir, data, store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    let secret = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789";
+    store
+        .set_agent_profile(&format!("current profile {secret}"), 500)
+        .unwrap();
+    let document = import_document_json(
+        vec![import_entry_json(
+            "global",
+            "fact",
+            "Profile snapshot entry",
+            "profile snapshot content",
+            false,
+            &[],
+        )],
+        Some("clean replacement profile"),
+        None,
+    );
+    let source = write_import_file(&data, "profile-secret.json", &document);
+    let replace = MemoryImportOptions {
+        project_mapping: MemoryImportProjectMapping::Global,
+        replace_profile: true,
+        preserve_pins: false,
+    };
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service
+        .preview(&token.token, Some(replace.clone()), None, now)
+        .unwrap();
+    assert!(!preview.can_import);
+    assert!(
+        preview.profile_diff.is_none(),
+        "the diff must not echo the retained current profile value"
+    );
+    assert!(
+        preview
+            .blocking_reasons
+            .iter()
+            .any(|reason| reason.contains("current profile")),
+        "{:?}",
+        preview.blocking_reasons
+    );
+    assert!(
+        preview
+            .blocking_reasons
+            .iter()
+            .all(|reason| !reason.contains(secret))
+    );
+    let error = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret scan"), "{error}");
+    assert!(!error.contains(secret), "{error}");
+    assert!(store.import_batches(10).unwrap().is_empty());
+    assert!(
+        store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        format!("current profile {secret}")
+    );
+    assert!(!import_staging_dir(&data, &preview.review_token).exists());
+
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service
+        .preview(
+            &token.token,
+            Some(MemoryImportOptions {
+                project_mapping: MemoryImportProjectMapping::Global,
+                replace_profile: false,
+                preserve_pins: false,
+            }),
+            None,
+            now,
+        )
+        .unwrap();
+    assert!(preview.can_import);
+    assert!(!preview.profile_replacement);
+    assert!(preview.profile_diff.is_none());
+    let result = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert_eq!(result.imported_entries, 1);
+    assert!(!result.profile_replaced);
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        format!("current profile {secret}")
+    );
+}
+
+#[test]
+fn memory_import_export_without_a_project_is_global_only() {
+    let (_dir, _data, store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    store
+        .insert_memory_entry(&direct_global_entry(
+            "global-only",
+            "Global only",
+            "global only content",
+        ))
+        .unwrap();
+    let destination = _data.join("global-only.json");
+    let token = service.issue_export_destination(&destination, now).unwrap();
+    let result = service.export(&token.token, None, now).unwrap();
+    assert_eq!(result.entries, 1);
+    assert!(!result.profile_included);
+    let value: Value = serde_json::from_slice(&std::fs::read(&destination).unwrap()).unwrap();
+    assert!(value["project"].is_null());
+    assert!(value["profile"].is_null());
+    let entries = value["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["scope"], "global");
+    assert_eq!(entries[0]["title"], "Global only");
+}
+
+#[cfg(unix)]
+#[test]
+fn memory_import_staging_does_not_follow_a_symlinked_namespace() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("data");
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(data.join("import-staging")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    let sentinel = outside.join("keep.txt");
+    std::fs::write(&sentinel, "keep").unwrap();
+    std::os::unix::fs::symlink(&outside, data.join("import-staging/memory")).unwrap();
+    let tokens = MemoryTokenRegistry::new(&data);
+    assert_eq!(tokens.wipe_all().unwrap(), 0);
+    assert!(
+        sentinel.is_file(),
+        "a symlinked staging base must not be followed"
+    );
+    let counts = tokens.counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+
+    // Task 5's shared sweep hands the skills namespace to its Task 4 owner
+    // only when it is a real private directory, never through a symlink.
+    let dir2 = tempdir().unwrap();
+    let data2 = dir2.path().join("data");
+    let outside2 = dir2.path().join("outside");
+    std::fs::create_dir_all(data2.join("import-staging")).unwrap();
+    std::fs::create_dir_all(&outside2).unwrap();
+    let skill_sentinel = outside2.join("keep-skill.txt");
+    std::fs::write(&skill_sentinel, "keep").unwrap();
+    std::os::unix::fs::symlink(&outside2, data2.join("import-staging/skills")).unwrap();
+    let store = Arc::new(Store::open(&data2).unwrap());
+    let memory_service = MemoryService::new(store, data2.clone());
+    memory_service.sweep(10_000).unwrap();
+    assert!(
+        skill_sentinel.is_file(),
+        "the skills staging namespace must not be followed through a symlink"
     );
 }

@@ -183,6 +183,7 @@ struct EngineInner {
     commit_lock: tokio::sync::Mutex<()>,
     adapters: Arc<AdapterRegistry>,
     skill_tokens: Arc<crate::staging::SkillTokenRegistry>,
+    memory_tokens: Arc<crate::memory_import::MemoryTokenRegistry>,
     path_selection: Arc<crate::selection::PathSelectionService>,
     bundled_skills_root: StdMutex<Option<PathBuf>>,
     #[cfg(test)]
@@ -436,6 +437,10 @@ impl Engine {
         if let Err(error) = skill_tokens.sweep_startup(now_ms()) {
             eprintln!("engine: skill startup sweep failed: {error}");
         }
+        let memory_tokens = Arc::new(crate::memory_import::MemoryTokenRegistry::new(data_dir));
+        if let Err(error) = memory_tokens.sweep_startup(now_ms()) {
+            eprintln!("engine: memory import startup sweep failed: {error}");
+        }
         let path_selection = Arc::new(crate::selection::PathSelectionService::new(data_dir));
         let _ = path_selection.sweep(now_ms());
         Ok(Self {
@@ -458,6 +463,7 @@ impl Engine {
                 commit_lock: tokio::sync::Mutex::new(()),
                 adapters,
                 skill_tokens,
+                memory_tokens,
                 path_selection,
                 bundled_skills_root: StdMutex::new(None),
                 #[cfg(test)]
@@ -478,6 +484,10 @@ impl Engine {
 
     pub(crate) fn path_selection_service(&self) -> Arc<crate::selection::PathSelectionService> {
         Arc::clone(&self.inner.path_selection)
+    }
+
+    pub(crate) fn memory_tokens(&self) -> Arc<crate::memory_import::MemoryTokenRegistry> {
+        Arc::clone(&self.inner.memory_tokens)
     }
 
     pub(crate) fn bundled_skills_root(&self) -> Option<PathBuf> {

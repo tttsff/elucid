@@ -1898,3 +1898,657 @@ fn skill_schema_checks_enforce_bindings_uniqueness_and_pin_rules() {
         .is_err()
     );
 }
+
+#[allow(clippy::too_many_arguments)]
+fn make_imported_entry(
+    id: &str,
+    batch_id: &str,
+    scope: MemoryScope,
+    project_root: Option<&str>,
+    title: &str,
+    content: &str,
+    pinned: bool,
+    updated_at_ms: i64,
+) -> MemoryEntryRecord {
+    let tags: Vec<String> = Vec::new();
+    let mut entry = make_entry(id, scope, project_root, title, content, &[]);
+    entry.origin = MemoryOrigin::Import;
+    entry.import_batch_id = Some(batch_id.to_owned());
+    entry.pinned = pinned;
+    entry.created_at_ms = updated_at_ms;
+    entry.updated_at_ms = updated_at_ms;
+    entry.content_hash = memory_content_hash(MemoryCategory::Fact, title, content, &tags);
+    entry
+}
+
+fn apply_test_import(
+    store: &Store,
+    batch: &MemoryImportBatchRecord,
+    entries: &[MemoryEntryRecord],
+    profile_content: Option<&str>,
+) -> Result<engine_store::MemoryImportApplyReport, StoreError> {
+    let items = entries
+        .iter()
+        .map(|entry| make_batch_item(&batch.id, entry, entry.pinned))
+        .collect::<Vec<_>>();
+    store.apply_memory_import(batch, &items, entries, profile_content)
+}
+
+fn open_read_connection(data: &Path) -> Connection {
+    Connection::open(data.join("engine.db")).unwrap()
+}
+
+#[test]
+fn memory_import_apply_is_atomic_across_entries_items_batch_and_profile() {
+    let (_dir, store, _data) = open_store();
+    store.set_agent_profile("old profile", 500).unwrap();
+    let batch_id = "apply-batch";
+    let imported_at = 10_000;
+    let mut batch = make_batch(
+        batch_id,
+        imported_at,
+        imported_at + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        2,
+    );
+    batch.profile_replaced = true;
+    batch.previous_profile_content = Some("old profile".to_owned());
+    batch.profile_post_hash = Some(profile_content_hash("new profile"));
+    batch.pins_applied = true;
+    let global = make_imported_entry(
+        "import-global",
+        batch_id,
+        MemoryScope::Global,
+        None,
+        "Imported global",
+        "imported global content",
+        false,
+        imported_at,
+    );
+    let project = make_imported_entry(
+        "import-project",
+        batch_id,
+        MemoryScope::Project,
+        Some("/tmp/project-a"),
+        "Imported project",
+        "imported project content",
+        true,
+        imported_at,
+    );
+    let report = apply_test_import(
+        &store,
+        &batch,
+        &[global.clone(), project.clone()],
+        Some("new profile"),
+    )
+    .unwrap();
+    assert_eq!(report.batch_id, batch_id);
+    assert_eq!(report.entries, 2);
+    assert_eq!(report.items, 2);
+    assert!(report.profile_replaced);
+    assert_eq!(report.expired_batches_swept, 0);
+
+    let stored_batch = store.import_batch(batch_id).unwrap().unwrap();
+    assert_eq!(stored_batch.entry_count, 2);
+    let items = store.import_batch_items(batch_id).unwrap();
+    assert_eq!(
+        items.len(),
+        usize::try_from(stored_batch.entry_count).unwrap()
+    );
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        "new profile"
+    );
+    for expected in [&global, &project] {
+        let stored = store.memory_entry(&expected.id).unwrap().unwrap();
+        assert_eq!(stored.scope, expected.scope);
+        assert_eq!(stored.project_root, expected.project_root);
+        assert_eq!(stored.pinned, expected.pinned);
+        assert_eq!(stored.origin, MemoryOrigin::Import);
+        assert_eq!(stored.import_batch_id.as_deref(), Some(batch_id));
+        assert_eq!(stored.content_hash, expected.content_hash);
+    }
+    let conn = open_read_connection(&_data);
+    assert_eq!(memory_fts_matches(&conn, "imported"), 2);
+    assert_eq!(
+        store.memory_archive_usage().unwrap().entries,
+        2,
+        "app-wide usage counts the two imported entries"
+    );
+
+    let mismatch = store.apply_memory_import(&batch, &items[..1], &[global], None);
+    assert!(
+        mismatch.is_err(),
+        "entry_count must match items and entries"
+    );
+}
+
+#[test]
+fn memory_import_apply_rolls_back_late_conflicts_profile_and_fts() {
+    let (_dir, store, data) = open_store();
+    store.set_agent_profile("old profile", 500).unwrap();
+    let mut existing = make_entry(
+        "pinned-existing",
+        MemoryScope::Global,
+        None,
+        "Pinned existing",
+        &"p".repeat(3_990),
+        &[],
+    );
+    existing.pinned = true;
+    store.insert_memory_entry(&existing).unwrap();
+    let batch_id = "rollback-batch";
+    let imported_at = 10_000;
+    let mut batch = make_batch(
+        batch_id,
+        imported_at,
+        imported_at + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        2,
+    );
+    batch.profile_replaced = true;
+    batch.previous_profile_content = Some("old profile".to_owned());
+    batch.profile_post_hash = Some(profile_content_hash("new profile"));
+    let first = make_imported_entry(
+        "rollback-first",
+        batch_id,
+        MemoryScope::Global,
+        None,
+        "Rollback first entry",
+        "rollback first content",
+        false,
+        imported_at,
+    );
+    let second = make_imported_entry(
+        "rollback-second",
+        batch_id,
+        MemoryScope::Global,
+        None,
+        "Rollback second entry",
+        "pinned overflow content",
+        true,
+        imported_at,
+    );
+    let error = apply_test_import(
+        &store,
+        &batch,
+        &[first.clone(), second],
+        Some("new profile"),
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("pinned memory budget"),
+        "the late pinned-budget conflict must fail the apply: {error}"
+    );
+    assert!(store.memory_entry(&first.id).unwrap().is_none());
+    assert!(store.memory_entry("rollback-second").unwrap().is_none());
+    assert!(store.import_batch(batch_id).unwrap().is_none());
+    assert!(store.import_batches(10).unwrap().is_empty());
+    assert_eq!(
+        store.memory_entry(&existing.id).unwrap().unwrap().id,
+        existing.id
+    );
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        "old profile",
+        "the profile replacement must roll back with the entries"
+    );
+    let conn = open_read_connection(&data);
+    assert_eq!(memory_fts_matches(&conn, "rollback"), 0);
+    assert_eq!(memory_fts_matches(&conn, "Pinned"), 1);
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM import_batch_items", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+
+    // A duplicate entry id fails after some rows are inserted; it must also
+    // roll back the batch, its first entries, FTS rows and the profile.
+    let duplicate_batch_id = "duplicate-conflict-batch";
+    let mut duplicate_batch = make_batch(
+        duplicate_batch_id,
+        imported_at + 1,
+        imported_at + 1 + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        2,
+    );
+    duplicate_batch.profile_replaced = true;
+    duplicate_batch.previous_profile_content = Some("old profile".to_owned());
+    duplicate_batch.profile_post_hash = Some(profile_content_hash("new profile"));
+    let fresh = make_imported_entry(
+        "duplicate-fresh",
+        duplicate_batch_id,
+        MemoryScope::Global,
+        None,
+        "Duplicate fresh entry",
+        "duplicate fresh content",
+        false,
+        imported_at + 1,
+    );
+    let colliding = make_imported_entry(
+        "pinned-existing",
+        duplicate_batch_id,
+        MemoryScope::Global,
+        None,
+        "Duplicate colliding entry",
+        "duplicate colliding content",
+        false,
+        imported_at + 1,
+    );
+    let error = apply_test_import(
+        &store,
+        &duplicate_batch,
+        &[fresh, colliding],
+        Some("new profile"),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("sqlite"), "{error}");
+    assert!(store.memory_entry("duplicate-fresh").unwrap().is_none());
+    assert!(store.import_batch(duplicate_batch_id).unwrap().is_none());
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        "old profile"
+    );
+    assert_eq!(memory_fts_matches(&conn, "Duplicate"), 0);
+}
+
+#[test]
+fn memory_import_apply_refuses_the_101st_live_batch_without_evicting() {
+    let (_dir, store, _data) = open_store();
+    let now = 10_000;
+    let mut ids = Vec::new();
+    for index in 0..engine_store::MEMORY_IMPORT_LIVE_BATCH_MAX {
+        let id = format!("live-batch-{index}");
+        let batch = make_batch(&id, now, now + engine_store::MEMORY_IMPORT_BATCH_TTL_MS, 0);
+        store.insert_import_batch(&batch, &[]).unwrap();
+        ids.push(id);
+    }
+    let extra_id = "refused-batch";
+    let extra = make_batch(
+        extra_id,
+        now + 1,
+        now + 1 + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        0,
+    );
+    let error = apply_test_import(&store, &extra, &[], None).unwrap_err();
+    let message = error.to_string();
+    assert!(
+        message.contains("import batch cap reached: 100 live import batches of 100"),
+        "{message}"
+    );
+    assert!(store.import_batch(extra_id).unwrap().is_none());
+    for id in &ids {
+        assert!(
+            store.import_batch(id).unwrap().is_some(),
+            "no live batch may be evicted: {id}"
+        );
+    }
+    assert_eq!(
+        store.import_batches(200).unwrap().len(),
+        usize::try_from(engine_store::MEMORY_IMPORT_LIVE_BATCH_MAX).unwrap()
+    );
+}
+
+#[test]
+fn memory_import_apply_sweeps_expired_batches_before_the_cap() {
+    let (_dir, store, _data) = open_store();
+    let now = 100_000;
+    for index in 0..engine_store::MEMORY_IMPORT_LIVE_BATCH_MAX {
+        let id = format!("expired-batch-{index}");
+        let batch = make_batch(&id, 100, 500, 0);
+        store.insert_import_batch(&batch, &[]).unwrap();
+    }
+    let live_id = "live-batch";
+    let live = make_batch(
+        live_id,
+        now,
+        now + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        0,
+    );
+    store.insert_import_batch(&live, &[]).unwrap();
+    let new_id = "after-sweep-batch";
+    let new_batch = make_batch(
+        new_id,
+        now + 1,
+        now + 1 + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        0,
+    );
+    let report = apply_test_import(&store, &new_batch, &[], None).unwrap();
+    assert_eq!(
+        report.expired_batches_swept,
+        engine_store::MEMORY_IMPORT_LIVE_BATCH_MAX
+    );
+    assert!(store.import_batch(new_id).unwrap().is_some());
+    assert!(store.import_batch(live_id).unwrap().is_some());
+    for index in 0..engine_store::MEMORY_IMPORT_LIVE_BATCH_MAX {
+        assert!(
+            store
+                .import_batch(&format!("expired-batch-{index}"))
+                .unwrap()
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn memory_import_undo_removes_only_unchanged_entries_and_restores_profile() {
+    let (_dir, store, data) = open_store();
+    store.set_agent_profile("old profile", 500).unwrap();
+    let batch_id = "undo-batch";
+    let imported_at = 10_000;
+    let mut batch = make_batch(
+        batch_id,
+        imported_at,
+        imported_at + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        4,
+    );
+    batch.profile_replaced = true;
+    batch.previous_profile_content = Some("old profile".to_owned());
+    batch.profile_post_hash = Some(profile_content_hash("new profile"));
+    let removed = make_imported_entry(
+        "undo-remove",
+        batch_id,
+        MemoryScope::Global,
+        None,
+        "Undo remove",
+        "undo remove content",
+        false,
+        imported_at,
+    );
+    let changed = make_imported_entry(
+        "undo-change",
+        batch_id,
+        MemoryScope::Global,
+        None,
+        "Undo change",
+        "undo change content",
+        false,
+        imported_at,
+    );
+    let deleted = make_imported_entry(
+        "undo-delete",
+        batch_id,
+        MemoryScope::Global,
+        None,
+        "Undo delete",
+        "undo delete content",
+        false,
+        imported_at,
+    );
+    let pinned = make_imported_entry(
+        "undo-pin",
+        batch_id,
+        MemoryScope::Global,
+        None,
+        "Undo pin",
+        "undo pin content",
+        false,
+        imported_at,
+    );
+    apply_test_import(
+        &store,
+        &batch,
+        &[
+            removed.clone(),
+            changed.clone(),
+            deleted.clone(),
+            pinned.clone(),
+        ],
+        Some("new profile"),
+    )
+    .unwrap();
+
+    let mut edited = changed.clone();
+    edited.title = "Edited after import".to_owned();
+    edited.content = "edited after import content".to_owned();
+    edited.updated_at_ms = 20_000;
+    edited.content_hash = memory_content_hash(
+        edited.category,
+        &edited.title,
+        &edited.content,
+        &edited.tags,
+    );
+    assert!(
+        store
+            .update_memory_entry(&edited, &MemoryTarget::global())
+            .unwrap()
+    );
+    assert!(
+        store
+            .delete_memory_entry(&deleted.id, &MemoryTarget::global())
+            .unwrap()
+    );
+    assert!(
+        store
+            .set_memory_pinned(&pinned.id, &MemoryTarget::global(), true, 20_001)
+            .unwrap()
+    );
+    store
+        .set_agent_profile("user profile later", 20_002)
+        .unwrap();
+    let proposal = make_entry_proposal("undo-proposal", &removed, MemoryProposalAction::Remove);
+    store.insert_memory_proposal(&proposal).unwrap();
+
+    let outcome = store.undo_memory_import(batch_id, None, 30_000).unwrap();
+    assert_eq!(outcome.entries_removed, 1);
+    assert_eq!(outcome.entries_changed, 1);
+    assert_eq!(outcome.entries_deleted, 1);
+    assert_eq!(outcome.entries_pin_changed, 1);
+    assert!(!outcome.profile_restored);
+    assert!(outcome.profile_conflict);
+    assert!(outcome.profile_snapshot_dropped);
+    assert_eq!(outcome.items_removed, 1);
+    assert_eq!(outcome.items_remaining, 3);
+    assert!(!outcome.batch_deleted);
+    assert_eq!(outcome.conflicts.len(), 4);
+    assert!(
+        outcome.conflicts.iter().any(|conflict| {
+            conflict.kind == engine_store::MemoryImportUndoConflictKind::Profile
+        })
+    );
+    assert!(store.memory_entry(&removed.id).unwrap().is_none());
+    assert!(store.memory_proposal("undo-proposal").unwrap().is_none());
+    assert_eq!(
+        store.memory_entry(&changed.id).unwrap().unwrap().title,
+        "Edited after import"
+    );
+    assert!(store.memory_entry(&pinned.id).unwrap().unwrap().pinned);
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        "user profile later"
+    );
+    let stored_batch = store.import_batch(batch_id).unwrap().unwrap();
+    assert!(!stored_batch.profile_replaced);
+    assert!(stored_batch.previous_profile_content.is_none());
+    assert!(stored_batch.profile_post_hash.is_none());
+    assert_eq!(stored_batch.entry_count, 3);
+    assert_eq!(store.import_batch_items(batch_id).unwrap().len(), 3);
+    let conn = open_read_connection(&data);
+    assert_eq!(memory_fts_matches(&conn, "Undo"), 1);
+
+    let second = store.undo_memory_import(batch_id, None, 30_001).unwrap();
+    assert_eq!(second.entries_removed, 0);
+    assert_eq!(second.entries_changed, 1);
+    assert_eq!(second.entries_deleted, 1);
+    assert_eq!(second.entries_pin_changed, 1);
+    assert!(!second.profile_conflict);
+    assert_eq!(second.items_remaining, 3);
+}
+
+#[test]
+fn memory_import_undo_restores_prior_profile_and_deletes_empty_batch() {
+    let (_dir, store, data) = open_store();
+    store.set_agent_profile("old profile", 500).unwrap();
+    let batch_id = "profile-undo-batch";
+    let imported_at = 10_000;
+    let mut batch = make_batch(
+        batch_id,
+        imported_at,
+        imported_at + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        2,
+    );
+    batch.profile_replaced = true;
+    batch.previous_profile_content = Some("old profile".to_owned());
+    batch.profile_post_hash = Some(profile_content_hash("new profile"));
+    let first = make_imported_entry(
+        "profile-undo-first",
+        batch_id,
+        MemoryScope::Global,
+        None,
+        "Profile undo first",
+        "profile undo first content",
+        false,
+        imported_at,
+    );
+    let second = make_imported_entry(
+        "profile-undo-second",
+        batch_id,
+        MemoryScope::Global,
+        None,
+        "Profile undo second",
+        "profile undo second content",
+        false,
+        imported_at,
+    );
+    apply_test_import(
+        &store,
+        &batch,
+        &[first.clone(), second.clone()],
+        Some("new profile"),
+    )
+    .unwrap();
+    let proposal = make_entry_proposal(
+        "profile-undo-proposal",
+        &first,
+        MemoryProposalAction::Remove,
+    );
+    store.insert_memory_proposal(&proposal).unwrap();
+
+    let outcome = store.undo_memory_import(batch_id, None, 20_000).unwrap();
+    assert_eq!(outcome.entries_removed, 2);
+    assert!(outcome.profile_restored);
+    assert!(!outcome.profile_cleared);
+    assert!(!outcome.profile_conflict);
+    assert!(outcome.profile_snapshot_dropped);
+    assert_eq!(outcome.items_removed, 2);
+    assert_eq!(outcome.items_remaining, 0);
+    assert!(outcome.batch_deleted);
+    assert!(outcome.conflicts.is_empty());
+    assert!(store.memory_entry(&first.id).unwrap().is_none());
+    assert!(store.memory_entry(&second.id).unwrap().is_none());
+    assert!(
+        store
+            .memory_proposal("profile-undo-proposal")
+            .unwrap()
+            .is_none()
+    );
+    assert!(store.import_batch(batch_id).unwrap().is_none());
+    assert!(store.import_batch_items(batch_id).unwrap().is_empty());
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        "old profile"
+    );
+    let conn = open_read_connection(&data);
+    assert_eq!(memory_fts_matches(&conn, "Profile"), 0);
+}
+
+#[test]
+fn memory_import_undo_clears_profile_when_the_prior_profile_was_absent() {
+    let (_dir, store, _data) = open_store();
+    let batch_id = "profile-clear-batch";
+    let imported_at = 10_000;
+    let mut batch = make_batch(
+        batch_id,
+        imported_at,
+        imported_at + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        0,
+    );
+    batch.profile_replaced = true;
+    batch.previous_profile_content = None;
+    batch.profile_post_hash = Some(profile_content_hash("imported profile"));
+    apply_test_import(&store, &batch, &[], Some("imported profile")).unwrap();
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        "imported profile"
+    );
+    let outcome = store.undo_memory_import(batch_id, None, 20_000).unwrap();
+    assert!(outcome.profile_restored);
+    assert!(outcome.profile_cleared);
+    assert!(outcome.batch_deleted);
+    assert!(store.agent_profile().unwrap().is_none());
+}
+
+#[test]
+fn memory_import_undo_refuses_another_projects_batch_without_changes() {
+    let (_dir, store, _data) = open_store();
+    let batch_id = "project-undo-batch";
+    let imported_at = 10_000;
+    let batch = make_batch(
+        batch_id,
+        imported_at,
+        imported_at + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        1,
+    );
+    let entry = make_imported_entry(
+        "project-undo-entry",
+        batch_id,
+        MemoryScope::Project,
+        Some("/tmp/project-a"),
+        "Project undo entry",
+        "project undo content",
+        false,
+        imported_at,
+    );
+    apply_test_import(&store, &batch, std::slice::from_ref(&entry), None).unwrap();
+    let error = store
+        .undo_memory_import(batch_id, Some("/tmp/project-b"), 20_000)
+        .unwrap_err();
+    assert!(error.to_string().contains("current memory view"), "{error}");
+    let error = store
+        .undo_memory_import(batch_id, None, 20_000)
+        .unwrap_err();
+    assert!(error.to_string().contains("current memory view"), "{error}");
+    assert!(store.memory_entry(&entry.id).unwrap().is_some());
+    assert!(store.import_batch(batch_id).unwrap().is_some());
+    assert_eq!(store.import_batch_items(batch_id).unwrap().len(), 1);
+
+    let outcome = store
+        .undo_memory_import(batch_id, Some("/tmp/project-a"), 20_000)
+        .unwrap();
+    assert_eq!(outcome.entries_removed, 1);
+    assert!(store.memory_entry(&entry.id).unwrap().is_none());
+    assert!(store.import_batch(batch_id).unwrap().is_none());
+}
+
+#[test]
+fn memory_import_batch_expiry_keeps_entries_and_clears_their_batch_links() {
+    let (_dir, store, _data) = open_store();
+    let batch_id = "expiring-batch";
+    let imported_at = 10_000;
+    let expires = imported_at + engine_store::MEMORY_IMPORT_BATCH_TTL_MS;
+    let batch = make_batch(batch_id, imported_at, expires, 1);
+    let entry = make_imported_entry(
+        "expiring-entry",
+        batch_id,
+        MemoryScope::Global,
+        None,
+        "Expiring entry",
+        "expiring content",
+        false,
+        imported_at,
+    );
+    apply_test_import(&store, &batch, std::slice::from_ref(&entry), None).unwrap();
+    assert_eq!(
+        store
+            .memory_entry(&entry.id)
+            .unwrap()
+            .unwrap()
+            .import_batch_id,
+        Some(batch_id.to_owned())
+    );
+    let report = store.sweep_agent_data(expires + 1).unwrap();
+    assert_eq!(report.import_batches, 1);
+    assert_eq!(report.import_batch_items, 1);
+    let stored = store.memory_entry(&entry.id).unwrap().unwrap();
+    assert!(stored.import_batch_id.is_none());
+    assert!(store.import_batch(batch_id).unwrap().is_none());
+    assert!(store.import_batch_items(batch_id).unwrap().is_empty());
+}

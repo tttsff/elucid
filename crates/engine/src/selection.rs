@@ -24,6 +24,8 @@ pub enum PathSelectionPurpose {
     SkillImport,
     SkillExport,
     SkillRoot,
+    MemoryImport,
+    MemoryExport,
 }
 
 impl PathSelectionPurpose {
@@ -32,6 +34,8 @@ impl PathSelectionPurpose {
             Self::SkillImport => "skill_import",
             Self::SkillExport => "skill_export",
             Self::SkillRoot => "skill_root",
+            Self::MemoryImport => "memory_import",
+            Self::MemoryExport => "memory_export",
         }
     }
 }

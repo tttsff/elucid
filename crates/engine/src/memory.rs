@@ -25,8 +25,7 @@ use engine_store::{
     memory_content_hash,
 };
 use serde::{Deserialize, Serialize};
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -35,10 +34,6 @@ use uuid::Uuid;
 /// view (the global archive maximum plus the project archive maximum).
 const MEMORY_LIST_LIMIT_MAX: usize =
     MEMORY_ARCHIVE_GLOBAL_ENTRIES as usize + MEMORY_ARCHIVE_PROJECT_ENTRIES as usize;
-/// Import staging and picker/review tokens live for 15 minutes in the approved
-/// plan; stale private staging directories are removed by the lazy sweeper.
-const STAGING_TTL_MS: i64 = 15 * 60 * 1_000;
-
 #[derive(Debug, thiserror::Error)]
 pub enum MemoryError {
     #[error(transparent)]
@@ -868,16 +863,32 @@ impl MemoryService {
     }
 
     /// Lazy sweeper: expired proposals/import batches (and their rows) plus
-    /// abandoned or expired private import-staging directories. Active entries
-    /// never expire.
+    /// abandoned or expired private import-staging directories. Each staging
+    /// namespace is swept by its owner: Task 6 owns `import-staging/memory`
+    /// and Task 4 owns `import-staging/skills`. Active entries never expire.
     pub fn sweep(&self, now: i64) -> Result<MemorySweepReport, MemoryError> {
         let report = self.store.sweep_agent_data(now)?;
-        let staged_previews = sweep_staging(&self.data_dir, now)?;
+        let memory_removed =
+            crate::memory_import::sweep_memory_staging_orphans(&self.data_dir, now)?;
+        // Task 4 owns the skills namespace. Only hand it a real private
+        // directory; a symlinked or special namespace is never followed.
+        let skills_base = self.data_dir.join("import-staging").join("skills");
+        let skill_removed = if std::fs::symlink_metadata(&skills_base).is_ok_and(|metadata| {
+            metadata.file_type().is_dir() && !metadata.file_type().is_symlink()
+        }) {
+            crate::staging::SkillTokenRegistry::new(&self.data_dir)
+                .sweep(now)
+                .map_err(|error| {
+                    MemoryError::Invalid(format!("could not sweep skill import staging: {error}"))
+                })?
+        } else {
+            0
+        };
         Ok(MemorySweepReport {
             proposals: report.proposals,
             import_batches: report.import_batches,
             import_batch_items: report.import_batch_items,
-            staged_previews,
+            staged_previews: memory_removed.saturating_add(skill_removed),
         })
     }
 
@@ -985,70 +996,12 @@ fn scope_overview(
     }
 }
 
-fn sweep_staging(data_dir: &Path, now: i64) -> Result<u64, MemoryError> {
-    let base = data_dir.join("import-staging");
-    let mut removed = 0_u64;
-    for kind in ["memory", "skills"] {
-        let directory = base.join(kind);
-        let entries = match fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(MemoryError::Invalid(format!(
-                    "could not inspect import staging: {error}"
-                )));
-            }
-        };
-        for entry in entries {
-            let entry = entry.map_err(|error| {
-                MemoryError::Invalid(format!("could not inspect import staging: {error}"))
-            })?;
-            let path = entry.path();
-            let metadata = match fs::symlink_metadata(&path) {
-                Ok(metadata) => metadata,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => {
-                    return Err(MemoryError::Invalid(format!(
-                        "could not inspect import staging: {error}"
-                    )));
-                }
-            };
-            // Only private directories are swept; symlinks, files and special
-            // entries are never followed or removed here.
-            if !metadata.file_type().is_dir() {
-                continue;
-            }
-            let modified_ms = metadata
-                .modified()
-                .ok()
-                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                .and_then(|duration| i64::try_from(duration.as_millis()).ok());
-            let Some(modified_ms) = modified_ms else {
-                continue;
-            };
-            if now.saturating_sub(modified_ms) < STAGING_TTL_MS {
-                continue;
-            }
-            match fs::remove_dir_all(&path) {
-                Ok(()) => removed = removed.saturating_add(1),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => {
-                    return Err(MemoryError::Invalid(format!(
-                        "could not remove expired import staging: {error}"
-                    )));
-                }
-            }
-        }
-    }
-    Ok(removed)
-}
-
 impl Engine {
     fn memory_service(&self) -> MemoryService {
         MemoryService::new(self.retention_store(), self.retention_data_dir())
     }
 
-    fn ensure_memory_idle(&self) -> Result<(), EngineError> {
+    pub(crate) fn ensure_memory_idle(&self) -> Result<(), EngineError> {
         if self.agent_runtime().active_session().is_some() {
             Err(MemoryError::ActiveTurn.into())
         } else {
@@ -1083,7 +1036,7 @@ impl Engine {
         Ok(MemoryTarget::project(root.to_string_lossy().into_owned()))
     }
 
-    fn lazy_memory_sweep(&self) {
+    pub(crate) fn lazy_memory_sweep(&self) {
         if let Err(error) = self.memory_sweep() {
             eprintln!("engine: lazy memory sweep failed: {error}");
         }
@@ -1245,6 +1198,12 @@ impl Engine {
     /// Runs the lazy memory sweeper. Agent turn assembly calls this before
     /// building its snapshot; manager open commands also call it best-effort.
     pub fn memory_sweep(&self) -> Result<MemorySweepReport, EngineError> {
-        Ok(self.memory_service().sweep(now_ms())?)
+        let now = now_ms();
+        let report = self.memory_service().sweep(now)?;
+        // The live memory import token registry owns its process-lifetime
+        // preview/export tokens and their staging directories. Sweeping it
+        // invalidates expired tokens left behind by the age-based file sweep.
+        let _ = self.memory_tokens().sweep(now);
+        Ok(report)
     }
 }

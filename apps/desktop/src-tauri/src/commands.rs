@@ -6,10 +6,11 @@ use engine::{
     ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, Engine,
     FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
     ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord,
-    MemoryEntryView, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
-    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, PathSelectionToken, Payload,
-    ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest,
-    SearchResponse, SearchStatus, SessionInfo, SkillCreateRequest, SkillCreateScope,
+    MemoryEntryView, MemoryExportResult, MemoryImportBatchView, MemoryImportOptions,
+    MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview,
+    MemoryPatch, MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope,
+    PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
+    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SkillCreateRequest, SkillCreateScope,
     SkillDeleteRequest, SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination,
     SkillImportPreview, SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest,
     SkillTrustCurrentEntry, SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview,
@@ -1585,6 +1586,63 @@ pub async fn memory_clear(
 }
 
 #[tauri::command]
+pub async fn memory_export(
+    engine: State<'_, Engine>,
+    destination_token: String,
+) -> Result<MemoryExportResult, String> {
+    engine
+        .memory_export(&destination_token)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_import_preview(
+    engine: State<'_, Engine>,
+    source_token: String,
+    options: Option<MemoryImportOptions>,
+) -> Result<MemoryImportPreview, String> {
+    engine
+        .memory_import_preview(&source_token, options)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_import(
+    engine: State<'_, Engine>,
+    review_token: String,
+    expected_digest: String,
+    options: Option<MemoryImportOptions>,
+) -> Result<MemoryImportResult, String> {
+    engine
+        .memory_import(&review_token, &expected_digest, options)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_import_batches(
+    engine: State<'_, Engine>,
+) -> Result<Vec<MemoryImportBatchView>, String> {
+    engine
+        .memory_import_batches()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_import_undo(
+    engine: State<'_, Engine>,
+    batch_id: String,
+) -> Result<MemoryImportUndoOutcome, String> {
+    engine
+        .memory_import_undo(&batch_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn agent_send(
     engine: State<'_, Engine>,
     request: AgentSendRequest,
@@ -2901,6 +2959,51 @@ pub async fn pick_skill_root(
         .map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+pub async fn pick_memory_import_source(
+    app: tauri::AppHandle,
+    engine: State<'_, Engine>,
+) -> Result<Option<PathSelectionToken>, String> {
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .add_filter("JSON", &["json"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|error| format!("could not resolve the selected file: {error}"))?;
+    engine
+        .issue_memory_import_selection(path)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn pick_memory_export_destination(
+    app: tauri::AppHandle,
+    engine: State<'_, Engine>,
+) -> Result<Option<PathSelectionToken>, String> {
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .add_filter("JSON", &["json"])
+        .set_file_name("elucid-memory.json")
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|error| format!("could not resolve the selected file: {error}"))?;
+    engine
+        .issue_memory_export_selection(path)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
 #[cfg(test)]
 mod skill_command_registration_tests {
     #[test]
@@ -2988,6 +3091,26 @@ mod skill_command_registration_tests {
                     "command {command} is missing parameter {parameter}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn memory_import_commands_are_registered() {
+        let source = include_str!("lib.rs");
+        for command in [
+            "memory_export",
+            "memory_import_preview",
+            "memory_import",
+            "memory_import_batches",
+            "memory_import_undo",
+            "pick_memory_import_source",
+            "pick_memory_export_destination",
+        ] {
+            let registration = format!("commands::{command},");
+            assert!(
+                source.contains(&registration),
+                "missing Tauri command registration: {registration}"
+            );
         }
     }
 }

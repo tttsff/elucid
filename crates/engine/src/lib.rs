@@ -5,6 +5,7 @@ mod engine;
 mod error;
 mod index;
 mod memory;
+mod memory_import;
 mod pipeline;
 mod pty;
 mod retention;
@@ -50,9 +51,10 @@ pub use engine_search::{
     EmbeddingModelInfo, ModelAssetStatus, SearchMode, SearchRequest, SearchResponse, SearchResult,
 };
 pub use engine_store::{
-    AgentProfileRecord, MemoryCategory, MemoryEntryRecord, MemoryOrigin, MemoryProposalAction,
-    MemoryProposalRecord, MemoryScope, MemoryTarget, StoreEvidenceUsage as EvidenceUsage,
-    StorePruneReport as PruneReport,
+    AgentProfileRecord, MemoryCategory, MemoryEntryRecord, MemoryImportBatchStatus,
+    MemoryImportUndoConflict, MemoryImportUndoConflictKind, MemoryImportUndoOutcome, MemoryOrigin,
+    MemoryProposalAction, MemoryProposalRecord, MemoryScope, MemoryTarget,
+    StoreEvidenceUsage as EvidenceUsage, StorePruneReport as PruneReport,
 };
 pub use engine_testing::{
     ProviderStatus as TestProviderStatus, TestCatalog, TestCatalogError, TestCatalogReport,
@@ -66,6 +68,14 @@ pub use memory::{
     MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryView, MemoryError, MemoryInput,
     MemoryOverview, MemoryPatch, MemoryReviewAction, MemoryReviewDecision, MemoryReviewOutcome,
     MemoryScopeOverview, MemoryService, MemorySweepReport,
+};
+pub use memory_import::{
+    MEMORY_IMPORT_FORMAT, MEMORY_IMPORT_MAX_BYTES, MEMORY_IMPORT_MAX_ENTRIES,
+    MEMORY_IMPORT_VERSION, MEMORY_TOKEN_TTL_MS, MemoryExportResult, MemoryImportBatchView,
+    MemoryImportEffects, MemoryImportEntryPreview, MemoryImportOptions, MemoryImportPreview,
+    MemoryImportProjectMapping, MemoryImportResult, MemoryImportScopeEffect, MemoryImportService,
+    MemoryImportTargetMapping, MemoryProfileDiff, MemoryProfileDiffLine, MemoryProfileDiffLineKind,
+    MemoryProjectRef, MemoryStagingCounts, MemoryTokenRegistry,
 };
 pub use pty::{TerminalEvent, TerminalInfo, TerminalOpenRequest};
 pub use retention::RetentionPolicy;
