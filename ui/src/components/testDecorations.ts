@@ -701,7 +701,7 @@ export type TestGutterFocusControl = 'run' | 'menu' | 'aggregate' | 'button'
 
 export type TestMarkerFocus =
   | { area: 'gutter'; line: number; control: TestGutterFocusControl }
-  | { area: 'failure'; label: string }
+  | { area: 'failure'; label: string; line: number | null }
 
 function gutterFocusControl(element: HTMLElement): TestGutterFocusControl {
   if (element.classList.contains('cm-test-gutter-run')) return 'run'
@@ -743,7 +743,16 @@ export function captureTestMarkerFocus(
   }
   if (active.closest('.cm-test-failure-chip')) {
     const label = active.getAttribute('aria-label')
-    if (label) return { area: 'failure', label }
+    if (label) {
+      const widget = active.closest('.cm-test-failure-widget')
+      const raw = widget?.getAttribute('data-test-line') ?? null
+      const parsed = raw === null ? null : Number(raw)
+      return {
+        area: 'failure',
+        label,
+        line: parsed !== null && Number.isInteger(parsed) ? parsed : null,
+      }
+    }
   }
   return null
 }
@@ -800,9 +809,12 @@ export function restoreTestMarkerFocus(
   const chips = Array.from(
     view.dom.querySelectorAll<HTMLElement>('.cm-test-failure-chip'),
   )
-  const chip = chips.find(
-    (candidate) => candidate.getAttribute('aria-label') === focus.label,
-  )
+  const chip = chips.find((candidate) => {
+    if (candidate.getAttribute('aria-label') !== focus.label) return false
+    if (focus.line === null) return true
+    const widget = candidate.closest('.cm-test-failure-widget')
+    return widget?.getAttribute('data-test-line') === String(focus.line)
+  })
   if (chip) {
     chip.focus()
     return

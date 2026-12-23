@@ -387,6 +387,12 @@ function TestActionsMenu({
         if (trigger && (trigger === target || trigger.contains(target))) {
           return
         }
+        // Another gutter control is about to activate. The primary Run
+        // button prevents mousedown focus to preserve the caret, so simply
+        // unmounting the menu here would drop focus to <body>. Deliberately
+        // return it to the menu's trigger/replacement (or the editor).
+        onClose(true)
+        return
       }
       onClose(false)
     }

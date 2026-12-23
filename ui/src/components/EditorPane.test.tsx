@@ -2296,7 +2296,7 @@ describe('EditorPane', () => {
     expect(client.startRun).not.toHaveBeenCalled()
   })
 
-  it('keeps the cue after a failed Refresh and supports Dismiss', async () => {
+  it('keeps the cue after a failed Refresh on a clean stale buffer and supports Dismiss', async () => {
     const user = userEvent.setup()
     const client = makeTestClient()
     renderEditor(true, undefined, { testClient: client })
@@ -2315,6 +2315,14 @@ describe('EditorPane', () => {
       expect(decorations.length).toBeGreaterThan(0)
     })
     await user.type(editor, 'x')
+    await screen.findByText(/Tests may be out of date/)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled(),
+    )
+    // The buffer is now clean; only the persisted stale-marker state keeps
+    // the cue visible. A failed refresh must not clear that state.
+    expect(client.discover).toHaveBeenCalledTimes(1)
     const cue = (
       await screen.findByText(/Tests may be out of date/)
     ).closest('.editor-stale-tests') as HTMLElement

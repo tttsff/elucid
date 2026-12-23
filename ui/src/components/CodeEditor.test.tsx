@@ -537,6 +537,63 @@ describe('CodeEditor test decorations', () => {
     await waitFor(() => expect(updated).toHaveFocus())
   })
 
+  it('restores a failure chip to the same line when labels repeat', async () => {
+    const { container, rerender } = render(
+      editor([
+        decoration({
+          id: 'first',
+          label: 'same',
+          line: 2,
+          status: 'failed',
+        }),
+        decoration({
+          id: 'second',
+          label: 'same',
+          line: 3,
+          status: 'failed',
+        }),
+      ]),
+    )
+    const line3Widget = container.querySelector(
+      '.cm-test-failure-widget[data-test-line="3"]',
+    ) as HTMLElement
+    const line3Chip = within(line3Widget).getByRole('button', {
+      name: 'Open failure for same',
+    })
+    line3Chip.focus()
+    expect(line3Chip).toHaveFocus()
+
+    rerender(
+      editor([
+        decoration({
+          id: 'first',
+          label: 'same',
+          line: 2,
+          status: 'failed',
+        }),
+        decoration({
+          id: 'second',
+          label: 'same',
+          line: 3,
+          status: 'failed',
+        }),
+        decoration({
+          id: 'third',
+          label: 'third',
+          line: 3,
+          status: 'failed',
+        }),
+      ]),
+    )
+    const updatedWidget = container.querySelector(
+      '.cm-test-failure-widget[data-test-line="3"]',
+    ) as HTMLElement
+    const updatedChip = within(updatedWidget).getByRole('button', {
+      name: 'Open failure for same',
+    })
+    await waitFor(() => expect(updatedChip).toHaveFocus())
+  })
+
   it('keeps keyboard focus on a gutter menu trigger across status updates', async () => {
     const { rerender } = render(
       editor([
@@ -560,6 +617,35 @@ describe('CodeEditor test decorations', () => {
     )
     const updated = await screen.findByRole('button', {
       name: 'Test actions for renders, Running',
+    })
+    await waitFor(() => expect(updated).toHaveFocus())
+  })
+
+  it('keeps keyboard focus on an aggregate gutter control across status updates', async () => {
+    const { rerender } = render(
+      editor([
+        decoration({ id: 'adds', label: 'adds', line: 2 }),
+        decoration({ id: 'subtracts', label: 'subtracts', line: 2 }),
+      ]),
+    )
+    const aggregate = await screen.findByRole('button', {
+      name: /Test actions for 2 test definitions at line 2/,
+    })
+    aggregate.focus()
+    expect(aggregate).toHaveFocus()
+    rerender(
+      editor([
+        decoration({
+          id: 'adds',
+          label: 'adds',
+          line: 2,
+          status: 'queued',
+        }),
+        decoration({ id: 'subtracts', label: 'subtracts', line: 2 }),
+      ]),
+    )
+    const updated = await screen.findByRole('button', {
+      name: /Test actions for 2 test definitions at line 2/,
     })
     await waitFor(() => expect(updated).toHaveFocus())
   })
@@ -661,10 +747,10 @@ describe('CodeEditor test decorations', () => {
     await waitFor(() => expect(editorBox).toHaveFocus())
   })
 
-  it('dismisses an open gutter menu when another gutter control is activated', async () => {
+  it('dismisses an open gutter menu when another gutter control is activated without dropping focus', async () => {
     const user = userEvent.setup()
     const onRunTest = vi.fn()
-    render(
+    const { rerender } = render(
       editor(
         [
           decoration({ id: 'first', label: 'first', line: 1 }),
@@ -687,6 +773,26 @@ describe('CodeEditor test decorations', () => {
     await waitFor(() =>
       expect(screen.queryByRole('menu')).not.toBeInTheDocument(),
     )
+    await waitFor(() => expect(trigger).toHaveFocus())
+
+    rerender(
+      editor(
+        [
+          decoration({ id: 'first', label: 'first', line: 1 }),
+          decoration({
+            id: 'second',
+            label: 'second',
+            line: 2,
+            status: 'running',
+          }),
+        ],
+        { onRunTest },
+      ),
+    )
+    const updatedTrigger = await screen.findByRole('button', {
+      name: 'Test actions for first, Not run',
+    })
+    await waitFor(() => expect(updatedTrigger).toHaveFocus())
   })
 
   it('renders located non-runnable suites and tests as one status-only aggregate and skips out-of-document lines', async () => {
