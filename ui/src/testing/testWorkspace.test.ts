@@ -1509,6 +1509,8 @@ describe('test workspace runs and ownership', () => {
     expect(run.incompleteReason).toBe('1 selected test was not reported')
     expect(run.evidenceError).toBe('evidence store failed')
     expect(run.unresolvedItemIds).toEqual(['missing:1'])
+    expect(findNodeByKey(result.current.tree, 'missing:1')).toBeNull()
+    expect(result.current.statusFor('missing:1')).toBe('notRun')
     expect(run.info.resultsTruncated).toBe(true)
     expect(result.current.labels[reportOnly.id]?.label).toBe('report only test')
     expect(findNodeByKey(result.current.tree, reportOnly.id)).not.toBeNull()
@@ -1581,7 +1583,7 @@ describe('test workspace runs and ownership', () => {
       (workspace) => workspace.runItem('vitest:test:adds'),
       { runId: 'run_1', startSequence: 1 },
     )
-    const reportOnly = reportOnlyItem()
+    const reportOnly = { ...reportOnlyItem(), runnable: true }
     emit(
       call,
       resultEvent(
@@ -1615,6 +1617,129 @@ describe('test workspace runs and ownership', () => {
     expect(result.current.labels[reportOnly.id]?.label).toBe('report only test')
     expect(result.current.runs[0].results[0].itemId).toBe(reportOnly.id)
     expect(result.current.selectedTestId).toBeNull()
+  })
+
+  it('never promotes a report-only item to runnable across a result and its Finished hydration', async () => {
+    const fake = createFakeClient()
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake)
+    const { call, info } = await startRun(
+      result,
+      fake,
+      (workspace) => workspace.runItem('vitest:test:adds'),
+      { runId: 'run_1', startSequence: 1 },
+    )
+    const reportOnly = { ...reportOnlyItem(), runnable: true }
+    emit(
+      call,
+      resultEvent(
+        1,
+        info,
+        testResult(reportOnly.id, 'failed', { location: reportOnly.location }),
+        reportOnly,
+      ),
+    )
+    expect(
+      findNodeByKey(result.current.tree, reportOnly.id)?.item?.runnable,
+    ).toBe(false)
+    expect(result.current.statusFor(reportOnly.id)).toBe('failed')
+
+    const record = runRecord(
+      { ...info, state: 'failed' },
+      {
+        results: [testResult(reportOnly.id, 'failed')],
+        resultItems: [{ ...reportOnly, runnable: true }],
+      },
+    )
+    fake.resultsHandler = async (runId) =>
+      runId === 'run_1' ? record : null
+    await emitFinished(call, 2, { ...info, state: 'failed' })
+
+    expect(
+      findNodeByKey(result.current.tree, reportOnly.id)?.item?.runnable,
+    ).toBe(false)
+    expect(result.current.labels[reportOnly.id]?.label).toBe(
+      'report only test',
+    )
+    expect(result.current.canRerunFailed).toBe(false)
+    expect(result.current.rerunFailedReason).toBe(
+      'A failed test can only run as part of its configured command.',
+    )
+    const startsBefore = fake.startRunCalls.length
+    await act(async () => {
+      await result.current.runItem(reportOnly.id)
+      await result.current.rerunFailed()
+    })
+    expect(fake.startRunCalls).toHaveLength(startsBefore)
+  })
+
+  it('keeps the newer owner when an older run finishes and hydrates a conflicting record', async () => {
+    const fake = createFakeClient()
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake)
+    const first = await startRun(
+      result,
+      fake,
+      (workspace) => workspace.runItem('vitest:test:adds'),
+      { runId: 'run_1', startSequence: 1 },
+    )
+    const second = await startRun(
+      result,
+      fake,
+      (workspace) => workspace.runItem('vitest:test:adds'),
+      { runId: 'run_2', startSequence: 2 },
+    )
+    emit(
+      second.call,
+      resultEvent(1, second.info, testResult('vitest:test:adds', 'passed')),
+    )
+    emit(
+      first.call,
+      resultEvent(1, first.info, testResult('vitest:test:adds', 'failed')),
+    )
+    const record = runRecord(
+      { ...first.info, state: 'failed' },
+      { results: [testResult('vitest:test:adds', 'failed')] },
+    )
+    fake.resultsHandler = async (runId) =>
+      runId === 'run_1' ? record : null
+    await emitFinished(first.call, 2, { ...first.info, state: 'failed' })
+
+    expect(
+      result.current.runs.find((run) => run.info.runId === 'run_1')?.results[0]
+        .status,
+    ).toBe('failed')
+    expect(result.current.owners['vitest:test:adds']).toMatchObject({
+      runId: 'run_2',
+      status: 'passed',
+    })
+    expect(result.current.statusFor('vitest:test:adds')).toBe('passed')
+    expect(
+      findNodeByKey(result.current.tree, 'vitest:test:adds')?.status,
+    ).toBe('passed')
+  })
+
+  it('keeps unfiltered owners and statusFor available when filters hide the tree', async () => {
+    const fake = createFakeClient()
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake)
+    const { call, info } = await startRun(
+      result,
+      fake,
+      (workspace) => workspace.runItem('vitest:test:adds'),
+      { runId: 'run_1', startSequence: 1 },
+    )
+    emit(call, resultEvent(1, info, testResult('vitest:test:adds', 'passed')))
+    result.current.setFilters({ providerId: 'cargo', query: 'zzz' })
+    await flush()
+
+    expect(result.current.tree).toEqual([])
+    expect(result.current.owners['vitest:test:adds']).toMatchObject({
+      runId: 'run_1',
+      status: 'passed',
+    })
+    expect(result.current.statusFor('vitest:test:adds')).toBe('passed')
+    expect(result.current.statusFor('vitest:test:never-ran')).toBe('notRun')
   })
 
   it('keeps filters, selection and results independent and runs the real selected scope', async () => {
@@ -1805,6 +1930,73 @@ describe('test workspace runs and ownership', () => {
     expect(fake.startRunCalls).toHaveLength(startsBefore)
   })
 
+  it('disables rerunFailed for known non-runnable CTRF failures', async () => {
+    const fake = createFakeClient()
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake, ctrfReport())
+    const { call, info } = await startRun(
+      result,
+      fake,
+      (workspace) => workspace.runScope('ctrf:root', { type: 'all' }),
+      { runId: 'run_1', startSequence: 1 },
+    )
+    emit(
+      call,
+      resultEvent(1, info, testResult('ctrf:test:checkout', 'failed')),
+    )
+    await emitFinished(call, 2, { ...info, state: 'failed' })
+
+    expect(result.current.statusFor('ctrf:test:checkout')).toBe('failed')
+    expect(result.current.canRerunFailed).toBe(false)
+    expect(result.current.rerunFailedReason).toBe(
+      'A failed test can only run as part of its configured command.',
+    )
+    const startsBefore = fake.startRunCalls.length
+    await act(async () => {
+      await result.current.rerunFailed()
+    })
+    expect(fake.startRunCalls).toHaveLength(startsBefore)
+  })
+
+  it('disables rerunFailed when failed ids mix runnable and non-runnable items', async () => {
+    const base = vitestReport()
+    const mixed: TestCatalogReport = {
+      ...base,
+      catalog: {
+        ...base.catalog,
+        items: [...base.catalog.items, reportOnlyItem()],
+      },
+    }
+    const fake = createFakeClient()
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake, mixed)
+    const { call, info } = await startRun(
+      result,
+      fake,
+      (workspace) => workspace.runAll(),
+      { runId: 'run_1', startSequence: 1 },
+    )
+    emit(
+      call,
+      resultEvent(1, info, testResult('vitest:test:adds', 'failed')),
+    )
+    emit(
+      call,
+      resultEvent(2, info, testResult('ctrf:test:report-only', 'failed')),
+    )
+    await emitFinished(call, 3, { ...info, state: 'failed' })
+
+    expect(result.current.canRerunFailed).toBe(false)
+    expect(result.current.rerunFailedReason).toBe(
+      'A failed test can only run as part of its configured command.',
+    )
+    const startsBefore = fake.startRunCalls.length
+    await act(async () => {
+      await result.current.rerunFailed()
+    })
+    expect(fake.startRunCalls).toHaveLength(startsBefore)
+  })
+
   it('never starts narrow requests for non-runnable report-only items', async () => {
     const fake = createFakeClient()
     const { result } = await renderWorkspace(fake)
@@ -1879,6 +2071,50 @@ describe('test workspace runs and ownership', () => {
     await emitFinished(call, 2, { ...info, state: 'cancelled' })
     expect(result.current.runs[0].info.state).toBe('cancelled')
     expect(result.current.runs[0].results).toHaveLength(1)
+  })
+
+  it('reports start, watch, cancel and stop rejections without rejecting actions', async () => {
+    const fake = createFakeClient()
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake)
+
+    const runAction = await beginAction(result, (workspace) =>
+      workspace.runItem('vitest:test:adds'),
+    )
+    fake.startRunCalls[0].reject(new Error('start failed'))
+    await act(async () => {
+      await runAction.promise
+      await nextTick()
+    })
+    expect(result.current.actionError).toBe('start failed')
+    expect(result.current.runs).toEqual([])
+
+    const watchAction = await beginAction(result, (workspace) =>
+      workspace.startWatch('vitest:root', { type: 'all' }),
+    )
+    fake.startWatchCalls[0].reject(new Error('watch failed'))
+    await act(async () => {
+      await watchAction.promise
+      await nextTick()
+    })
+    expect(result.current.actionError).toBe('watch failed')
+    expect(result.current.watches).toEqual([])
+
+    fake.cancelHandler = async () => {
+      throw new Error('cancel failed')
+    }
+    await act(async () => {
+      await result.current.cancelRun('run_missing')
+    })
+    expect(result.current.actionError).toBe('cancel failed')
+
+    fake.stopWatchHandler = async () => {
+      throw new Error('stop failed')
+    }
+    await act(async () => {
+      await result.current.stopWatch('watch_missing')
+    })
+    expect(result.current.actionError).toBe('stop failed')
   })
 
   it('cancels and stops active work on project switch and ignores late events', async () => {
@@ -1993,7 +2229,12 @@ describe('test watches and activity', () => {
     const { call, promise } = await beginWatch(result, fake, (workspace) =>
       workspace.startWatch('vitest:root', { type: 'all' }),
     )
-    expect(call.request.profileId).toBe('vitest:watch')
+    expect(call.request).toEqual({
+      providerId: 'vitest',
+      rootId: 'vitest:root',
+      profileId: 'vitest:watch',
+      scope: { type: 'all' },
+    })
 
     emit(call, watchEvent(1, 'watch_1', 'running', 'initial'))
     const initial = infoFor(call.request, {
@@ -2163,6 +2404,40 @@ describe('test watches and activity', () => {
     expect(result.current.watches[0].state).toBe('running')
     expect(result.current.runs[0].info.state).toBe('cancelling')
     expect(result.current.actionError).toContain('watch')
+  })
+
+  it('does not cancel a watch run again after stopping its watch', async () => {
+    const fake = createFakeClient()
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake)
+    const watch = await beginWatch(result, fake, (workspace) =>
+      workspace.startWatch('vitest:root', { type: 'all' }),
+    )
+    emit(watch.call, watchEvent(1, 'watch_1', 'running', 'initial'))
+    const runInfo = infoFor(watch.call.request, {
+      runId: 'run_1',
+      startSequence: 1,
+      watchId: 'watch_1',
+    })
+    emit(watch.call, startedEvent(2, runInfo))
+    await act(async () => {
+      watch.call.resolve(
+        watchInfo(watch.call.request, {
+          watchId: 'watch_1',
+          activeRunId: 'run_1',
+        }),
+      )
+      await watch.promise
+    })
+    expect(result.current.runs[0].info.state).toBe('running')
+
+    await act(async () => {
+      await result.current.stopAll()
+    })
+    expect(fake.stopWatchCalls).toEqual(['watch_1'])
+    expect(fake.cancelCalls).toEqual([])
+    expect(result.current.watches[0].state).toBe('stopped')
+    expect(result.current.actionError).toBeNull()
   })
 })
 

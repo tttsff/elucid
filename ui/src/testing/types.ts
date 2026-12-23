@@ -133,6 +133,7 @@ export type TestWorkspace = {
   selectedRun: TestRunView | null
   runs: TestRunView[]
   watches: TestWatchView[]
+  owners: Record<string, TestItemOwner>
   labels: Record<string, TestLabel>
   profilesByRoot: Record<string, TestProfile[]>
   activeRuns: number
@@ -171,6 +172,7 @@ export type TestWorkspace = {
   setFilters(patch: Partial<TestFilters>): void
   clearNotice(): void
   labelFor(itemId: string): string
+  statusFor(itemId: string): TestStatus
 }
 
 export type TestTreeNode = {

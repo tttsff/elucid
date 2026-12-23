@@ -720,9 +720,11 @@ function labelsWithItems(
 }
 
 /**
- * Merge collector/result items into the live catalog. An item that is not
- * already in the catalog is report-only/dynamic: it is shown and labelled,
- * but it can never invent an individual run action.
+ * Merge collector/result items into the live catalog. Result and record
+ * payloads may refresh labels and locations but can never promote an item to
+ * runnable: a known item keeps the discovery catalog's runnable value, and an
+ * unknown (report-only/dynamic) item is shown non-runnable so it cannot invent
+ * an individual run action.
  */
 function mergeCatalogItems(
   catalog: TestCatalog | null,
@@ -737,12 +739,13 @@ function mergeCatalogItems(
   for (const item of items) {
     const position = index.get(item.id)
     if (position !== undefined) {
-      if (nextItems[position] !== item) changed = true
-      nextItems[position] = item
+      const discovered = nextItems[position]
+      nextItems[position] = { ...item, runnable: discovered.runnable }
+      changed = true
       continue
     }
     index.set(item.id, nextItems.length)
-    nextItems.push(item.runnable ? { ...item, runnable: false } : item)
+    nextItems.push({ ...item, runnable: false })
     changed = true
   }
   return changed ? { ...catalog, items: nextItems } : catalog
@@ -1975,7 +1978,9 @@ export function useTestWorkspace({
         ) {
           return
         }
-        watchTriggerRef.current.set(info.watchId, 'initial')
+        if (!watchTriggerRef.current.has(info.watchId)) {
+          watchTriggerRef.current.set(info.watchId, 'initial')
+        }
         dispatch({ type: 'watchObserved', info })
       } catch (error) {
         if (
@@ -2485,6 +2490,7 @@ export function useTestWorkspace({
     if (!mountedRef.current) return
     const generation = generationRef.current
     const errors: string[] = []
+    const stoppedWatches = new Set<string>()
     const watches = stateRef.current.watches.filter((watch) =>
       isActiveWatchState(watch.state),
     )
@@ -2504,6 +2510,7 @@ export function useTestWorkspace({
             errors.push('A test watch could not be stopped.')
             return
           }
+          stoppedWatches.add(watch.info.watchId)
           dispatch({ type: 'watchStopResult', result })
         } catch (error) {
           errors.push(
@@ -2519,7 +2526,10 @@ export function useTestWorkspace({
       return
     }
     const runs = stateRef.current.runs.filter(
-      (run) => run.live && isActiveRunState(run.info.state),
+      (run) =>
+        run.live &&
+        isActiveRunState(run.info.state) &&
+        !(run.info.watchId && stoppedWatches.has(run.info.watchId)),
     )
     await Promise.all(
       runs.map(async (run) => {
@@ -2629,6 +2639,10 @@ export function useTestWorkspace({
     (itemId: string) => state.labels[itemId]?.label ?? itemId,
     [state.labels],
   )
+  const statusFor = useCallback(
+    (itemId: string) => state.owners[itemId]?.status ?? 'notRun',
+    [state.owners],
+  )
 
   return {
     projectRoot,
@@ -2647,6 +2661,7 @@ export function useTestWorkspace({
     selectedRun,
     runs: state.runs,
     watches: state.watches,
+    owners: state.owners,
     labels: state.labels,
     profilesByRoot,
     activeRuns,
@@ -2677,6 +2692,7 @@ export function useTestWorkspace({
     setFilters,
     clearNotice,
     labelFor,
+    statusFor,
   }
 }
 
