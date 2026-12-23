@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "commands": [
+    {
+      "id": "invalid-report",
+      "label": "Invalid CTRF report",
+      "program": "python3",
+      "args": [
+        "scripts/canary.py",
+        "--kind",
+        "invalid",
+        "--report",
+        ".engine/test-reports/invalid.json"
+      ],
+      "cwd": ".",
+      "report": {
+        "format": "ctrf",
+        "path": ".engine/test-reports/invalid.json"
+      }
+    },
+    {
+      "id": "stale-report",
+      "label": "Stale all-pass report",
+      "program": "python3",
+      "args": [
+        "scripts/canary.py",
+        "--kind",
+        "stale",
+        "--report",
+        ".engine/test-reports/stale.json"
+      ],
+      "cwd": ".",
+      "report": {
+        "format": "ctrf",
+        "path": ".engine/test-reports/stale.json"
+      }
+    },
+    {
+      "id": "missing-report",
+      "label": "Missing CTRF report",
+      "program": "python3",
+      "args": [
+        "scripts/canary.py",
+        "--kind",
+        "missing",
+        "--report",
+        ".engine/test-reports/missing.json"
+      ],
+      "cwd": ".",
+      "report": {
+        "format": "ctrf",
+        "path": ".engine/test-reports/missing.json"
+      }
+    },
+    {
+      "id": "empty-report",
+      "label": "Empty CTRF report",
+      "program": "python3",
+      "args": [
+        "scripts/canary.py",
+        "--kind",
+        "empty",
+        "--report",
+        ".engine/test-reports/empty.json"
+      ],
+      "cwd": ".",
+      "report": {
+        "format": "ctrf",
+        "path": ".engine/test-reports/empty.json"
+      }
+    },
+    {
+      "id": "nonzero-exit",
+      "label": "Passing report with non-zero exit",
+      "program": "python3",
+      "args": [
+        "scripts/canary.py",
+        "--kind",
+        "nonzero",
+        "--report",
+        ".engine/test-reports/nonzero.json"
+      ],
+      "cwd": ".",
+      "report": {
+        "format": "ctrf",
+        "path": ".engine/test-reports/nonzero.json"
+      }
+    },
+    {
+      "id": "missing-tool",
+      "label": "Missing configured tool",
+      "program": "t10-missing-tool",
+      "args": [
+        "--report",
+        ".engine/test-reports/missing-tool.json"
+      ],
+      "cwd": ".",
+      "report": {
+        "format": "ctrf",
+        "path": ".engine/test-reports/missing-tool.json"
+      }
+    }
+  ]
+}

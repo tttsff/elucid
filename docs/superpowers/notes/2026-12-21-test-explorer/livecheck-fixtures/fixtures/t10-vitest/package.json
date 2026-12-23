@@ -1,0 +1,12 @@
+{
+  "name": "t10-vitest",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js --port 3217",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}

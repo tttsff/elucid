@@ -12,6 +12,8 @@
 
 **Program context:** [Elucid workspace program design](../specs/2026-12-21-elucid-workspace-program-design.md)
 
+**Status (2026-12-23):** Tasks 1–9 are accepted. Task 10 candidate gates, live checks, package/SBOM/notices evidence and candidate records are written; the final whole-branch review/fix wave and final package/release record are pending. The checkboxes below record completed implementation steps, not final acceptance; the candidate live check found blocking issues recorded in the [candidate release record](../../release/2026-12-21-test-explorer.md) and [live check](../../research/2026-12-21-test-explorer-live-check.md).
+
 ## Global Constraints
 
 - Work only on branch `build/engine-0.1` in the existing worktree. Do not create branches/worktrees; do not push, merge, sign or publish.
@@ -62,25 +64,25 @@
 - `TestProviderRegistry` registers providers, reports roots, dispatches discovery/planning and owns provider lookup by root/provider id.
 - Process runner interface: `run_capture(command, cancel) -> CommandOutput` and `stream(command, callbacks, cancel) -> ProcessHandle` with a child process group, bounded output events and an explicit terminate/kill grace path. It must set no session env and must not use a shell.
 
-- [ ] **Step 1: Write failing process-runner tests**
+- [x] **Step 1: Write failing process-runner tests**
 
 Add tests that spawn a long-running child plus a grandchild, cancel it, and assert the process group is gone within the grace window; separate tests assert stdout/stderr chunks and exit codes are delivered, that cancellation is idempotent, and that output beyond the configured cap yields a truncation marker rather than unbounded memory. Use `/bin/sh -c` only in tests; product commands are argv arrays.
 
 Run: `cargo test -p engine-testing --test process`
 Expected: FAIL because the crate/modules do not exist.
 
-- [ ] **Step 2: Implement the crate, models, process runner and registry**
+- [x] **Step 2: Implement the crate, models, process runner and registry**
 
 Create the crate and model types deriving `Debug`, `Clone`, `PartialEq`, `Eq`, `Serialize`, `Deserialize`, `Serialize` field renaming as `camelCase` where the UI will consume it. Implement Unix process-group spawning (`process_group(0)`), signal/grace/kill cancellation, output reader threads and bounded capture; mirror the repository's existing process-group safety patterns but do not use the run-session supervisor. The registry accepts trait objects and rejects duplicate provider ids; tests use a fake provider to pin dispatch and unknown-root errors.
 
-- [ ] **Step 3: Add the provider-contract tests**
+- [x] **Step 3: Add the provider-contract tests**
 
 Test a fake provider's `roots`, `discover` and `plan` dispatch through the registry, a missing provider/root error, and a parser's `feed`/`finish` sequence with duplicate/late result handling left to the service (the parser returns only observed results). Add serialization tests for statuses/locations and `TestRunRequest` scope shapes.
 
 Run: `cargo test -p engine-testing`
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add Cargo.toml crates/testing
@@ -98,28 +100,28 @@ git commit -m "feat: add the testing crate models and process runner"
 **Interfaces:**
 - `VitestProvider` implements `TestProvider`; `roots` finds the project root and nested packages with a `vitest` config or dependency, excluding `node_modules`, `target`, `.git` and `.engine`. Provider id `vitest`, label `Vitest`.
 - Discovery command shape: local Vitest binary + `list --json --includeTaskLocation`; resolve from the package's `node_modules/.bin/vitest` (direct executable), never `npx`/network. Parse the known JSON array of `{name, file, location:{line,column}}`; split `describe > test` into suites/test items and preserve file/line/column. When the installed version cannot list locations, use a bounded source-scan fallback and mark locations unknown.
-- Run command shape: local Vitest + `run --reporter=tap --reporter=json --outputFile.json=<run temp path> --includeTaskLocation`; scope as exact file/line where known or `-t` only when no location is available; never add snapshot-update flags. Profiles: Run and Watch (Engine-managed) always; Coverage only when the installed project has a Vitest coverage package; Debug unsupported with a reason.
+- Run command shape: local Vitest + `run --reporter=tap --reporter=json --outputFile.json=<run temp path> --includeTaskLocation`; scope as the exact source file plus a fully anchored regex-escaped literal full name via `-t` (line/column are navigation metadata only; Vitest 5 has no line filter); never add snapshot-update flags. Profiles: Run and Watch (Engine-managed) always; Coverage only when the installed project has a Vitest coverage package; Debug unsupported with a reason.
 - `VitestReportParser` maps JSON/TAP results to normalized status/name/location/duration/failure message; assertion failures are `Failed`, skips/todos are `Skipped`, and runner/collector errors are run-level `Errored`.
 
-- [ ] **Step 1: Write failing parser and command tests**
+- [x] **Step 1: Write failing parser and command tests**
 
 Assert the provider builds the exact `list` and `run` argv (including JSON report output and no update flag), discovers file/line/column from `list --json --includeTaskLocation`, splits nested describe names, maps TAP/JSON pass/fail/skip/runner-error samples, detects nested roots, and marks coverage unsupported when no provider package is installed. Assert a fake runner that returns a discovery failure yields a visible provider error and never silently produces zero tests.
 
 Run: `cargo test -p engine-testing vitest`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement discovery and command planning**
+- [x] **Step 2: Implement discovery and command planning**
 
 Implement root detection and local binary resolution, the list command/parser, location fallback, the JSON/TAP output parsers, scope-to-argv mapping, and profile capability detection from the package/installed modules. Use the `CommandRunner` for discovery. Do not execute test bodies during discovery. For a file/line item command, use the exact source location; otherwise use a safely escaped literal `-t` argument (argv, not a shell). Ensure the temp report directory is supplied by the service context and is not inside the project.
 
-- [ ] **Step 3: Add fixture tests for real-shaped outputs**
+- [x] **Step 3: Add fixture tests for real-shaped outputs**
 
 Capture fixtures for a Vitest 5-style list, JSON result with assertion failures/skips, TAP stream, and a collector error. Assert normalized ids remain stable across rediscovery and that failure messages/output are retained (bounded). Test the source-scan fallback with a fixture file that has `describe`/`it` and no list locations.
 
 Run: `cargo test -p engine-testing --test vitest_provider`
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add crates/testing/src/vitest.rs crates/testing/tests/vitest_provider.rs crates/testing/tests/fixtures/vitest
@@ -138,23 +140,23 @@ git commit -m "feat: add the Vitest test provider"
 - Discovery uses `cargo test --workspace -- --list` (or nextest's machine-readable list when nextest is detected) to get target/test names. A bounded Rust source scanner locates `#[test]`/common async-test functions so file/line is attached when determinable; unresolved tests remain in the tree without a gutter marker. No test bodies run during listing.
 - Run command uses exact package/target/name filters and `cargo test` (or nextest when used for discovery); the parser reads live `test ... ok/FAILED/ignored` and summary lines, or nextest JSON. Build failures and runner errors become run-level errors, never passes. Profiles: Run and Watch; Coverage only when an installed coverage tool capability is available; Debug unsupported with a reason.
 
-- [ ] **Step 1: Write failing Cargo tests**
+- [x] **Step 1: Write failing Cargo tests**
 
 Assert target/name grouping, exact package/target filters, ignored/failed/pass statuses, compile-error handling, nextest JSON mapping, source-location discovery for a test function, and that a failed `cargo test --list` does not yield a green empty catalog. Include a test that a missing cargo tool produces an unavailable provider reason rather than a panic.
 
 Run: `cargo test -p engine-testing cargo`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement the provider and source scanner**
+- [x] **Step 2: Implement the provider and source scanner**
 
 Implement workspace/package detection, the two discovery paths, argument planning for package/target/test-name scopes, live and report parsers, and a bounded `.rs` source scanner that records only functions matching a discovered test name/attribute. Keep unknown locations `None`; do not guess a line. Compile/run output is retained for failure display. Test the scanner with test modules and non-test functions to avoid false markers.
 
-- [ ] **Step 3: Run parser/provider tests**
+- [x] **Step 3: Run parser/provider tests**
 
 Run: `cargo test -p engine-testing --test cargo_provider`
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add crates/testing/src/cargo.rs crates/testing/tests/cargo_provider.rs crates/testing/tests/fixtures/cargo
@@ -175,23 +177,23 @@ git commit -m "feat: add the Cargo test provider"
 - Discovery lists configured commands and may read a valid existing report; a command run reads the report only after the command exits, requires it to be valid and newer than the run start, and treats missing/invalid/stale as a run error. CTRF 0.3 parsing maps tests/suites/locations/durations/messages; optional locations are used when present. Profiles: Run and Watch; Coverage only with a declared, valid coverage report; Debug unavailable.
 - A `built_in_registry(project_root)` registers `VitestProvider`, `CargoProvider` and `CtrfProvider` for the service. Provider availability reasons are surfaced, not hidden.
 
-- [ ] **Step 1: Write failing CTRF/config tests**
+- [x] **Step 1: Write failing CTRF/config tests**
 
 Use a temp project with a valid `.engine/tests.json` and report fixture. Assert the command argv/cwd/report path validation, rejection of path traversal/absolute escape, duplicate ids, invalid JSON, missing report, stale report, and CTRF pass/fail/skip/suite mapping; assert a report with no tests is not reported as a successful non-empty pass. Assert a declared `istanbul-json-summary` coverage file maps to the summary and that an undeclared/missing coverage file leaves the coverage profile unavailable or errors the coverage run without changing test pass/fail. Assert the registry exposes all three built-ins and the CTRF provider does not run during discovery.
 
 Run: `cargo test -p engine-testing ctrf`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement CTRF and registry**
+- [x] **Step 2: Implement CTRF and registry**
 
 Implement strict config parsing/validation, CTRF test extraction, report freshness validation based on the run-start timestamp, and provider registration. Keep the config read-only. Build the report path only from a validated relative path; canonicalize after resolution and reject outside-root paths. Add parser tests for command/report errors and unknown formats.
 
-- [ ] **Step 3: Run the full crate tests**
+- [x] **Step 3: Run the full crate tests**
 
 Run: `cargo test -p engine-testing`
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add crates/testing/src/ctrf.rs crates/testing/tests/ctrf_provider.rs crates/testing/src/lib.rs crates/testing/src/provider.rs
@@ -212,27 +214,27 @@ git commit -m "feat: add generic CTRF test commands"
 - The service supports concurrent runs; item status ownership is latest-started in the UI/service event consumers. Active runs/watches are cancelled and in-memory state cleared on project switch and app teardown. A project-change watcher triggers active watch scopes with debounce/coalescing; generated/dependency directories are excluded. The first implementation may use the project watcher's any-included-project-change signal; dependency-scoped filtering is only used when the index exposes it.
 - `Store::insert_action_for_project(action, project_root)` (new method; do not place test runs in `run_sessions`) shares insertion logic with `insert_action`. Each completed/cancelled/failed test run writes a Command Action with a synthetic session id, project root, trace, Process step, command/exit/summary/coverage and bounded normalized result evidence through existing redaction/bounds.
 
-- [ ] **Step 1: Write failing store and Engine tests**
+- [x] **Step 1: Write failing store and Engine tests**
 
 Add a store test that an Action inserted with an explicit project root appears in `list_actions_for_project` without a `run_sessions` row. In `crates/engine/tests/testing.rs`, open a fixture project, discover tests, run a fake/fixture provider, assert events/statuses, a stored test Action/Step, no session/run-session/node creation, no active-session requirement, latest-sequence metadata, project-switch cancellation and cleanup, watch coalescing, cancellation of child process groups, and failure of a runner/compile error (not a pass).
 
 Run: `cargo test -p engine --test testing`, then the focused store test.
 Expected: FAIL.
 
-- [ ] **Step 2: Implement the project-scoped Test Service**
+- [x] **Step 2: Implement the project-scoped Test Service**
 
 Construct the service in Engine with the store, project root, provider registry, report temp directory under app data, and a project watcher. Implement discovery caching, provider plan execution, streaming output, output bounds, process-group cancellation, concurrent runs, watch scheduling with debounce/coalescing, in-memory recent-run retention (bounded, e.g. 20), and project-switch/app cleanup. Use the testing crate's process runner; do not call the run-session node supervisor or inject session env/OTLP variables. Ensure a run started from a test service cannot mutate the active preview session; tests prove one can be active independently.
 
-- [ ] **Step 3: Implement Action evidence and Tauri commands**
+- [x] **Step 3: Implement Action evidence and Tauri commands**
 
 Add store insertion with explicit project root. Build a synthetic session id per test run, command Action, root trace, Process step and bounded raw evidence; redact with the existing helpers. Add Engine public methods and Tauri commands/channel wiring. Record failed/cancelled runs as their true status. Return/publish run events with a start sequence; never drop a terminal event merely because a test is hidden. Add command-registration and channel tests.
 
-- [ ] **Step 4: Run the Engine, store and command tests**
+- [x] **Step 4: Run the Engine, store and command tests**
 
 Run: `cargo test -p engine --test testing`, and the focused store/Tauri tests.
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add crates/engine/src/testing.rs crates/engine/src/lib.rs crates/engine/src/engine.rs crates/engine/Cargo.toml crates/store/src/lib.rs crates/engine/tests/testing.rs apps/desktop/src-tauri/src/commands.rs apps/desktop/src-tauri/src/lib.rs
@@ -251,14 +253,14 @@ git commit -m "feat: add the project-scoped test service"
 - `useTestWorkspace({client, projectRoot, onActivityChange?})` owns catalog/loading/error, selected test, filters, runs (bounded), result map, active runs, watches, selected run and profiles. It passes through `TestServiceEvent` to a pure reducer that applies results with latest-started ownership (a result from a run whose start sequence is older than the owning run is retained in that run but does not overwrite the tree), marks running/queued states, cancels, and bounded output. It exposes `discover`, `refresh`, `runAll`, `runFile`, `runItem`, `rerunFailed`, `cancelRun`, `startWatch`, `stopWatch`, `selectTest`, `selectRun`, and `tree`.
 - The tree is built from the flat catalog using `provider -> root -> file -> suite -> test`, omitting trivial provider/root levels. Test ids remain provider/root/file/full-name based. A catalog discovery may populate source locations; Cargo items without a location have no gutter marker. `ProjectActions` evidence is not used to hydrate the live result panel.
 
-- [ ] **Step 1: Write failing client tests**
+- [x] **Step 1: Write failing client tests**
 
 Mock Tauri `invoke`/Channel as the terminal API tests do. Assert exact command names/arguments, channel event forwarding for run/watch starts, cancel/stop ids, discover refresh flag, and rejection propagation. Assert recent-run results are bounded.
 
 Run: `(cd ui && ./node_modules/.bin/vitest run src/testing/testClient.test.ts)`
 Expected: FAIL.
 
-- [ ] **Step 2: Write failing workspace/tree/status tests**
+- [x] **Step 2: Write failing workspace/tree/status tests**
 
 With a fake TestClient and controlled events assert:
 - discovery errors and empty catalogs produce distinct states; opening the Tests view triggers one discovery and Refresh triggers another;
@@ -271,16 +273,16 @@ With a fake TestClient and controlled events assert:
 Run: `(cd ui && ./node_modules/.bin/vitest run src/testing/testWorkspace.test.ts)`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement the client, reducer and hook**
+- [x] **Step 3: Implement the client, reducer and hook**
 
 Implement typed command wrappers and a pure reducer for runs/results/watches, then the React hook. Listen for run events from the start command; maintain a map by run id and start sequence; keep a bounded run history. On unmount/project switch cancel active runs/watches and ignore late events. Report `{activeRuns, activeWatches}` to the caller. The reducer must be independently testable without Tauri or xterm.
 
-- [ ] **Step 4: Run the tests and typecheck**
+- [x] **Step 4: Run the tests and typecheck**
 
 Run: `(cd ui && ./node_modules/.bin/vitest run src/testing/testClient.test.ts src/testing/testWorkspace.test.ts && npm exec tsc -- -b)`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add ui/src/testing ui/src/types.ts ui/src/api.ts
@@ -299,7 +301,7 @@ git commit -m "feat: add a test client and workspace state model"
 - BottomPanel tab ids become `terminal` and `test-results` at EditorPane level; a run start opens the panel on Test Results (`openTab('test-results')`) without unmounting the Terminal tab. `TestResultsPanel` shows selected/latest run summary, failure/questionable status, message/stack, expected/actual/diff when parseable, stdout/stderr, bounded output, coverage summary, and recent-run selection. Failure/source links call an `onOpenLocation(path,line,column)` callback.
 - Test state lives at EditorPane level so the Tests sidebar, Test Results and CodeEditor gutter share one workspace. UI selection is not a run scope.
 
-- [ ] **Step 1: Write failing UI tests**
+- [x] **Step 1: Write failing UI tests**
 
 With the fake TestClient assert:
 - view switch shows/hides Explorer vs Tests without losing file tree or test state; first Tests open calls discover once; Refresh calls again;
@@ -310,20 +312,20 @@ With the fake TestClient assert:
 Run: `(cd ui && ./node_modules/.bin/vitest run src/components/TestExplorer.test.tsx src/components/TestResultsPanel.test.tsx src/components/EditorPane.test.tsx)`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement the Tests sidebar and tree**
+- [x] **Step 2: Implement the Tests sidebar and tree**
 
 Add the persisted view switch and `TestExplorer`; render the flattened/lazy tree with tree/treeitem semantics, expand/collapse, accessible status labels, profile menus, filter fields and toolbars. Use existing Button/icons/tokens. Keep tree results out of run scope. Make the Tests view available without an active session. Ensure a project switch clears test state.
 
-- [ ] **Step 3: Add the Test Results bottom tab and EditorPane workspace**
+- [x] **Step 3: Add the Test Results bottom tab and EditorPane workspace**
 
 Extend the phase-2A bottom panel tab list with `test-results`. Pass `TestWorkspace` state to the sidebar, results panel, and editor. Run start opens the Test Results tab; Stop/cancel does not close the terminal or panel. Render bounded output and the failure/diff detail with safe text. Source links use the EditorPane file-opening callback.
 
-- [ ] **Step 4: Run UI tests, typecheck and build**
+- [x] **Step 4: Run UI tests, typecheck and build**
 
 Run: `(cd ui && ./node_modules/.bin/vitest run src/components/TestExplorer.test.tsx src/components/TestResultsPanel.test.tsx src/components/EditorPane.test.tsx && npm exec tsc -- -b && npm run build)`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add ui/src/components/TestExplorer.tsx ui/src/components/TestTree.tsx ui/src/components/TestResultsPanel.tsx ui/src/components/EditorPane.tsx ui/src/components/EditorPane.test.tsx ui/src/components/TestExplorer.test.tsx ui/src/components/TestResultsPanel.test.tsx ui/src/styles.css
@@ -342,26 +344,26 @@ git commit -m "feat: add the Test Explorer and Test Results views"
 - Clicking a failed result/source link opens the file at the provider's line when known and scrolls/selects that target; no reveal is attempted for an unknown location. Test at cursor uses the active editor's reported cursor line and the catalog for the active file; if no test is at the cursor, it explains rather than guessing.
 - App commands `test.show`, `test.runAll`, `test.runFile`, `test.rerunFailed`, `test.stop`, `test.runAtCursor` are palette entries with empty default keymap entries (users may bind them) that route through a `TestCommandRequest` nonce to EditorPane. The gutter marker's action menu is the editor-side test context action for the test at that location; the command palette provides the same run-at-cursor and run-file actions. The App confirms a project switch when tests are active/watched; no confirmation is shown when none are active.
 
-- [ ] **Step 1: Write failing decoration/reveal tests**
+- [x] **Step 1: Write failing decoration/reveal tests**
 
 Use the CodeMirror test setup to assert markers appear at exactly the known lines, none for unknown locations or provider/suite items without runnable definitions; click calls the run callback with the test id/profile; failed lines get the inline decoration; switching files/updates does not leak markers; reveal scrolls/selects the requested line; no test run is triggered merely by opening a file. Run the extension tests and observe failure.
 Run: `(cd ui && ./node_modules/.bin/vitest run src/components/testDecorations.test.ts src/components/CodeEditor.test.tsx)`
 Expected: FAIL.
 
-- [ ] **Step 2: Implement the test decoration extension and reveal**
+- [x] **Step 2: Implement the test decoration extension and reveal**
 
 Add a test-only CodeMirror extension driven by props; use a compartment/state field so catalog/result updates don't recreate the editor. Gutter click runs the default profile; a menu exposes supported Run/Watch/Coverage profiles; keyboard access via the "Run test at cursor" command and accessible gutter labels. Add inline failed-test decoration. Keep source locations from the catalog/results; no LSP.
 
-- [ ] **Step 3: Implement command palette and App integration**
+- [x] **Step 3: Implement command palette and App integration**
 
 Add the App test command request state and palette commands, a project-switch test-activity guard (tests active/watched), and EditorPane handlers to open Tests, run all, run the active file's tests, rerun failed, stop, and run at cursor. Ensure commands are disabled without a project/no test at cursor as appropriate. The editor renders only decorations for the active file and switches markers on file/source updates.
 
-- [ ] **Step 4: Run UI/App tests and typecheck**
+- [x] **Step 4: Run UI/App tests and typecheck**
 
 Run: `(cd ui && ./node_modules/.bin/vitest run src/components/testDecorations.test.ts src/components/CodeEditor.test.tsx src/App.test.tsx src/components/EditorPane.test.tsx && npm exec tsc -- -b)`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add ui/src/components/testDecorations.ts ui/src/components/CodeEditor.tsx ui/src/components/EditorPane.tsx ui/src/App.tsx ui/src/keymap.ts ui/src/components/KeymapDialog.tsx ui/src/components/testDecorations.test.ts ui/src/components/CodeEditor.test.tsx ui/src/App.test.tsx ui/src/styles.css
@@ -380,7 +382,7 @@ git commit -m "feat: add test gutter markers and commands"
 - `run_tests` uses the Engine Test Service, never directly `run_command`; its approval details name provider/root/profile/scope and the command program/args. Denied, cancelled, failed-to-start and compile errors are reported truthfully; requested tests are not silently skipped. Tool outcomes are bounded and include failing test names/messages/output excerpts. Update `AGENT_TOOLS` count and the system prompt's test guidance to prefer `run_tests`; keep the existing run_command approval behavior.
 - Approval events use structured `runTests`/`discoverTests` details: preview/label/provider/root/profile/scope, every command's exact program/args/cwd/envKeys, preview expiry, discovery providers/roots with availability, root-provider mapping and tooling flags, and the discovery notice. `AgentPanel` renders every field in a typed `TestApprovalDetails` before the raw-JSON fallback; environment values are never shown.
 
-- [ ] **Step 1: Write failing agent tests**
+- [x] **Step 1: Write failing agent tests**
 
 Script a model tool call for each tool. Assert:
 - `run_tests` blocks on the existing approval UI; denied means no process starts; approved starts a run and returns its real status/action id;
@@ -392,16 +394,16 @@ Script a model tool call for each tool. Assert:
 Run: `cargo test -p engine --test agent` and `cargo test -p engine --lib agent::tests`.
 Expected: FAIL.
 
-- [ ] **Step 2: Implement the tools and approvals**
+- [x] **Step 2: Implement the tools and approvals**
 
 Add the three `AgentToolSpec` entries (12 total), handler dispatch, argument validation, approval request for `run_tests` and discovery, Engine service calls, result/action formatting, and prompt updates. Reuse the existing `agent_request_approval` and cancellation path. Do not add any approval-bypass or direct command path. Bound returned output.
 
-- [ ] **Step 3: Run agent tests**
+- [x] **Step 3: Run agent tests**
 
 Run: `cargo test -p engine --test agent`, `cargo test -p engine --lib agent::tests`, `(cd ui && npx vitest run src/components/AgentPanel.test.tsx)` and `(cd ui && npm exec tsc -- -b)`.
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add crates/engine/src/agent.rs crates/engine/tests/agent.rs ui/src/types.ts ui/src/components/AgentPanel.tsx ui/src/components/AgentPanel.test.tsx ui/src/styles.css docs/superpowers/plans/2026-12-21-test-explorer.md
@@ -411,10 +413,10 @@ git commit -m "feat: expose approval-gated test tools to the agent"
 ## Task 10: Verification, live checks, docs and package evidence
 
 **Files:**
-- Modify: `README.md`, phase-2B/phase-2 status records, `docs/release/2026-12-21-test-explorer.md` (new), `docs/research/2026-12-21-test-explorer-live-check.md` (new), notices/SBOM/package manifests.
+- Modify: `README.md`, phase-2B/phase-2 status records, `docs/release/2026-12-21-test-explorer.md` (new), `docs/research/2026-12-21-test-explorer-live-check.md` (new), `docs/release/third-party-notices.md`, `docs/release/sbom/`, the candidate package manifests, and the spec/plan/addendum records.
 - No new product behavior except fixes for review findings.
 
-- [ ] **Step 1: Run the complete gates**
+- [x] **Step 1: Run the complete gates**
 
 Run in order:
 1. `cargo fmt --all -- --check`
@@ -427,21 +429,21 @@ Run in order:
 
 Record exact counts and all warnings; do not claim skipped tests as passes.
 
-- [ ] **Step 2: Run provider and real-window live checks**
+- [x] **Step 2: Run provider and real-window live checks**
 
 Use isolated project/data copies. Verify a project with Vitest and a project with Cargo tests (plus a configured CTRF report example) discover tests, show root/file/suite/test tree, gutter markers at known lines, run a selected test and all tests, stop/cancel, rerun failed, watch a file change, show a failure with source navigation, and optionally run coverage when installed. Run one check while a preview session is active and prove the preview stays healthy and the test run does not become a session action/node. Verify a compile error path and an approval-denied Agent run. Capture screenshots/logs and unsupported-tool limitations; missing shells/tools are explicit skips.
 
-- [ ] **Step 3: Package and inspect evidence**
+- [x] **Step 3: Package and inspect evidence**
 
 Build the package through the established path, refresh SBOM/notices for any new dependency, verify hashes/installed launch, and record unsigned/not-published status. Do not sign/publish/push.
 
-- [ ] **Step 4: Write docs and release record**
+- [x] **Step 4: Write docs and release record**
 
 Document Test Explorer use, provider support/limitations, CTRF config, watch/coverage semantics, no Debug/DAP, no active-session requirement, project-switch cleanup, in-memory results vs Action evidence, and the Agent approval contract. Record phase-2B status separately and do not claim the program is complete. Link the spec/plan/live-check.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
-git add README.md docs/release/2026-12-21-test-explorer.md docs/research/2026-12-21-test-explorer-live-check.md notices* SBOM*
+git add README.md docs/release/2026-12-21-test-explorer.md docs/release/third-party-notices.md docs/release/sbom docs/research/2026-12-21-test-explorer-live-check.md docs/research/screenshots docs/superpowers/notes/2026-12-21-test-explorer docs/superpowers/specs/2026-12-21-test-explorer-design.md docs/superpowers/specs/2026-12-21-terminal-workspace-design.md docs/superpowers/specs/2026-12-21-elucid-workspace-program-design.md docs/superpowers/plans/2026-12-21-test-explorer.md docs/release/2026-12-21-terminal-workspace.md
 git commit -m "docs: record Test Explorer verification"
 ```

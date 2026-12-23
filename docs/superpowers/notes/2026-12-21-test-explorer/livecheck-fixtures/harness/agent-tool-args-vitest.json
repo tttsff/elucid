@@ -1,0 +1,8 @@
+{
+  "provider_id": "vitest",
+  "root_id": "vitest",
+  "profile_id": "run",
+  "scope": {
+    "type": "all"
+  }
+}

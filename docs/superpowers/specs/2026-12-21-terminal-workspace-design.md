@@ -124,7 +124,9 @@ Restart, Close and Close others. An empty name restores the automatic title.
 
 Default title: the shell basename, the current cwd basename when known, or
 `Terminal N`. A shell title reported via OSC 0/2 may become the automatic
-title; a manual name always wins. The tab tooltip shows the shell and current
+title; a manual name always wins. **Phase-2A ruling/status (2026-12-22):** the
+shipped phase 2A keeps `Terminal N`; the shell/cwd-basename automatic-title
+preference is carried to **phase 5**, not phase 2B (ledger ruling R8). The tab tooltip shows the shell and current
 cwd. The status mark distinguishes starting, prompt-idle/running, exited and
 failed. A failed/open-error terminal stays in the strip with an error action
 so the user can retry.

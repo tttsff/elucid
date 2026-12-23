@@ -21,6 +21,9 @@ These are source-level release SBOMs generated for Engine 0.1. The aggregate fil
 - The SBOMs are not signed or attested.
 - The final package from source commit `3f8407e` and its packaged-copy verification are recorded in the [final branch build notes](../2026-12-20-engine-0.1-final-build.md). That package's embedded aggregate BOM matches this repository file; its embedded notices match the `3f8407e` tree, and the repository notice at that time added a link to that build record with no dependency or licence change. The later [Elucid/Story-source-fallback package](../2026-12-20-elucid-story-fallback-build.md) reuses this aggregate BOM with the same counts and roots; later builds update the notices further.
 
+The phase 2B candidate refresh (Rust 701, aggregate 1,100) and its hashes are
+recorded in the [Test Explorer candidate build notes](../2026-12-21-test-explorer.md).
+
 ## Regeneration
 
 The files were generated on 2026-12-20 and refreshed for phase 2B on 2026-12-23 from the candidate release tree. The Rust graph now has 701 components (the 2A graph plus the first-party `engine-testing` workspace crate; the `engine` dev-dependency edge only reuses the existing `rusqlite` crate and adds no SBOM package). The production UI graph has 312 components after RapiDoc and the phase 2A `@xterm/addon-search` 0.16.0 and `@xterm/addon-web-links` 0.12.0 additions; it was regenerated on 2026-12-23 and is unchanged in membership. The 2B work adds no third-party Rust or npm dependency. Native PipeWire was removed from the final package, which removed the libspa/bindgen chain. The JVM extension (19) and OTel agent (64) BOMs are unchanged. The aggregate now has 1,100 components recursively (701 + 312 + 19 + 64 + 4 nested root components) and validates with CycloneDX CLI 0.33.1. In outline:

@@ -6,14 +6,17 @@ earlier `2fbcf8a` bundle for this phase). This is **not a new approved
 Engine release version**: the package version remains `0.1.0`, the artifacts
 are unsigned, the Engine licence/public source decision remains open, and
 macOS signing/notarization is still external. It supersedes the
-[`883b5a6` build](2026-12-21-one-click-launcher.md) as the current package
-for the [phase 2A terminal workspace
+[`883b5a6` build](2026-12-21-one-click-launcher.md) as the current
+**phase-2A** package for the [phase 2A terminal workspace
 plan](../superpowers/plans/2026-12-21-terminal-workspace.md) under the
 [Elucid workspace program](../superpowers/specs/2026-12-21-elucid-workspace-program-design.md)
 and the [terminal workspace
 design](../superpowers/specs/2026-12-21-terminal-workspace-design.md).
-**This is phase 2A only** — the program's later phases (2B, 3–9, plus the
-deferred remote-access phase 10) are not complete.
+**This is phase 2A only** — phase 2B is recorded separately as a Task 10
+candidate in the [Test Explorer candidate release
+record](2026-12-21-test-explorer.md) (final whole-branch review/fix wave and
+final package pending); phases 3–9 and the deferred remote-access phase 10 are
+not complete.
 
 The visible product name is Elucid. The Tauri `productName` remains `Engine`;
 the package names (`engine` deb, `Engine` rpm, `engine-bin` Arch), binary
@@ -118,7 +121,8 @@ action strips on tablist scroll`):
 
 **Title-preference ruling:** the default automatic tab title remains
 `Terminal N` for phase 2A (controller ruling); deriving the title from
-the shell/cwd basename is deferred to phase 2B and was not changed.
+the shell/cwd basename is deferred to **phase 5** (ledger ruling R8) and was not
+changed.
 **Residual deferred minors** (unrelated to the Important findings,
 unchanged): `createId` outside the try block, early-queue exit drop,
 PTY-failure wait, shell-helper path quoting, `PROMPT_COMMAND` array
@@ -300,12 +304,12 @@ sudo pacman -U ./engine-bin-0.1.0-1-x86_64.pkg.tar.zst
 
 - **Phase 2A only.** The terminal workspace ships; the
   [program](../superpowers/specs/2026-12-21-elucid-workspace-program-design.md)'s
-  phase 2B (Test Explorer) and phases 3–9 (agent skills and global memory,
-  CodeMirror/LSP editor, Tern local workspace features, session daemon,
-  NVIDIA NOCA (Open Computer Agent) computer-use integration, and final
-  hardening/packaging as phase 9), plus the deferred remote-access
-  phase 10, are **not**
-  complete and the whole Elucid program is not marked done.
+  phase 2B is recorded separately as a Task 10 candidate (final whole-branch
+  review/fix wave and final package pending), and phases 3–9 (agent skills and
+  global memory, CodeMirror/LSP editor, Tern local workspace features, session
+  daemon, NVIDIA NOCA (Open Computer Agent) computer-use integration, and final
+  hardening/packaging as phase 9), plus the deferred remote-access phase 10,
+  are **not** complete; the whole Elucid program is not marked done.
 - **Live check depth.** The `.deb` verified panel open/close/reopen
   retention, tab creation, OSC 7 cwd, user-hook preservation, command
   execution, keyboard resize, cwd inheritance, zen and session-stop

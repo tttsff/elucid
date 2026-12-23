@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "commands": [
+    {
+      "id": "approval",
+      "label": "CTRF approval probe",
+      "program": "python3",
+      "args": [
+        "scripts/approval_probe.py",
+        "--report",
+        ".engine/test-reports/approval.json",
+        "--marker",
+        ".engine/test-reports/approval-marker.txt",
+        "--sleep",
+        "3"
+      ],
+      "cwd": ".",
+      "report": {
+        "format": "ctrf",
+        "path": ".engine/test-reports/approval.json"
+      }
+    }
+  ]
+}

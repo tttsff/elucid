@@ -1,7 +1,10 @@
 # Editor-style Test Explorer — phase 2B design
 
-Date: 2026-12-21. Status: design approved by the user; implementation has not
-started. Implementation plan:
+Date: 2026-12-21. Status: design approved by the user; implementation delivered
+on branch `build/engine-0.1` for phase 2B, with Task 10 candidate verification
+recorded in the [candidate release record](../../release/2026-12-21-test-explorer.md)
+and [live check](../../research/2026-12-21-test-explorer-live-check.md); the
+final whole-branch review/fix wave and final package are pending. Implementation plan:
 [Test Explorer plan](../plans/2026-12-21-test-explorer.md). This is phase 2B of the
 [Elucid workspace program](2026-12-21-elucid-workspace-program-design.md), in
 the existing `build/engine-0.1` worktree. It consumes the bottom panel and
@@ -89,8 +92,8 @@ The UX follows the patterns documented in the approved
 - `ui/src/components/CodeEditor.tsx` uses CodeMirror 6. Gutter/inline test
   markers will be a CodeMirror extension driven by the test catalog and
   result/status state.
-- No test subsystem exists today. Tests are not a first-class source of
-  Actions; the engine currently records interactive terminal commands
+- At design time no test subsystem existed. Tests are not a first-class
+  source of Actions; the engine currently records interactive terminal commands
   (`run_terminal_command`) and run-session nodes, and has an Agent
   `run_command` path requiring approval. The Test Service must be a separate
   project-scoped execution path: no active preview session required, no
@@ -198,8 +201,9 @@ merged into the catalog.
   fallback and a visible "locations unavailable" state.
 - Execution: `vitest run` with local binary/package-manager resolution; never
   `npx` auto-download. The run command emits a machine-readable result file
-  (Vitest JSON reporter) and a streaming TAP reporter, with an exact
-  file/line/name scope. Do not pass `--update`/snapshot update flags.
+  (Vitest JSON reporter) and a streaming TAP reporter, with an exact file plus fully anchored name-filter (`-t`) item scope; line and
+  column are navigation/gutter metadata only because Vitest has no line filter.
+  Do not pass `--update`/snapshot update flags.
 - Report parsing: Vitest JSON mapped to `TestResult`; TAP parsed live for
   per-test status; failure messages and stack/source locations retained;
   coverage summary parsed from the provider's coverage output when coverage

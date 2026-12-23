@@ -1,0 +1,8 @@
+{
+  "provider_id": "cargo",
+  "root_id": "cargo",
+  "profile_id": "run",
+  "scope": {
+    "type": "all"
+  }
+}

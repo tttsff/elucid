@@ -1,7 +1,8 @@
 # Elucid workspace program — post-0.1 follow-up design
 
 Date: 2026-12-21. Status: architecture approved; phases 1 and 2A delivered;
-phase 2B not started; NVIDIA NOCA added as phase 8. Branch
+phase 2B implemented with Task 10 candidate verification recorded and the
+final whole-branch review/fix wave pending; NVIDIA NOCA added as phase 8. Branch
 `build/engine-0.1`, existing worktree only. This
 program extends the delivered
 [post-0.1 editor/agent design](2026-12-20-editor-agent-workspace-design.md) and
@@ -95,7 +96,7 @@ minimizes rework and gets the user-facing launch improvement first.
 | Phase | Scope | Depends on | Main verification |
 | --- | --- | --- | --- |
 | **1. One-click launcher** | Auto-open on project choice, show the saved launch when one exists or the best current detection otherwise, one Start action; manual plan/fields in an advanced dialog; fix unnecessary dev build prep. | — | Detection tests, App/UI tests, live Next.js launch, package. |
-| **2. Terminal workspace + Test Explorer** | **2A terminal workspace:** multiple terminal tabs, add/close/rename/restart, drag/keyboard resize, maximize, search, links, shell integration; shared bottom panel with Terminal and Test Results tabs; transport seam for the future daemon. **2B Test Explorer:** tree, gutter icons, inline status, test output and run/watch/coverage profiles; Vitest and Cargo providers first, CTRF and generic fallback. Specs: [2A](2026-12-21-terminal-workspace-design.md), [2B](2026-12-21-test-explorer-design.md). | Phase 1 | PTY lifecycle tests, Playwright/UI tests, test-runner integration tests, live terminal+test run. |
+| **2. Terminal workspace + Test Explorer** | **2A terminal workspace:** multiple terminal tabs, add/close/rename/restart, drag/keyboard resize, maximize, search, links, shell integration; shared bottom panel with a Terminal tab (the Test Results tab is added in 2B); transport seam for the future daemon. **2B Test Explorer:** tree, gutter icons, inline status, the Test Results tab, test output and run/watch/coverage profiles; Vitest and Cargo providers first, CTRF and generic fallback. Specs: [2A](2026-12-21-terminal-workspace-design.md), [2B](2026-12-21-test-explorer-design.md). | Phase 1 | PTY lifecycle tests, Playwright/UI tests, test-runner integration tests, live terminal+test run. |
 | **3. Agent skills and global memory** | Agent Skills discovery/catalog/loading/manager UI/import; project, user and bundled scopes; validation/trust rules; global user profile and memory; project memory; session search across projects; memory tools and UI; export/import/delete; automatic learning only with visible review or explicit opt-in. | Phase 2 panel conventions where useful | Rust skills/memory tests, UI tests, scripted-provider agent tests, real-window skill load and cross-project recall. |
 | **4. Editor and code intelligence** | LSP diagnostics/completion/hover/definition/references/rename/formatting/code actions; Problems panel; editor keybindings and settings; go-to-line/symbol, outline/breadcrumbs; multi-cursor discoverability; quick fixes and format-on-save. | Phase 2 bottom panel; Phase 3 no dependency | LSP mock/peer tests, CodeMirror integration tests, accessibility, live TypeScript project. |
 | **5. Tern local workspace features + continuous discovery** | Tabs/workspace restore, terminal scrollback/restore work, read-only Git status/diff/gutter, Markdown/media previews, project-wide replace, agent context attachments/targeted patch/hunk review, session restore and other ranked gaps. | Phases 2–4 | Feature-specific tests, UI tests, live checks; research record for newly selected features. |
@@ -321,5 +322,9 @@ Phase 2 is split into two separately specified sub-projects:
 - [2B editor-style Test Explorer](2026-12-21-test-explorer-design.md)
   ([implementation plan](../plans/2026-12-21-test-explorer.md)).
 
-Both specs are approved and both implementation plans are under review. Later
+Both specs are approved. The 2A plan is delivered; the 2B plan implements the
+Test Explorer, with the Task 10 candidate verification recorded in the
+[candidate release record](../../release/2026-12-21-test-explorer.md) and
+[live check](../../research/2026-12-21-test-explorer-live-check.md), and the
+final whole-branch review/fix wave and final package still pending. Later
 phases are developed from their own specs.
