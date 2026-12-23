@@ -41,11 +41,100 @@ const AGENT_APPROVAL_TIMEOUT: Duration = Duration::from_secs(600);
 const AGENT_TOOL_OUTPUT_LIMIT: usize = 20_000;
 const AGENT_TEST_RUN_TIMEOUT: Duration = Duration::from_secs(600);
 const AGENT_TEST_CANCEL_TIMEOUT: Duration = Duration::from_secs(30);
+const AGENT_TEST_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(600);
+const AGENT_TEST_DISCOVERY_CANCEL_TIMEOUT: Duration = Duration::from_secs(30);
 const AGENT_TEST_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const AGENT_TEST_METADATA_LIMIT: usize = 4_000;
 const AGENT_TEST_APPROVAL_DETAILS_LIMIT: usize = 64 * 1024;
 const AGENT_TEST_DISCOVERY_NOTICE: &str =
     "Discovery may execute project test tooling. This is not a test run.";
+
+#[cfg(test)]
+thread_local! {
+    static AGENT_APPROVAL_TIMEOUT_MS: std::cell::Cell<Option<u64>> =
+        const { std::cell::Cell::new(None) };
+    static AGENT_TEST_RUN_TIMEOUT_MS: std::cell::Cell<Option<u64>> =
+        const { std::cell::Cell::new(None) };
+    static AGENT_TEST_CANCEL_TIMEOUT_MS: std::cell::Cell<Option<u64>> =
+        const { std::cell::Cell::new(None) };
+    static AGENT_TEST_DISCOVERY_TIMEOUT_MS: std::cell::Cell<Option<u64>> =
+        const { std::cell::Cell::new(None) };
+    static AGENT_TEST_DISCOVERY_CANCEL_TIMEOUT_MS: std::cell::Cell<Option<u64>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn set_agent_approval_timeout_ms(ms: Option<u64>) {
+    AGENT_APPROVAL_TIMEOUT_MS.with(|slot| slot.set(ms));
+}
+
+#[cfg(test)]
+fn set_agent_test_run_timeout_ms(ms: Option<u64>) {
+    AGENT_TEST_RUN_TIMEOUT_MS.with(|slot| slot.set(ms));
+}
+
+#[cfg(test)]
+fn set_agent_test_cancel_timeout_ms(ms: Option<u64>) {
+    AGENT_TEST_CANCEL_TIMEOUT_MS.with(|slot| slot.set(ms));
+}
+
+#[cfg(test)]
+fn set_agent_test_discovery_timeout_ms(ms: Option<u64>) {
+    AGENT_TEST_DISCOVERY_TIMEOUT_MS.with(|slot| slot.set(ms));
+}
+
+#[cfg(test)]
+fn set_agent_test_discovery_cancel_timeout_ms(ms: Option<u64>) {
+    AGENT_TEST_DISCOVERY_CANCEL_TIMEOUT_MS.with(|slot| slot.set(ms));
+}
+
+fn agent_approval_timeout() -> Duration {
+    #[cfg(test)]
+    if let Some(ms) = AGENT_APPROVAL_TIMEOUT_MS.with(|slot| slot.get()) {
+        return Duration::from_millis(ms);
+    }
+    AGENT_APPROVAL_TIMEOUT
+}
+
+fn agent_test_run_timeout() -> Duration {
+    #[cfg(test)]
+    if let Some(ms) = AGENT_TEST_RUN_TIMEOUT_MS.with(|slot| slot.get()) {
+        return Duration::from_millis(ms);
+    }
+    AGENT_TEST_RUN_TIMEOUT
+}
+
+fn agent_test_cancel_timeout() -> Duration {
+    #[cfg(test)]
+    if let Some(ms) = AGENT_TEST_CANCEL_TIMEOUT_MS.with(|slot| slot.get()) {
+        return Duration::from_millis(ms);
+    }
+    AGENT_TEST_CANCEL_TIMEOUT
+}
+
+fn agent_test_discovery_timeout() -> Duration {
+    #[cfg(test)]
+    if let Some(ms) = AGENT_TEST_DISCOVERY_TIMEOUT_MS.with(|slot| slot.get()) {
+        return Duration::from_millis(ms);
+    }
+    AGENT_TEST_DISCOVERY_TIMEOUT
+}
+
+fn agent_test_discovery_cancel_timeout() -> Duration {
+    #[cfg(test)]
+    if let Some(ms) = AGENT_TEST_DISCOVERY_CANCEL_TIMEOUT_MS.with(|slot| slot.get()) {
+        return Duration::from_millis(ms);
+    }
+    AGENT_TEST_DISCOVERY_CANCEL_TIMEOUT
+}
+
+fn agent_timeout_label(duration: Duration) -> String {
+    if duration.as_secs() > 0 {
+        format!("{} seconds", duration.as_secs())
+    } else {
+        format!("{} milliseconds", duration.as_millis())
+    }
+}
 const AGENT_DIFF_LIMIT: usize = 120_000;
 const AGENT_INSTRUCTIONS_LIMIT: usize = 16_000;
 const AGENT_PROMPT_LIMIT: usize = 65_536;
@@ -1303,7 +1392,7 @@ impl Engine {
             context.runtime.withdraw_approval(call_id);
             return ApprovalOutcome::Closed;
         }
-        match timeout(AGENT_APPROVAL_TIMEOUT, receiver).await {
+        match timeout(agent_approval_timeout(), receiver).await {
             Ok(Ok(AgentApprovalDecision::Approve)) => {
                 if context.runtime.is_cancelled() {
                     ApprovalOutcome::Cancelled
@@ -2823,17 +2912,83 @@ impl Engine {
         context: &AgentToolContext<'_>,
         handle: &crate::TestDiscoveryHandle,
     ) -> AgentDiscoveryWait {
+        let deadline = Instant::now() + agent_test_discovery_timeout();
         loop {
             if context.runtime.is_cancelled() {
-                let _ = self.cancel_test_discovery(handle).await;
-                return AgentDiscoveryWait::Cancelled;
+                return self
+                    .agent_stop_test_discovery(handle, AgentTestWaitCause::AgentCancelled)
+                    .await;
             }
-            match timeout(AGENT_TEST_POLL_INTERVAL, self.wait_test_discovery(handle)).await {
+            if Instant::now() >= deadline {
+                return self
+                    .agent_stop_test_discovery(handle, AgentTestWaitCause::TimedOut)
+                    .await;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let poll = remaining.min(AGENT_TEST_POLL_INTERVAL);
+            match timeout(poll, self.wait_test_discovery(handle)).await {
                 Ok(Ok(_report)) => return AgentDiscoveryWait::Ready,
                 Ok(Err(error)) => return AgentDiscoveryWait::Error(error.to_string()),
                 Err(_) => {}
             }
         }
+    }
+
+    async fn agent_stop_test_discovery(
+        &self,
+        handle: &crate::TestDiscoveryHandle,
+        cause: AgentTestWaitCause,
+    ) -> AgentDiscoveryWait {
+        let cancel_timeout = agent_test_discovery_cancel_timeout();
+        let cancel = timeout(cancel_timeout, self.cancel_test_discovery(handle)).await;
+        let mut stop = match cancel {
+            Ok(Ok(result)) => AgentDiscoveryStop {
+                cause,
+                accepted: result.accepted,
+                job_cancelled: result.job_cancelled,
+                confirmed_terminated: result.job_cancelled && result.termination_error.is_none(),
+                catalog_available: result.catalog_available,
+                termination_error: result.termination_error,
+                cancel_error: None,
+            },
+            Ok(Err(error)) => AgentDiscoveryStop {
+                cause,
+                accepted: false,
+                job_cancelled: false,
+                confirmed_terminated: false,
+                catalog_available: false,
+                termination_error: None,
+                cancel_error: Some(error.to_string()),
+            },
+            Err(_) => AgentDiscoveryStop {
+                cause,
+                accepted: false,
+                job_cancelled: false,
+                confirmed_terminated: false,
+                catalog_available: false,
+                termination_error: None,
+                cancel_error: Some(format!(
+                    "timed out after {} waiting for test discovery cancellation",
+                    agent_timeout_label(cancel_timeout)
+                )),
+            },
+        };
+        if !stop.accepted
+            && !stop.job_cancelled
+            && stop.termination_error.is_none()
+            && stop.cancel_error.is_none()
+            && let Ok(outcome) =
+                timeout(AGENT_TEST_POLL_INTERVAL, self.wait_test_discovery(handle)).await
+        {
+            match outcome {
+                Ok(_report) => return AgentDiscoveryWait::Ready,
+                Err(EngineError::TestService(crate::TestServiceError::DiscoveryCancelled)) => {
+                    stop.confirmed_terminated = true;
+                }
+                Err(error) => return AgentDiscoveryWait::Error(error.to_string()),
+            }
+        }
+        AgentDiscoveryWait::Stopped(stop)
     }
 
     async fn agent_finish_test_discovery(
@@ -2849,14 +3004,7 @@ impl Engine {
                     format!("Test discovery finished but the catalog could not be read: {error}"),
                 ),
             },
-            AgentDiscoveryWait::Cancelled => ToolOutcome {
-                status: ToolStatus::Cancelled,
-                summary: "Test discovery cancelled".to_owned(),
-                content:
-                    "The user cancelled test discovery. Discovery was not awaited to completion."
-                        .to_owned(),
-                metadata: json!({"state": "cancelled"}),
-            },
+            AgentDiscoveryWait::Stopped(stop) => agent_discovery_stop_outcome(stop),
             AgentDiscoveryWait::Error(error) => {
                 tool_error("List tests", format!("Test discovery failed: {error}"))
             }
@@ -2951,6 +3099,12 @@ impl Engine {
             );
         }
         let details = agent_discover_tests_details(context.project_root, &snapshot);
+        if !agent_approval_details_fit(&details) {
+            return tool_error(
+                "Discover project tests",
+                "The discovery approval details are larger than the approval disclosure limit; no approval was requested and no discovery was started. Use the Test Explorer or reduce the number of test roots.",
+            );
+        }
         match self
             .agent_request_approval(
                 context,
@@ -3045,7 +3199,7 @@ impl Engine {
         run_id: &TestRunId,
         receiver: &mut tokio::sync::mpsc::UnboundedReceiver<TestServiceEvent>,
     ) -> AgentTestRunWait {
-        let deadline = Instant::now() + AGENT_TEST_RUN_TIMEOUT;
+        let deadline = Instant::now() + agent_test_run_timeout();
         let mut cause = None;
         let mut cancel_requested = false;
         let mut cancel_deadline = None;
@@ -3062,7 +3216,7 @@ impl Engine {
                         cancel_error = Some(error.to_string());
                     }
                     cancel_requested = true;
-                    cancel_deadline = Some(Instant::now() + AGENT_TEST_CANCEL_TIMEOUT);
+                    cancel_deadline = Some(Instant::now() + agent_test_cancel_timeout());
                 }
             }
             if let Some(cancel_deadline) = cancel_deadline
@@ -3121,8 +3275,8 @@ impl Engine {
         let timed_out = run_tool && cause == Some(AgentTestWaitCause::TimedOut);
         if timed_out && state == TestRunStatus::Cancelled {
             message = format!(
-                "The test run was cancelled because the agent timed out after {} seconds waiting for it; this is not a pass.",
-                AGENT_TEST_RUN_TIMEOUT.as_secs()
+                "The test run was cancelled because the agent timed out after {} waiting for it; this is not a pass.",
+                agent_timeout_label(agent_test_run_timeout())
             );
         }
         let mut projection = test_run_projection(record, live, &message);
@@ -3219,11 +3373,7 @@ impl Engine {
             Err(message) => return tool_error("Run tests", message),
         };
         let details = agent_test_run_details(&preview);
-        if serde_json::to_string(&details)
-            .map(|text| text.len())
-            .unwrap_or(usize::MAX)
-            > AGENT_TEST_APPROVAL_DETAILS_LIMIT
-        {
+        if !agent_approval_details_fit(&details) {
             let _ = self.release_test_preview(&preview.preview_id).await;
             return tool_error(
                 "Run tests",
@@ -3487,8 +3637,19 @@ enum AgentTestWaitCause {
 
 enum AgentDiscoveryWait {
     Ready,
-    Cancelled,
+    Stopped(AgentDiscoveryStop),
     Error(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AgentDiscoveryStop {
+    cause: AgentTestWaitCause,
+    accepted: bool,
+    job_cancelled: bool,
+    confirmed_terminated: bool,
+    catalog_available: bool,
+    termination_error: Option<String>,
+    cancel_error: Option<String>,
 }
 
 enum AgentTestRunWait {
@@ -3502,6 +3663,72 @@ enum AgentTestRunWait {
     Closed {
         cause: Option<AgentTestWaitCause>,
     },
+}
+
+fn agent_discovery_stop_outcome(stop: AgentDiscoveryStop) -> ToolOutcome {
+    let timed_out = stop.cause == AgentTestWaitCause::TimedOut;
+    let unconfirmed = stop.termination_error.is_some() || stop.cancel_error.is_some();
+    let mut content = if timed_out {
+        format!(
+            "Test discovery did not finish within {} and was cancelled.",
+            agent_timeout_label(agent_test_discovery_timeout())
+        )
+    } else {
+        "The user cancelled test discovery.".to_owned()
+    };
+    if let Some(error) = &stop.termination_error {
+        content.push_str(&format!(" Termination could not be confirmed: {error}."));
+    }
+    if let Some(error) = &stop.cancel_error {
+        content.push_str(&format!(" The cancellation request reported: {error}."));
+    }
+    if stop.catalog_available {
+        content.push_str(" A test catalog is available.");
+    }
+    if unconfirmed {
+        content.push_str(" The final discovery state is unconfirmed.");
+    } else if stop.confirmed_terminated {
+        content.push_str(" The discovery job was cancelled and terminated.");
+    } else {
+        content.push_str(
+            " This waiter was removed; discovery may still be running for another waiter.",
+        );
+    }
+    if !stop.catalog_available && !unconfirmed && stop.confirmed_terminated {
+        content.push_str(" No complete catalog was returned.");
+    }
+    let status = if unconfirmed || timed_out {
+        ToolStatus::Error
+    } else {
+        ToolStatus::Cancelled
+    };
+    let summary = if unconfirmed {
+        "Test discovery state unconfirmed".to_owned()
+    } else if timed_out {
+        "Test discovery timed out".to_owned()
+    } else {
+        "Test discovery cancelled".to_owned()
+    };
+    ToolOutcome {
+        status,
+        summary,
+        content,
+        metadata: json!({
+            "state": if unconfirmed {
+                "unknown"
+            } else if timed_out {
+                "timedOut"
+            } else {
+                "cancelled"
+            },
+            "cause": if timed_out { "timedOut" } else { "cancelled" },
+            "accepted": stop.accepted,
+            "jobCancelled": stop.job_cancelled,
+            "confirmedTerminated": stop.confirmed_terminated,
+            "catalogAvailable": stop.catalog_available,
+            "terminationError": stop.termination_error.is_some(),
+        }),
+    }
 }
 
 fn agent_tool_arguments<'a>(
@@ -3812,6 +4039,12 @@ fn agent_test_run_details(preview: &crate::TestRunPreview) -> Value {
     })
 }
 
+fn agent_approval_details_fit(details: &Value) -> bool {
+    serde_json::to_string(details)
+        .map(|text| text.len() <= AGENT_TEST_APPROVAL_DETAILS_LIMIT)
+        .unwrap_or(false)
+}
+
 fn agent_test_provider_details(provider: &TestProviderStatus) -> Value {
     json!({
         "providerId": provider.provider_id,
@@ -4080,6 +4313,20 @@ fn test_run_state_is_live(state: TestRunStatus) -> bool {
     )
 }
 
+fn test_run_output_excerpt(record: &TestRunRecord) -> (String, bool) {
+    let mut output = String::new();
+    if !record.output.stdout.is_empty() {
+        output.push_str(&record.output.stdout);
+    }
+    if !record.output.stderr.is_empty() {
+        if !output.is_empty() {
+            output.push('\n');
+        }
+        output.push_str(&record.output.stderr);
+    }
+    bounded_redacted(&output, 2_000)
+}
+
 fn test_run_projection_message(record: &TestRunRecord, live: bool) -> String {
     if live {
         return format!(
@@ -4170,17 +4417,7 @@ fn test_run_projection(record: &TestRunRecord, live: bool, message: &str) -> Val
         .map(|(error, truncated)| (Some(error), truncated))
         .unwrap_or((None, false));
     fields_truncated |= evidence_error_truncated;
-    let mut output = String::new();
-    if !record.output.stdout.is_empty() {
-        output.push_str(&record.output.stdout);
-    }
-    if !record.output.stderr.is_empty() {
-        if !output.is_empty() {
-            output.push('\n');
-        }
-        output.push_str(&record.output.stderr);
-    }
-    let (output, output_truncated) = bounded_redacted(&output, 2_000);
+    let (output, output_truncated) = test_run_output_excerpt(record);
     fields_truncated |= output_truncated;
     let mut failures = Vec::new();
     let mut failing: Vec<&crate::TestResult> = record
@@ -4262,10 +4499,11 @@ fn test_run_projection(record: &TestRunRecord, live: bool, message: &str) -> Val
     }
     let mut entry = |result: &crate::TestResult| {
         let item = items.get(result.item_id.as_str()).copied();
-        let (name, _) = item
+        let (name, name_truncated) = item
             .map(|item| bounded_redacted(&item.label, 300))
             .map(|(name, truncated)| (Some(name), truncated))
             .unwrap_or((None, false));
+        fields_truncated |= name_truncated;
         let location = result
             .location
             .as_ref()
@@ -4469,6 +4707,7 @@ fn test_run_metadata(record: &TestRunRecord, live: bool) -> Value {
         })
         .count()
         .saturating_sub(5);
+    let (_, output_excerpt_truncated) = test_run_output_excerpt(record);
     let mut metadata = json!({
         "runId": record.info.run_id.0,
         "actionId": record.info.action_id.0,
@@ -4481,7 +4720,9 @@ fn test_run_metadata(record: &TestRunRecord, live: bool) -> Value {
         "coverageError": record.info.coverage_error.is_some(),
         "resultError": record.info.result_error.is_some(),
         "evidenceError": record.evidence_error.is_some(),
-        "outputTruncated": record.info.output_truncated || record.output.truncated,
+        "outputTruncated": record.info.output_truncated
+            || record.output.truncated
+            || output_excerpt_truncated,
         "resultsTruncated": record.info.results_truncated,
         "failures": failures,
         "failuresOmitted": failures_omitted,
@@ -4641,8 +4882,8 @@ fn agent_catalog_metadata(snapshot: &TestCatalogSnapshot) -> Value {
 mod tests {
     use super::*;
     use crate::{
-        TestCommandPreview, TestItemKind, TestLocation, TestRunInfo, TestRunOutput, TestRunPreview,
-        TestRunSummary,
+        TestCommandPreview, TestItemKind, TestLocation, TestProfile, TestRunInfo, TestRunOutput,
+        TestRunPreview, TestRunSummary,
     };
     use engine_domain::ActionId;
     use std::fs;
@@ -5519,5 +5760,624 @@ mod tests {
         let content: Value = serde_json::from_str(&outcome.content).unwrap();
         assert_eq!(content["state"], "failed");
         assert_eq!(outcome.metadata["state"], "failed");
+    }
+    #[test]
+    fn test_run_outcomes_expose_evidence_errors_and_live_reads() {
+        let dir = tempdir().unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+        let mut with_evidence = minimal_test_record(
+            TestRunStatus::Passed,
+            vec![test_result("ctrf:unit:ok", TestStatus::Passed)],
+            vec![test_item("ctrf:unit:ok", "passing test")],
+            Some(TestRunSummary {
+                total: 1,
+                passed: 1,
+                failed: 0,
+                skipped: 0,
+                cancelled: 0,
+                errored: 0,
+                duration_ms: 1,
+            }),
+        );
+        with_evidence.evidence_error =
+            Some("could not store the Process step for action act_1".to_owned());
+        let outcome = engine.agent_test_run_outcome(&with_evidence, None, true);
+        assert_eq!(outcome.status, ToolStatus::Ok);
+        let content: Value = serde_json::from_str(&outcome.content).unwrap();
+        assert_eq!(content["state"], "passed");
+        assert_eq!(
+            content["evidenceError"],
+            "could not store the Process step for action act_1"
+        );
+        assert_eq!(outcome.metadata["state"], "passed");
+        assert_eq!(outcome.metadata["evidenceError"], true);
+
+        let running = minimal_test_record(TestRunStatus::Running, Vec::new(), Vec::new(), None);
+        let outcome = engine.agent_test_run_outcome(&running, None, false);
+        assert_eq!(outcome.status, ToolStatus::Ok);
+        let content: Value = serde_json::from_str(&outcome.content).unwrap();
+        assert_eq!(content["state"], "running");
+        assert_eq!(content["live"], true);
+        assert!(
+            content["message"]
+                .as_str()
+                .unwrap()
+                .contains("still running")
+        );
+        assert_eq!(outcome.metadata["live"], true);
+        let outcome = engine.agent_test_run_outcome(&running, None, true);
+        assert_eq!(outcome.status, ToolStatus::Error);
+    }
+
+    #[test]
+    fn test_run_projection_flags_truncated_skipped_names_and_output_consistency() {
+        let long_label = "S".repeat(400);
+        let skipped = minimal_test_record(
+            TestRunStatus::Passed,
+            vec![test_result("ctrf:unit:skip", TestStatus::Skipped)],
+            vec![test_item("ctrf:unit:skip", &long_label)],
+            Some(TestRunSummary {
+                total: 1,
+                passed: 0,
+                failed: 0,
+                skipped: 1,
+                cancelled: 0,
+                errored: 0,
+                duration_ms: 1,
+            }),
+        );
+        let projection = test_run_projection(&skipped, false, "The test run passed.");
+        assert_eq!(projection["fieldsTruncated"], true);
+        assert_eq!(projection["outputTruncated"], false);
+        assert!(
+            projection["skipped"][0]["name"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count()
+                <= 300
+        );
+
+        let mut with_output =
+            minimal_test_record(TestRunStatus::Passed, Vec::new(), Vec::new(), None);
+        with_output.output.stdout = "O".repeat(3_000);
+        let projection = test_run_projection(&with_output, false, "The test run passed.");
+        assert_eq!(projection["outputTruncated"], true);
+        let metadata = test_run_metadata(&with_output, false);
+        assert_eq!(metadata["outputTruncated"], true);
+    }
+
+    #[test]
+    fn agent_catalog_content_is_bounded_with_explicit_omissions_and_fallback() {
+        let items: Vec<TestItem> = (0..80)
+            .map(|index| TestItem {
+                id: format!("ctrf:unit:test:{index}"),
+                root_id: "ctrf:unit".to_owned(),
+                parent_id: None,
+                kind: TestItemKind::Test,
+                label: format!("item {index} {}", "L".repeat(400)),
+                location: Some(TestLocation {
+                    file: PathBuf::from("src/big.test.ts"),
+                    line: Some(index + 1),
+                    column: None,
+                }),
+                runnable: true,
+            })
+            .collect();
+        let report = TestCatalogReport {
+            catalog: TestCatalog {
+                roots: vec![TestRoot {
+                    id: "ctrf:unit".to_owned(),
+                    provider_id: "ctrf".to_owned(),
+                    label: "Unit tests".to_owned(),
+                    cwd: PathBuf::from("/repo"),
+                    profiles: Vec::new(),
+                }],
+                items,
+            },
+            providers: vec![TestProviderStatus {
+                provider_id: "ctrf".to_owned(),
+                label: "CTRF".to_owned(),
+                available: true,
+                reason: None,
+                root_count: 1,
+                discovery_requires_tooling: false,
+            }],
+            errors: Vec::new(),
+        };
+        let snapshot = TestCatalogSnapshot {
+            report: Some(report),
+            discovery_roots: Vec::new(),
+            discovery_providers: Vec::new(),
+            discovery_may_execute_tooling: false,
+            revision: 7,
+            discovered_at_ms: Some(1),
+            discovering: false,
+            last_error: None,
+            active_discovery: None,
+        };
+        let content = agent_catalog_content(Path::new("/repo"), &snapshot);
+        assert!(
+            content.chars().count() <= AGENT_TOOL_OUTPUT_LIMIT,
+            "catalog content was {} chars",
+            content.chars().count()
+        );
+        let parsed: Value = serde_json::from_str(&content).expect("catalog content is valid JSON");
+        assert_eq!(parsed["truncated"], true);
+        let returned = parsed["items"].as_array().unwrap().len();
+        let omitted = parsed["itemsOmitted"].as_u64().unwrap() as usize;
+        assert_eq!(returned + omitted, 80);
+        assert!(
+            omitted > 0,
+            "the fitter must omit a bounded suffix explicitly"
+        );
+
+        let big_roots: Vec<TestRoot> = (0..60)
+            .map(|index| TestRoot {
+                id: format!("ctrf:root{index}"),
+                provider_id: "ctrf".to_owned(),
+                label: format!("root {index} {}", "R".repeat(500)),
+                cwd: PathBuf::from("/repo"),
+                profiles: Vec::new(),
+            })
+            .collect();
+        let big_providers: Vec<TestProviderStatus> = (0..60)
+            .map(|index| TestProviderStatus {
+                provider_id: format!("provider{index}"),
+                label: format!("provider {index} {}", "P".repeat(500)),
+                available: true,
+                reason: Some(format!("reason {index} {}", "E".repeat(1_000))),
+                root_count: 1,
+                discovery_requires_tooling: false,
+            })
+            .collect();
+        let fallback_snapshot = TestCatalogSnapshot {
+            report: Some(TestCatalogReport {
+                catalog: TestCatalog {
+                    roots: big_roots.clone(),
+                    items: Vec::new(),
+                },
+                providers: big_providers.clone(),
+                errors: Vec::new(),
+            }),
+            discovery_roots: Vec::new(),
+            discovery_providers: Vec::new(),
+            discovery_may_execute_tooling: false,
+            revision: 8,
+            discovered_at_ms: Some(2),
+            discovering: false,
+            last_error: None,
+            active_discovery: None,
+        };
+        let content = agent_catalog_content(Path::new("/repo"), &fallback_snapshot);
+        assert!(
+            content.chars().count() <= AGENT_TOOL_OUTPUT_LIMIT,
+            "fallback catalog content was {} chars",
+            content.chars().count()
+        );
+        let parsed: Value = serde_json::from_str(&content).expect("fallback is valid JSON");
+        assert_eq!(parsed["truncated"], true);
+        assert_eq!(parsed["itemsOmitted"], 0);
+        assert_eq!(parsed["providersOmitted"], 60);
+        assert_eq!(parsed["rootsOmitted"], 60);
+        assert!(parsed["note"].is_string());
+        assert!(!content.contains(&"R".repeat(2_000)));
+    }
+
+    #[test]
+    fn agent_discovery_stop_outcome_surfaces_termination_failures_honestly() {
+        let failed = AgentDiscoveryStop {
+            cause: AgentTestWaitCause::AgentCancelled,
+            accepted: true,
+            job_cancelled: false,
+            confirmed_terminated: false,
+            catalog_available: false,
+            termination_error: Some("the discovery process could not be killed".to_owned()),
+            cancel_error: None,
+        };
+        let outcome = agent_discovery_stop_outcome(failed);
+        assert_eq!(outcome.status, ToolStatus::Error);
+        assert!(
+            outcome
+                .content
+                .contains("Termination could not be confirmed")
+        );
+        assert!(outcome.content.contains("unconfirmed"));
+        assert_eq!(outcome.metadata["state"], "unknown");
+        assert_eq!(outcome.metadata["terminationError"], true);
+
+        let timed_out = AgentDiscoveryStop {
+            cause: AgentTestWaitCause::TimedOut,
+            accepted: true,
+            job_cancelled: true,
+            confirmed_terminated: true,
+            catalog_available: false,
+            termination_error: None,
+            cancel_error: None,
+        };
+        let outcome = agent_discovery_stop_outcome(timed_out);
+        assert_eq!(outcome.status, ToolStatus::Error);
+        assert!(outcome.content.contains("did not finish within"));
+        assert!(outcome.content.contains("cancelled and terminated"));
+        assert_eq!(outcome.metadata["state"], "timedOut");
+        assert_eq!(outcome.metadata["confirmedTerminated"], true);
+
+        let cancelled = AgentDiscoveryStop {
+            cause: AgentTestWaitCause::AgentCancelled,
+            accepted: true,
+            job_cancelled: false,
+            confirmed_terminated: false,
+            catalog_available: false,
+            termination_error: None,
+            cancel_error: None,
+        };
+        let outcome = agent_discovery_stop_outcome(cancelled);
+        assert_eq!(outcome.status, ToolStatus::Cancelled);
+        assert!(outcome.content.contains("may still be running"));
+        assert_eq!(outcome.metadata["state"], "cancelled");
+    }
+
+    #[test]
+    fn agent_approval_details_size_guard_rejects_oversized_payloads() {
+        assert!(agent_approval_details_fit(&json!({"ok": true})));
+        let oversized = json!({"blob": "x".repeat(AGENT_TEST_APPROVAL_DETAILS_LIMIT)});
+        assert!(!agent_approval_details_fit(&oversized));
+    }
+    #[test]
+    fn target_validation_rejects_unknown_targets_unsupported_profiles_and_missing_tools() {
+        let vitest = TestProviderStatus {
+            provider_id: "vitest".to_owned(),
+            label: "Vitest".to_owned(),
+            available: true,
+            reason: None,
+            root_count: 1,
+            discovery_requires_tooling: true,
+        };
+        let ctrf = TestProviderStatus {
+            provider_id: "ctrf".to_owned(),
+            label: "CTRF".to_owned(),
+            available: true,
+            reason: None,
+            root_count: 1,
+            discovery_requires_tooling: false,
+        };
+        let cargo_missing = TestProviderStatus {
+            provider_id: "cargo".to_owned(),
+            label: "Cargo".to_owned(),
+            available: false,
+            reason: Some(
+                "cargo toolchain not found (install cargo to enable the Cargo provider)".to_owned(),
+            ),
+            root_count: 0,
+            discovery_requires_tooling: true,
+        };
+        let profile =
+            |id: &str, kind: TestProfileKind, supported: bool, reason: Option<&str>| TestProfile {
+                id: id.to_owned(),
+                label: id.to_owned(),
+                kind,
+                supported,
+                reason: reason.map(str::to_owned),
+            };
+        let root = TestRoot {
+            id: "vitest".to_owned(),
+            provider_id: "vitest".to_owned(),
+            label: "fixture".to_owned(),
+            cwd: PathBuf::from("/repo"),
+            profiles: vec![
+                profile("run", TestProfileKind::Run, true, None),
+                profile("watch", TestProfileKind::Watch, true, None),
+                profile(
+                    "coverage",
+                    TestProfileKind::Coverage,
+                    false,
+                    Some("coverage package is not installed"),
+                ),
+                profile("debug", TestProfileKind::Debug, true, None),
+            ],
+        };
+        let report = TestCatalogReport {
+            catalog: TestCatalog {
+                roots: vec![root.clone()],
+                items: Vec::new(),
+            },
+            providers: vec![vitest.clone(), ctrf.clone(), cargo_missing.clone()],
+            errors: Vec::new(),
+        };
+
+        let error = validate_agent_test_target(&report, "missing", "vitest", "run")
+            .expect_err("unknown provider must fail");
+        assert!(error.contains("unknown test provider"), "{error}");
+        let error = validate_agent_test_target(&report, "vitest", "missing", "run")
+            .expect_err("unknown root must fail");
+        assert!(error.contains("unknown test root"), "{error}");
+        let error = validate_agent_test_target(&report, "ctrf", "vitest", "run")
+            .expect_err("root/provider mismatch must fail");
+        assert!(error.contains("belongs to provider"), "{error}");
+        let error = validate_agent_test_target(&report, "vitest", "vitest", "missing")
+            .expect_err("unknown profile must fail");
+        assert!(error.contains("not defined"), "{error}");
+        let error = validate_agent_test_target(&report, "vitest", "vitest", "coverage")
+            .expect_err("unsupported profile must fail");
+        assert!(error.contains("unsupported"), "{error}");
+        assert!(
+            error.contains("coverage package is not installed"),
+            "{error}"
+        );
+        let error = validate_agent_test_target(&report, "vitest", "vitest", "debug")
+            .expect_err("debug profile must fail");
+        assert!(
+            error.contains("debug test runs are not supported"),
+            "{error}"
+        );
+        let error = validate_agent_test_target(&report, "vitest", "vitest", "watch")
+            .expect_err("watch profile must fail");
+        assert!(error.contains("watch profile"), "{error}");
+        let error = validate_agent_test_target(&report, "cargo", "cargo", "run")
+            .expect_err("missing tool must fail");
+        assert!(error.contains("unavailable"), "{error}");
+        assert!(error.contains("cargo toolchain not found"), "{error}");
+    }
+
+    #[cfg(unix)]
+    fn write_unit_ctrf_project(project: &Path, script: &str) {
+        fs::create_dir_all(project.join(".engine/test-reports")).unwrap();
+        fs::create_dir_all(project.join("scripts")).unwrap();
+        fs::write(
+            project.join(".engine/tests.json"),
+            json!({
+                "version": 1,
+                "commands": [{
+                    "id": "unit",
+                    "label": "Unit tests",
+                    "program": "sh",
+                    "args": ["scripts/unit.sh"],
+                    "cwd": ".",
+                    "report": {"format": "ctrf", "path": ".engine/test-reports/unit.json"}
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(project.join("scripts/unit.sh"), script).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn write_unit_hanging_vitest_project(project: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::create_dir_all(project.join("src")).unwrap();
+        fs::create_dir_all(project.join("node_modules/.bin")).unwrap();
+        fs::write(
+            project.join("package.json"),
+            json!({
+                "name": "unit-fixture",
+                "devDependencies": {"vitest": "1.0.0"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(project.join("src/math.test.ts"), "export {};\n").unwrap();
+        let binary = project.join("node_modules/.bin/vitest");
+        fs::write(
+            &binary,
+            "#!/bin/sh\nif [ \"$1\" = \"list\" ]; then\n  sleep 30\n  printf '[]'\n  exit 0\nfi\nexit 1\n",
+        )
+        .unwrap();
+        let mut permissions = fs::metadata(&binary).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&binary, permissions).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn agent_test_context<'a>(
+        runtime: &'a AgentRuntime,
+        sink: &'a UnboundedSender<AgentStreamEvent>,
+        browser: &'a ObscuraBrowser,
+        project_root: &'a Path,
+    ) -> AgentToolContext<'a> {
+        AgentToolContext {
+            runtime,
+            session_id: "session-1",
+            project_root,
+            mode: AgentMode::Build,
+            sink,
+            browser,
+            web_enabled: false,
+            search_enabled: false,
+        }
+    }
+
+    #[cfg(unix)]
+    async fn assert_preview_quota(engine: &Engine) {
+        let snapshot = engine.test_catalog_snapshot().await.unwrap();
+        let root = snapshot
+            .report
+            .expect("test catalog")
+            .catalog
+            .roots
+            .into_iter()
+            .find(|root| root.provider_id == "ctrf")
+            .expect("ctrf root");
+        let request = TestRunRequest {
+            provider_id: "ctrf".to_owned(),
+            root_id: root.id,
+            profile_id: "run".to_owned(),
+            scope: TestScope::All,
+        };
+        let mut preview_ids = Vec::new();
+        for index in 0..8 {
+            let preview = engine.preview_test_run(&request).await.unwrap_or_else(|error| {
+                panic!(
+                    "preview {index} failed; an unused preview was retained instead of released: {error}"
+                )
+            });
+            preview_ids.push(preview.preview_id);
+        }
+        for preview_id in preview_ids {
+            let _ = engine.release_test_preview(&preview_id).await;
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn agent_run_tests_releases_preview_on_closed_and_timed_out_approvals() {
+        let dir = tempdir().unwrap();
+        let project = dir.path().join("project");
+        fs::create_dir_all(&project).unwrap();
+        write_unit_ctrf_project(&project, "exit 0\n");
+        let project = project.canonicalize().unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+        engine.open_project(&project).await.unwrap();
+        let _active_guard = engine
+            .agent_runtime()
+            .try_begin("session-1")
+            .expect("agent turn");
+        engine.discover_tests(false).await.unwrap();
+        let runtime = engine.agent_runtime();
+        let web_runtime = engine.web_runtime();
+        let browser = ObscuraBrowser::new(&web_runtime);
+        let arguments = json!({
+            "provider_id": "ctrf",
+            "root_id": "ctrf:unit",
+            "profile_id": "run",
+            "scope": {"type": "all"}
+        });
+
+        let (closed_sink, closed_receiver) = tokio::sync::mpsc::unbounded_channel();
+        drop(closed_receiver);
+        let context = agent_test_context(runtime.as_ref(), &closed_sink, &browser, &project);
+        let outcome = engine
+            .agent_run_tests(&context, "call-closed", &arguments)
+            .await;
+        assert_eq!(outcome.status, ToolStatus::Error);
+        assert!(
+            outcome.content.contains("closed before a decision"),
+            "{}",
+            outcome.content
+        );
+        assert!(engine.get_test_results(None).await.unwrap().is_none());
+        assert_preview_quota(&engine).await;
+
+        let (sink, _receiver) = tokio::sync::mpsc::unbounded_channel();
+        let context = agent_test_context(runtime.as_ref(), &sink, &browser, &project);
+        set_agent_approval_timeout_ms(Some(50));
+        let outcome = engine
+            .agent_run_tests(&context, "call-timeout", &arguments)
+            .await;
+        set_agent_approval_timeout_ms(None);
+        assert_eq!(outcome.status, ToolStatus::Error);
+        assert!(outcome.content.contains("timed out"), "{}", outcome.content);
+        assert!(engine.get_test_results(None).await.unwrap().is_none());
+        assert_preview_quota(&engine).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn agent_run_tests_reports_a_waited_run_timeout_honestly() {
+        let dir = tempdir().unwrap();
+        let project = dir.path().join("project");
+        fs::create_dir_all(&project).unwrap();
+        write_unit_ctrf_project(&project, "sleep 30\n");
+        let project = project.canonicalize().unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+        engine.open_project(&project).await.unwrap();
+        let _active_guard = engine
+            .agent_runtime()
+            .try_begin("session-1")
+            .expect("agent turn");
+        engine.discover_tests(false).await.unwrap();
+        let runtime = engine.agent_runtime();
+        let (sink, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        let web_runtime = engine.web_runtime();
+        let browser = ObscuraBrowser::new(&web_runtime);
+        let context = agent_test_context(runtime.as_ref(), &sink, &browser, &project);
+        let arguments = json!({
+            "provider_id": "ctrf",
+            "root_id": "ctrf:unit",
+            "profile_id": "run",
+            "scope": {"type": "all"}
+        });
+        set_agent_test_run_timeout_ms(Some(500));
+        set_agent_test_cancel_timeout_ms(Some(5_000));
+        let run = engine.agent_run_tests(&context, "call-run", &arguments);
+        let approve = async {
+            while let Some(event) = receiver.recv().await {
+                if let AgentStreamEvent::ApprovalRequested { call_id, tool, .. } = event
+                    && tool == "run_tests"
+                {
+                    engine
+                        .agent_approve(&call_id, AgentApprovalDecision::Approve)
+                        .unwrap();
+                    break;
+                }
+            }
+        };
+        let (outcome, ()) = timeout(Duration::from_secs(10), async {
+            tokio::join!(run, approve)
+        })
+        .await
+        .expect("run timeout test did not finish");
+        set_agent_test_run_timeout_ms(None);
+        set_agent_test_cancel_timeout_ms(None);
+        assert_eq!(outcome.status, ToolStatus::Error);
+        let content: Value = serde_json::from_str(&outcome.content).expect("JSON content");
+        assert_eq!(content["state"], "cancelled");
+        assert_eq!(content["timeout"], true);
+        assert!(
+            content["message"].as_str().unwrap().contains("timed out"),
+            "{content}"
+        );
+        assert_eq!(outcome.metadata["state"], "cancelled");
+        let runs = engine.recent_test_runs().await.unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].state, TestRunStatus::Cancelled);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn hanging_test_discovery_times_out_and_reports_termination() {
+        let dir = tempdir().unwrap();
+        let project = dir.path().join("project");
+        fs::create_dir_all(&project).unwrap();
+        write_unit_hanging_vitest_project(&project);
+        let project = project.canonicalize().unwrap();
+        let engine = Engine::new(&dir.path().join("data")).unwrap();
+        engine.open_project(&project).await.unwrap();
+        let _active_guard = engine
+            .agent_runtime()
+            .try_begin("session-1")
+            .expect("agent turn");
+        let handle = engine.start_test_discovery(false).await.unwrap();
+        let runtime = engine.agent_runtime();
+        let (sink, _receiver) = tokio::sync::mpsc::unbounded_channel();
+        let web_runtime = engine.web_runtime();
+        let browser = ObscuraBrowser::new(&web_runtime);
+        let context = agent_test_context(runtime.as_ref(), &sink, &browser, &project);
+        set_agent_test_discovery_timeout_ms(Some(150));
+        set_agent_test_discovery_cancel_timeout_ms(Some(10_000));
+        let outcome = timeout(
+            Duration::from_secs(15),
+            engine.agent_finish_test_discovery(&context, &handle),
+        )
+        .await
+        .expect("hanging discovery did not return");
+        set_agent_test_discovery_timeout_ms(None);
+        set_agent_test_discovery_cancel_timeout_ms(None);
+        assert_eq!(outcome.status, ToolStatus::Error);
+        assert!(
+            outcome.content.contains("did not finish within"),
+            "{}",
+            outcome.content
+        );
+        assert!(
+            outcome.content.contains("cancelled and terminated"),
+            "{}",
+            outcome.content
+        );
+        assert_eq!(outcome.metadata["state"], "timedOut");
+        assert_eq!(outcome.metadata["confirmedTerminated"], true);
+        let snapshot = engine.test_catalog_snapshot().await.unwrap();
+        assert!(snapshot.report.is_none());
+        assert!(!snapshot.discovering);
     }
 }

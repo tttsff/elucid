@@ -45,6 +45,9 @@ import type {
   AgentDiscoverTestsDetails,
   AgentFileChangeView,
   AgentRunTestsDetails,
+  AgentTestCommandDetails,
+  AgentTestProviderDetails,
+  AgentTestRootDetails,
   AgentMessageView,
   AgentMode,
   AgentSessionView,
@@ -210,6 +213,162 @@ function jsonText(value: unknown): string {
   } catch {
     return String(value)
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return typeof value === 'string' || value === null
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+function isTestScope(value: unknown): value is AgentTestScopeDetails {
+  if (!isRecord(value) || typeof value.type !== 'string') {
+    return false
+  }
+  if (value.type === 'all') {
+    return true
+  }
+  if (value.type === 'file') {
+    return typeof value.rootId === 'string' && typeof value.file === 'string'
+  }
+  if (value.type === 'items' || value.type === 'failed') {
+    return typeof value.rootId === 'string' && isStringArray(value.itemIds)
+  }
+  return false
+}
+
+function isTestCommand(value: unknown): value is AgentTestCommandDetails {
+  return (
+    isRecord(value) &&
+    typeof value.program === 'string' &&
+    isStringArray(value.args) &&
+    typeof value.cwd === 'string' &&
+    isStringArray(value.envKeys)
+  )
+}
+
+function isTestProvider(
+  value: unknown,
+): value is AgentTestProviderDetails {
+  return (
+    isRecord(value) &&
+    typeof value.providerId === 'string' &&
+    typeof value.label === 'string' &&
+    typeof value.available === 'boolean' &&
+    isNullableString(value.reason) &&
+    typeof value.rootCount === 'number' &&
+    typeof value.discoveryRequiresTooling === 'boolean'
+  )
+}
+
+function isTestRoot(value: unknown): value is AgentTestRootDetails {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.providerId === 'string' &&
+    typeof value.label === 'string' &&
+    typeof value.cwd === 'string'
+  )
+}
+
+function isRunTestsDetails(value: unknown): value is AgentRunTestsDetails {
+  return (
+    isRecord(value) &&
+    value.kind === 'runTests' &&
+    typeof value.previewId === 'string' &&
+    typeof value.runId === 'string' &&
+    typeof value.label === 'string' &&
+    typeof value.providerId === 'string' &&
+    typeof value.rootId === 'string' &&
+    typeof value.profileId === 'string' &&
+    isTestScope(value.scope) &&
+    typeof value.expiresAtMs === 'number' &&
+    Array.isArray(value.commands) &&
+    value.commands.every(isTestCommand)
+  )
+}
+
+function isDiscoverTestsDetails(
+  value: unknown,
+): value is AgentDiscoverTestsDetails {
+  return (
+    isRecord(value) &&
+    value.kind === 'discoverTests' &&
+    typeof value.projectRoot === 'string' &&
+    typeof value.discoveryMayExecuteTooling === 'boolean' &&
+    Array.isArray(value.providers) &&
+    value.providers.every(isTestProvider) &&
+    Array.isArray(value.roots) &&
+    value.roots.every(isTestRoot) &&
+    typeof value.notice === 'string'
+  )
+}
+
+type WriteFileApprovalDetails = Extract<
+  AgentApprovalDetails,
+  { kind: 'writeFile' }
+>
+type RunCommandApprovalDetails = Extract<
+  AgentApprovalDetails,
+  { kind: 'runCommand' }
+>
+type WebActionApprovalDetails = Extract<
+  AgentApprovalDetails,
+  { kind: 'webAction' }
+>
+
+function isWriteFileDetails(
+  value: unknown,
+): value is WriteFileApprovalDetails {
+  return (
+    isRecord(value) &&
+    value.kind === 'writeFile' &&
+    typeof value.path === 'string' &&
+    typeof value.create === 'boolean' &&
+    isNullableString(value.beforeHash) &&
+    typeof value.afterHash === 'string'
+  )
+}
+
+function isRunCommandDetails(
+  value: unknown,
+): value is RunCommandApprovalDetails {
+  return (
+    isRecord(value) &&
+    value.kind === 'runCommand' &&
+    typeof value.program === 'string' &&
+    isStringArray(value.args) &&
+    typeof value.cwd === 'string'
+  )
+}
+
+function isWebActionDetails(
+  value: unknown,
+): value is WebActionApprovalDetails {
+  return (
+    isRecord(value) &&
+    value.kind === 'webAction' &&
+    typeof value.action === 'string' &&
+    [
+      'click',
+      'fill',
+      'select',
+      'check',
+      'uncheck',
+      'press',
+    ].includes(value.action) &&
+    isNullableString(value.ref) &&
+    isNullableString(value.value) &&
+    isNullableString(value.key) &&
+    isNullableString(value.url) &&
+    isNullableString(value.title)
+  )
 }
 
 function TestScopeSummary({ scope }: { scope: AgentTestScopeDetails }) {
@@ -393,65 +552,65 @@ function TestApprovalDetails({
 }
 
 function ApprovalDetails({ details }: { details: AgentApprovalDetails }) {
-  if (details.kind === 'writeFile') {
+  const raw: unknown = details
+  if (isWriteFileDetails(raw)) {
     return (
       <p className="agent-approval-summary">
-        <strong>{details.create ? 'Create' : 'Overwrite'}</strong>{' '}
-        <code>{details.path}</code>
+        <strong>{raw.create ? 'Create' : 'Overwrite'}</strong>{' '}
+        <code>{raw.path}</code>
       </p>
     )
   }
-  if (details.kind === 'runCommand') {
+  if (isRunCommandDetails(raw)) {
     return (
       <div className="agent-approval-summary">
         <p>
-          Run in <code>{details.cwd}</code>
+          Run in <code>{raw.cwd}</code>
         </p>
         <pre className="agent-command">
-          {details.program}{' '}
-          {details.args.map((argument) => JSON.stringify(argument)).join(' ')}
+          {raw.program}{' '}
+          {raw.args.map((argument) => JSON.stringify(argument)).join(' ')}
         </pre>
       </div>
     )
   }
-  if (details.kind === 'webAction') {
+  if (isWebActionDetails(raw)) {
     const label =
-      details.action === 'click'
+      raw.action === 'click'
         ? 'Click'
-        : details.action === 'fill'
+        : raw.action === 'fill'
           ? 'Fill'
-          : details.action === 'select'
+          : raw.action === 'select'
             ? 'Select'
-            : details.action === 'check'
+            : raw.action === 'check'
               ? 'Check'
-              : details.action === 'uncheck'
+              : raw.action === 'uncheck'
                 ? 'Uncheck'
                 : 'Press key'
-    const target =
-      details.action === 'press' ? details.key : details.ref
+    const target = raw.action === 'press' ? raw.key : raw.ref
     return (
       <div className="agent-approval-summary">
         <p>
           {label} <code>{target ?? 'unknown'}</code>{' '}
-          {details.url ? (
+          {raw.url ? (
             <>
-              on <code>{details.url}</code>
+              on <code>{raw.url}</code>
             </>
           ) : (
             'on the current web page'
           )}
         </p>
-        {details.title ? (
-          <p className="agent-web-approval-page">{details.title}</p>
+        {raw.title ? (
+          <p className="agent-web-approval-page">{raw.title}</p>
         ) : null}
-        {details.value !== null ? (
-          <pre className="agent-command">{details.value}</pre>
+        {raw.value !== null ? (
+          <pre className="agent-command">{raw.value}</pre>
         ) : null}
       </div>
     )
   }
-  if (details.kind === 'runTests' || details.kind === 'discoverTests') {
-    return <TestApprovalDetails details={details} />
+  if (isRunTestsDetails(raw) || isDiscoverTestsDetails(raw)) {
+    return <TestApprovalDetails details={raw} />
   }
   return <pre className="agent-command">{jsonText(details)}</pre>
 }

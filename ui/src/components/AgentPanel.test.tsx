@@ -312,6 +312,16 @@ async function waitForReady() {
   return textarea
 }
 
+async function expectNoAxeViolations() {
+  const results = await axe.run(document.body, {
+    rules: {
+      'color-contrast': { enabled: false },
+      region: { enabled: false },
+    },
+  })
+  expect(results.violations).toEqual([])
+}
+
 const runTestsVitestItems: AgentRunTestsDetails = {
   kind: 'runTests',
   previewId: 'preview_4',
@@ -1546,5 +1556,425 @@ describe('AgentPanel', () => {
       },
     })
     expect(results.violations).toEqual([])
+  })
+  it('renders file scopes, invalid expiry and empty command disclosures', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    const details: AgentRunTestsDetails = {
+      ...runTestsVitestItems,
+      label: 'Tests: Vitest · src/math.test.ts',
+      scope: { type: 'file', rootId: 'vitest', file: 'src/math.test.ts' },
+      expiresAtMs: Number.NaN,
+      commands: [],
+    }
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'I will run that file.',
+          {
+            toolCall: {
+              id: 'call-run-file',
+              name: 'run_tests',
+              arguments: {
+                provider_id: 'vitest',
+                root_id: 'vitest',
+                profile_id: 'run',
+                scope: {
+                  type: 'file',
+                  rootId: 'vitest',
+                  file: 'src/math.test.ts',
+                },
+              },
+              summary: 'Run tests with vitest in vitest (run)',
+            },
+          },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-run-file',
+        tool: 'run_tests',
+        summary: 'Tests: Vitest · src/math.test.ts (vitest/vitest)',
+        details,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Run the test file')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Approve run_tests' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Scope:').closest('p')?.textContent).toContain(
+      'File',
+    )
+    expect(screen.getByText('src/math.test.ts')).toBeInTheDocument()
+    expect(screen.getByText('Invalid expiry')).toBeInTheDocument()
+    expect(screen.getByText('Commands (0)')).toBeInTheDocument()
+    expect(
+      screen.getByText('No command was disclosed. Do not approve this request.'),
+    ).toBeInTheDocument()
+  })
+
+  it('renders failed-scope wording with every failed test id', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    const itemIds = ['cargo:tests:one', 'cargo:tests:two']
+    const details: AgentRunTestsDetails = {
+      ...runTestsCargoAll,
+      label: 'Tests: Cargo · rerun failed (2 tests)',
+      scope: { type: 'failed', rootId: 'cargo', itemIds },
+    }
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'I will rerun the failed tests.',
+          {
+            toolCall: {
+              id: 'call-run-failed',
+              name: 'run_tests',
+              arguments: {
+                provider_id: 'cargo',
+                root_id: 'cargo',
+                profile_id: 'run',
+                scope: { type: 'failed', rootId: 'cargo', itemIds },
+              },
+              summary: 'Run tests with cargo in cargo (run)',
+            },
+          },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-run-failed',
+        tool: 'run_tests',
+        summary: 'Tests: Cargo · rerun failed (2 tests) (cargo/cargo)',
+        details,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Rerun the failed tests')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Approve run_tests' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/2 failed tests/)).toBeInTheDocument()
+    for (const itemId of itemIds) {
+      expect(screen.getByText(itemId)).toBeInTheDocument()
+    }
+  })
+
+  it('renders empty discovery lists and report-only discovery wording', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    const details: AgentDiscoverTestsDetails = {
+      ...discoverTestsTooling,
+      discoveryMayExecuteTooling: false,
+      providers: [],
+      roots: [],
+      notice: 'Discovery reads existing reports. This is not a test run.',
+    }
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'I will read the reports.',
+          {
+            toolCall: {
+              id: 'call-discover-empty',
+              name: 'list_tests',
+              arguments: {},
+              summary: 'List the catalog',
+            },
+          },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-discover-empty',
+        tool: 'list_tests',
+        summary: 'Discover project tests',
+        details,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Read the test reports')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Approve list_tests' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/reads existing reports only\./)).toBeInTheDocument()
+    expect(screen.queryByText(/may execute project test tooling\./)).toBeNull()
+    expect(screen.getByText('No providers were reported.')).toBeInTheDocument()
+    expect(
+      screen.getByText('No discovery roots were reported.'),
+    ).toBeInTheDocument()
+  })
+
+  it('labels the test tools and renders their icons', async () => {
+    installBackend([session()])
+    addMessage('session-1', 'user', 'Run the tests.')
+    addMessage('session-1', 'assistant', '', {
+      toolCall: {
+        id: 'call-list',
+        name: 'list_tests',
+        arguments: {},
+        summary: 'List the catalog',
+      },
+    })
+    addMessage('session-1', 'assistant', '', {
+      toolCall: {
+        id: 'call-run',
+        name: 'run_tests',
+        arguments: {
+          provider_id: 'vitest',
+          root_id: 'vitest',
+          profile_id: 'run',
+          scope: { type: 'all' },
+        },
+        summary: 'Run tests with vitest in vitest (run)',
+      },
+    })
+    addMessage('session-1', 'assistant', '', {
+      toolCall: {
+        id: 'call-read',
+        name: 'get_test_results',
+        arguments: {},
+        summary: 'Read the latest test results',
+      },
+    })
+    const { container } = renderPanel()
+    expect(await screen.findByText('List tests')).toBeInTheDocument()
+    expect(screen.getByText('Run tests')).toBeInTheDocument()
+    expect(screen.getByText('Read test results')).toBeInTheDocument()
+    expect(container.querySelectorAll('.lucide-flask-conical')).toHaveLength(2)
+    expect(container.querySelectorAll('.lucide-list-checks')).toHaveLength(1)
+  })
+
+  it('falls back to raw JSON for a malformed runTests approval', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'A malformed run approval.',
+          {
+            toolCall: {
+              id: 'call-bad-run',
+              name: 'run_tests',
+              arguments: {},
+              summary: 'Run tests with vitest in vitest (run)',
+            },
+          },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-bad-run',
+        tool: 'run_tests',
+        summary: 'Malformed run approval',
+        details: { kind: 'runTests' } as unknown as AgentApprovalDetails,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Run the tests')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Approve run_tests' }),
+    ).toBeInTheDocument()
+    const fallback = screen.getByText(
+      (_content, element) =>
+        element?.tagName === 'PRE' &&
+        (element.textContent ?? '').includes('"kind": "runTests"'),
+    )
+    expect(fallback).toBeInTheDocument()
+    expect(screen.queryByText('Commands (0)')).toBeNull()
+  })
+
+  it('falls back to raw JSON for a malformed discoverTests approval', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'A malformed discovery approval.',
+          {
+            toolCall: {
+              id: 'call-bad-discover',
+              name: 'list_tests',
+              arguments: {},
+              summary: 'List the catalog',
+            },
+          },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-bad-discover',
+        tool: 'list_tests',
+        summary: 'Malformed discovery approval',
+        details: { kind: 'discoverTests' } as unknown as AgentApprovalDetails,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Find the tests')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Approve list_tests' }),
+    ).toBeInTheDocument()
+    const fallback = screen.getByText(
+      (_content, element) =>
+        element?.tagName === 'PRE' &&
+        (element.textContent ?? '').includes('"kind": "discoverTests"'),
+    )
+    expect(fallback).toBeInTheDocument()
+    expect(screen.queryByText('Not a test run.')).toBeNull()
+  })
+
+  it('has no axe violations in a pending discoverTests approval', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'I need to discover the tests first.',
+          {
+            toolCall: {
+              id: 'call-discover-axe',
+              name: 'list_tests',
+              arguments: {},
+              summary: 'List the catalog',
+            },
+          },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-discover-axe',
+        tool: 'list_tests',
+        summary: 'Discover project tests',
+        details: discoverTestsTooling,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Find the tests')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    await screen.findByRole('button', { name: 'Approve list_tests' })
+    await expectNoAxeViolations()
+  })
+
+  it('has no axe violations for the unknown-kind approval fallback', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'A future approval.',
+          {
+            toolCall: {
+              id: 'call-future-axe',
+              name: 'future_tool',
+              arguments: {},
+              summary: 'Future tool',
+            },
+          },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-future-axe',
+        tool: 'future_tool',
+        summary: 'Future approval',
+        details: {
+          kind: 'futureApproval',
+          nested: { ok: true },
+        } as unknown as AgentApprovalDetails,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+
+    await user.type(textarea, 'Use the future tool')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    await screen.findByRole('button', { name: 'Approve future_tool' })
+    await expectNoAxeViolations()
   })
 })

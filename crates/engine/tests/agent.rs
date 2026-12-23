@@ -1441,11 +1441,11 @@ fn write_ctrf_hang_fixture(project: &Path, marker: &Path, pid_file: &Path) {
 }
 
 #[cfg(unix)]
-fn write_fake_vitest_project(
+fn write_vitest_project(
     project: &Path,
     discovery_marker: &Path,
     run_marker: &Path,
-    discovery_sleep_secs: u64,
+    discovery_wait: &str,
 ) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(project.join("src")).unwrap();
@@ -1464,21 +1464,65 @@ fn write_fake_vitest_project(
         "export {};\n// fixture test file\n",
     )
     .unwrap();
-    let sleep = if discovery_sleep_secs > 0 {
-        format!("sleep {discovery_sleep_secs}\n")
-    } else {
-        String::new()
-    };
+    let report_json = r#"{"success":true,"testResults":[{"name":"src/math.test.ts","status":"passed","message":"","assertionResults":[{"ancestorTitles":[],"title":"adds numbers","status":"passed","duration":5,"failureMessages":[],"location":{"line":1,"column":1}}]}]}"#;
     let script = format!(
-        "#!/bin/sh\nif [ \"$1\" = \"list\" ]; then\n  printf 'discovery\\n' >> '{discovery}'\n  {sleep}  printf '%s' '[{{\"name\":\"adds numbers\",\"file\":\"src/math.test.ts\",\"location\":{{\"line\":1,\"column\":1}}}}]'\n  exit 0\nfi\nprintf 'run\\n' >> '{run}'\nexit 1\n",
+        r#"#!/bin/sh
+if [ "$1" = "list" ]; then
+  printf 'discovery\n' >> '{discovery}'
+  {discovery_wait}  printf '%s' '[{{"name":"adds numbers","file":"src/math.test.ts","location":{{"line":1,"column":1}}}}]'
+  exit 0
+fi
+printf 'run\n' >> '{run}'
+report=""
+for arg in "$@"; do
+  case "$arg" in
+    --outputFile.json=*) report="${{arg#--outputFile.json=}}" ;;
+  esac
+done
+if [ -n "$report" ]; then
+  mkdir -p "$(dirname "$report")"
+  cat > "$report" <<'ELUCID_REPORT'
+{report_json}
+ELUCID_REPORT
+fi
+exit 0
+"#,
         discovery = discovery_marker.display(),
         run = run_marker.display(),
+        discovery_wait = discovery_wait,
+        report_json = report_json,
     );
     let binary = project.join("node_modules/.bin/vitest");
     std::fs::write(&binary, script).unwrap();
     let mut permissions = std::fs::metadata(&binary).unwrap().permissions();
     permissions.set_mode(0o755);
     std::fs::set_permissions(&binary, permissions).unwrap();
+}
+
+#[cfg(unix)]
+fn write_fake_vitest_project(
+    project: &Path,
+    discovery_marker: &Path,
+    run_marker: &Path,
+    discovery_sleep_secs: u64,
+) {
+    let sleep = if discovery_sleep_secs > 0 {
+        format!("sleep {discovery_sleep_secs}\n")
+    } else {
+        String::new()
+    };
+    write_vitest_project(project, discovery_marker, run_marker, &sleep);
+}
+
+#[cfg(unix)]
+fn write_gated_vitest_project(
+    project: &Path,
+    discovery_marker: &Path,
+    run_marker: &Path,
+    gate: &Path,
+) {
+    let wait = format!("while [ ! -f '{}' ]; do sleep 0.05; done\n", gate.display());
+    write_vitest_project(project, discovery_marker, run_marker, &wait);
 }
 
 #[cfg(unix)]
@@ -2442,6 +2486,41 @@ async fn run_tests_rejects_invalid_arguments_providers_profiles_and_path_scopes_
             json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "run", "scope": {"type": "items", "rootId": root_id, "itemIds": ["vitest:missing"]}}),
         ),
         tool_answer(
+            "I will use an unknown provider.",
+            "run_tests",
+            json!({"provider_id": "unknown", "root_id": root_id, "profile_id": "run", "scope": {"type": "all"}}),
+        ),
+        tool_answer(
+            "I will use an unknown root.",
+            "run_tests",
+            json!({"provider_id": "vitest", "root_id": "missing-root", "profile_id": "run", "scope": {"type": "all"}}),
+        ),
+        tool_answer(
+            "I will use an unknown profile.",
+            "run_tests",
+            json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "missing-profile", "scope": {"type": "all"}}),
+        ),
+        tool_answer(
+            "I will use the unsupported coverage profile.",
+            "run_tests",
+            json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "coverage", "scope": {"type": "all"}}),
+        ),
+        tool_answer(
+            "I will use the debug profile.",
+            "run_tests",
+            json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "debug", "scope": {"type": "all"}}),
+        ),
+        tool_answer(
+            "I will select no items.",
+            "run_tests",
+            json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "run", "scope": {"type": "items", "rootId": root_id, "itemIds": []}}),
+        ),
+        tool_answer(
+            "I will use a mismatched scope root.",
+            "run_tests",
+            json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "run", "scope": {"type": "items", "rootId": "other-root", "itemIds": ["vitest:src/math.test.ts:adds numbers"]}}),
+        ),
+        tool_answer(
             "I will add an unexpected argument.",
             "run_tests",
             json!({"provider_id": "vitest", "root_id": root_id, "profile_id": "run", "scope": {"type": "all"}, "extra": true}),
@@ -2482,7 +2561,7 @@ async fn run_tests_rejects_invalid_arguments_providers_profiles_and_path_scopes_
             )
         })
         .collect();
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 15);
     let expected = [
         "watch profile",
         "unavailable",
@@ -2490,6 +2569,13 @@ async fn run_tests_rejects_invalid_arguments_providers_profiles_and_path_scopes_
         "outside",
         "does not exist",
         "not present",
+        "unknown test provider",
+        "unknown test root",
+        "not defined",
+        "unsupported",
+        "debug",
+        "must select at least one",
+        "does not match the requested root",
         "does not accept",
         "does not accept",
     ];
@@ -2635,28 +2721,84 @@ async fn ask_mode_list_tests_reads_ctrf_reports_without_approval_or_tooling() {
 async fn list_tests_joins_an_already_running_discovery_without_another_approval() {
     let (root, engine, stub, session_id) =
         setup_with_project(AgentMode::Ask, Vec::new(), |project, root| {
-            write_fake_vitest_project(
+            write_gated_vitest_project(
                 project,
                 &root.join("vitest-discovery-marker"),
                 &root.join("vitest-run-marker"),
-                1,
+                &root.join("vitest-release-gate"),
             );
         })
         .await;
     let discovery_marker = root.path().join("vitest-discovery-marker");
+    let gate = root.path().join("vitest-release-gate");
     let handle = engine.start_test_discovery(false).await.unwrap();
+    wait_for_path(&discovery_marker).await;
+    let waiting = engine.test_catalog_snapshot().await.unwrap();
+    assert!(waiting.discovering, "discovery must still be running");
+    assert!(
+        waiting.report.is_none(),
+        "the gated discovery must not have a catalog yet"
+    );
     stub.answers.lock().unwrap().extend([
         tool_answer("I will join the discovery.", "list_tests", json!({})),
         "I joined the running discovery.".to_owned(),
     ]);
-    let (events, result) = drive_turn(
-        &engine,
-        &session_id,
-        "List the tests while discovery runs.",
-        Some(AgentApprovalDecision::Deny),
-    )
-    .await;
-    result.unwrap();
+    let (mut receiver, task) =
+        start_turn(&engine, &session_id, "List the tests while discovery runs.");
+    let mut events = Vec::new();
+    loop {
+        let Some(event) = timeout(Duration::from_secs(20), receiver.recv())
+            .await
+            .expect("agent event timed out")
+        else {
+            panic!("agent stream closed before the list_tests call");
+        };
+        let terminal = matches!(
+            event,
+            AgentStreamEvent::Done { .. }
+                | AgentStreamEvent::Cancelled { .. }
+                | AgentStreamEvent::Error { .. }
+        );
+        let saw_tool_call = matches!(
+            &event,
+            AgentStreamEvent::Message { message }
+                if message.metadata["toolCall"]["name"].as_str() == Some("list_tests")
+        );
+        events.push(event);
+        if saw_tool_call {
+            break;
+        }
+        if terminal {
+            panic!("agent finished before calling list_tests: {events:?}");
+        }
+    }
+    // The discovery is blocked on the gate, so this delay cannot let it
+    // finish; it only lets the tool task enter its join before the gate opens.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        engine.test_catalog_snapshot().await.unwrap().discovering,
+        "the gated discovery still has to be running when the agent joins"
+    );
+    std::fs::write(&gate, "release").unwrap();
+    loop {
+        let Some(event) = timeout(Duration::from_secs(20), receiver.recv())
+            .await
+            .expect("agent event timed out")
+        else {
+            break;
+        };
+        let terminal = matches!(
+            event,
+            AgentStreamEvent::Done { .. }
+                | AgentStreamEvent::Cancelled { .. }
+                | AgentStreamEvent::Error { .. }
+        );
+        events.push(event);
+        if terminal {
+            break;
+        }
+    }
+    task.await.unwrap().unwrap();
     assert!(
         !events
             .iter()
@@ -2672,6 +2814,13 @@ async fn list_tests_joins_an_already_running_discovery_without_another_approval(
     assert_eq!(tool.metadata["status"].as_str(), Some("ok"));
     let content: Value = serde_json::from_str(&tool.content).expect("catalog view is JSON");
     assert_eq!(content["catalogAvailable"], true);
+    assert!(
+        content["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["label"] == "adds numbers")
+    );
     assert_eq!(
         std::fs::read_to_string(&discovery_marker)
             .unwrap()
@@ -3123,4 +3272,357 @@ async fn a_released_preview_between_approval_and_start_reports_not_started_witho
     let data = root.path().join("data");
     assert_eq!(database_count(&data, "actions"), 0);
     assert_eq!(database_count(&data, "run_sessions"), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn successful_vitest_file_and_failed_scopes_preview_and_run() {
+    let (root, engine, stub, session_id) =
+        setup_with_project(AgentMode::Build, Vec::new(), |project, root| {
+            write_fake_vitest_project(
+                project,
+                &root.join("vitest-discovery-marker"),
+                &root.join("vitest-run-marker"),
+                0,
+            );
+        })
+        .await;
+    let run_marker = root.path().join("vitest-run-marker");
+    engine.discover_tests(false).await.unwrap();
+    let snapshot = engine.test_catalog_snapshot().await.unwrap();
+    let report = snapshot.report.as_ref().expect("test catalog");
+    let root_id = report
+        .catalog
+        .roots
+        .iter()
+        .find(|root| root.provider_id == "vitest")
+        .expect("vitest root")
+        .id
+        .clone();
+    let item = report
+        .catalog
+        .items
+        .iter()
+        .find(|item| item.label == "adds numbers")
+        .expect("vitest test item");
+    let item_id = item.id.clone();
+    let file = item
+        .location
+        .as_ref()
+        .map(|location| location.file.to_string_lossy().into_owned())
+        .expect("test location");
+    assert_eq!(file, "src/math.test.ts");
+    stub.answers.lock().unwrap().extend([
+        tool_answer(
+            "I will run the file scope.",
+            "run_tests",
+            json!({
+                "provider_id": "vitest",
+                "root_id": root_id,
+                "profile_id": "run",
+                "scope": {"type": "file", "rootId": root_id, "file": file}
+            }),
+        ),
+        "The file-scoped run passed.".to_owned(),
+        tool_answer(
+            "I will rerun the failed tests.",
+            "run_tests",
+            json!({
+                "provider_id": "vitest",
+                "root_id": root_id,
+                "profile_id": "run",
+                "scope": {"type": "failed", "rootId": root_id, "itemIds": [item_id]}
+            }),
+        ),
+        "The failed-scope run passed.".to_owned(),
+    ]);
+
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Run the math test file.",
+        Some(AgentApprovalDecision::Approve),
+    )
+    .await;
+    result.unwrap();
+    let approval = events
+        .iter()
+        .find_map(|event| match event {
+            AgentStreamEvent::ApprovalRequested { tool, details, .. } if tool == "run_tests" => {
+                Some(details.clone())
+            }
+            _ => None,
+        })
+        .expect("file scope approval");
+    assert_eq!(approval["kind"], "runTests");
+    assert_eq!(approval["providerId"], "vitest");
+    assert_eq!(approval["rootId"], root_id);
+    assert_eq!(approval["profileId"], "run");
+    assert_eq!(
+        approval["scope"],
+        json!({"type": "file", "rootId": root_id, "file": file})
+    );
+    assert_eq!(approval["label"], format!("Tests: Vitest · {file}"));
+    let commands = approval["commands"].as_array().unwrap();
+    assert_eq!(commands.len(), 1);
+    let args = commands[0]["args"].as_array().unwrap();
+    assert!(args.iter().any(|arg| arg == &json!(file)));
+    assert!(!args.iter().any(|arg| arg == &json!("-t")));
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tools: Vec<_> = detail
+        .messages
+        .iter()
+        .filter(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .collect();
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0].metadata["status"].as_str(), Some("ok"));
+    assert_eq!(tools[0].metadata["state"].as_str(), Some("passed"));
+    let content: Value = serde_json::from_str(&tools[0].content).expect("file run content");
+    assert_eq!(content["state"], "passed");
+    assert_eq!(
+        content["scope"],
+        json!({"type": "file", "rootId": root_id, "file": file})
+    );
+    assert_eq!(
+        std::fs::read_to_string(&run_marker)
+            .unwrap()
+            .matches("run")
+            .count(),
+        1
+    );
+
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Rerun the failed tests.",
+        Some(AgentApprovalDecision::Approve),
+    )
+    .await;
+    result.unwrap();
+    let approval = events
+        .iter()
+        .find_map(|event| match event {
+            AgentStreamEvent::ApprovalRequested { tool, details, .. } if tool == "run_tests" => {
+                Some(details.clone())
+            }
+            _ => None,
+        })
+        .expect("failed scope approval");
+    assert_eq!(
+        approval["scope"],
+        json!({"type": "failed", "rootId": root_id, "itemIds": [item_id]})
+    );
+    assert!(
+        approval["label"]
+            .as_str()
+            .unwrap()
+            .contains("rerun failed (1 test)"),
+        "{approval}"
+    );
+    let commands = approval["commands"].as_array().unwrap();
+    assert_eq!(commands.len(), 1);
+    let args = commands[0]["args"].as_array().unwrap();
+    assert!(args.iter().any(|arg| arg == &json!(file)));
+    assert!(args.iter().any(|arg| arg == &json!("-t")));
+    assert!(args.iter().any(|arg| arg == &json!("^adds numbers$")));
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .rfind(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .expect("failed scope tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("ok"));
+    assert_eq!(tool.metadata["state"].as_str(), Some("passed"));
+    let content: Value = serde_json::from_str(&tool.content).expect("failed scope content");
+    assert_eq!(content["state"], "passed");
+    assert_eq!(
+        content["scope"],
+        json!({"type": "failed", "rootId": root_id, "itemIds": [item_id]})
+    );
+    assert_eq!(
+        std::fs::read_to_string(&run_marker)
+            .unwrap()
+            .matches("run")
+            .count(),
+        2
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_while_a_run_tests_approval_is_pending_releases_the_preview() {
+    let answers = vec![
+        tool_answer(
+            "I will run the configured unit tests.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "run",
+                "scope": {"type": "all"}
+            }),
+        ),
+        "The test run was cancelled.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, root| {
+            let marker = root.join("agent-test-marker");
+            write_ctrf_fixture(
+                project,
+                &marker,
+                Some(&ctrf_report(&[("adds numbers", "passed")], false)),
+                "printf 'started\\n' >> \"$1\"",
+                false,
+            );
+        })
+        .await;
+    let marker = root.path().join("agent-test-marker");
+    engine.discover_tests(false).await.unwrap();
+    let (mut receiver, task) = start_turn(&engine, &session_id, "Run the tests and cancel them.");
+    loop {
+        let event = timeout(Duration::from_secs(20), receiver.recv())
+            .await
+            .expect("approval event timed out")
+            .expect("agent stream closed");
+        match event {
+            AgentStreamEvent::ApprovalRequested { call_id, tool, .. } if tool == "run_tests" => {
+                assert!(!call_id.is_empty());
+                engine.agent_cancel();
+                break;
+            }
+            AgentStreamEvent::Error { message, .. } => {
+                panic!("agent failed before approval: {message}")
+            }
+            AgentStreamEvent::Done { .. } | AgentStreamEvent::Cancelled { .. } => {
+                panic!("agent finished before approval")
+            }
+            _ => {}
+        }
+    }
+    let mut cancelled = false;
+    loop {
+        let Some(event) = timeout(Duration::from_secs(20), receiver.recv())
+            .await
+            .expect("cancel event timed out")
+        else {
+            break;
+        };
+        match event {
+            AgentStreamEvent::Cancelled { .. } => {
+                cancelled = true;
+                break;
+            }
+            AgentStreamEvent::Error { message, .. } => {
+                panic!("agent failed during cancellation: {message}")
+            }
+            AgentStreamEvent::Done { .. } => break,
+            _ => {}
+        }
+    }
+    assert!(cancelled, "the agent did not report cancellation");
+    task.await.unwrap().unwrap();
+    assert!(
+        !marker.exists(),
+        "a cancelled pending approval must not execute the previewed command"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .expect("run_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("cancelled"));
+    assert_eq!(tool.metadata["state"].as_str(), Some("notStarted"));
+    assert!(tool.content.contains("not started"), "{}", tool.content);
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 0);
+    assert_eq!(database_count(&data, "run_sessions"), 0);
+
+    let request = ctrf_all_request(&engine).await.unwrap();
+    let mut previews = Vec::new();
+    for index in 0..8 {
+        let preview = engine.preview_test_run(&request).await.unwrap_or_else(|error| {
+            panic!(
+                "preview {index} failed after cancellation; the cancelled preview was retained: {error}"
+            )
+        });
+        previews.push(preview);
+    }
+    for preview in previews {
+        let _ = engine.release_test_preview(&preview.preview_id).await;
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn run_tests_rejects_a_missing_project_command_directory_before_approval() {
+    let answers = vec![
+        tool_answer(
+            "I will run the configured unit tests.",
+            "run_tests",
+            json!({
+                "provider_id": "ctrf",
+                "root_id": "ctrf:unit",
+                "profile_id": "run",
+                "scope": {"type": "all"}
+            }),
+        ),
+        "The command directory is missing.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) =
+        setup_with_project(AgentMode::Build, answers, |project, _root| {
+            std::fs::create_dir_all(project.join(".engine/test-reports")).unwrap();
+            std::fs::create_dir_all(project.join("scripts")).unwrap();
+            std::fs::write(project.join("scripts/unit.sh"), "exit 0\n").unwrap();
+            std::fs::write(
+                project.join(".engine/tests.json"),
+                json!({
+                    "version": 1,
+                    "commands": [{
+                        "id": "unit",
+                        "label": "Unit tests",
+                        "program": "sh",
+                        "args": ["scripts/unit.sh"],
+                        "cwd": "missing-directory",
+                        "report": {"format": "ctrf", "path": ".engine/test-reports/unit.json"}
+                    }]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        })
+        .await;
+    engine.discover_tests(false).await.unwrap();
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Run the unit tests.",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "a missing command directory must fail before approval"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("run_tests"))
+        .expect("run_tests tool result");
+    assert_eq!(tool.metadata["status"].as_str(), Some("error"));
+    assert!(
+        tool.content
+            .contains("does not exist or is not a directory"),
+        "{}",
+        tool.content
+    );
+    assert!(tool.metadata.get("actionId").is_none());
+    assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
+    let data = root.path().join("data");
+    assert_eq!(database_count(&data, "actions"), 0);
 }
