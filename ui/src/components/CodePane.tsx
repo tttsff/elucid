@@ -352,7 +352,7 @@ export function CodePane({
               <LoaderCircle className="spin" size={18} />
             </span>
             <h3>Reading source…</h3>
-            <p>{location.path}</p>
+            <p className="empty-path">{location.path}</p>
           </div>
         ) : error ? (
           <div className="empty-state code-empty" role="alert">
@@ -368,7 +368,7 @@ export function CodePane({
               <FileCode2 size={18} />
             </span>
             <h3>Source unavailable</h3>
-            <p>{location.path}</p>
+            <p className="empty-path">{location.path}</p>
           </div>
         ) : (
           <>

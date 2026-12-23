@@ -2768,7 +2768,7 @@ export function EditorPane({
                     <LoaderCircle className="spin" size={18} />
                   </span>
                   <h3>Reading {fileName(activeTab.path)}…</h3>
-                  <p>{activeTab.path}</p>
+                  <p className="empty-path">{activeTab.path}</p>
                 </div>
               ) : activeTab.loadError ? (
                 <div className="empty-state editor-empty" role="alert">
@@ -2786,7 +2786,7 @@ export function EditorPane({
                         <LoaderCircle className="spin" size={18} />
                       </span>
                       <h3>Loading editor…</h3>
-                      <p>{activeTab.path}</p>
+                      <p className="empty-path">{activeTab.path}</p>
                     </div>
                   }
                 >

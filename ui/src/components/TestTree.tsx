@@ -338,7 +338,7 @@ export function ProfileActionsMenu({
       <Button
         ref={triggerRef}
         type="button"
-        variant="outline"
+        variant="ghost"
         size="sm"
         aria-label={triggerLabel ? undefined : ariaLabel}
         aria-haspopup="menu"

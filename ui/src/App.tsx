@@ -2211,7 +2211,7 @@ export default function App() {
           {insertMode ? 'INSERT' : 'NAVIGATE'}
         </span>
         <span className="statusbar-project">
-          {summary?.root ?? 'No project open'}
+          {project?.name ?? 'No project open'}
         </span>
         <span className="statusbar-spacer" />
         <span className="statusbar-hint">

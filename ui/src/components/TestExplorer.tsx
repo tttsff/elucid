@@ -318,18 +318,15 @@ export function TestExplorer({
     >
       <header className="test-explorer-head">
         <div className="test-explorer-title">
-          <div>
-            <p className="pane-kicker">Workspace</p>
-            <h3 ref={testsHeadingRef} tabIndex={-1}>
-              Tests
-              <span
-                className="test-explorer-count"
-                aria-label={`${totalTestCount} tests discovered`}
-              >
-                {totalTestCount}
-              </span>
-            </h3>
-          </div>
+          <h3 ref={testsHeadingRef} tabIndex={-1}>
+            Tests
+            <span
+              className="test-explorer-count"
+              aria-label={`${totalTestCount} tests discovered`}
+            >
+              {totalTestCount}
+            </span>
+          </h3>
           {activeRuns > 0 ? (
             <span className="test-explorer-active">
               {activeRuns} active run{activeRuns === 1 ? '' : 's'}
@@ -345,6 +342,7 @@ export function TestExplorer({
           <Button
             type="button"
             size="sm"
+            className="test-run-all"
             disabled={!canRunAll}
             title={runAllReason ?? 'Run all tests'}
             onClick={actions.runAll}
@@ -354,7 +352,7 @@ export function TestExplorer({
           </Button>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="icon-sm"
             aria-label="Rerun Failed"
             aria-describedby={rerunFailedReason ? rerunReasonId : undefined}
@@ -366,7 +364,7 @@ export function TestExplorer({
           </Button>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="icon-sm"
             aria-label="Stop"
             title="Stop test runs and watches"
@@ -377,7 +375,7 @@ export function TestExplorer({
           </Button>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="icon-sm"
             aria-label="Refresh"
             title="Refresh tests"
@@ -393,7 +391,7 @@ export function TestExplorer({
           </Button>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             aria-label="Show Test Results"
             title="Show Test Results"
@@ -425,23 +423,26 @@ export function TestExplorer({
       </header>
 
       <div className="test-explorer-filters">
-        <label className="test-filter test-filter--search" htmlFor={searchId}>
-          <span className="test-filter-label">Filter tests by name</span>
-          <input
-            id={searchId}
-            type="search"
-            className="test-filter-input"
-            value={filters.query}
-            placeholder="Filter tests by name"
-            spellCheck={false}
-            onChange={(event) =>
-              actions.setFilters({ query: event.target.value })
-            }
-          />
-        </label>
         <div className="test-filter-row">
-          <label className="test-filter" htmlFor={providerId}>
-            <span className="test-filter-label">Provider</span>
+          <label className="test-filter test-filter--search" htmlFor={searchId}>
+            <span className="visually-hidden">Filter tests by name</span>
+            <input
+              id={searchId}
+              type="search"
+              className="test-filter-input"
+              value={filters.query}
+              placeholder="Filter tests by name"
+              spellCheck={false}
+              onChange={(event) =>
+                actions.setFilters({ query: event.target.value })
+              }
+            />
+          </label>
+          <label
+            className="test-filter test-filter--select"
+            htmlFor={providerId}
+          >
+            <span className="visually-hidden">Provider</span>
             <select
               id={providerId}
               className="test-filter-select"
@@ -458,8 +459,11 @@ export function TestExplorer({
               ))}
             </select>
           </label>
-          <label className="test-filter" htmlFor={statusId}>
-            <span className="test-filter-label">Status</span>
+          <label
+            className="test-filter test-filter--select"
+            htmlFor={statusId}
+          >
+            <span className="visually-hidden">Status</span>
             <select
               id={statusId}
               className="test-filter-select"
@@ -487,7 +491,7 @@ export function TestExplorer({
             </span>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={() =>
                 actions.setFilters({
@@ -502,6 +506,55 @@ export function TestExplorer({
           </div>
         ) : null}
       </div>
+
+      {hasSelection ? (
+        <div
+          className="test-selection-strip"
+          role="group"
+          aria-label="Selected test"
+        >
+          <span className="test-selection-label">
+            Selected: {selectedLabel}
+            {selectedHiddenByFilters
+              ? ' (hidden by current filters)'
+              : ''}
+          </span>
+          {selectedRunnable && selectedScope && selectedRootId ? (
+            <span className="test-selection-actions">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!canRunSelected}
+                title={
+                  canRunSelected
+                    ? 'Run the selected test'
+                    : 'The selected test cannot be run.'
+                }
+                onClick={actions.runSelected}
+              >
+                Run Selected
+              </Button>
+              <ProfileActionsMenu
+                profiles={selectedProfiles}
+                ariaLabel={`Profiles for ${selectedLabel}`}
+                triggerLabel="Profiles"
+                onSelect={(profile) =>
+                  actions.profileAction(
+                    selectedRootId,
+                    selectedScope,
+                    profile.id,
+                  )
+                }
+              />
+            </span>
+          ) : (
+            <span className="test-selection-hint">
+              Runs only as part of its configured command
+            </span>
+          )}
+        </div>
+      ) : null}
 
       <div className="test-explorer-body">
         {actionError ? (
@@ -564,54 +617,6 @@ export function TestExplorer({
             <LoaderCircle className="spin" size={12} aria-hidden="true" />
             Refreshing tests…
           </p>
-        ) : null}
-
-        {hasSelection ? (
-          <div
-            className="test-selection-strip"
-            role="group"
-            aria-label="Selected test"
-          >
-            <span className="test-selection-label">
-              Selected: {selectedLabel}
-              {selectedHiddenByFilters
-                ? ' (hidden by current filters)'
-                : ''}
-            </span>
-            {selectedRunnable && selectedScope && selectedRootId ? (
-              <span className="test-selection-actions">
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={!canRunSelected}
-                  title={
-                    canRunSelected
-                      ? 'Run the selected test'
-                      : 'The selected test cannot be run.'
-                  }
-                  onClick={actions.runSelected}
-                >
-                  Run Selected
-                </Button>
-                <ProfileActionsMenu
-                  profiles={selectedProfiles}
-                  ariaLabel={`Profiles for ${selectedLabel}`}
-                  triggerLabel="Profiles"
-                  onSelect={(profile) =>
-                    actions.profileAction(
-                      selectedRootId,
-                      selectedScope,
-                      profile.id,
-                    )
-                  }
-                />
-              </span>
-            ) : (
-              <span className="test-selection-hint">
-                Runs only as part of its configured command
-              </span>
-            )}
-          </div>
         ) : null}
 
         {visibleWatches.length > 0 ? (

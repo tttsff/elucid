@@ -128,7 +128,7 @@ export function StartForm({
         <div className="project-actions">
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="sm"
             className="open-button"
             disabled={chooseDisabled}
@@ -181,7 +181,7 @@ export function StartForm({
               <div className="launch-actions">
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant="ghost"
                   size="sm"
                   onClick={onSetUpLaunch}
                 >

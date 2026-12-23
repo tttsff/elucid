@@ -932,6 +932,20 @@ describe('App index integration', () => {
     expect(await screen.findByTitle('/repo')).toBeInTheDocument()
   })
 
+  it('shows only the project basename in the status bar', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await openProjectViaPath(user, '/repo')
+
+    const statusbar = await screen.findByRole('contentinfo', {
+      name: 'Status bar',
+    })
+    expect(within(statusbar).getByText('repo')).toBeInTheDocument()
+    expect(within(statusbar).queryByText('/repo')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Project path')).toHaveValue('/repo')
+  })
+
   it('opens a Structure symbol in the Code tab with its selected line', async () => {
     mockGetStructureOverview.mockResolvedValue({
       root: '/repo',
