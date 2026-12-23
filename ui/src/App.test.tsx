@@ -37,6 +37,9 @@ import {
   runTerminalCommand,
   saveRunPlan,
   searchProject,
+  testCancelRun,
+  testDiscover,
+  testStartRun,
   writeFile,
   startManual,
   startPlan,
@@ -55,6 +58,10 @@ import type {
   Story,
   SymbolContext,
   TerminalResult,
+  TestCatalogReport,
+  TestProfile,
+  TestRunInfo,
+  TestRunRequest,
   UcmNode,
 } from './types'
 
@@ -459,6 +466,94 @@ const previewSession: SessionInfo = {
   capabilities: capabilityFixture(),
   recorderInjection: 'injected',
   valuesMode: false,
+}
+
+function testProfile(
+  id: string,
+  label: string,
+  kind: TestProfile['kind'],
+  supported = true,
+  reason: string | null = null,
+): TestProfile {
+  return { id, label, kind, supported, reason }
+}
+
+function testCatalogReportFixture(): TestCatalogReport {
+  const rootId = 'vitest:root'
+  return {
+    catalog: {
+      roots: [
+        {
+          id: rootId,
+          providerId: 'vitest',
+          label: 'ui',
+          cwd: '/repo',
+          profiles: [
+            testProfile('vitest:run', 'Run', 'run'),
+            testProfile('vitest:watch', 'Watch', 'watch'),
+          ],
+        },
+      ],
+      items: [
+        {
+          id: rootId,
+          rootId,
+          parentId: null,
+          kind: 'root',
+          label: 'ui',
+          location: null,
+          runnable: true,
+        },
+        {
+          id: 'vitest:test:renders',
+          rootId,
+          parentId: rootId,
+          kind: 'test',
+          label: 'renders',
+          location: { file: 'src/app.ts', line: 5, column: null },
+          runnable: true,
+        },
+      ],
+    },
+    providers: [
+      {
+        providerId: 'vitest',
+        label: 'Vitest',
+        available: true,
+        reason: null,
+        rootCount: 1,
+        discoveryRequiresTooling: true,
+      },
+    ],
+    errors: [],
+  }
+}
+
+function testRunInfoFixture(
+  request: TestRunRequest,
+  overrides: Partial<TestRunInfo> = {},
+): TestRunInfo {
+  return {
+    runId: 'run_test',
+    startSequence: 1,
+    projectRoot: '/repo',
+    request,
+    label: 'Tests: Vitest · all',
+    watchId: null,
+    actionId: 'action_test',
+    state: 'running',
+    startedAtMs: 1_000,
+    endedAtMs: null,
+    durationMs: null,
+    summary: null,
+    coverage: null,
+    coverageError: null,
+    resultError: null,
+    error: null,
+    outputTruncated: false,
+    resultsTruncated: false,
+    ...overrides,
+  }
 }
 
 beforeEach(() => {
@@ -2428,5 +2523,273 @@ describe('keyboard-first commands', () => {
     expect(
       screen.queryByRole('dialog', { name: 'Search project' }),
     ).not.toBeInTheDocument()
+  })
+})
+
+function ctrfCatalogReportFixture(): TestCatalogReport {
+  const rootId = 'ctrf:root'
+  return {
+    catalog: {
+      roots: [
+        {
+          id: rootId,
+          providerId: 'ctrf',
+          label: 'ctrf',
+          cwd: '/repo',
+          profiles: [testProfile('ctrf:run', 'Run', 'run')],
+        },
+      ],
+      items: [
+        {
+          id: rootId,
+          rootId,
+          parentId: null,
+          kind: 'root',
+          label: 'ctrf',
+          location: null,
+          runnable: true,
+        },
+        {
+          id: 'ctrf:test:report',
+          rootId,
+          parentId: rootId,
+          kind: 'test',
+          label: 'reported test',
+          location: { file: 'src/app.ts', line: 1, column: null },
+          runnable: false,
+        },
+      ],
+    },
+    providers: [
+      {
+        providerId: 'ctrf',
+        label: 'CTRF',
+        available: true,
+        reason: null,
+        rootCount: 1,
+        discoveryRequiresTooling: false,
+      },
+    ],
+    errors: [],
+  }
+}
+
+describe('test explorer commands', () => {
+  it('hides test palette commands before a project is open', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(screen.getByLabelText('Command search'), 'show tests')
+    expect(await screen.findByText('No command matches.')).toBeInTheDocument()
+  })
+
+  it('opens Tests from the command palette and discovers once without a session', async () => {
+    const user = userEvent.setup()
+    vi.mocked(testDiscover).mockResolvedValue(testCatalogReportFixture())
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+    expect(screen.getAllByText('No session').length).toBeGreaterThan(0)
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(screen.getByLabelText('Command search'), 'show tests')
+    await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Tests' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
+    )
+    await waitFor(() =>
+      expect(vi.mocked(testDiscover)).toHaveBeenCalledTimes(1),
+    )
+    expect(vi.mocked(testDiscover)).toHaveBeenCalledWith(false)
+  })
+
+  it('enables active-file test commands only after a file is open', async () => {
+    const user = userEvent.setup()
+    mockReadFile.mockResolvedValue({
+      path: 'src/app.ts',
+      content: 'export const value = 1\n',
+      fileHash: 'hash-src/app.ts',
+    })
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(
+      screen.getByLabelText('Command search'),
+      'run tests in the active file',
+    )
+    expect(await screen.findByText('No command matches.')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Command palette' }),
+      ).not.toBeInTheDocument(),
+    )
+
+    await user.click(screen.getByRole('tab', { name: 'Editor' }))
+    await user.click(await screen.findByRole('button', { name: 'src' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'src/app.ts' }),
+    )
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(
+      screen.getByLabelText('Command search'),
+      'run tests in the active file',
+    )
+    expect(
+      await screen.findByText('Run tests in the active file'),
+    ).toBeInTheDocument()
+  })
+
+  it('explains run-at-cursor and run-file for non-runnable CTRF tests without running', async () => {
+    const user = userEvent.setup()
+    vi.mocked(testDiscover).mockResolvedValue(ctrfCatalogReportFixture())
+    mockReadFile.mockResolvedValue({
+      path: 'src/app.ts',
+      content: 'export const value = 1\n',
+      fileHash: 'hash-src/app.ts',
+    })
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+    await user.click(screen.getByRole('tab', { name: 'Editor' }))
+    await user.click(await screen.findByRole('button', { name: 'src' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'src/app.ts' }),
+    )
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(
+      screen.getByLabelText('Command search'),
+      'run test at cursor',
+    )
+    await user.keyboard('{Enter}')
+    expect(
+      await screen.findByText(
+        'This test can only run as part of its configured command.',
+      ),
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Tests' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
+    )
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(
+      screen.getByLabelText('Command search'),
+      'run tests in the active file',
+    )
+    await user.keyboard('{Enter}')
+    expect(
+      await screen.findByText(
+        'No runnable test in this file. These tests can only run as part of their configured command.',
+      ),
+    ).toBeInTheDocument()
+    expect(vi.mocked(testStartRun)).not.toHaveBeenCalled()
+  })
+
+  it('confirms a project switch while test runs are active', async () => {
+    const user = userEvent.setup()
+    vi.mocked(testDiscover).mockResolvedValue(testCatalogReportFixture())
+    vi.mocked(testStartRun).mockImplementation(async (request) =>
+      testRunInfoFixture(request),
+    )
+    vi.mocked(testCancelRun).mockImplementation(async (runId) => ({
+      runId,
+      accepted: true,
+      state: 'cancelling',
+    }))
+    mockOpenProject.mockImplementation(async (path) => ({
+      root: path,
+      files: 0,
+      ucmNodes: 0,
+      ucmEdges: 0,
+    }))
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+    await user.click(screen.getByRole('tab', { name: 'Editor' }))
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(vi.mocked(testDiscover)).toHaveBeenCalledTimes(1),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Run All' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Run All' }))
+    await waitFor(() => expect(vi.mocked(testStartRun)).toHaveBeenCalled())
+    const explorer = screen.getByRole('region', {
+      name: 'Test Explorer',
+    })
+    await waitFor(() =>
+      expect(
+        within(explorer).getByRole('button', { name: 'Stop' }),
+      ).toBeEnabled(),
+    )
+
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(
+      screen.getByLabelText('Command search'),
+      'stop test runs and watches',
+    )
+    expect(
+      await screen.findByText('Stop test runs and watches'),
+    ).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Command palette' }),
+      ).not.toBeInTheDocument(),
+    )
+
+    const confirm = vi.mocked(window.confirm)
+    confirm.mockClear()
+    confirm.mockReturnValue(false)
+    const projectPath = screen.getByLabelText('Project path')
+    await user.clear(projectPath)
+    await user.type(projectPath, '/other{Enter}')
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        expect.stringContaining('test runs and watches'),
+      ),
+    )
+    expect(mockOpenProject).not.toHaveBeenCalledWith('/other')
+
+    confirm.mockReturnValue(true)
+    await user.type(projectPath, '{Enter}')
+    await waitFor(() =>
+      expect(mockOpenProject).toHaveBeenLastCalledWith('/other'),
+    )
+    await waitFor(() =>
+      expect(vi.mocked(testCancelRun)).toHaveBeenCalledWith('run_test'),
+    )
+  })
+
+  it('does not ask for the test guard when no test runs are active', async () => {
+    const user = userEvent.setup()
+    const confirm = vi.mocked(window.confirm)
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+    confirm.mockClear()
+
+    const projectPath = screen.getByLabelText('Project path')
+    await user.clear(projectPath)
+    await user.type(projectPath, '/other{Enter}')
+    await waitFor(() =>
+      expect(mockOpenProject).toHaveBeenLastCalledWith('/other'),
+    )
+    expect(confirm).not.toHaveBeenCalledWith(
+      expect.stringContaining('test runs and watches'),
+    )
   })
 })

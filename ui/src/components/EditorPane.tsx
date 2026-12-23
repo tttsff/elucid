@@ -16,6 +16,7 @@ import {
   CircleAlert,
   FileCode2,
   FilePlus2,
+  FlaskConical,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -49,8 +50,16 @@ import { useTerminalSettings } from '../terminal/settings'
 import { useTerminalWorkspace } from '../terminal/workspace'
 import { tauriTestClient, type TestClient } from '../testing/testClient'
 import { useTestWorkspace } from '../testing/testWorkspace'
+import type { TestRunView } from '../testing/types'
 import type { Theme } from '../theme'
-import type { IndexReport } from '../types'
+import type {
+  IndexReport,
+  TestCatalog,
+  TestItem,
+  TestProfile,
+  TestRoot,
+  TestScope,
+} from '../types'
 import { Button } from './ui/button'
 import { BottomPanel } from './BottomPanel'
 import { useBottomPanelLayout } from './bottomPanelLayout'
@@ -66,6 +75,11 @@ import {
   TerminalWorkspace,
   type TerminalCommandRequest,
 } from './TerminalWorkspace'
+import {
+  buildTestDecorations,
+  testFileTargets,
+  testItemsAtLine,
+} from './testDecorations'
 
 const CodeEditor = lazy(() =>
   import('./CodeEditor').then((module) => ({ default: module.CodeEditor })),
@@ -75,6 +89,8 @@ export type EditorOpenRequest = {
   path: string
   language: string | null
   token: number
+  line?: number | null
+  column?: number | null
 }
 
 const BOTTOM_PANEL_TAB_IDS = ['terminal', 'test-results']
@@ -117,6 +133,169 @@ export type EditorTerminalSummary = {
   live: number
 }
 
+export type TestCommandRequest = {
+  id:
+    | 'show'
+    | 'runAll'
+    | 'runFile'
+    | 'rerunFailed'
+    | 'stop'
+    | 'runAtCursor'
+  token: number
+}
+
+export type EditorTestSummary = {
+  activeRuns: number
+  activeWatches: number
+  activeFilePath: string | null
+  catalogLoaded: boolean
+  activeFileTestCount: number
+  cursorTestCount: number
+  canRerunFailed: boolean
+  rerunFailedCount: number
+}
+
+type TestRevealState = {
+  path: string
+  line: number
+  column?: number
+  token: number
+}
+
+type TestActionProfileKind = 'run' | 'watch' | 'coverage'
+
+type PendingTestActionInput =
+  | { kind: 'runAll' }
+  | { kind: 'file'; profileKind: TestActionProfileKind; file: string }
+  | {
+      kind: 'cursor'
+      profileKind: TestActionProfileKind
+      file: string
+      line: number
+    }
+  | { kind: 'revealCursor'; file: string; line: number }
+
+type PendingTestAction = PendingTestActionInput & { token: number }
+
+type TestTargetGroup = {
+  root: TestRoot
+  items: TestItem[]
+  profile: TestProfile
+}
+
+type TestTargetResolution =
+  | { ok: true; groups: TestTargetGroup[] }
+  | { ok: false; reason: string }
+
+type EditorTestActionMenuItem = {
+  key: string
+  label: string
+  reason?: string | null
+  disabled?: boolean
+  onSelect?: () => void
+}
+
+function positiveLineNumber(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    Number.isInteger(value) &&
+    value > 0
+  )
+}
+
+function positiveColumnNumber(value: unknown): number | undefined {
+  return typeof value === 'number' &&
+    Number.isFinite(value) &&
+    Number.isInteger(value) &&
+    value > 0
+    ? value
+    : undefined
+}
+
+function profileKindTitle(kind: TestActionProfileKind): string {
+  return kind === 'watch' ? 'Watch' : kind === 'coverage' ? 'Coverage' : 'Run'
+}
+
+function defaultProfileForKind(
+  root: TestRoot,
+  kind: TestActionProfileKind,
+): { profile: TestProfile | null; reason: string | null } {
+  const candidates = root.profiles.filter((profile) => profile.kind === kind)
+  const supported = candidates.find((profile) => profile.supported) ?? null
+  if (supported) return { profile: supported, reason: null }
+  if (candidates.length > 0) {
+    const first = candidates[0]
+    return {
+      profile: null,
+      reason: first.reason ?? `${first.label} is not supported for this root.`,
+    }
+  }
+  return {
+    profile: null,
+    reason:
+      kind === 'coverage'
+        ? 'Coverage is not available for this root.'
+        : `No ${profileKindTitle(kind)} profile is available for this root.`,
+  }
+}
+
+function resolveTestTargets(
+  catalog: TestCatalog,
+  targets: TestItem[],
+  kind: TestActionProfileKind,
+  messages: { empty: string; nonRunnable: string },
+): TestTargetResolution {
+  if (targets.length === 0) {
+    return { ok: false, reason: messages.empty }
+  }
+  const runnable = targets.filter((item) => item.runnable)
+  if (runnable.length === 0) {
+    return { ok: false, reason: messages.nonRunnable }
+  }
+  const grouped = new Map<string, TestItem[]>()
+  for (const item of runnable) {
+    const items = grouped.get(item.rootId)
+    if (items) items.push(item)
+    else grouped.set(item.rootId, [item])
+  }
+  const groups: TestTargetGroup[] = []
+  for (const [rootId, items] of grouped) {
+    const root = catalog.roots.find((candidate) => candidate.id === rootId)
+    if (!root) {
+      return {
+        ok: false,
+        reason: 'The test root is no longer in the catalog. Refresh tests.',
+      }
+    }
+    const found = defaultProfileForKind(root, kind)
+    if (!found.profile) {
+      return {
+        ok: false,
+        reason: found.reason ?? 'No runnable test profile is available.',
+      }
+    }
+    groups.push({ root, items, profile: found.profile })
+  }
+  return { ok: true, groups }
+}
+
+function countFailedResults(runs: TestRunView[]): number {
+  const finished = runs.filter(
+    (run) =>
+      run.info.state !== 'queued' &&
+      run.info.state !== 'running' &&
+      run.info.state !== 'cancelling',
+  )
+  if (finished.length === 0) return 0
+  const newest = finished.reduce((latest, run) =>
+    run.info.startSequence > latest.info.startSequence ? run : latest,
+  )
+  return newest.results.filter(
+    (result) => result.status === 'failed' || result.status === 'errored',
+  ).length
+}
+
 export type EditorPaneProps = {
   projectRoot: string | null
   indexRevision: number | null
@@ -129,6 +308,8 @@ export type EditorPaneProps = {
   terminalCommand?: TerminalCommandRequest | null
   onTerminalSessionsChange?: (summary: EditorTerminalSummary) => void
   testClient?: TestClient
+  testCommand?: TestCommandRequest | null
+  onTestActivityChange?: (summary: EditorTestSummary) => void
 }
 
 type EditorTab = {
@@ -283,6 +464,190 @@ function TreeBranch({
   )
 }
 
+function EditorTestActionsMenu({
+  items,
+  onOpen,
+}: {
+  items: EditorTestActionMenuItem[]
+  onOpen?: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef<HTMLSpanElement | null>(null)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const lastItemsKeyRef = useRef<string | null>(null)
+  const itemsKey = items
+    .map((item) => `${item.key}:${item.disabled ? 'd' : 'e'}:${item.label}`)
+    .join('|')
+
+  function focusTrigger() {
+    wrapRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
+  }
+
+  function close(returnFocus: boolean) {
+    setOpen(false)
+    if (returnFocus) focusTrigger()
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const firstEnabled = items.findIndex((item) => !item.disabled)
+    const target =
+      firstEnabled >= 0 ? firstEnabled : items.length > 0 ? 0 : -1
+    if (target >= 0) itemRefs.current[target]?.focus()
+    else menuRef.current?.focus()
+    // Focus the first usable item when the menu opens.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  useEffect(() => {
+    if (!open) {
+      lastItemsKeyRef.current = null
+      return
+    }
+    if (lastItemsKeyRef.current === null) {
+      lastItemsKeyRef.current = itemsKey
+      return
+    }
+    if (lastItemsKeyRef.current === itemsKey) return
+    lastItemsKeyRef.current = itemsKey
+    const active = document.activeElement
+    if (
+      active instanceof HTMLElement &&
+      menuRef.current?.contains(active)
+    ) {
+      return
+    }
+    const firstEnabled = items.findIndex((item) => !item.disabled)
+    const target =
+      firstEnabled >= 0 ? firstEnabled : items.length > 0 ? 0 : -1
+    if (target >= 0) itemRefs.current[target]?.focus()
+    else menuRef.current?.focus()
+    // Async catalog updates replace the initial "Discovering tests…" row.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemsKey, open])
+
+  useEffect(() => {
+    if (!open) return
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (wrapRef.current?.contains(target)) return
+      setOpen(false)
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => document.removeEventListener('pointerdown', handlePointerDown)
+  }, [open])
+
+  function focusIndex(index: number) {
+    if (items.length === 0) return
+    const bounded = ((index % items.length) + items.length) % items.length
+    itemRefs.current[bounded]?.focus()
+  }
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      const current = itemRefs.current.findIndex(
+        (item) => item === document.activeElement,
+      )
+      focusIndex(current + 1)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      const current = itemRefs.current.findIndex(
+        (item) => item === document.activeElement,
+      )
+      focusIndex(current < 0 ? items.length - 1 : current - 1)
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      focusIndex(0)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      focusIndex(items.length - 1)
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      close(true)
+    } else if (event.key === 'Tab') {
+      close(true)
+    }
+  }
+
+  return (
+    <span className="editor-test-actions" ref={wrapRef}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="editor-test-actions-trigger"
+        aria-label="Test actions"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Test actions at cursor and file"
+        onClick={() => {
+          const next = !open
+          if (next) onOpen?.()
+          setOpen(next)
+        }}
+      >
+        <FlaskConical size={13} aria-hidden="true" />
+        Test actions
+      </Button>
+      {open ? (
+        <div
+          ref={menuRef}
+          className="test-menu editor-test-actions-menu"
+          role="menu"
+          aria-label="Test actions at cursor and file"
+          tabIndex={-1}
+          onKeyDown={handleKeyDown}
+        >
+          {items.length === 0 ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="test-menu-item is-disabled"
+              aria-disabled="true"
+              tabIndex={-1}
+            >
+              <span className="test-menu-item-label">
+                No test actions are available.
+              </span>
+            </button>
+          ) : (
+            items.map((item, index) => (
+              <button
+                key={item.key}
+                ref={(element) => {
+                  itemRefs.current[index] = element
+                }}
+                type="button"
+                role="menuitem"
+                className={`test-menu-item${
+                  item.disabled ? ' is-disabled' : ''
+                }`}
+                aria-disabled={item.disabled ? 'true' : undefined}
+                tabIndex={-1}
+                onClick={() => {
+                  if (item.disabled) return
+                  item.onSelect?.()
+                  close(true)
+                }}
+              >
+                <span className="test-menu-item-label">{item.label}</span>
+                {item.disabled && item.reason ? (
+                  <span className="test-menu-item-reason">
+                    {item.reason}
+                  </span>
+                ) : null}
+              </button>
+            ))
+          )}
+        </div>
+      ) : null}
+    </span>
+  )
+}
+
 export function EditorPane({
   projectRoot,
   indexRevision,
@@ -295,6 +660,8 @@ export function EditorPane({
   terminalCommand = null,
   onTerminalSessionsChange,
   testClient,
+  testCommand = null,
+  onTestActivityChange,
 }: EditorPaneProps) {
   const [report, setReport] = useState<IndexReport | null>(null)
   const [filesError, setFilesError] = useState<string | null>(null)
@@ -310,6 +677,26 @@ export function EditorPane({
   const [fileActionError, setFileActionError] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [pendingFolderDelete, setPendingFolderDelete] = useState<string | null>(null)
+  const [cursorLine, setCursorLine] = useState(1)
+  const [revealRequest, setRevealRequest] = useState<TestRevealState | null>(
+    null,
+  )
+  const [localTestNotice, setLocalTestNotice] = useState<string | null>(null)
+  const [staleTestPaths, setStaleTestPaths] = useState<Set<string>>(
+    () => new Set(),
+  )
+  const [dismissedStalePaths, setDismissedStalePaths] = useState<Set<string>>(
+    () => new Set(),
+  )
+  const [pendingTestAction, setPendingTestAction] =
+    useState<PendingTestAction | null>(null)
+  const revealTokenRef = useRef(0)
+  const editorFocusTokenRef = useRef(0)
+  const testActionTokenRef = useRef(0)
+  const processedTestActionTokenRef = useRef<number | null>(null)
+  const handledTestCommandTokenRef = useRef(0)
+  const discoveryLoadingRef = useRef(false)
+  const onTestActivityChangeRef = useRef(onTestActivityChange)
   const { settings: terminalSettings, setShellIntegration } =
     useTerminalSettings()
   const terminalController = useTerminalWorkspace({
@@ -344,6 +731,12 @@ export function EditorPane({
     discover: discoverTests,
     loadedOnce: testCatalogLoaded,
     loading: testDiscoveryLoading,
+    runAll: runAllTests,
+    runFile: runFileTests,
+    runScope: runTestScope,
+    rerunFailed: rerunFailedTests,
+    stopAll: stopAllTests,
+    selectTest: selectTestItem,
   } = testWorkspace
   const discoveryRequestedRef = useRef<string | null>(null)
   useEffect(() => {
@@ -379,6 +772,12 @@ export function EditorPane({
       openPanelTab('terminal')
     }
   }, [terminalCommand, toggleTerminalPanel, openPanelTab])
+  useEffect(() => {
+    setCursorLine(1)
+  }, [activePath])
+  useEffect(() => {
+    onTestActivityChangeRef.current = onTestActivityChange
+  }, [onTestActivityChange])
   const tabsRef = useRef(tabs)
   const editorFocusRequestRef = useRef<{ path: string; token: number } | null>(null)
   const dirtyTabs = tabs.reduce(
@@ -415,6 +814,9 @@ export function EditorPane({
         try {
           const source = await readFile(watchedTab.path)
           if (cancelled) return
+          if (source.fileHash !== watchedTab.fileHash) {
+            markTestsStale(watchedTab.path)
+          }
           const normalized = toLf(source.content)
           setTabs((previous) =>
             previous.map((tab) => {
@@ -565,14 +967,39 @@ export function EditorPane({
   const openFileRef = useRef(openFile)
   openFileRef.current = openFile
   const openLocation = useCallback(
-    (path: string, _line: number | null, _column: number | null) => {
+    (path: string, line: number | null, column: number | null) => {
       if (!projectRoot || !isSafeTestSourcePath(path)) return
       void openFileRef.current(path, null)
+      if (positiveLineNumber(line)) {
+        revealTokenRef.current += 1
+        const next: TestRevealState = {
+          path,
+          line,
+          token: revealTokenRef.current,
+        }
+        const columnNumber = positiveColumnNumber(column)
+        if (columnNumber !== undefined) next.column = columnNumber
+        setRevealRequest(next)
+      } else {
+        // A file without a known line opens without a reveal but explicit
+        // source navigation still focuses the editor.
+        setRevealRequest((current) =>
+          current && current.path === path ? null : current,
+        )
+        editorFocusTokenRef.current += 1
+        editorFocusRequestRef.current = {
+          path,
+          token: editorFocusTokenRef.current,
+        }
+      }
     },
     [projectRoot],
   )
   const clearEditorFocusRequest = useCallback(() => {
     editorFocusRequestRef.current = null
+  }, [])
+  const clearRevealRequest = useCallback(() => {
+    setRevealRequest(null)
   }, [])
 
   useEffect(() => {
@@ -584,6 +1011,21 @@ export function EditorPane({
       token: openRequest.token,
     }
     void openFileRef.current(openRequest.path, openRequest.language)
+    if (positiveLineNumber(openRequest.line)) {
+      revealTokenRef.current += 1
+      const next: TestRevealState = {
+        path: openRequest.path,
+        line: openRequest.line,
+        token: revealTokenRef.current,
+      }
+      const columnNumber = positiveColumnNumber(openRequest.column)
+      if (columnNumber !== undefined) next.column = columnNumber
+      setRevealRequest(next)
+    } else {
+      setRevealRequest((current) =>
+        current && current.path === openRequest.path ? null : current,
+      )
+    }
   }, [active, openRequest])
 
   function toggleDirectory(path: string) {
@@ -642,10 +1084,26 @@ export function EditorPane({
     closeTab(path)
   }
 
+  function markTestsStale(path: string) {
+    setStaleTestPaths((previous) => {
+      if (previous.has(path)) return previous
+      const next = new Set(previous)
+      next.add(path)
+      return next
+    })
+    setDismissedStalePaths((previous) => {
+      if (!previous.has(path)) return previous
+      const next = new Set(previous)
+      next.delete(path)
+      return next
+    })
+  }
+
   function updateContent(path: string, content: string) {
     setTabs((previous) =>
       previous.map((tab) => (tab.path === path ? { ...tab, content } : tab)),
     )
+    markTestsStale(path)
   }
 
   async function saveActiveTab() {
@@ -679,6 +1137,7 @@ export function EditorPane({
             : tab,
         ),
       )
+      markTestsStale(activeTab.path)
     } catch (error: unknown) {
       setTabs((previous) =>
         previous.map((tab) =>
@@ -726,6 +1185,7 @@ export function EditorPane({
             : tab,
         ),
       )
+      markTestsStale(path)
     } catch (error: unknown) {
       setTabs((previous) =>
         previous.map((tab) =>
@@ -1091,6 +1551,86 @@ export function EditorPane({
     }
   }
 
+  function queueTestAction(action: PendingTestActionInput) {
+    setLocalTestNotice(null)
+    testActionTokenRef.current += 1
+    setPendingTestAction({
+      ...action,
+      token: testActionTokenRef.current,
+    })
+  }
+
+  function openTestFailure(itemId: string) {
+    const owner = testWorkspace.owners[itemId]
+    if (owner) testWorkspace.selectRun(owner.runId)
+    selectTestItem(itemId)
+    openPanelTab('test-results')
+  }
+
+  function handleTestCommand(id: TestCommandRequest['id']) {
+    setLocalTestNotice(null)
+    const file = activeTab?.path ?? null
+    const editableView =
+      activeTab !== null &&
+      !activeTab.loading &&
+      activeTab.loadError === null
+    switch (id) {
+      case 'show':
+        if (sidebarView !== 'tests') setSidebarView('tests')
+        if (!testCatalogLoaded && !testDiscoveryLoading) {
+          void discoverTests()
+        }
+        return
+      case 'runAll':
+        queueTestAction({ kind: 'runAll' })
+        return
+      case 'runFile':
+        if (!file) {
+          setLocalTestNotice('Open a file to run its tests.')
+          setSidebarView('tests')
+          return
+        }
+        queueTestAction({
+          kind: 'file',
+          profileKind: 'run',
+          file,
+        })
+        return
+      case 'runAtCursor':
+        if (!file) {
+          setLocalTestNotice('Open a file to run tests at the cursor.')
+          setSidebarView('tests')
+          return
+        }
+        if (!editableView) {
+          setLocalTestNotice('No test at this line.')
+          setSidebarView('tests')
+          return
+        }
+        queueTestAction({
+          kind: 'cursor',
+          profileKind: 'run',
+          file,
+          line: cursorLine,
+        })
+        return
+      case 'rerunFailed':
+        if (!testWorkspace.canRerunFailed) {
+          setLocalTestNotice(
+            testWorkspace.rerunFailedReason ??
+              'No failed tests are available to rerun.',
+          )
+          setSidebarView('tests')
+          return
+        }
+        void rerunFailedTests()
+        return
+      case 'stop':
+        void stopAllTests()
+        return
+    }
+  }
+
   const testActions: TestExplorerActions = {
     setFilters: testWorkspace.setFilters,
     selectTest: testWorkspace.selectTest,
@@ -1116,12 +1656,339 @@ export function EditorPane({
     stopWatch: (watchId) => {
       void testWorkspace.stopWatch(watchId)
     },
-    clearNotice: testWorkspace.clearNotice,
+    clearNotice: () => {
+      setLocalTestNotice(null)
+      testWorkspace.clearNotice()
+    },
   }
   const editorPaneStyle = {
     '--editor-sidebar-width':
       sidebarView === 'tests' ? 'clamp(240px, 24vw, 280px)' : '190px',
   } as CSSProperties
+
+  const activeTestFile = activeTab?.path ?? null
+  const editorReady =
+    activeTab !== null && !activeTab.loading && activeTab.loadError === null
+
+  const editorProfilesByRoot = useMemo(() => {
+    const profiles: Record<string, TestProfile[]> = {}
+    for (const root of testWorkspace.catalog?.roots ?? []) {
+      profiles[root.id] = root.profiles
+    }
+    return profiles
+  }, [testWorkspace.catalog])
+
+  const activeTestDecorations = useMemo(
+    () =>
+      buildTestDecorations({
+        catalog: testWorkspace.catalog,
+        owners: testWorkspace.owners,
+        file: activeTestFile,
+        profilesByRoot: editorProfilesByRoot,
+      }),
+    [
+      testWorkspace.catalog,
+      testWorkspace.owners,
+      activeTestFile,
+      editorProfilesByRoot,
+    ],
+  )
+
+  const activeReveal = useMemo(() => {
+    if (!revealRequest || activeTestFile !== revealRequest.path) return null
+    return revealRequest.column !== undefined
+      ? {
+          line: revealRequest.line,
+          column: revealRequest.column,
+          token: revealRequest.token,
+        }
+      : { line: revealRequest.line, token: revealRequest.token }
+  }, [revealRequest, activeTestFile])
+
+  const activeFileTargets = useMemo(
+    () => testFileTargets(testWorkspace.catalog, activeTestFile),
+    [testWorkspace.catalog, activeTestFile],
+  )
+  const activeFileTestCount = activeFileTargets.filter(
+    (item) => item.runnable,
+  ).length
+  const cursorTargets = useMemo(
+    () =>
+      editorReady && activeTestFile
+        ? testItemsAtLine(
+            testWorkspace.catalog,
+            activeTestFile,
+            cursorLine,
+          )
+        : [],
+    [editorReady, activeTestFile, cursorLine, testWorkspace.catalog],
+  )
+  const cursorTestCount = cursorTargets.filter((item) => item.runnable).length
+  const rerunFailedCount = useMemo(
+    () => countFailedResults(testWorkspace.runs),
+    [testWorkspace.runs],
+  )
+  const editorTestSummary = useMemo<EditorTestSummary>(
+    () => ({
+      activeRuns: testWorkspace.activeRuns,
+      activeWatches: testWorkspace.activeWatches,
+      activeFilePath: activeTestFile,
+      catalogLoaded: testCatalogLoaded,
+      activeFileTestCount,
+      cursorTestCount,
+      canRerunFailed: testWorkspace.canRerunFailed,
+      rerunFailedCount,
+    }),
+    [
+      testWorkspace.activeRuns,
+      testWorkspace.activeWatches,
+      activeTestFile,
+      testCatalogLoaded,
+      activeFileTestCount,
+      cursorTestCount,
+      testWorkspace.canRerunFailed,
+      rerunFailedCount,
+    ],
+  )
+
+  useEffect(() => {
+    onTestActivityChangeRef.current?.(editorTestSummary)
+  }, [editorTestSummary])
+
+  useEffect(() => {
+    const wasLoading = discoveryLoadingRef.current
+    discoveryLoadingRef.current = testDiscoveryLoading
+    if (
+      wasLoading &&
+      !testDiscoveryLoading &&
+      testWorkspace.catalog !== null &&
+      testWorkspace.discoveryError === null
+    ) {
+      setStaleTestPaths((previous) =>
+        previous.size === 0 ? previous : new Set(),
+      )
+      setDismissedStalePaths((previous) =>
+        previous.size === 0 ? previous : new Set(),
+      )
+    }
+  }, [
+    testDiscoveryLoading,
+    testWorkspace.catalog,
+    testWorkspace.discoveryError,
+  ])
+
+  const handleTestCommandRef = useRef(handleTestCommand)
+  useEffect(() => {
+    handleTestCommandRef.current = handleTestCommand
+  })
+  useEffect(() => {
+    if (!testCommand) return
+    if (testCommand.token === handledTestCommandTokenRef.current) return
+    handledTestCommandTokenRef.current = testCommand.token
+    handleTestCommandRef.current(testCommand.id)
+  }, [testCommand])
+
+  useEffect(() => {
+    if (!pendingTestAction) return
+    if (!projectRoot) {
+      setPendingTestAction(null)
+      return
+    }
+    if (!testCatalogLoaded) {
+      if (!testDiscoveryLoading) void discoverTests()
+      return
+    }
+    if (processedTestActionTokenRef.current === pendingTestAction.token) {
+      return
+    }
+    processedTestActionTokenRef.current = pendingTestAction.token
+    const action = pendingTestAction
+    setPendingTestAction(null)
+    const catalog = testWorkspace.catalog
+    if (!catalog) {
+      setLocalTestNotice(
+        'Tests are not available yet. Refresh the test catalog.',
+      )
+      setSidebarView('tests')
+      return
+    }
+    if (action.kind === 'runAll') {
+      const hasRunnableRoot = catalog.roots.some((root) =>
+        root.profiles.some(
+          (profile) => profile.kind === 'run' && profile.supported,
+        ),
+      )
+      if (!hasRunnableRoot) {
+        setLocalTestNotice(
+          catalog.roots.length === 0
+            ? 'No tests were found in this project.'
+            : 'No runnable test profile is available.',
+        )
+        setSidebarView('tests')
+        return
+      }
+      void runAllTests()
+      return
+    }
+    if (action.kind === 'revealCursor') {
+      const targets = testItemsAtLine(catalog, action.file, action.line)
+      if (targets.length === 0) {
+        setLocalTestNotice('No test at this line.')
+        setSidebarView('tests')
+        return
+      }
+      selectTestItem(targets[0].id)
+      setSidebarView('tests')
+      return
+    }
+    const isCursor = action.kind === 'cursor'
+    const targets = isCursor
+      ? testItemsAtLine(catalog, action.file, action.line)
+      : testFileTargets(catalog, action.file)
+    const resolution = resolveTestTargets(
+      catalog,
+      targets,
+      action.profileKind,
+      {
+        empty: isCursor
+          ? 'No test at this line.'
+          : 'No runnable test in this file.',
+        nonRunnable: isCursor
+          ? 'This test can only run as part of its configured command.'
+          : 'No runnable test in this file. These tests can only run as part of their configured command.',
+      },
+    )
+    if (!resolution.ok) {
+      setLocalTestNotice(resolution.reason)
+      setSidebarView('tests')
+      return
+    }
+    if (!isCursor && action.profileKind === 'run') {
+      void runFileTests(action.file)
+      return
+    }
+    for (const group of resolution.groups) {
+      const scope: TestScope = isCursor
+        ? {
+            type: 'items',
+            rootId: group.root.id,
+            itemIds: group.items.map((item) => item.id),
+          }
+        : { type: 'file', rootId: group.root.id, file: action.file }
+      void runTestScope(group.root.id, scope, group.profile.id)
+    }
+  }, [
+    pendingTestAction,
+    projectRoot,
+    testCatalogLoaded,
+    testDiscoveryLoading,
+    testWorkspace.catalog,
+    discoverTests,
+    runAllTests,
+    runFileTests,
+    runTestScope,
+    selectTestItem,
+  ])
+
+  function buildEditorTestActionMenuItems(): EditorTestActionMenuItem[] {
+    if (!testCatalogLoaded) {
+      return [
+        {
+          key: 'discovering',
+          label: 'Discovering tests…',
+          disabled: true,
+        },
+      ]
+    }
+    const catalog = testWorkspace.catalog
+    if (!catalog) {
+      return [
+        {
+          key: 'unavailable',
+          label: 'Tests are not available',
+          disabled: true,
+          reason:
+            testWorkspace.discoveryError ??
+            'Refresh tests from the Tests view.',
+        },
+      ]
+    }
+    if (!activeTestFile) {
+      return [{ key: 'no-file', label: 'No active file', disabled: true }]
+    }
+    const cursorMessages = {
+      empty: 'No test at this line.',
+      nonRunnable:
+        'This test can only run as part of its configured command.',
+    }
+    const fileMessages = {
+      empty: 'No runnable test in this file.',
+      nonRunnable:
+        'No runnable test in this file. These tests can only run as part of their configured command.',
+    }
+    const items: EditorTestActionMenuItem[] = []
+    const profileKinds: TestActionProfileKind[] = [
+      'run',
+      'watch',
+      'coverage',
+    ]
+    for (const kind of profileKinds) {
+      const resolution = resolveTestTargets(
+        catalog,
+        cursorTargets,
+        kind,
+        cursorMessages,
+      )
+      items.push({
+        key: `cursor:${kind}`,
+        label: `${profileKindTitle(kind)} test at cursor`,
+        disabled: !resolution.ok,
+        reason: resolution.ok ? null : resolution.reason,
+        onSelect: () =>
+          queueTestAction({
+            kind: 'cursor',
+            profileKind: kind,
+            file: activeTestFile,
+            line: cursorLine,
+          }),
+      })
+    }
+    items.push({
+      key: 'reveal-cursor',
+      label: 'Reveal test in Tests',
+      disabled: cursorTargets.length === 0,
+      reason:
+        cursorTargets.length === 0 ? 'No test at this line.' : null,
+      onSelect: () =>
+        queueTestAction({
+          kind: 'revealCursor',
+          file: activeTestFile,
+          line: cursorLine,
+        }),
+    })
+    for (const kind of profileKinds) {
+      const resolution = resolveTestTargets(
+        catalog,
+        activeFileTargets,
+        kind,
+        fileMessages,
+      )
+      items.push({
+        key: `file:${kind}`,
+        label: `${profileKindTitle(kind)} tests in this file`,
+        disabled: !resolution.ok,
+        reason: resolution.ok ? null : resolution.reason,
+        onSelect: () =>
+          queueTestAction({
+            kind: 'file',
+            profileKind: kind,
+            file: activeTestFile,
+          }),
+      })
+    }
+    return items
+  }
+  const editorTestActionMenuItems = buildEditorTestActionMenuItems()
 
   const fileDialogForm = fileDialog ? (
     <form
@@ -1376,8 +2243,8 @@ export function EditorPane({
               loadedOnce={testWorkspace.loadedOnce}
               discoveryError={testWorkspace.discoveryError}
               actionError={testWorkspace.actionError}
-              notice={testWorkspace.notice}
-              profilesByRoot={testWorkspace.profilesByRoot}
+              notice={localTestNotice ?? testWorkspace.notice}
+              profilesByRoot={editorProfilesByRoot}
               watches={testWorkspace.watches}
               activeRuns={testWorkspace.activeRuns}
               canRunAll={canRunAll}
@@ -1578,6 +2445,14 @@ export function EditorPane({
                 )}
                 Save
               </Button>
+              <EditorTestActionsMenu
+                items={editorTestActionMenuItems}
+                onOpen={() => {
+                  if (!testCatalogLoaded && !testDiscoveryLoading) {
+                    void discoverTests()
+                  }
+                }}
+              />
               <Button
                 type="button"
                 variant="ghost"
@@ -1636,6 +2511,47 @@ export function EditorPane({
                 <span>{activeTab.saveError}</span>
               </div>
             ) : null}
+            {activeTestDecorations.length > 0 &&
+            staleTestPaths.has(activeTab.path) &&
+            !dismissedStalePaths.has(activeTab.path) ? (
+              <div className="editor-stale-tests" role="status">
+                <CircleAlert size={14} aria-hidden="true" />
+                <span>Tests may be out of date —</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="editor-stale-refresh"
+                  onClick={() => void testWorkspace.refresh()}
+                >
+                  {testDiscoveryLoading ? (
+                    <LoaderCircle
+                      className="spin"
+                      size={13}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <RefreshCw size={13} aria-hidden="true" />
+                  )}
+                  Refresh
+                </Button>
+                <button
+                  type="button"
+                  className="editor-icon-button"
+                  aria-label="Dismiss stale test marker warning"
+                  title="Dismiss"
+                  onClick={() => {
+                    setDismissedStalePaths((previous) => {
+                      const next = new Set(previous)
+                      next.add(activeTab.path)
+                      return next
+                    })
+                  }}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
             <div className="editor-surface">
               {activeTab.loading ? (
                 <div className="empty-state editor-empty" role="status">
@@ -1676,6 +2592,14 @@ export function EditorPane({
                     onChange={(value) => updateContent(activeTab.path, value)}
                     onSave={() => void saveActiveTab()}
                     onFocusRequestHandled={clearEditorFocusRequest}
+                    testDecorations={activeTestDecorations}
+                    onRunTest={(itemId, profileId) => {
+                      void testWorkspace.runItem(itemId, profileId)
+                    }}
+                    onCursorLineChange={setCursorLine}
+                    reveal={activeReveal}
+                    onOpenTest={openTestFailure}
+                    onRevealHandled={clearRevealRequest}
                   />
                 </Suspense>
               )}

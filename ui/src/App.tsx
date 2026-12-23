@@ -29,7 +29,13 @@ import { CapabilityBadge } from './components/CapabilityBadge'
 import { parseArgs } from './args'
 import { collectScreenControls } from './screenControls'
 import { CodePane, type CodeTab } from './components/CodePane'
-import { EditorPane, type EditorOpenRequest, type EditorTerminalSummary } from './components/EditorPane'
+import {
+  EditorPane,
+  type EditorOpenRequest,
+  type EditorTerminalSummary,
+  type EditorTestSummary,
+  type TestCommandRequest,
+} from './components/EditorPane'
 import { IndexDialog } from './components/IndexDialog'
 import { KeymapDialog } from './components/KeymapDialog'
 import { PreviewPane } from './components/PreviewPane'
@@ -166,6 +172,17 @@ function unsavedPromptParts(editorDirtyTabs: number, apiDirty: boolean): string[
   return parts
 }
 
+const EMPTY_TEST_ACTIVITY: EditorTestSummary = {
+  activeRuns: 0,
+  activeWatches: 0,
+  activeFilePath: null,
+  catalogLoaded: false,
+  activeFileTestCount: 0,
+  cursorTestCount: 0,
+  canRerunFailed: false,
+  rerunFailedCount: 0,
+}
+
 export default function App() {
   const [projectPath, setProjectPath] = useState('')
   const [program, setProgram] = useState('')
@@ -194,6 +211,19 @@ export default function App() {
   const handleTerminalSessionsChange = useCallback((summary: EditorTerminalSummary) => {
     terminalSessionsRef.current = summary
   }, [])
+  const [testCommand, setTestCommand] = useState<TestCommandRequest | null>(null)
+  const testCommandTokenRef = useRef(0)
+  const [testActivity, setTestActivity] = useState<EditorTestSummary>(
+    EMPTY_TEST_ACTIVITY,
+  )
+  const testActivityRef = useRef<EditorTestSummary>(EMPTY_TEST_ACTIVITY)
+  const handleTestActivityChange = useCallback(
+    (summary: EditorTestSummary) => {
+      testActivityRef.current = summary
+      setTestActivity(summary)
+    },
+    [],
+  )
   const apiDirtyRef = useRef(false)
   const handleApiDirtyChange = useCallback((dirtyFlag: boolean) => {
     apiDirtyRef.current = dirtyFlag
@@ -738,6 +768,14 @@ export default function App() {
     setCodeTab('editor')
   }
 
+  function requestTestCommand(id: TestCommandRequest['id']) {
+    if (summary === null) return
+    testCommandTokenRef.current += 1
+    setTestCommand({ id, token: testCommandTokenRef.current })
+    if (collapsedPanes.code) expandPane('code')
+    setCodeTab('editor')
+  }
+
   async function openProjectAt(path: string) {
     if (operationRef.current || session) return
     const unsaved = unsavedPromptParts(editorDirtyRef.current, apiDirtyRef.current)
@@ -762,6 +800,22 @@ export default function App() {
         return
       }
     }
+    const activeTestState = testActivityRef.current
+    if (activeTestState.activeRuns + activeTestState.activeWatches > 0) {
+      const runs = activeTestState.activeRuns
+      const watches = activeTestState.activeWatches
+      if (
+        !window.confirm(
+          `Active test runs and watches will be stopped when you open another project (${runs} run${
+            runs === 1 ? '' : 's'
+          }, ${watches} watch${
+            watches === 1 ? '' : 'es'
+          }). Their processes will be terminated. Open anyway?`,
+        )
+      ) {
+        return
+      }
+    }
 
     operationRef.current = true
     setBusy('open')
@@ -775,6 +829,9 @@ export default function App() {
       setQuickOpenOpen(false)
       setEditorOpenRequest(null)
       setTerminalCommand(null)
+      setTestCommand(null)
+      setTestActivity(EMPTY_TEST_ACTIVITY)
+      testActivityRef.current = EMPTY_TEST_ACTIVITY
       setRunPlanView(null)
       setRunPlanError(null)
       setCapabilities(null)
@@ -1386,6 +1443,84 @@ export default function App() {
       disabled: summary === null,
     },
     {
+      id: 'test.show',
+      label: 'Show Tests',
+      shortcut: keymap['test.show'] ?? '',
+      run: () => requestTestCommand('show'),
+      disabled: summary === null,
+    },
+    {
+      id: 'test.runAll',
+      label: 'Run all tests',
+      shortcut: keymap['test.runAll'] ?? '',
+      run: () => requestTestCommand('runAll'),
+      disabled: summary === null,
+    },
+    {
+      id: 'test.runFile',
+      label: 'Run tests in the active file',
+      detail:
+        testActivity.activeFilePath === null
+          ? 'No active file'
+          : !testActivity.catalogLoaded
+            ? 'Tests have not been discovered yet'
+            : testActivity.activeFileTestCount === 0
+              ? 'No runnable test in this file'
+              : `${testActivity.activeFileTestCount} runnable test${
+                  testActivity.activeFileTestCount === 1 ? '' : 's'
+                } in the active file`,
+      shortcut: keymap['test.runFile'] ?? '',
+      run: () => requestTestCommand('runFile'),
+      disabled: summary === null || testActivity.activeFilePath === null,
+    },
+    {
+      id: 'test.rerunFailed',
+      label: 'Rerun failed tests',
+      detail:
+        testActivity.rerunFailedCount > 0
+          ? `${testActivity.rerunFailedCount} failed test result${
+              testActivity.rerunFailedCount === 1 ? '' : 's'
+            }`
+          : undefined,
+      shortcut: keymap['test.rerunFailed'] ?? '',
+      run: () => requestTestCommand('rerunFailed'),
+      disabled: summary === null || !testActivity.canRerunFailed,
+    },
+    {
+      id: 'test.stop',
+      label: 'Stop test runs and watches',
+      detail:
+        testActivity.activeRuns + testActivity.activeWatches > 0
+          ? `${testActivity.activeRuns} run${
+              testActivity.activeRuns === 1 ? '' : 's'
+            }, ${testActivity.activeWatches} watch${
+              testActivity.activeWatches === 1 ? '' : 'es'
+            }`
+          : undefined,
+      shortcut: keymap['test.stop'] ?? '',
+      run: () => requestTestCommand('stop'),
+      disabled:
+        summary === null ||
+        testActivity.activeRuns + testActivity.activeWatches === 0,
+    },
+    {
+      id: 'test.runAtCursor',
+      label: 'Run test at cursor',
+      detail:
+        testActivity.activeFilePath === null
+          ? 'No active file'
+          : !testActivity.catalogLoaded
+            ? 'Tests have not been discovered yet'
+            : testActivity.cursorTestCount === 0
+              ? 'No test at the cursor'
+              : `${testActivity.cursorTestCount} runnable test${
+                  testActivity.cursorTestCount === 1 ? '' : 's'
+                } at the cursor`,
+      shortcut: keymap['test.runAtCursor'] ?? '',
+      run: () => requestTestCommand('runAtCursor'),
+      disabled: summary === null || testActivity.activeFilePath === null,
+    },
+    {
       id: 'view.zen',
       label: zen ? 'Exit zen mode' : 'Enter zen mode',
       shortcut: keymap['view.zen'] ?? '',
@@ -1917,6 +2052,8 @@ export default function App() {
                     zen={zen}
                     terminalCommand={terminalCommand}
                     onTerminalSessionsChange={handleTerminalSessionsChange}
+                    testCommand={testCommand}
+                    onTestActivityChange={handleTestActivityChange}
                   />
                 }
                 agent={

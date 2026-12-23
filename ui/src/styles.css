@@ -11687,3 +11687,196 @@
 .test-coverage-detail {
   color: var(--ink-muted);
 }
+
+/* Test gutter and inline markers */
+.code-editor.has-test-decorations .cm-scroller {
+  /* Keep 24 px gutter targets from overlapping on consecutive test lines. */
+  line-height: 2;
+}
+
+.cm-test-gutter {
+  min-width: 24px;
+}
+
+.cm-test-gutter.has-actions {
+  min-width: 50px;
+}
+
+.cm-test-gutter .cm-gutterElement {
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cm-test-gutter-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 24px;
+}
+
+.cm-test-gutter-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cm-test-gutter-button:hover,
+.cm-test-gutter-button:focus-visible {
+  background: var(--secondary);
+  color: var(--ink-primary);
+}
+
+.cm-test-gutter-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.cm-test-gutter-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  color: var(--ink-muted);
+}
+
+.cm-test-gutter-glyph.is-running {
+  color: var(--ink-info);
+  animation: spin 1.2s linear infinite;
+}
+
+.cm-test-gutter-glyph.is-queued {
+  color: var(--ink-info);
+}
+
+.cm-test-gutter-glyph.is-passed {
+  color: var(--ink-success);
+}
+
+.cm-test-gutter-glyph.is-failed,
+.cm-test-gutter-glyph.is-errored {
+  color: var(--ink-danger);
+}
+
+.cm-test-gutter-glyph.is-cancelled {
+  color: var(--ink-warning);
+}
+
+.cm-test-gutter-menu-trigger,
+.cm-test-gutter-chevron {
+  color: var(--ink-muted);
+}
+
+.cm-test-gutter-chevron {
+  font-size: 0.55rem;
+  line-height: 1;
+}
+
+.cm-test-gutter-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.cm-test-failed-line {
+  background: color-mix(in srgb, var(--ink-danger) 7%, transparent);
+  box-shadow: inset 2px 0 0 var(--ink-danger);
+}
+
+.cm-test-failure-widget {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.cm-test-failure-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--ink-danger) 42%, var(--hairline));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink-danger) 10%, var(--panel));
+  color: var(--ink-danger);
+  font: inherit;
+  font-size: 0.62rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.cm-test-failure-chip:hover,
+.cm-test-failure-chip:focus-visible {
+  background: color-mix(in srgb, var(--ink-danger) 18%, var(--panel));
+  color: var(--ink-primary);
+}
+
+.cm-test-failure-chip:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.cm-test-failure-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* Editor-side test actions */
+.editor-test-actions {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.editor-test-actions-trigger {
+  min-height: 24px;
+}
+
+.editor-test-actions-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 40;
+}
+
+/* Stale test marker cue */
+.editor-stale-tests {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--ink-warning) 8%, var(--panel));
+  color: var(--ink-body);
+  font-size: 0.68rem;
+}
+
+.editor-stale-tests > svg {
+  color: var(--ink-warning);
+}
+
+.editor-stale-refresh {
+  margin-left: auto;
+  min-height: 24px;
+}

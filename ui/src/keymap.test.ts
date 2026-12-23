@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  COMMAND_LABELS,
   STANDARD_KEYMAP,
   bindingMatches,
   normalizeKeyEvent,
@@ -47,6 +48,23 @@ describe('keymap', () => {
     expect(next['search.open']).toBe('Mod+Shift+F')
     expect(findCommandForKey(next, 'Mod+Shift+F')).toBe('search.open')
     expect(bindingMatches(next['search.open'], 'f')).toBe(false)
+  })
+
+  it('registers the test commands with empty default bindings', () => {
+    const ids = [
+      'test.show',
+      'test.runAll',
+      'test.runFile',
+      'test.rerunFailed',
+      'test.stop',
+      'test.runAtCursor',
+    ]
+    for (const id of ids) {
+      expect(STANDARD_KEYMAP[id]).toBe('')
+      expect(COMMAND_LABELS[id]).toBeTruthy()
+    }
+    expect(COMMAND_LABELS['test.show']).toBe('Show Tests')
+    expect(COMMAND_LABELS['test.runAtCursor']).toBe('Run test at cursor')
   })
 
   it('treats form fields and contenteditable as Insert mode', () => {

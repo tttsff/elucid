@@ -60,14 +60,38 @@ vi.mock('./CodeEditor', () => ({
     value,
     onChange,
     ariaLabel,
+    testDecorations,
+    reveal,
   }: {
     value: string
     onChange: (value: string) => void
     ariaLabel?: string
+    testDecorations?: Array<{
+      id: string
+      label: string
+      line: number
+      status: string
+      runnable: boolean
+    }>
+    reveal?: { line: number; column?: number; token: number } | null
   }) => (
     <textarea
       aria-label={ariaLabel ?? 'Code editor'}
       value={value}
+      data-test-decorations={JSON.stringify(
+        (testDecorations ?? []).map((decoration) => ({
+          id: decoration.id,
+          label: decoration.label,
+          line: decoration.line,
+          status: decoration.status,
+          runnable: decoration.runnable,
+        })),
+      )}
+      data-reveal={
+        reveal
+          ? `${reveal.line}:${reveal.column ?? ''}:${reveal.token}`
+          : ''
+      }
       onChange={(event) => onChange(event.target.value)}
     />
   ),
@@ -378,6 +402,80 @@ function makeTestClient({ finished = false } = {}) {
   return client
 }
 
+function reportWithCatalog(catalog: TestCatalog): TestCatalogReport {
+  return { ...testReport(), catalog }
+}
+
+function makeTestClientWithCatalog(catalog: TestCatalog): TestClient {
+  const client = makeTestClient()
+  vi.mocked(client.discover).mockResolvedValue(reportWithCatalog(catalog))
+  return client
+}
+
+function cargoCatalogWithoutLocations(): TestCatalog {
+  const rootId = 'cargo:root'
+  return {
+    roots: [
+      {
+        id: rootId,
+        providerId: 'cargo',
+        label: 'cargo',
+        cwd: TEST_PROJECT,
+        profiles: [
+          testProfile('cargo:run', 'Run', 'run'),
+          testProfile('cargo:watch', 'Watch', 'watch'),
+        ],
+      },
+    ],
+    items: [
+      {
+        id: rootId,
+        rootId,
+        parentId: null,
+        kind: 'root',
+        label: 'cargo',
+        location: null,
+        runnable: true,
+      },
+      {
+        id: 'cargo:suite:lib',
+        rootId,
+        parentId: rootId,
+        kind: 'suite',
+        label: 'lib',
+        location: null,
+        runnable: true,
+      },
+      {
+        id: 'cargo:test:works',
+        rootId,
+        parentId: 'cargo:suite:lib',
+        kind: 'test',
+        label: 'works',
+        location: null,
+        runnable: true,
+      },
+    ],
+  }
+}
+
+function cargoReportWithoutLocations(): TestCatalogReport {
+  return {
+    catalog: cargoCatalogWithoutLocations(),
+    providers: [
+      {
+        providerId: 'cargo',
+        label: 'Cargo',
+        available: true,
+        reason: null,
+        rootCount: 1,
+        discoveryRequiresTooling: true,
+      },
+    ],
+    errors: [],
+  }
+}
+
 let ptySeq = 0
 
 beforeEach(() => {
@@ -424,6 +522,22 @@ function renderEditor(
       onDirtyChange={onDirtyChange}
       {...extra}
     />,
+  )
+}
+
+function pane(
+  client: TestClient,
+  extra: Partial<EditorPaneProps> = {},
+) {
+  return (
+    <EditorPane
+      projectRoot="/repo"
+      indexRevision={1}
+      theme="dark"
+      active
+      testClient={client}
+      {...extra}
+    />
   )
 }
 
@@ -1319,9 +1433,11 @@ describe('EditorPane', () => {
         name: 'Open src/app.ts at line 42',
       }),
     )
-    expect(
-      await screen.findByRole('textbox', { name: 'Editing src/app.ts' }),
-    ).toBeInTheDocument()
+    const editor = (await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })) as HTMLTextAreaElement
+    expect(editor).toBeInTheDocument()
+    expect(editor.dataset.reveal).toMatch(/^42:1:\d+$/)
     expect(mockReadFile).toHaveBeenCalledWith('src/app.ts')
   })
 
@@ -1379,6 +1495,296 @@ describe('EditorPane', () => {
     expect(
       screen.queryByRole('group', { name: 'Selected test' }),
     ).not.toBeInTheDocument()
+  })
+
+
+  it('passes only the active file locations to the editor and clears markers on file switch', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    const view = renderEditor(true, undefined, {
+      testClient: client,
+      openRequest: {
+        path: 'src/app.ts',
+        language: 'typescript',
+        token: 1,
+      },
+    })
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() => expect(client.discover).toHaveBeenCalledTimes(1))
+    const appEditor = screen.getByRole('textbox', {
+      name: 'Editing src/app.ts',
+    }) as HTMLTextAreaElement
+    await waitFor(() => {
+      const decorations = JSON.parse(
+        appEditor.dataset.testDecorations ?? '[]',
+      ) as Array<{ id: string; line: number }>
+      expect(decorations.map((decoration) => decoration.id)).toEqual([
+        'vitest:suite:app',
+        'vitest:test:renders',
+      ])
+    })
+    view.rerender(
+      pane(client, {
+        openRequest: {
+          path: 'src/lib/util.ts',
+          language: 'typescript',
+          token: 2,
+        },
+      }),
+    )
+    const utilEditor = (await screen.findByRole('textbox', {
+      name: 'Editing src/lib/util.ts',
+    })) as HTMLTextAreaElement
+    expect(JSON.parse(utilEditor.dataset.testDecorations ?? '[]')).toEqual(
+      [],
+    )
+  })
+
+  it('maps an EditorOpenRequest line and column to an editor reveal', async () => {
+    renderEditor(true, undefined, {
+      openRequest: {
+        path: 'src/app.ts',
+        language: 'typescript',
+        token: 1,
+        line: 2,
+        column: 3,
+      },
+    })
+    const editor = (await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })) as HTMLTextAreaElement
+    expect(editor.dataset.reveal).toMatch(/^2:3:\d+$/)
+  })
+
+  it('opens a requested file without a reveal when no line is known', async () => {
+    renderEditor(true, undefined, {
+      openRequest: {
+        path: 'src/lib/util.ts',
+        language: 'typescript',
+        token: 1,
+      },
+    })
+    const editor = (await screen.findByRole('textbox', {
+      name: 'Editing src/lib/util.ts',
+    })) as HTMLTextAreaElement
+    expect(editor.dataset.reveal).toBe('')
+  })
+
+  it('does not guess Cargo tests without source locations at the cursor', async () => {
+    const client = makeTestClient()
+    vi.mocked(client.discover).mockResolvedValue(
+      cargoReportWithoutLocations(),
+    )
+    const view = renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    view.rerender(
+      pane(client, {
+        testCommand: { id: 'runAtCursor', token: 1 },
+      }),
+    )
+    expect(
+      await screen.findByText('No test at this line.'),
+    ).toBeInTheDocument()
+    expect(client.startRun).not.toHaveBeenCalled()
+    expect(screen.getByRole('tab', { name: 'Tests' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(client.discover).toHaveBeenCalledTimes(1)
+  })
+
+  it('explains a run-file command with no runnable tests and never falls back to the root', async () => {
+    const client = makeTestClient()
+    const view = renderEditor(true, undefined, { testClient: client })
+    await openFile('README.md')
+    view.rerender(
+      pane(client, {
+        testCommand: { id: 'runFile', token: 1 },
+      }),
+    )
+    expect(
+      await screen.findByText('No runnable test in this file.'),
+    ).toBeInTheDocument()
+    expect(client.startRun).not.toHaveBeenCalled()
+    expect(client.discover).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('tab', { name: 'Tests' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+
+  it('runs only the exact test at the cursor line with an Items scope', async () => {
+    const catalog = testCatalog()
+    catalog.items = catalog.items.map((item) =>
+      item.id === 'vitest:test:renders'
+        ? {
+            ...item,
+            location: { file: 'src/app.ts', line: 1, column: 2 },
+          }
+        : item,
+    )
+    const client = makeTestClientWithCatalog(catalog)
+    const view = renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    view.rerender(
+      pane(client, {
+        testCommand: { id: 'runAtCursor', token: 1 },
+      }),
+    )
+    await waitFor(() => expect(client.startRun).toHaveBeenCalled())
+    expect(client.startRun).toHaveBeenCalledTimes(1)
+    const request = vi.mocked(client.startRun).mock.calls[0][0]
+    expect(request).toMatchObject({
+      providerId: 'vitest',
+      rootId: 'vitest:root',
+      profileId: 'vitest:run',
+      scope: {
+        type: 'items',
+        rootId: 'vitest:root',
+        itemIds: ['vitest:test:renders'],
+      },
+    })
+  })
+
+  it('routes the Show Tests command to the Tests view and lazy discovery', async () => {
+    const client = makeTestClient()
+    renderEditor(true, undefined, {
+      testClient: client,
+      testCommand: { id: 'show', token: 1 },
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Tests' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
+    )
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+  })
+
+  it('shows a stale marker cue after an edit and clears it on Refresh', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(1),
+    )
+    const editor = (await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })) as HTMLTextAreaElement
+    await waitFor(() => {
+      const decorations = JSON.parse(
+        editor.dataset.testDecorations ?? '[]',
+      ) as unknown[]
+      expect(decorations.length).toBeGreaterThan(0)
+    })
+    await user.type(editor, 'x')
+    const cueText = await screen.findByText(/Tests may be out of date/)
+    const cue = cueText.closest('.editor-stale-tests') as HTMLElement
+    expect(cue).not.toBeNull()
+    await user.click(within(cue).getByRole('button', { name: 'Refresh' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenLastCalledWith(true),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Tests may be out of date/),
+      ).not.toBeInTheDocument(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(
+      await screen.findByText(/Tests may be out of date/),
+    ).toBeInTheDocument()
+    expect(client.startRun).not.toHaveBeenCalled()
+  })
+
+  it('emits activity summaries for the active file and active test runs', async () => {
+    const client = makeTestClient()
+    const onActivity = vi.fn()
+    const view = renderEditor(true, undefined, {
+      testClient: client,
+      onTestActivityChange: onActivity,
+    })
+    await waitFor(() => expect(onActivity).toHaveBeenCalled())
+    expect(onActivity.mock.calls.at(-1)?.[0]).toMatchObject({
+      activeFilePath: null,
+      catalogLoaded: false,
+      activeRuns: 0,
+      activeWatches: 0,
+    })
+    await openFile('src/app.ts')
+    await waitFor(() =>
+      expect(onActivity.mock.calls.at(-1)?.[0]).toMatchObject({
+        activeFilePath: 'src/app.ts',
+      }),
+    )
+    view.rerender(
+      pane(client, {
+        onTestActivityChange: onActivity,
+        testCommand: { id: 'runAll', token: 1 },
+      }),
+    )
+    await waitFor(() => expect(client.startRun).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(onActivity.mock.calls.at(-1)?.[0]).toMatchObject({
+        activeRuns: 1,
+      }),
+    )
+  })
+
+  it('offers editor-side Run/Watch/Coverage actions at the cursor and file', async () => {
+    const user = userEvent.setup()
+    const catalog = testCatalog()
+    catalog.items = catalog.items.map((item) =>
+      item.id === 'vitest:test:renders'
+        ? {
+            ...item,
+            location: { file: 'src/app.ts', line: 1, column: 2 },
+          }
+        : item,
+    )
+    const client = makeTestClientWithCatalog(catalog)
+    renderEditor(true, undefined, { testClient: client })
+    await openFile('src/app.ts')
+    await user.click(
+      screen.getByRole('button', { name: 'Test actions' }),
+    )
+    const menu = await screen.findByRole('menu', {
+      name: 'Test actions at cursor and file',
+    })
+    const run = await within(menu).findByRole('menuitem', {
+      name: 'Run test at cursor',
+    })
+    expect(run).not.toHaveAttribute('aria-disabled', 'true')
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Watch test at cursor' }),
+    ).not.toHaveAttribute('aria-disabled', 'true')
+    expect(
+      within(menu).getByRole('menuitem', {
+        name: 'Coverage test at cursor',
+      }),
+    ).not.toHaveAttribute('aria-disabled', 'true')
+    expect(
+      within(menu).queryByRole('menuitem', { name: /Debug/ }),
+    ).not.toBeInTheDocument()
+    expect(
+      within(menu).getByRole('menuitem', {
+        name: 'Run tests in this file',
+      }),
+    ).toBeInTheDocument()
+    await user.click(run)
+    await waitFor(() => expect(client.startRun).toHaveBeenCalled())
+    expect(vi.mocked(client.startRun).mock.calls[0][0]).toMatchObject({
+      scope: {
+        type: 'items',
+        rootId: 'vitest:root',
+        itemIds: ['vitest:test:renders'],
+      },
+    })
   })
 
   it('has no axe violations with the Tests view open', async () => {

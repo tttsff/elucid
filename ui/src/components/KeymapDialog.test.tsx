@@ -31,6 +31,30 @@ describe('KeymapDialog', () => {
     expect(onReset).toHaveBeenCalled()
   })
 
+  it('lists the editor test commands', () => {
+    render(
+      <KeymapDialog
+        open
+        onOpenChange={() => undefined}
+        keymap={STANDARD_KEYMAP}
+        capturingId={null}
+        onStartCapture={() => undefined}
+        onCancelCapture={() => undefined}
+        onReset={() => undefined}
+      />,
+    )
+    for (const label of [
+      'Show Tests',
+      'Run all tests',
+      'Run tests in the active file',
+      'Rerun failed tests',
+      'Stop test runs and watches',
+      'Run test at cursor',
+    ]) {
+      expect(screen.getByText(label)).toBeInTheDocument()
+    }
+  })
+
   it('shows the capture prompt and cancel path', async () => {
     const onCancelCapture = vi.fn()
     render(
