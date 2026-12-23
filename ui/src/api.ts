@@ -61,6 +61,23 @@ import type {
   Capabilities,
   Payload,
   SessionInfo,
+  PathSelectionToken,
+  SkillCreateRequest,
+  SkillDeleteRequest,
+  SkillDetail,
+  SkillExportRequest,
+  SkillExportResult,
+  SkillImportPreview,
+  SkillImportPreviewRequest,
+  SkillImportRequest,
+  SkillPreview,
+  SkillRootRecord,
+  SkillRootScope,
+  SkillRootsUpdateRequest,
+  SkillSetEnabledRequest,
+  SkillTrustCurrentEntry,
+  SkillUpdateRequest,
+  SkillsOverview,
   SourceContent,
   Story,
   StructureOverview,
@@ -577,4 +594,138 @@ export function testResults(
   return invoke<TestRunRecord | null>('test_results', {
     runId: runId ?? null,
   })
+}
+
+// Phase 3 skills commands. Paths never cross the wire from the webview: picker
+// commands return opaque, purpose-bound tokens and the data commands accept
+// only those tokens. Digests, trust, validation and scan results are always
+// engine results; the UI sends them back unchanged.
+export function skillsOverview(): Promise<SkillsOverview> {
+  return invoke<SkillsOverview>('skills_overview')
+}
+
+export function skillsSetMaster(enabled: boolean): Promise<SkillsOverview> {
+  return invoke<SkillsOverview>('skills_set_master', { enabled })
+}
+
+export function skillDetail(key: string): Promise<SkillDetail> {
+  return invoke<SkillDetail>('skill_detail', { key })
+}
+
+export function skillPreview(key: string): Promise<SkillPreview> {
+  return invoke<SkillPreview>('skill_preview', { key })
+}
+
+export function skillSetEnabled(
+  request: SkillSetEnabledRequest,
+): Promise<SkillsOverview> {
+  return invoke<SkillsOverview>('skill_set_enabled', {
+    key: request.key,
+    enabled: request.enabled,
+    expectedManifestDigest: request.expectedManifestDigest,
+  })
+}
+
+export function skillReload(): Promise<SkillsOverview> {
+  return invoke<SkillsOverview>('skill_reload')
+}
+
+export function skillImportPreview(
+  request: SkillImportPreviewRequest,
+): Promise<SkillImportPreview> {
+  return invoke<SkillImportPreview>('skill_import_preview', {
+    sourceToken: request.sourceToken,
+    destination: request.destination,
+  })
+}
+
+export function skillImport(
+  request: SkillImportRequest,
+): Promise<SkillsOverview> {
+  return invoke<SkillsOverview>('skill_import', {
+    reviewToken: request.reviewToken,
+    expectedDigest: request.expectedDigest,
+    destination: request.destination,
+  })
+}
+
+export function skillExport(
+  request: SkillExportRequest,
+): Promise<SkillExportResult> {
+  if (request.acknowledge) {
+    return invoke<SkillExportResult>('skill_export', {
+      key: request.key,
+      reviewToken: request.reviewToken,
+      acknowledge: true,
+    })
+  }
+  return invoke<SkillExportResult>('skill_export', {
+    key: request.key,
+    destinationToken: request.destinationToken,
+    acknowledge: false,
+  })
+}
+
+export function skillCreate(
+  request: SkillCreateRequest,
+): Promise<SkillsOverview> {
+  return invoke<SkillsOverview>('skill_create', {
+    scope: request.scope,
+    content: request.content,
+    enable: request.enable,
+  })
+}
+
+export function skillUpdate(
+  request: SkillUpdateRequest,
+): Promise<SkillsOverview> {
+  return invoke<SkillsOverview>('skill_update', {
+    key: request.key,
+    content: request.content,
+    expectedManifestDigest: request.expectedManifestDigest,
+    enable: request.enable,
+  })
+}
+
+export function skillDelete(
+  request: SkillDeleteRequest,
+): Promise<SkillsOverview> {
+  return invoke<SkillsOverview>('skill_delete', {
+    key: request.key,
+    expectedManifestDigest: request.expectedManifestDigest,
+  })
+}
+
+export function skillRoots(): Promise<SkillRootRecord[]> {
+  return invoke<SkillRootRecord[]>('skill_roots')
+}
+
+export function skillRootsUpdate(
+  request: SkillRootsUpdateRequest,
+): Promise<SkillsOverview> {
+  return invoke<SkillsOverview>('skill_roots_update', { ...request })
+}
+
+export function skillTrustCurrent(
+  entries: SkillTrustCurrentEntry[],
+): Promise<SkillsOverview> {
+  return invoke<SkillsOverview>('skill_trust_current', { entries })
+}
+
+export function skillReveal(key: string): Promise<void> {
+  return invoke<void>('skill_reveal', { key })
+}
+
+export function pickSkillImportSource(): Promise<PathSelectionToken | null> {
+  return invoke<PathSelectionToken | null>('pick_skill_import_source')
+}
+
+export function pickSkillExportDestination(): Promise<PathSelectionToken | null> {
+  return invoke<PathSelectionToken | null>('pick_skill_export_destination')
+}
+
+export function pickSkillRoot(
+  scope: SkillRootScope,
+): Promise<PathSelectionToken | null> {
+  return invoke<PathSelectionToken | null>('pick_skill_root', { scope })
 }

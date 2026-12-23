@@ -53,6 +53,25 @@ import {
   speakText,
   startVoiceRecording,
   stopVoiceRecording,
+  skillsOverview,
+  skillsSetMaster,
+  skillDetail,
+  skillPreview,
+  skillSetEnabled,
+  skillReload,
+  skillImportPreview,
+  skillImport,
+  skillExport,
+  skillCreate,
+  skillUpdate,
+  skillDelete,
+  skillRoots,
+  skillRootsUpdate,
+  skillTrustCurrent,
+  skillReveal,
+  pickSkillImportSource,
+  pickSkillExportDestination,
+  pickSkillRoot,
 } from './api'
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -415,6 +434,158 @@ describe('voice API', () => {
     expect(mockedInvoke).toHaveBeenCalledWith('voice_cancel_recording')
     expect(mockedInvoke).toHaveBeenCalledWith('voice_speak', {
       request: { text: 'Reply', consentRemote: false },
+    })
+  })
+})
+
+describe('skills API', () => {
+  beforeEach(() => {
+    mockedInvoke.mockReset()
+  })
+
+  it('uses the Task 4 skill command names and camelCase arguments', async () => {
+    await skillsOverview()
+    await skillsSetMaster(false)
+    await skillDetail('user-alpha')
+    await skillPreview('user-alpha')
+    await skillSetEnabled({
+      key: 'user-alpha',
+      enabled: true,
+      expectedManifestDigest: 'digest-alpha',
+    })
+    await skillReload()
+    await skillImportPreview({
+      sourceToken: 'source-token',
+      destination: 'project',
+    })
+    await skillImport({
+      reviewToken: 'review-token',
+      expectedDigest: 'stage-digest',
+      destination: 'project',
+    })
+    await skillExport({
+      key: 'user-alpha',
+      destinationToken: 'export-token',
+      acknowledge: false,
+    })
+    await skillExport({
+      key: 'user-alpha',
+      reviewToken: 'review-token',
+      acknowledge: true,
+    })
+    await skillCreate({
+      scope: 'user',
+      content: '---\nname: alpha\ndescription: Alpha\n---\n',
+      enable: true,
+    })
+    await skillUpdate({
+      key: 'user-alpha',
+      content: '---\nname: alpha\ndescription: Alpha edited\n---\n',
+      expectedManifestDigest: 'digest-alpha',
+      enable: false,
+    })
+    await skillDelete({
+      key: 'user-alpha',
+      expectedManifestDigest: 'digest-alpha',
+    })
+    await skillRoots()
+    await skillRootsUpdate({
+      action: 'add',
+      scope: 'project',
+      selectionToken: 'root-token',
+    })
+    await skillRootsUpdate({
+      action: 'add',
+      scope: 'user',
+      suggestionId: 'suggestion-user',
+    })
+    await skillRootsUpdate({
+      action: 'remove',
+      rootId: 'root-1',
+    })
+    await skillTrustCurrent([
+      { key: 'user-alpha', manifestDigest: 'digest-alpha' },
+    ])
+    await skillReveal('user-alpha')
+    await pickSkillImportSource()
+    await pickSkillExportDestination()
+    await pickSkillRoot('user')
+
+    expect(mockedInvoke).toHaveBeenCalledWith('skills_overview')
+    expect(mockedInvoke).toHaveBeenCalledWith('skills_set_master', {
+      enabled: false,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_detail', {
+      key: 'user-alpha',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_preview', {
+      key: 'user-alpha',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_set_enabled', {
+      key: 'user-alpha',
+      enabled: true,
+      expectedManifestDigest: 'digest-alpha',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_reload')
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_import_preview', {
+      sourceToken: 'source-token',
+      destination: 'project',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_import', {
+      reviewToken: 'review-token',
+      expectedDigest: 'stage-digest',
+      destination: 'project',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_export', {
+      key: 'user-alpha',
+      destinationToken: 'export-token',
+      acknowledge: false,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_export', {
+      key: 'user-alpha',
+      reviewToken: 'review-token',
+      acknowledge: true,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_create', {
+      scope: 'user',
+      content: '---\nname: alpha\ndescription: Alpha\n---\n',
+      enable: true,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_update', {
+      key: 'user-alpha',
+      content: '---\nname: alpha\ndescription: Alpha edited\n---\n',
+      expectedManifestDigest: 'digest-alpha',
+      enable: false,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_delete', {
+      key: 'user-alpha',
+      expectedManifestDigest: 'digest-alpha',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_roots')
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_roots_update', {
+      action: 'add',
+      scope: 'project',
+      selectionToken: 'root-token',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_roots_update', {
+      action: 'add',
+      scope: 'user',
+      suggestionId: 'suggestion-user',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_roots_update', {
+      action: 'remove',
+      rootId: 'root-1',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_trust_current', {
+      entries: [{ key: 'user-alpha', manifestDigest: 'digest-alpha' }],
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('skill_reveal', {
+      key: 'user-alpha',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('pick_skill_import_source')
+    expect(mockedInvoke).toHaveBeenCalledWith('pick_skill_export_destination')
+    expect(mockedInvoke).toHaveBeenCalledWith('pick_skill_root', {
+      scope: 'user',
     })
   })
 })

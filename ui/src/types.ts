@@ -1457,3 +1457,370 @@ export type TestServiceEvent = {
       error: string | null
     }
 )
+
+// Phase 3 skill management contract. The Rust-backed skills commands are still
+// landing, so these DTOs are the typed integration boundary for Task 4. Values
+// and enum members use the engine's snake_case representation; every digest,
+// trust decision and validation result is supplied by the engine. The UI only
+// displays those values and sends them back unchanged.
+export type SkillScope =
+  | 'project_native'
+  | 'project_cross_client'
+  | 'project_optional'
+  | 'user_native'
+  | 'user_cross_client'
+  | 'user_optional'
+  | 'bundled'
+
+export type SkillRootScope = 'project' | 'user'
+
+export type SkillCandidateStatus =
+  | 'active'
+  | 'shadowed'
+  | 'disabled'
+  | 'needs_review'
+  | 'hard_failure'
+  | 'unexposed'
+
+export type SkillFindingKind =
+  | 'spec'
+  | 'extension'
+  | 'secret'
+  | 'delivery'
+  | 'tree'
+  | 'path'
+  | 'symlink'
+  | 'scanner'
+  | 'import'
+  | 'export'
+  | 'other'
+
+export type SkillFindingSeverity = 'info' | 'warning' | 'error'
+
+export type SkillFinding = {
+  kind: SkillFindingKind
+  severity: SkillFindingSeverity
+  code: string
+  message: string
+  path: string | null
+  line: number | null
+  column: number | null
+}
+
+export type SkillResourceNode = {
+  path: string
+  name: string
+  kind: 'directory' | 'text' | 'binary' | 'too_large' | 'unreadable'
+  size: number | null
+  children: SkillResourceNode[]
+}
+
+export type SkillRiskSummary = {
+  scripts: string[]
+  externalUrls: string[]
+  commands: string[]
+  toolReferences: string[]
+  unknownExtensions: string[]
+  invocationRestrictions: string[]
+  allowedTools: string[]
+  secretFindingCount: number
+  binaryAssets: number
+}
+
+export type SkillInvocationInfo = {
+  modelInvocable: boolean
+  userInvocable: boolean
+  restrictions: string[]
+}
+
+export type SkillCandidate = {
+  key: string
+  name: string
+  description: string
+  scope: SkillScope
+  source: string
+  rootId: string | null
+  relativePath: string
+  baseDirectory: string
+  status: SkillCandidateStatus
+  winner: boolean
+  enabled: boolean
+  trusted: boolean
+  pinned: boolean
+  hardFailure: boolean
+  secretFindings: boolean
+  needsReview: boolean
+  specValid: boolean
+  loadable: boolean
+  readOnly: boolean
+  editable: boolean
+  deletable: boolean
+  modelExposed: boolean
+  userSelectable: boolean
+  deliveryLimitExceeded: boolean
+  shadowed: boolean
+  shadowedByKey: string | null
+  manifestDigest: string | null
+  bodyDigest: string | null
+  license: string | null
+  compatibility: string | null
+  invocation: SkillInvocationInfo
+  risks: SkillRiskSummary
+  findings: SkillFinding[]
+  resources: SkillResourceNode[]
+  resourceCount: number
+  binaryResourceCount: number
+}
+
+export type SkillRootRecord = {
+  id: string
+  scope: SkillRootScope
+  projectRoot: string | null
+  kind: string
+  label: string
+  path: string
+  readOnly: boolean
+  optional: boolean
+  available: boolean
+  skillCount: number
+  trustedSkillCount: number
+  error: string | null
+}
+
+export type SkillRootSuggestion = {
+  id: string
+  scope: SkillRootScope
+  kind: string
+  label: string
+  path: string
+  available: boolean
+  added: boolean
+}
+
+export type SkillModelCatalogEntry = {
+  key: string
+  name: string
+  description: string
+  scope: SkillScope
+  descriptionTruncated: boolean
+}
+
+export type SkillUserChoice = {
+  key: string
+  name: string
+  scope: SkillScope
+}
+
+export type SkillOperationLogEntry = {
+  atMs: number
+  action: string
+  outcome: 'ok' | 'refused' | 'error'
+  summary: string
+  key: string | null
+}
+
+export type SkillLimits = {
+  maxCatalogSkills: number
+  maxCatalogCharacters: number
+  maxBodyCharacters: number
+  maxEnvelopeCharacters: number
+  maxResourceEntries: number
+}
+
+export type SkillsOverview = {
+  master: boolean
+  projectRoot: string | null
+  roots: SkillRootRecord[]
+  rootSuggestions: SkillRootSuggestion[]
+  candidates: SkillCandidate[]
+  modelCatalog: SkillModelCatalogEntry[]
+  userChoices: SkillUserChoice[]
+  warnings: string[]
+  operationLog: SkillOperationLogEntry[]
+  limits: SkillLimits
+}
+
+export type SkillManifestFile = {
+  path: string
+  size: number
+  sha256: string
+  kind: 'text' | 'binary'
+}
+
+export type SkillManifest = {
+  digest: string
+  files: SkillManifestFile[]
+  totalBytes: number
+}
+
+export type SkillDetail = {
+  candidate: SkillCandidate
+  skillMd: string
+  manifest: SkillManifest
+  resources: SkillResourceNode[]
+  findings: SkillFinding[]
+  bodyCharacters: number
+  envelopeCharacters: number | null
+}
+
+export type SkillPreview = {
+  key: string
+  name: string
+  scope: SkillScope
+  source: string
+  baseDirectory: string
+  manifestDigest: string
+  bodyDigest: string
+  manifest: SkillManifest
+  findings: SkillFinding[]
+  risks: SkillRiskSummary
+  specValid: boolean
+  loadable: boolean
+  enableable: boolean
+  deliveryLimitExceeded: boolean
+  bodyCharacters: number
+  envelopeCharacters: number | null
+}
+
+export type SkillSetEnabledRequest = {
+  key: string
+  enabled: boolean
+  expectedManifestDigest: string | null
+}
+
+export type SkillImportDestination = 'user' | 'project'
+
+export type SkillImportCandidate = {
+  name: string
+  relativePath: string
+  manifestDigest: string
+  specValid: boolean
+  loadable: boolean
+  findings: SkillFinding[]
+  resourceCount: number
+}
+
+export type SkillImportConflict = {
+  name: string
+  path: string
+  existingKey: string | null
+  reason: string
+}
+
+export type SkillImportPreview = {
+  reviewToken: string
+  expiresAtMs: number
+  sourceLabel: string
+  sourceDigest: string
+  manifestDigest: string
+  destination: SkillImportDestination
+  candidates: SkillImportCandidate[]
+  findings: SkillFinding[]
+  resources: SkillResourceNode[]
+  resourceCount: number
+  binaryCount: number
+  conflicts: SkillImportConflict[]
+  occupiedDestination: boolean
+  canImport: boolean
+  blockingReasons: string[]
+  warnings: string[]
+  nestedLayouts: string[]
+}
+
+export type SkillImportPreviewRequest = {
+  sourceToken: string
+  destination: SkillImportDestination
+}
+
+export type SkillImportRequest = {
+  reviewToken: string
+  expectedDigest: string
+  destination: SkillImportDestination
+}
+
+export type SkillExportReviewRequest = {
+  key: string
+  acknowledge: false
+  destinationToken: string
+}
+
+export type SkillExportConfirmRequest = {
+  key: string
+  acknowledge: true
+  reviewToken: string
+}
+
+export type SkillExportRequest =
+  | SkillExportReviewRequest
+  | SkillExportConfirmRequest
+
+export type SkillExportResult = {
+  status: 'review' | 'exported'
+  key: string
+  destinationLabel: string
+  findings: SkillFinding[]
+  binaryAssets: string[]
+  binaryCount: number
+  requiresAcknowledgement: boolean
+  reviewToken: string | null
+  expiresAtMs: number | null
+  exportedFiles: number
+  exportedBytes: number
+  message: string
+}
+
+export type SkillCreateRequest = {
+  scope: 'user'
+  content: string
+  enable: boolean
+}
+
+export type SkillUpdateRequest = {
+  key: string
+  content: string
+  expectedManifestDigest: string
+  enable: boolean
+}
+
+export type SkillDeleteRequest = {
+  key: string
+  expectedManifestDigest: string | null
+}
+
+// The engine command accepts exactly one of the two add shapes: a native
+// picker selection token, or a suggested-root id. Keeping them as a union
+// stops the UI from sending both fields (and an ambiguous request) at once.
+export type SkillRootsAddRequest =
+  | {
+      action: 'add'
+      scope: SkillRootScope
+      selectionToken: string
+    }
+  | {
+      action: 'add'
+      scope: SkillRootScope
+      suggestionId: string
+    }
+
+export type SkillRootsRemoveRequest = {
+  action: 'remove'
+  rootId: string
+}
+
+export type SkillRootsUpdateRequest =
+  | SkillRootsAddRequest
+  | SkillRootsRemoveRequest
+
+export type SkillTrustCurrentEntry = {
+  key: string
+  manifestDigest: string
+}
+
+export type PathSelectionPurpose = 'skill_import' | 'skill_export' | 'skill_root'
+
+export type PathSelectionToken = {
+  token: string
+  label: string
+  purpose: PathSelectionPurpose
+  expiresAtMs: number
+}
