@@ -1313,7 +1313,7 @@ export type TestProviderStatus = {
   reason: string | null
   rootCount: number
   discoveryRequiresTooling: boolean
-  fileScopeFallback: boolean
+  fileScopeFallback?: boolean
 }
 
 export type TestCatalogError = {

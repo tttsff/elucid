@@ -1344,6 +1344,28 @@ describe('unknown locations and file-scope fallback capabilities', () => {
     expect(
       fileScopeFallbackRoots(catalog, capable, PROJECT, 'packages/other/src/lib.rs'),
     ).toEqual([])
+    const located: TestCatalog = {
+      roots: [root],
+      items: [
+        {
+          id: 'cargo:test:located',
+          rootId: root.id,
+          parentId: root.id,
+          kind: 'test',
+          label: 'located',
+          location: loc('packages/api/src/lib.rs', 3),
+          runnable: true,
+        },
+      ],
+    }
+    expect(
+      fileScopeFallbackRoots(
+        located,
+        capable,
+        PROJECT,
+        'packages/api/src/lib.rs',
+      ),
+    ).toEqual([])
     expect(
       fileScopeFallbackRoots(
         catalog,
@@ -1985,6 +2007,154 @@ describe('test workspace runs and ownership', () => {
       await promise
     })
     expect(fake.startRunCalls).toHaveLength(1)
+  })
+
+  it('does not add fallback roots when a located runnable target already matches an overlapping workspace file', async () => {
+    const fake = createFakeClient()
+    const workspaceRoot: TestRoot = {
+      ...cargoRoot(),
+      id: 'cargo:workspace',
+      label: 'workspace',
+      cwd: PROJECT,
+    }
+    const member: TestRoot = {
+      ...cargoRoot(),
+      id: 'cargo:api',
+      label: 'api',
+      cwd: `${PROJECT}/crates/api`,
+    }
+    const file = 'crates/api/src/lib.rs'
+    const report = makeReport(
+      [workspaceRoot, member],
+      [
+        rootItem(workspaceRoot),
+        rootItem(member),
+        {
+          id: 'cargo:api:test:works',
+          rootId: member.id,
+          parentId: member.id,
+          kind: 'test',
+          label: 'works',
+          location: loc(file, 5),
+          runnable: true,
+        },
+      ],
+      [providerStatus('cargo', 'Cargo', { fileScopeFallback: true })],
+    )
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake, report)
+    const { promise } = await beginAction(result, (workspace) =>
+      workspace.runFile(file),
+    )
+    await act(async () => {
+      for (const call of fake.startRunCalls) {
+        call.resolve(infoFor(call.request))
+      }
+      await promise
+    })
+    expect(fake.startRunCalls.map((call) => call.request.rootId)).toEqual([
+      member.id,
+    ])
+  })
+
+  it('does not add a Cargo fallback root when another provider already has a located runnable target', async () => {
+    const fake = createFakeClient()
+    const vitest = vitestRoot()
+    const cargo = cargoRoot()
+    const file = 'src/app.ts'
+    const report = makeReport(
+      [vitest, cargo],
+      [
+        rootItem(vitest),
+        rootItem(cargo),
+        {
+          id: 'vitest:test:renders',
+          rootId: vitest.id,
+          parentId: vitest.id,
+          kind: 'test',
+          label: 'renders',
+          location: loc(file, 3),
+          runnable: true,
+        },
+        {
+          id: 'cargo:test:works',
+          rootId: cargo.id,
+          parentId: cargo.id,
+          kind: 'test',
+          label: 'works',
+          location: null,
+          runnable: true,
+        },
+      ],
+      [
+        providerStatus('vitest', 'Vitest'),
+        providerStatus('cargo', 'Cargo', { fileScopeFallback: true }),
+      ],
+    )
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake, report)
+    const { promise } = await beginAction(result, (workspace) =>
+      workspace.runFile(file),
+    )
+    await act(async () => {
+      for (const call of fake.startRunCalls) {
+        call.resolve(infoFor(call.request))
+      }
+      await promise
+    })
+    expect(fake.startRunCalls.map((call) => call.request.rootId)).toEqual([
+      vitest.id,
+    ])
+  })
+
+  it('runs only the fallback-capable provider for a mixed-provider unlocated file', async () => {
+    const fake = createFakeClient()
+    const vitest = vitestRoot()
+    const cargo = cargoRoot()
+    const file = 'src/app.ts'
+    const report = makeReport(
+      [vitest, cargo],
+      [
+        rootItem(vitest),
+        rootItem(cargo),
+        {
+          id: 'vitest:test:unlocated',
+          rootId: vitest.id,
+          parentId: vitest.id,
+          kind: 'test',
+          label: 'unlocated',
+          location: null,
+          runnable: true,
+        },
+        {
+          id: 'cargo:test:works',
+          rootId: cargo.id,
+          parentId: cargo.id,
+          kind: 'test',
+          label: 'works',
+          location: null,
+          runnable: true,
+        },
+      ],
+      [
+        providerStatus('vitest', 'Vitest'),
+        providerStatus('cargo', 'Cargo', { fileScopeFallback: true }),
+      ],
+    )
+    const { result } = await renderWorkspace(fake)
+    await discover(result, fake, report)
+    const { promise } = await beginAction(result, (workspace) =>
+      workspace.runFile(file),
+    )
+    await act(async () => {
+      for (const call of fake.startRunCalls) {
+        call.resolve(infoFor(call.request))
+      }
+      await promise
+    })
+    expect(fake.startRunCalls.map((call) => call.request.rootId)).toEqual([
+      cargo.id,
+    ])
   })
 
   it('does not broaden runFile without the capability or outside the root', async () => {

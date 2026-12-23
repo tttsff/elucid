@@ -172,6 +172,7 @@ pub struct ProviderStatus {
     pub discovery_requires_tooling: bool,
     /// Additive capability: a `File` scope may use the provider's documented
     /// owning-target fallback when no located item matches.
+    #[serde(default)]
     pub file_scope_fallback: bool,
 }
 

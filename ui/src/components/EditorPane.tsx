@@ -156,6 +156,7 @@ export type EditorTestSummary = {
   activeFilePath: string | null
   catalogLoaded: boolean
   activeFileTestCount: number
+  activeFileFallbackLabel: string | null
   cursorTestCount: number
   canRerunFailed: boolean
   rerunFailedCount: number
@@ -244,6 +245,21 @@ function defaultProfileForKind(
         ? 'Coverage is not available for this root.'
         : `No ${profileKindTitle(kind)} profile is available for this root.`,
   }
+}
+
+function fallbackLabelForRoots(
+  roots: TestRoot[],
+  providers: { providerId: string; label: string }[],
+): string | null {
+  if (roots.length === 0) return null
+  const labels: string[] = []
+  for (const root of roots) {
+    const label =
+      providers.find((provider) => provider.providerId === root.providerId)
+        ?.label ?? root.providerId
+    if (!labels.includes(label)) labels.push(label)
+  }
+  return `${labels.join(' / ')} owning-target fallback`
 }
 
 function resolveTestTargets(
@@ -1823,6 +1839,27 @@ export function EditorPane({
   const activeFileTestCount = activeFileTargets.filter(
     (item) => item.runnable,
   ).length
+  const activeFileFallbackRoots = useMemo(
+    () =>
+      projectRoot && activeTestFile
+        ? fileScopeFallbackRoots(
+            testWorkspace.catalog,
+            testWorkspace.providers,
+            projectRoot,
+            activeTestFile,
+          )
+        : [],
+    [
+      activeTestFile,
+      projectRoot,
+      testWorkspace.catalog,
+      testWorkspace.providers,
+    ],
+  )
+  const activeFileFallbackLabel = fallbackLabelForRoots(
+    activeFileFallbackRoots,
+    testWorkspace.providers,
+  )
   const cursorTargets = useMemo(
     () =>
       editorReady && activeTestFile
@@ -1846,6 +1883,7 @@ export function EditorPane({
       activeFilePath: activeTestFile,
       catalogLoaded: testCatalogLoaded,
       activeFileTestCount,
+      activeFileFallbackLabel,
       cursorTestCount,
       canRerunFailed: testWorkspace.canRerunFailed,
       rerunFailedCount,
@@ -1856,6 +1894,7 @@ export function EditorPane({
       activeTestFile,
       testCatalogLoaded,
       activeFileTestCount,
+      activeFileFallbackLabel,
       cursorTestCount,
       testWorkspace.canRerunFailed,
       rerunFailedCount,
@@ -2127,14 +2166,6 @@ export function EditorPane({
         'No runnable test in this file. These tests can only run as part of their configured command.',
     }
     const items: EditorTestActionMenuItem[] = []
-    const fileFallbackRoots = projectRoot
-      ? fileScopeFallbackRoots(
-          catalog,
-          testWorkspace.providers,
-          projectRoot,
-          activeTestFile,
-        )
-      : []
     const hasRunnableFileTargets = activeFileTargets.some(
       (item) => item.runnable,
     )
@@ -2187,11 +2218,14 @@ export function EditorPane({
       const fallbackAvailable =
         kind === 'run' &&
         !hasRunnableFileTargets &&
-        fileFallbackRoots.length > 0
+        activeFileFallbackRoots.length > 0
       const enabled = resolution.ok || fallbackAvailable
       items.push({
         key: `file:${kind}`,
-        label: `${profileKindTitle(kind)} tests in this file`,
+        label:
+          fallbackAvailable && activeFileFallbackLabel
+            ? `${profileKindTitle(kind)} tests in this file (${activeFileFallbackLabel})`
+            : `${profileKindTitle(kind)} tests in this file`,
         disabled: !enabled,
         reason: enabled ? null : resolution.reason,
         onSelect: () =>
@@ -2770,6 +2804,12 @@ export function EditorPane({
               <div className="editor-error" role="alert">
                 <CircleAlert size={14} aria-hidden="true" />
                 <span>{activeTab.saveError}</span>
+              </div>
+            ) : null}
+            {sidebarView !== 'tests' && testWorkspace.actionError ? (
+              <div className="editor-error" role="alert">
+                <CircleAlert size={14} aria-hidden="true" />
+                <span>{testWorkspace.actionError}</span>
               </div>
             ) : null}
             {activeTestDecorations.length > 0 &&

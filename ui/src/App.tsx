@@ -192,6 +192,7 @@ const EMPTY_TEST_ACTIVITY: EditorTestSummary = {
   activeFilePath: null,
   catalogLoaded: false,
   activeFileTestCount: 0,
+  activeFileFallbackLabel: null,
   cursorTestCount: 0,
   canRerunFailed: false,
   rerunFailedCount: 0,
@@ -1472,14 +1473,20 @@ export default function App() {
     },
     {
       id: 'test.runFile',
-      label: 'Run tests in the active file',
+      label:
+        testActivity.activeFileTestCount === 0 &&
+        testActivity.activeFileFallbackLabel
+          ? `Run tests in the active file (${testActivity.activeFileFallbackLabel})`
+          : 'Run tests in the active file',
       detail:
         testActivity.activeFilePath === null
           ? 'No active file'
           : !testActivity.catalogLoaded
             ? 'Tests have not been discovered yet'
             : testActivity.activeFileTestCount === 0
-              ? 'No runnable test in this file'
+              ? testActivity.activeFileFallbackLabel
+                ? `${testActivity.activeFileFallbackLabel} for this file`
+                : 'No runnable test in this file'
               : `${testActivity.activeFileTestCount} runnable test${
                   testActivity.activeFileTestCount === 1 ? '' : 's'
                 } in the active file`,

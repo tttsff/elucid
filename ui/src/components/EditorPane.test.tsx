@@ -2099,7 +2099,9 @@ describe('EditorPane', () => {
       name: 'Test actions at cursor and file',
     })
     expect(
-      within(menu).getByRole('menuitem', { name: 'Run tests in this file' }),
+      within(menu).getByRole('menuitem', {
+        name: 'Run tests in this file (Cargo owning-target fallback)',
+      }),
     ).not.toHaveAttribute('aria-disabled', 'true')
     expect(
       within(menu).getByRole('menuitem', { name: /Watch tests in this file/ }),
@@ -2109,6 +2111,41 @@ describe('EditorPane', () => {
         name: /Coverage tests in this file/,
       }),
     ).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('surfaces a provider plan error for an unmapped fallback file outside the Tests view', async () => {
+    const client = makeTestClient()
+    vi.mocked(client.discover).mockResolvedValue(
+      cargoReportWithoutLocations(),
+    )
+    const message =
+      'no discovered tests in file README.md (no test location was determinable and no owning target with discovered tests matched)'
+    vi.mocked(client.startRun).mockRejectedValueOnce(new Error(message))
+    const view = renderEditor(true, undefined, { testClient: client })
+    await openFile('README.md')
+    view.rerender(
+      pane(client, {
+        testCommand: { id: 'runFile', token: 1 },
+      }),
+    )
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(vi.mocked(client.startRun).mock.calls[0][0]).toMatchObject({
+      providerId: 'cargo',
+      rootId: 'cargo:root',
+      profileId: 'cargo:run',
+      scope: {
+        type: 'file',
+        rootId: 'cargo:root',
+        file: 'README.md',
+      },
+    })
+    expect(screen.getByRole('tab', { name: 'Tests' })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    )
+    expect(
+      screen.queryByText('No runnable test in this file.'),
+    ).not.toBeInTheDocument()
   })
 
   it('runs only the exact test at the cursor line with an Items scope', async () => {

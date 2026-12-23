@@ -535,6 +535,55 @@ function testCatalogReportFixture(): TestCatalogReport {
   }
 }
 
+function cargoFallbackCatalogReportFixture(): TestCatalogReport {
+  const rootId = 'cargo:root'
+  return {
+    catalog: {
+      roots: [
+        {
+          id: rootId,
+          providerId: 'cargo',
+          label: 'workspace',
+          cwd: '/repo',
+          profiles: [testProfile('cargo:run', 'Run', 'run')],
+        },
+      ],
+      items: [
+        {
+          id: rootId,
+          rootId,
+          parentId: null,
+          kind: 'root',
+          label: 'workspace',
+          location: null,
+          runnable: true,
+        },
+        {
+          id: 'cargo:test:works',
+          rootId,
+          parentId: rootId,
+          kind: 'test',
+          label: 'works',
+          location: null,
+          runnable: true,
+        },
+      ],
+    },
+    providers: [
+      {
+        providerId: 'cargo',
+        label: 'Cargo',
+        available: true,
+        reason: null,
+        rootCount: 1,
+        discoveryRequiresTooling: true,
+        fileScopeFallback: true,
+      },
+    ],
+    errors: [],
+  }
+}
+
 function testRunInfoFixture(
   request: TestRunRequest,
   overrides: Partial<TestRunInfo> = {},
@@ -2728,6 +2777,46 @@ describe('test explorer commands', () => {
     expect(
       await screen.findByText('Run tests in the active file'),
     ).toBeInTheDocument()
+  })
+
+  it('labels the active-file palette command as the Cargo fallback for fallback-only files', async () => {
+    const user = userEvent.setup()
+    vi.mocked(testDiscover).mockResolvedValue(
+      cargoFallbackCatalogReportFixture(),
+    )
+    mockReadFile.mockResolvedValue({
+      path: 'src/app.ts',
+      content: 'export const value = 1\n',
+      fileHash: 'hash-src/app.ts',
+    })
+    render(<App />)
+    await openProjectViaPath(user, '/repo')
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+    await user.click(screen.getByRole('tab', { name: 'Editor' }))
+    await user.click(await screen.findByRole('button', { name: 'src' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'src/app.ts' }),
+    )
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    await waitFor(() => expect(testDiscover).toHaveBeenCalled())
+    await screen.findByRole('treeitem', { name: /works, test/ })
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.type(
+      screen.getByLabelText('Command search'),
+      'run tests in the active file',
+    )
+    expect(
+      await screen.findByText(
+        'Run tests in the active file (Cargo owning-target fallback)',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Cargo owning-target fallback for this file'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('No runnable test in this file'),
+    ).not.toBeInTheDocument()
   })
 
   it('explains run-at-cursor and run-file for non-runnable CTRF tests without running', async () => {

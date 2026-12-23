@@ -264,7 +264,8 @@ function isTestProvider(
     isNullableString(value.reason) &&
     typeof value.rootCount === 'number' &&
     typeof value.discoveryRequiresTooling === 'boolean' &&
-    typeof value.fileScopeFallback === 'boolean'
+    (value.fileScopeFallback === undefined ||
+      typeof value.fileScopeFallback === 'boolean')
   )
 }
 

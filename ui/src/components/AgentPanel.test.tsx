@@ -1452,6 +1452,63 @@ describe('AgentPanel', () => {
     )
   })
 
+  it('accepts legacy discoverTests provider payloads without fileScopeFallback', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    renderPanel()
+    const textarea = await waitForReady()
+    const legacy: AgentDiscoverTestsDetails = {
+      ...discoverTestsTooling,
+      providers: discoverTestsTooling.providers.map((provider) => ({
+        providerId: provider.providerId,
+        label: provider.label,
+        available: provider.available,
+        reason: provider.reason,
+        rootCount: provider.rootCount,
+        discoveryRequiresTooling: provider.discoveryRequiresTooling,
+      })),
+    }
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      const call = {
+        id: 'call-discover-legacy',
+        name: 'list_tests',
+        arguments: {},
+        summary: 'List tests',
+      }
+      onEvent({
+        type: 'message',
+        message: addMessage(
+          request.sessionId,
+          'assistant',
+          'I need to discover the tests first.',
+          { toolCall: call },
+        ),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-discover-legacy',
+        tool: 'list_tests',
+        summary: 'Discover project tests',
+        details: legacy,
+        diff: null,
+      })
+      await new Promise<void>(() => {})
+    })
+    await user.type(textarea, 'Find the tests')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(
+      await screen.findByRole('button', { name: 'Approve list_tests' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Vitest')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/"kind": "discoverTests"/),
+    ).not.toBeInTheDocument()
+  })
+
   it('keeps the raw-JSON fallback for an unknown approval kind', async () => {
     const user = userEvent.setup()
     installBackend([session()])

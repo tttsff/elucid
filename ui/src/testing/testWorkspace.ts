@@ -360,7 +360,9 @@ function isProjectFileUnderRoot(
  * whose project file is inside the root with a supported Run profile. The UI
  * uses this only to make the documented provider fallback reachable; it never
  * invents a target, broadens to the root, or applies to providers without the
- * capability.
+ * capability. Fallback roots are returned only when no located runnable target
+ * already matches the file: otherwise an overlapping workspace/package root
+ * would re-plan the file as the fallback and report a spurious provider error.
  */
 export function fileScopeFallbackRoots(
   catalog: TestCatalog | null,
@@ -369,6 +371,15 @@ export function fileScopeFallbackRoots(
   file: string,
 ): TestRoot[] {
   if (!catalog || !file) return []
+  const hasLocatedRunnableTarget = catalog.items.some(
+    (item) =>
+      item.runnable &&
+      item.location?.file === file &&
+      (item.kind === 'test' ||
+        item.kind === 'suite' ||
+        item.kind === 'file'),
+  )
+  if (hasLocatedRunnableTarget) return []
   return catalog.roots.filter((root) => {
     if (!isProjectFileUnderRoot(projectRoot, root.cwd, file)) return false
     const provider = providers.find(

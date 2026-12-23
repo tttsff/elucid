@@ -3941,6 +3941,17 @@ fn registry_types_serialize_camel_case_and_round_trip() {
     assert_eq!(value["fileScopeFallback"], false);
     let round_trip: ProviderStatus = serde_json::from_value(value).expect("status deserializes");
     assert_eq!(round_trip, status);
+    let legacy: ProviderStatus = serde_json::from_value(json!({
+        "providerId": "ctrf",
+        "label": "CTRF",
+        "available": true,
+        "reason": null,
+        "rootCount": 2,
+        "discoveryRequiresTooling": false
+    }))
+    .expect("a status without the additive fileScopeFallback field deserializes");
+    assert!(!legacy.file_scope_fallback);
+    assert_eq!(legacy.provider_id, "ctrf");
 
     let error = TestCatalogError {
         provider_id: "ctrf".to_owned(),
