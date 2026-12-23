@@ -1,0 +1,11 @@
+[package]
+name = "t10-overlap-root"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+members = ["crates/api"]
+
+[lib]
+path = "src/lib.rs"

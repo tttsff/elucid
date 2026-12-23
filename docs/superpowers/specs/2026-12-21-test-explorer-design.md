@@ -1,10 +1,12 @@
 # Editor-style Test Explorer — phase 2B design
 
 Date: 2026-12-21. Status: design approved by the user; implementation delivered
-on branch `build/engine-0.1` for phase 2B, with Task 10 candidate verification
-recorded in the [candidate release record](../../release/2026-12-21-test-explorer.md)
-and [live check](../../research/2026-12-21-test-explorer-live-check.md); the
-final whole-branch review/fix wave and final package are pending. Implementation plan:
+on branch `build/engine-0.1` for phase 2B, with the final Task 10 package and
+verification recorded in the [Test Explorer release record](../../release/2026-12-21-test-explorer.md)
+and [live check](../../research/2026-12-21-test-explorer-live-check.md). Final
+scoped reviews A/B/C accepted `d5169ba`; final review D and final 2B sign-off are
+pending, and the final live check recorded a blocking selected/rerun-scope
+finding. Implementation plan:
 [Test Explorer plan](../plans/2026-12-21-test-explorer.md). This is phase 2B of the
 [Elucid workspace program](2026-12-21-elucid-workspace-program-design.md), in
 the existing `build/engine-0.1` worktree. It consumes the bottom panel and
@@ -198,7 +200,13 @@ merged into the catalog.
   `--includeTaskLocation` from the package root. Vitest 5 returns objects with
   name, file and `location.line/column`; the implementation uses that data.
   Older versions that do not support the command get a bounded source-scan
-  fallback and a visible "locations unavailable" state.
+  fallback and a visible "locations unavailable" state. The shipped state is a
+  conservative UI-derived note naming the affected provider/root when a
+  non-empty root has no located test/suite items (no new model field; see the
+  accepted-decisions addendum §3); it never replaces "No tests" and never
+  invents a location or marker. This and the Cargo file-scope fallback were
+  finalized by the C I-1/C I-2 fixes and the controller option-(b) ruling
+  recorded in the addendum §3.6/§8.
 - Execution: `vitest run` with local binary/package-manager resolution; never
   `npx` auto-download. The run command emits a machine-readable result file
   (Vitest JSON reporter) and a streaming TAP reporter, with an exact file plus fully anchored name-filter (`-t`) item scope; line and

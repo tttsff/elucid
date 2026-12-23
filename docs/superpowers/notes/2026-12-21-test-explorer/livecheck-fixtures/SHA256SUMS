@@ -1,5 +1,6 @@
 a40a70707b13b81c1a3d92af9c9b2b94cfe6aad824ebf6e4e90e77c347b0e00a  ./2026-12-22-fixture-preparation-report.md
-53d9e7f14a60dc8253c967dfdb61eed3b93e1ff393f329231832cb387c02e722  ./README.md
+ef46d0b7def016a30d48d8c2eb8c4c10c02ff0c0868bbf1c1a4c248a458363c5  ./README.md
+eead722b5b82667ee51fcff88dd6c2cca3dda08b55ea010cf89c0f4dabf0cd08  ./SYMLINKS.txt
 97d27e7c3d4d2c9ff40a6ae08cd7710f47541dcfd5287089733da80a82f3dcb4  ./fixtures/t10-cargo-compile-error/Cargo.lock
 b587e0d78c6966209daec23eb9958e2a6ca5293fd343a474c2a94d3e05741dc7  ./fixtures/t10-cargo-compile-error/Cargo.toml
 4836d5ad6deef36b3eaf08a3bb5d59ce8312871122fbbec1a6cf9cbd1a915217  ./fixtures/t10-cargo-compile-error/src/lib.rs
@@ -8,9 +9,18 @@ c5fbf8351d0147fad6e148746408afd6df9cd62ff24dc53a902105e77fee95d1  ./fixtures/t10
 a39be25cb7e57b5cbc17de00157a42dd64bf7a4ba83d2bbb52aa9a40658e2544  ./fixtures/t10-cargo-empty/src/lib.rs
 2801a079e1314e80e7c3f8c123f5889fa5499910bf400099ce860434ebf44682  ./fixtures/t10-cargo-empty/src/main.rs
 9cef769c7d790bd60ef5be27bd52f441a4af293c85c90a8bb85104ad35d5f2cc  ./fixtures/t10-cargo-empty/tests/integration.rs
+bfed625b48f1f73613b3f4174b924221096a0a6d2c57964b352571f72b1840e9  ./fixtures/t10-cargo-overlap/Cargo.lock
+6f17a64773d6c8fe5ef8b1a8aaa40c9396e22ff55dee95153036d85ad5fc33fb  ./fixtures/t10-cargo-overlap/Cargo.toml
+d410a0d1c7ba632c5fdb8c1424bb2efa8804a7733bbfefcc5c28102c5fe13f78  ./fixtures/t10-cargo-overlap/crates/api/Cargo.toml
+7d8dff7c316c00873e2ae83396b1988b48e0bb886cdd70580b87a530bb74dcc7  ./fixtures/t10-cargo-overlap/crates/api/src/lib.rs
+cc4458d40418903432932d694767e19b82fb26ad3d0cc13ac660eff26f7f5236  ./fixtures/t10-cargo-overlap/src/lib.rs
 fcbea25ddc369a6869b37e14b0a230fe44f75ee5f08b1cd64867dd574c4ed37e  ./fixtures/t10-cargo-slow/Cargo.lock
 8b2b32a14698a61eb08d8ac3a45da57b209963ef0e9efa6b73dba0494aeef5ef  ./fixtures/t10-cargo-slow/Cargo.toml
 78b25cc419fd0877096aa8f576d2554336f288060b468300e387c057764f4818  ./fixtures/t10-cargo-slow/src/lib.rs
+6417458ff6511c59693cc1a6ff219b5bd36580842161b480f0fccc68abd5a0c9  ./fixtures/t10-cargo-unlocated/Cargo.lock
+b8b7baa02ec751fce0f93ed402ac1f9a2d2d7aad5a501f400b1193fca58fe374  ./fixtures/t10-cargo-unlocated/Cargo.toml
+402b67ee36d0c1b410d6194a2e3d819361412c2df4657a77eec5c03cd66c59f9  ./fixtures/t10-cargo-unlocated/README.md
+3e526d4adb768a7f5a2fab9ad4a25031ab7b8d33a2a17afc0230c9a55616e9fe  ./fixtures/t10-cargo-unlocated/src/lib.rs
 8b91ad6365d7dac3be0f4780b4184c22ca3c5569ba6a701cce84f65a804dbeec  ./fixtures/t10-cargo/Cargo.lock
 d980124e4f2f7b3d9623d70099fe08918f28c44b2532ccfdcefe71f7abaabd86  ./fixtures/t10-cargo/Cargo.toml
 4b9908c7137f30662c0f4a3de56a91693be3762598274e55dab7c2cda1a39643  ./fixtures/t10-cargo/src/lib.rs
@@ -51,5 +61,6 @@ b709d6dd04342c6db29a4b8f58fe015c1807cf02c347d24b2cc52d4fa063d8dc  ./fixtures/t10
 8d8821c86706e57fdbddda1827b59330e1f240e75cfddaa87ca5538497821d02  ./harness/preflight.sh
 3bf18f413f44ae1c73e9f33aa39b292cfc2f23fe25964ca80f64c70c0569c804  ./harness/stage-fixtures.sh
 2b9ca38ecfd53eb863d2842d930b2e3419d1310ce7872ad93d7f3a8d2c8b7e99  ./harness/verify-fixtures.sh
+c5e337f7fdd232c5d18d6c54d44972504f268a5bf6dbf32a9104ce29815d42b4  ./vendor/vitest/node_modules.sha256
 571247831504f1cf6f789c42d48f90e9c6cde9fc458d2fc04cbc8e71ad25f4d6  ./vendor/vitest/package-lock.json
 a4ae2c8ea8711ad7239088fe37ed263cad58780876e944dc5a06e6b037dcdb3e  ./vendor/vitest/package.json

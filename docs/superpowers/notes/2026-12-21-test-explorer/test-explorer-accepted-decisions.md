@@ -1,28 +1,29 @@
-# Phase 2B (Test Explorer) — accepted decisions and addendum (Revision 2, committed for final review)
+# Phase 2B (Test Explorer) — accepted decisions and addendum (Revision 3, final Task 10 finalization)
 
-**Status:** **Revision 2 — committed decision record for the final whole-branch review.** Tasks 1–9
-are accepted. Task 10's candidate verification (gates, isolated provider/real-window live checks,
-candidate package, SBOM/notices, docs) is recorded in the candidate release/live-check records. The
-final whole-branch review, its fix wave, the final package and the final release record are **pending**
-— the candidate package is not a final package and phase 2B is not yet closed. Final authority comes
-only when Task 10 is accepted after that review and the final package/release record name the same
-commit. This addendum records decisions accepted by the controller; later controller rulings may amend
-it. The approved spec/plan remain binding; this addendum records their accepted
-interpretation/amendment. Task reports and reviews are acceptance evidence, not a normative tier;
-conflicts are escalated and recorded here. It is not acceptance evidence for an unimplemented task.
-Date: 2026-12-22; Revision 2 (statuses and Task 10 candidate record) 2026-12-23.
+**Status:** **Revision 3 — final Task 10 finalization record.** Tasks 1–9 are accepted. Final scoped
+reviews A, B and C accepted the final code/design head `d5169ba`; final review D and the final 2B
+sign-off are **pending**. The final Task 10 local, unsigned package is built from release-tree commit
+`b7dc3e5` (code/design `d5169ba` plus refreshed SBOM), clean-installed and live-checked; its final
+live check recorded a blocking selected/rerun-scope finding that D must adjudicate. Earlier candidate
+packages/records (`8a9e98f`/`e0233a8`) and the stale intermediate SBOM commit `52f4ac8` are history and
+must not be presented as the final release tree. Final authority comes only when final review D
+accepts and the final package/release record name the same commit. This addendum records decisions
+accepted by the controller; later controller rulings may amend it. The approved spec/plan remain
+binding; this addendum records their accepted interpretation/amendment. Task reports and reviews are
+acceptance evidence, not a normative tier; conflicts are escalated and recorded here. It is not
+acceptance evidence for an unimplemented task. Date: 2026-12-22; Revision 2 2026-12-23; Revision 3
+(final Task 10 finalization) 2026-12-23.
 
 **Repository:** `/home/elam/Developer/engine/.worktrees/engine-0.1`, branch `build/engine-0.1`.
 **Phase-2B base:** `a7c0e3e` (phase-2A final docs; product code `e8991aa`). Do **not** use
 `main...<FINAL_HEAD>`: the merge base with `main` is `d86c45f`, which would pull in phase 2A.
-**Final head (placeholder):** `<FINAL_HEAD>`; base-to-final range `a7c0e3e..<FINAL_HEAD>`. The Task 10
-candidate release-tree commit is recorded in the candidate release record; the final head is fixed only
-after the final whole-branch review/fix wave.
-**State while written (Revision 2):** Tasks 1–9 accepted; Task 10 candidate evaluation is complete
-(gates, isolated live checks, candidate package, SBOM/notices, candidate release/live records, this
-committed decision record and the committed live-check fixture harness) but Task 10 acceptance, the
-final whole-branch review/fix wave, the final package and the final release record are **pending**.
-**Final review is not ready until those complete.**
+**Final release-tree commit:** `b7dc3e5ba890c03ceb7497299f26bf3c6ada4076` (`b7dc3e5`), on top of final
+code/design head `d5169ba2d8977f6f4674f35006768e9892e1c0e3` (`d5169ba`); package
+`target/post-0.1-bundle/2026-12-23-b7dc3e5/`. The docs-only record commit follows it. `<FINAL_HEAD>` placeholders below remain for the post-D sign-off state.
+**State while written (Revision 3):** Tasks 1–9 and final scoped reviews A/B/C accept `d5169ba`; Task 10
+final gates/SBOM/package/clean-install/live checks/records are recorded. Final review D and final 2B
+sign-off are pending. The final live check found one blocking selected/rerun-scope issue; a fix would
+require a new package. Final review is not complete until D accepts.
 
 **Authority:** approved spec/plan remain binding; later controller rulings may amend this addendum.
 Implementation tasks 5–10 remain subject to acceptance reports and scoped reviews. Anything marked
@@ -60,20 +61,21 @@ under `/home/elam/tmp/elucid-drafts/`; §6 says which must become repository rec
 | 2 — Vitest provider | Accepted | `2d9b519` (initial), `89be939` (fix round 1); 53 crate tests (`L:89–95`, T2R) |
 | 3 — Cargo provider | Accepted | `431c0b4`, `9eccc82` (fix round 1), `965e209` (fix round 2); 124 crate tests (`L:96–131`, T3R) |
 | 4 — Generic CTRF provider/registry | Accepted | `794b82c`, `b9cf137` (fix round 1), `fb7f281` (fix round 2); 182 crate tests (23 lib + 64 Cargo + 55 CTRF + 10 process + 30 Vitest); scoped re-review ACCEPT at `fb7f281` (`L:132–138`, T4R) |
-| 5 — Engine Test Service, Actions, Tauri | Accepted | `b4b191a` (initial), `373a3e5` (service fixes), `bb062cd` (tests/seams); reviews and fixes closed at the Task 5 acceptance. Report T5R/T5RC/T5TR/T5F1; final full-workspace counts are in the Task 10 candidate gate log (917 passed / 0 failed / 0 ignored across 102 result groups at candidate `deb223e` + release-tree commit). |
+| 5 — Engine Test Service, Actions, Tauri | Accepted | `b4b191a` (initial), `373a3e5` (service fixes), `bb062cd` (tests/seams); reviews and fixes closed at the Task 5 acceptance. Report T5R/T5RC/T5TR/T5F1. Final full-workspace counts at `d5169ba` are 920 passed / 0 failed / 0 ignored across 98 result lines (73 binaries + 17 doc-test suites) in the final release record. Earlier candidate counts were 915/100 (rootfs) and 917/102 (host cross-check); they were not final and are corrected here. |
 | 6 — UI client and workspace state | Accepted | `37dba24` (client/state), `448966b` (hydration/ownership fixes); report T6R. |
 | 7–8 — Explorer/Results/editor integration | Accepted | `50fb087` (Explorer/Results), `06e50dd` (review fixes), `77db62f` (gutter/commands), `4ee47d6`/`1fbf0fb` (Task 8 fixes), `a321262` (coverage gaps); reports T7R/T8R. |
 | 9 — Approval-gated agent access | Accepted | `d23fab8` (tools/approval UI), `deb223e` (review fixes); report T9R. |
-| 10 — Verification, docs, package | Candidate evidence recorded; final review pending | Candidate gates, isolated live checks, candidate package/SBOM/notices and candidate release/live records are recorded under `docs/release/2026-12-21-test-explorer.md` and `docs/research/2026-12-21-test-explorer-live-check.md`; the fixture harness is committed under `docs/superpowers/notes/2026-12-21-test-explorer/livecheck-fixtures/`. Candidate release-tree commit `8a9e98f`; candidate package `target/post-0.1-bundle/2026-12-23-8a9e98f/`. The candidate live check found three blocking issues for the final review: Vitest TAP file/suite lines producing 14 instead of 7 results, Cargo Run All stopping after the first failing target (5 of 7; no-fail-fast expectation conflict), and CTRF root-only command catalogs hidden as "No tests detected". **Not accepted; not the final package.** |
+| 10 — Verification, docs, package | Final Task 10 evidence/package; final review D pending | Final gates at `d5169ba` (920 passed/0 failed/0 ignored across 98 result lines; UI 59/650; lint 4 warnings; build), SBOM Rust 701/UI 312/JVM 19/OTel 64/aggregate 1,100, final release-tree `b7dc3e5`, final package `target/post-0.1-bundle/2026-12-23-b7dc3e5/`, clean-install and installed-package live checks are recorded in `docs/release/2026-12-21-test-explorer.md` and `docs/research/2026-12-21-test-explorer-live-check.md`. Final live checks verified the fixed Vitest 6-discovery/7-result, Cargo 7/5/1/1 with `--no-fail-fast`, CTRF root/coverage/error canaries and C I-1/C I-2 paths, plus watch/cancel/preview/agent/active-switch. Blocking new finding: selected/Rerun Failed Vitest scopes label 1 test but include filtered-out siblings as skipped (`1/3/4`); final review D must adjudicate. Clean install: engine `install ok installed`; openSSH client remains `install ok half-configured` (apt exit 100); do not claim `dpkg -C` clean. `52f4ac8`/`8a9e98f`/`e0233a8` are history. **Not accepted; final 2B sign-off not claimed.** |
 
 **Final review scope.** Review the complete range `a7c0e3e..<FINAL_HEAD>`, with the review diff saved as
 `review-a7c0e3e..<FINAL_HEAD>.diff` using the preflight packet (PRE §5). Eligibility requires: Tasks 5–10
 accepted with reports; no open Critical/Important findings; clean worktree; final source commit
 `<FINAL_HEAD>`; the final package built from that commit; Task 10 release/live evidence and package
-materials complete; all PRE "B" items resolved or explicitly ruled. The Task 10 candidate package is
-pre-review evidence and is **not** eligible as the final package; the final review/fix wave and a final
-package/release record must follow. PRE's current-head text predates Tasks 6–10 and remains historical;
-the addendum and the Task 10 candidate records carry the current state.
+materials complete; all PRE "B" items resolved or explicitly ruled. Final scoped reviews A/B/C
+accepted `d5169ba`; final review D is pending. The Task 10 final package is built from `b7dc3e5` for
+D; the earlier candidate `8a9e98f`/`52f4ac8` is history and not eligible. PRE's current-head text
+predates Tasks 6–10 and remains historical; the addendum and final Task 10 records carry the current
+state. The final live check recorded a blocking selected/rerun-scope finding; D must adjudicate it.
 
 **Review split (four read-only reviewers, controller consolidates):**
 
@@ -161,7 +163,7 @@ the addendum and the Task 10 candidate records carry the current state.
 | UI-11 | **Gutter**: one aggregate visual control per line (priority Failed/Error > Running > Queued > Skipped > Passed > NotRun) with per-item accessible names; same-line tests remain individually addressable in the menu; markers only at known test/suite locations. Non-runnable CTRF items show status/inline failure but no run action. Use a CodeMirror Compartment/StateField so updates do not recreate the editor; gutter target must meet 24×24 or have an explicit documented keyboard/menu exception. | UX78 §2/§3, §6 gaps 6/11/12; T4I §5; PRE U-10 |
 | UI-12 | **Editor context menu and actions at cursor** must be implemented, not palette-only: "Test actions at cursor" plus Run/Watch/Coverage for the exact current test/suite, with Run test at cursor as the default Run path. No-target commands give a transient notice and never run/fallback; open Tests only when needed/visible, keep editor focus. Never run on file open, selection or filter. Run File/Run at Cursor may remain enabled with a project/editor and explain no target; Rerun Failed is disabled unless the newest finished run has individually runnable failed/errored ids; Stop is disabled when no observed run/watch is active. | UX78 §2, §6 gaps 5; S:409–412; P Task 8; T6I §4 |
 | UI-13 | Test Results auto-open and the activity guard use Task 6's `onRunStarted(cause)` and `onActivityChange`; the guard confirms only for active runs/watches and is never session-gated. Keyboard paths, focus return, live-region discipline, screen-reader parity and axe coverage in dark/light/contrast themes are required. | T6I §3/§5; UX78 §3; PRE U-09/U-13 |
-| UI-14 | File/test-at-cursor actions honor locations (and the documented Cargo owning-target fallback for File scope; §3). No location means no marker, no reveal and no guessed action. | This addendum §3; T3R:317–321; T2R:268–272 |
+| UI-14 | File/test-at-cursor actions honor locations and the **controller option-(b) fallback ruling (§3.6/§3.7)**: the Cargo owning-target File-scope fallback is submitted only when no located runnable file target matches (globally/provider), overlapping roots do not add fallback when located targets exist, the palette/menu states the fallback truthfully, and a no-owning-target provider error is visibly surfaced even when Tests is inactive. No location means no marker, no reveal and no guessed action. The 2B UI has no per-file file→target ownership pre-flight; this is an accepted limitation and a future per-file resolution/preview API is required. No whole-command/root, cursor, Watch or Coverage broadening. | This addendum §3; T3R:317–321; T2R:268–272; final A/C option-(b) ruling |
 | UI-15 | **`onOpenTest` and `onRevealHandled` are added** to the decoration bridge, and decoration items carry `runnable`. The plan's separate `EditorOpenRequest.revealToken` is **not** added; EditorPane mints a fresh local reveal token per navigation while the existing open `token` remains. | T6I §4; §5.3 gaps 7–8; P Task 8 |
 | UI-16 | Marker staleness cue is required. **Controller ruling: explicit Refresh controls in 2B; there is no saved-file auto-rediscovery.** T6I's no-auto-rediscovery rule controls; UX78's debounced saved-file rediscovery is a future suggestion, not a 2B requirement. Unsaved dirty files show the stale cue and do not rediscover. Task 10 docs must state this. | T6I §3.2; UX78 §2; PRE U-16; `L:144`; this addendum |
 | UI-17 | **Task 9 approval UI** is mandatory, not raw JSON: add the minimal structured `runTests`/`discoverTests` renderer and tool labels/icons; details include every provider/root/profile/scope, exact commands, cwd, env keys, expiry and discovery availability/notice. Include `discoveryRequiresTooling` per provider and `providerId` per root. Keep the raw JSON fallback only for unknown kinds. | AUI9 §3–§4; T5I §8; T9D 4; BRIEF:35–36, 61 |
@@ -247,16 +249,28 @@ The frozen `TestItem`/`TestLocation` model, `TestCatalogReport` and `TestResult`
 5. **Reveal/source links.** Reveal/open only with a validated location path and, for reveal, a line.
    Missing line opens the file without reveal; null/missing location neither opens nor reveals. No result
    or report path is converted into a source link.
-6. **File and test-at-cursor actions.** "Run tests in file" targets only known runnable items at that
-   project-relative file, or uses the **documented owning-target fallback** where a provider has one:
-   Cargo's bounded module scan may map a file with no determinable test locations to one or more owning
-   targets that contain discovered tests (never inferred from a filename convention alone). "Run test at
-   cursor" requires exact file+line candidates (test-kind before suite-kind) and never uses the
-   owning-target fallback; it never runs the nearest test, the whole file/root, or a whole command when no
-   exact candidate exists.
+6. **File and test-at-cursor actions — controller option-(b) ruling (final, supersedes the older
+   UI-12/§3.7 reading for capable providers).** "Run tests in file" targets known runnable items at that
+   project-relative file. Only when **no located runnable file target matches** (globally or for that
+   provider/root) may a file target a capable provider's documented owning-target fallback: Cargo's
+   bounded module scan may map a file with no determinable test locations to one or more owning targets
+   that contain discovered tests (never inferred from a filename convention alone). Overlapping Cargo
+   workspace root/member roots must not add fallback roots when located targets exist. The editor menu
+   and command palette must label the fallback truthfully (for example "Run tests in the active file
+   (Cargo owning-target fallback)") and must not say "No runnable test in this file" when a fallback may
+   run. If no owning target exists (including non-Rust/unmapped files), the provider error must be
+   visibly surfaced even when the Tests view is inactive; the action must not silently retry, broaden to
+   a whole command/root, or fabricate tests. Providers without a documented fallback keep the old
+   no-located-target/no-action behavior. "Run test at cursor" requires exact file+line candidates
+   (test-kind before suite-kind) and never uses the owning-target fallback; cursor, Watch, Coverage and
+   whole-command scopes are never broadened. **Accepted 2B limitation:** the UI cannot determine
+   file→target ownership for an arbitrary Cargo file without provider planning; no per-file
+   resolution/preview API is added in 2B, and a future per-file provider resolution/preview API is
+   required for pre-flight ownership checks.
 7. **Action gating.** Non-runnable items never produce narrow run/watch/coverage scopes. Unlocated or
    unknown items never produce a run from the gutter or cursor. If no exact target exists, the UI shows a
-   no-target notice (or the Tests-visible explanation) and starts nothing.
+   no-target notice (or the Tests-visible explanation) and starts nothing; a capable provider's
+   no-owning-target error follows the visible-error rule in §3.6 above.
 
 **Task 7/8 must test:** unlocated Cargo tests and Vitest source-scan-fallback items appear in the tree;
 no marker/line/column for them; the derived "locations unavailable" note appears for a non-empty root with
@@ -395,11 +409,12 @@ preview/release path is mandatory; results use retained items/labels and the 20k
 pagination. Add `runTests`/`discoverTests` to `AgentApprovalDetails` and the renderer; include the new
 detail fields. No `run_command` bypass, no session creation, no preview-session API.
 
-**Task 10.** Candidate docs/evidence recorded: the candidate HEAD identity, candidate package (not 2A),
-actual gate counts, F1/F2/F3 outcomes, SBOM counts, notices, screenshots, skip entries, clean-install and
-installed-package live check, 2A title-record correction. The old runbook baseline (`9eccc82`) and its
-Cargo/nextest examples are stale; the final package/release record still follows the final review/fix
-wave.
+**Task 10.** Final docs/evidence recorded at `d5169ba`/release tree `b7dc3e5`: final HEAD identity,
+final package (not 2A/candidate/history), final gate counts (920 passed/0 failed/0 ignored across 98
+result lines; UI 59/650), F1/F2/F3 outcomes, SBOM counts (701/312/19/64/1100), notices, screenshots,
+skip entries, clean-install and installed-package live checks, 2A title-record correction. Final live
+check recorded a blocking selected/rerun-scope finding (filtered-out siblings counted as skipped) for
+final review D. The old runbook baseline (`9eccc82`) and its Cargo/nextest examples are stale.
 T10F additionally supersedes the F1 discovery count/gutter expectation and F2 Cargo base count, fixes
 the Vitest vendor path, pins coverage basis points and the Task 9 stub schema (§2.7). Placeholders:
 `<FINAL_HEAD>`, `<FINAL_REVIEW_DIFF>`, `<FINAL_PACKAGE>`, `<FINAL_GATE_COUNTS>`,
@@ -410,9 +425,8 @@ the Vitest vendor path, pins coverage basis points and the Task 9 stub schema (�
 ### 6.1 Notes that should be committed (or appended) to the repository
 
 Recommended home: `docs/superpowers/notes/2026-12-21-test-explorer/` (or append to the spec/plan where
-indicated). This Revision 2 decision record is committed as the current decision index; it becomes
-final-review authority only at Task 10 finalization (after Task 5–10 acceptance, the final review/fix
-wave, and the final package). The Task 10 fixture README, harness, fixture sources, vendor lockfiles,
+indicated). This Revision 3 decision record is committed as the current decision index; it becomes final-review
+authority only after final review D and final 2B sign-off. The Task 10 fixture README, harness, fixture sources, vendor lockfiles,
 SHA256 manifest and the fixture-preparation report are committed in that directory; T10P itself was not
 committed and its executed outcomes are recorded in the live-check research record.
 
@@ -528,3 +542,51 @@ accepted-report/evidence paths. Do not bury accepted decisions only under `/home
 13. Live-check fixtures (§2.7): record Vitest **6 discovery / 7 run** and truthful presentation of the
     result-only skipped test; final review decides whether that gap blocks 2B. Cargo **7/5/1/1**; vendor
     layout, 6666-bps coverage and Task 9-schema stub as recorded; T10P/T10F reconciled.
+
+## 8. Final Task 10 finalization (Revision 3)
+
+- **Final code/design head:** `d5169ba2d8977f6f4674f35006768e9892e1c0e3` (`d5169ba`), including the
+  accepted design pass `57e46f5`/`5aaa20a`, final-review fixes `6f6015d`, lives-check fixes `3c7fc19`,
+  and the A/C Cargo-file-fallback fix `d5169ba`.
+- **Final release-tree commit:** `b7dc3e5ba890c03ceb7497299f26bf3c6ada4076` (`b7dc3e5`; SBOM-only commit
+  on `d5169ba`; `SOURCE_DATE_EPOCH=1798031553`; clean worktree). Package built from this commit:
+  `target/post-0.1-bundle/2026-12-23-b7dc3e5/`; deb SHA-256
+  `419e3339ac7a6a2f9669695a27abf3a9dd59439eed8782ae81e37a9786e5f920`, SHA256SUMS
+  `b3d6866531dfedbd32b12e012d05a1e0280cdfceab36de28a6c366a07afc1da2`; all entries verify.
+- **Final gates at `d5169ba` (Ubuntu 24.04.5 rootfs; clean):** fmt exit 0; cargo test workspace
+  **920 passed, 0 failed, 0 ignored** across 98 result lines (73 test binaries + 17 doc-test suites);
+  clippy exit 0; tsc exit 0; UI **59 files/650 tests**; lint 0 errors/4 warnings; UI build exit 0;
+  cargo deny and both npm audits pass. The earlier candidate gate values (915/100 rootfs and 917/102
+  host cross-check) are history, not final.
+- **Final SBOM (generated from `d5169ba`):** Rust 701, UI 312, JVM extension 19, OTel agent 64,
+  aggregate 1,100 recursively; all five validated with CycloneDX CLI 0.33.1 (output spec 1.6; UI 1.5),
+  cargo-cyclonedx 0.5.10 and `npm sbom`. Hashes in the final release record.
+- **Clean install (exact):** `dpkg -r engine` (2A) exit 0; `apt-get` install exit 100 because the
+  disposable rootfs's unrelated `openssh-client` postinst fails under single-UID bwrap and leaves
+  `openssh-client` `install ok half-configured`; `dpkg -C` reports that package. `engine 0.1.0` is
+  `install ok installed`; `ldd` no missing; installed binary equals deb payload
+  `489989d1…6bad2100`; installed notices/aggregate SBOM/OTel licence report/JVM JARs match the release
+  tree. Do not claim `dpkg -C` clean. Only the `.deb` was clean-installed/live-driven.
+- **Final review status:** final scoped A, B and C accepted `d5169ba`; final D and final 2B sign-off
+  are pending. C's two finalization gates are addressed: the option-(b) ruling/accepted limitation is
+  recorded in §3.6 and UI-14, and `52f4ac8`/`8a9e98f`/`e0233a8` are recorded as history, not the final
+  release tree/package. The design audit is committed at
+  `docs/superpowers/notes/2026-12-21-test-explorer/2026-12-23-elucid-design-audit.md`.
+- **Final live check:** fixed Vitest 6 discovery/7 results (5/1/1; static skip result-only), Cargo
+  F2 7/5/1/1 with `--no-fail-fast` (visible in the agent approval argv), CTRF root-only/coverage 6666
+  bps/error canaries, C I-1 visible locations-unavailable note, C I-2 file fallback with truthful
+  palette label, unmapped-file visible error and overlapping-root suppression; watch/cancel/preview/
+  agent approval+denial/active-switch cancellation/process and file hashes/design screenshots are
+  recorded in the final live-check record.
+- **Blocking final live finding:** Vitest Run Selected and Rerun Failed label Actions as 1 test but
+  include the filtered-out sibling tests as skipped results (`1 passed/3 skipped/4 tests` and
+  `1 failed/3 skipped/4 tests`). The Task 10 plan expected the selected/rerun scope to reflect 1
+  selected test. No product code was changed in Task 10 after observing this; final review D must
+  adjudicate and a fix would require a new release tree/package. Graceful app-exit cleanup was not
+  live-verified (X11 harness limits); the native active-switch guard dialog was auto-accepted by the
+  synthetic Enter, while the active switch itself cancelled the run. These limitations are recorded,
+  not converted into passes.
+- **Final records:** `docs/release/2026-12-21-test-explorer.md`,
+  `docs/research/2026-12-21-test-explorer-live-check.md`, final 32 screenshots under
+  `docs/research/screenshots/2026-12-23-test-explorer-final-*`, committed fixture harness/checksums and
+  design audit. Phase 2B is not signed off; phases 3–9 and phase 10 are not complete.

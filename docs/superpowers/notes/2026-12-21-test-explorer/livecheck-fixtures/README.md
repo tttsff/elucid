@@ -2,16 +2,19 @@
 
 Preparation date: 2026-12-22.
 
-This directory is a disposable fixture set for the phase 2B Task 10 Test Explorer
-live check. It is **preparation only**: it contains no Elucid product code and no
-live-check record, and it was not opened in the app during preparation. The
-live checks still require the full Tasks 4–9 implementation, a package built
-from it, a fresh disposable Ubuntu 24.04.5 rootfs copy, and the phase-2A X11
-wrappers. See the Task 10 live-check plan for the execution runbook.
-
-Nothing in this set was written into the Elucid repository. All fixture files
-are disposable. The fixture directory is designed to be copied into a run stage;
-the source copies are reference inputs.
+This is the durable repository copy of the Task 10 fixture set (2026-12-23),
+committed under `docs/superpowers/notes/2026-12-21-test-explorer/` for review and
+reproducibility. It contains no Elucid product code. At preparation time
+(2026-12-22) it had not been opened in the app; the final Task 10 live checks
+used the prepared host copy at `/home/elam/tmp/elucid-livechecks/` staged inside
+a fresh disposable Ubuntu 24.04.5 rootfs with the phase-2A X11 wrappers. This
+committed copy excludes the ~44 MB `node_modules` tree; its 598 files are listed
+in `vendor/vitest/node_modules.sha256` (relative to `vendor/vitest/node_modules`)
+and the tree can be recreated offline from the committed lockfile with Node
+24.24.0 and the local npm cache. The two final live-check fixtures
+`t10-cargo-unlocated` and `t10-cargo-overlap` are included (C I-1/C I-2 and the
+overlapping-root fix). Nothing in the original preparation set was written into
+the repository; this committed copy is evidence, not a disposable run stage.
 
 ## Layout
 
@@ -28,6 +31,8 @@ fixtures/
   t10-ctrf/                      three CTRF commands (mixed/pass/coverage)
   t10-ctrf-errors/               invalid/stale/missing/empty/nonzero/missing-tool canaries
   t10-ctrf-approval/             marker-writing fake test command for approval checks
+  t10-cargo-unlocated/           macro-only Cargo test (locations-unavailable + file fallback)
+  t10-cargo-overlap/             Cargo workspace root + member (overlapping roots)
 harness/
   preflight.sh                   read-only tool inventory; installs/starts nothing
   stage-fixtures.sh              copy fixtures + vendor into a fresh stage root
@@ -37,7 +42,8 @@ harness/
 vendor/vitest/
   package.json                   provenance for the fixture-local Vitest 5.1.2
   package-lock.json
-  node_modules/                  one shared, ~44 MB Vitest 5.1.2 tree
+  node_modules.sha256            598-file manifest of the excluded node_modules tree
+  node_modules/                  one shared, ~44 MB Vitest 5.1.2 tree (not committed)
 README.md
 ```
 

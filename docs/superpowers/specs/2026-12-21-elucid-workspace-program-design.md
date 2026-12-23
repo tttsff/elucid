@@ -1,8 +1,9 @@
 # Elucid workspace program — post-0.1 follow-up design
 
 Date: 2026-12-21. Status: architecture approved; phases 1 and 2A delivered;
-phase 2B implemented with Task 10 candidate verification recorded and the
-final whole-branch review/fix wave pending; NVIDIA NOCA added as phase 8. Branch
+phase 2B implemented with the final Task 10 package and verification recorded;
+final scoped A/B/C reviews accepted, final review D/final 2B sign-off and a
+final selected/rerun-scope live finding pending; NVIDIA NOCA added as phase 8. Branch
 `build/engine-0.1`, existing worktree only. This
 program extends the delivered
 [post-0.1 editor/agent design](2026-12-20-editor-agent-workspace-design.md) and
@@ -323,8 +324,9 @@ Phase 2 is split into two separately specified sub-projects:
   ([implementation plan](../plans/2026-12-21-test-explorer.md)).
 
 Both specs are approved. The 2A plan is delivered; the 2B plan implements the
-Test Explorer, with the Task 10 candidate verification recorded in the
-[candidate release record](../../release/2026-12-21-test-explorer.md) and
-[live check](../../research/2026-12-21-test-explorer-live-check.md), and the
-final whole-branch review/fix wave and final package still pending. Later
-phases are developed from their own specs.
+Test Explorer, with the final Task 10 package and verification recorded in the
+[Test Explorer release record](../../release/2026-12-21-test-explorer.md) and
+[live check](../../research/2026-12-21-test-explorer-live-check.md). Final
+scoped A/B/C reviews accepted `d5169ba`; final review D/final 2B sign-off are
+pending and the final live check found a blocking selected/rerun-scope issue.
+Later phases are developed from their own specs.
