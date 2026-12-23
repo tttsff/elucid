@@ -54,6 +54,8 @@ const WATCHER_OUTPUT_DIR: &str = ".engine/test-reports";
 const WATCHER_CONFIG_FILE: &str = ".engine/tests.json";
 const TRUNCATION_MARKER: &str = "[output truncated at the configured limit]";
 const ACTION_TRIGGER: &str = "test-service";
+/// Built-in parsers use this sentinel item id for run-level error results.
+const RUN_LEVEL_RESULT_ID: &str = "run";
 
 #[cfg(test)]
 thread_local! {
@@ -636,6 +638,20 @@ struct DiscoveryState {
 enum SelectionExpectation {
     Broad { leaf_count: usize },
     Explicit { expected: Vec<TestItem> },
+}
+
+impl SelectionExpectation {
+    /// Explicit Items/Failed scopes keep only the selected leaf tests (already
+    /// expanded from selected suites along with their descendants). Provider
+    /// run-level errors use the shared `run` sentinel and are always retained.
+    fn accepts_result(&self, item_id: &str) -> bool {
+        match self {
+            Self::Broad { .. } => true,
+            Self::Explicit { expected } => {
+                item_id == RUN_LEVEL_RESULT_ID || expected.iter().any(|item| item.id == item_id)
+            }
+        }
+    }
 }
 
 struct PreviewEntry {
@@ -3012,6 +3028,12 @@ impl TestService {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let event_item = {
             let mut state = self.lock_state();
+            let accepted = state.runs.get(run_id).is_some_and(|entry| {
+                !entry.finished && entry.expected.accepts_result(&result.item_id)
+            });
+            if !accepted {
+                return;
+            }
             let catalog_item = state.catalog_items.get(&result.item_id).cloned();
             let Some(entry) = state.runs.get_mut(run_id) else {
                 return;
@@ -4548,7 +4570,9 @@ fn relative_changed_files(root: &Path, paths: &[PathBuf]) -> Vec<String> {
 #[cfg(test)]
 mod service_tests {
     use super::*;
-    use engine_testing::{CommandExit, TestLocation, TestOutputParser, TestProfile, TestProvider};
+    use engine_testing::{
+        CommandExit, TestLocation, TestOutputParser, TestProfile, TestProvider, VitestReportParser,
+    };
     use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
     #[derive(Debug)]
@@ -4873,6 +4897,345 @@ ELUCID_EOF
         }
     }
 
+    #[derive(Debug)]
+    struct SuiteSelectionProvider;
+
+    impl TestProvider for SuiteSelectionProvider {
+        fn id(&self) -> &'static str {
+            "fake"
+        }
+
+        fn label(&self) -> &'static str {
+            "Suite selection"
+        }
+
+        fn roots(&self, project_root: &Path) -> Result<Vec<TestRoot>, TestError> {
+            Ok(vec![TestRoot {
+                id: "fake:root".to_owned(),
+                provider_id: "fake".to_owned(),
+                label: "Suite selection root".to_owned(),
+                cwd: project_root.to_path_buf(),
+                profiles: FakeProvider::profiles(),
+            }])
+        }
+
+        fn discover(
+            &self,
+            root: &TestRoot,
+            _runner: &dyn CommandRunner,
+        ) -> Result<TestCatalog, TestError> {
+            let root_id = root.id.clone();
+            let suite_a = "fake:root:suite:a".to_owned();
+            let suite_b = "fake:root:suite:b".to_owned();
+            Ok(TestCatalog {
+                roots: vec![root.clone()],
+                items: vec![
+                    TestItem {
+                        id: root_id.clone(),
+                        root_id: root_id.clone(),
+                        parent_id: None,
+                        kind: TestItemKind::Root,
+                        label: root.label.clone(),
+                        location: None,
+                        runnable: true,
+                    },
+                    TestItem {
+                        id: suite_a.clone(),
+                        root_id: root_id.clone(),
+                        parent_id: Some(root_id.clone()),
+                        kind: TestItemKind::Suite,
+                        label: "suite a".to_owned(),
+                        location: None,
+                        runnable: true,
+                    },
+                    TestItem {
+                        id: "fake:root:test:a1".to_owned(),
+                        root_id: root_id.clone(),
+                        parent_id: Some(suite_a.clone()),
+                        kind: TestItemKind::Test,
+                        label: "a1".to_owned(),
+                        location: None,
+                        runnable: true,
+                    },
+                    TestItem {
+                        id: "fake:root:test:a2".to_owned(),
+                        root_id: root_id.clone(),
+                        parent_id: Some(suite_a),
+                        kind: TestItemKind::Test,
+                        label: "a2".to_owned(),
+                        location: None,
+                        runnable: true,
+                    },
+                    TestItem {
+                        id: suite_b.clone(),
+                        root_id: root_id.clone(),
+                        parent_id: Some(root_id.clone()),
+                        kind: TestItemKind::Suite,
+                        label: "suite b".to_owned(),
+                        location: None,
+                        runnable: true,
+                    },
+                    TestItem {
+                        id: "fake:root:test:b1".to_owned(),
+                        root_id: root_id.clone(),
+                        parent_id: Some(suite_b),
+                        kind: TestItemKind::Test,
+                        label: "b1".to_owned(),
+                        location: None,
+                        runnable: true,
+                    },
+                ],
+            })
+        }
+
+        fn plan(
+            &self,
+            root: &TestRoot,
+            _profile: &TestProfile,
+            _scope: &TestScope,
+            _context: &TestPlanContext,
+        ) -> Result<TestPlan, TestError> {
+            Ok(TestPlan {
+                commands: vec![TestCommand {
+                    program: "/bin/sh".into(),
+                    args: vec!["-c".into(), "exit 0".into()],
+                    cwd: root.cwd.clone(),
+                    env: Vec::new(),
+                }],
+                parser: Box::new(FakeParser {
+                    results: vec![
+                        result("fake:root:test:a1", TestStatus::Passed, None),
+                        result("fake:root:test:a2", TestStatus::Skipped, None),
+                        result(
+                            "fake:root:test:b1",
+                            TestStatus::Failed,
+                            Some("sibling failure"),
+                        ),
+                    ],
+                }),
+                report_paths: Vec::new(),
+                coverage_report: None,
+            })
+        }
+    }
+
+    #[derive(Debug)]
+    struct ArtifactSelectionProvider;
+
+    impl TestProvider for ArtifactSelectionProvider {
+        fn id(&self) -> &'static str {
+            "vitest"
+        }
+
+        fn label(&self) -> &'static str {
+            "Artifact selection"
+        }
+
+        fn roots(&self, project_root: &Path) -> Result<Vec<TestRoot>, TestError> {
+            Ok(vec![TestRoot {
+                id: "vitest:root".to_owned(),
+                provider_id: "vitest".to_owned(),
+                label: "Artifact selection root".to_owned(),
+                cwd: project_root.to_path_buf(),
+                profiles: vec![TestProfile {
+                    id: "run".to_owned(),
+                    label: "Run".to_owned(),
+                    kind: TestProfileKind::Run,
+                    supported: true,
+                    reason: None,
+                }],
+            }])
+        }
+
+        fn discover(
+            &self,
+            root: &TestRoot,
+            _runner: &dyn CommandRunner,
+        ) -> Result<TestCatalog, TestError> {
+            let root_id = root.id.clone();
+            let file_id = "vitest:root:src/app.test.ts".to_owned();
+            Ok(TestCatalog {
+                roots: vec![root.clone()],
+                items: vec![
+                    TestItem {
+                        id: root_id.clone(),
+                        root_id: root_id.clone(),
+                        parent_id: None,
+                        kind: TestItemKind::Root,
+                        label: root.label.clone(),
+                        location: None,
+                        runnable: true,
+                    },
+                    TestItem {
+                        id: file_id.clone(),
+                        root_id: root_id.clone(),
+                        parent_id: Some(root_id.clone()),
+                        kind: TestItemKind::File,
+                        label: "src/app.test.ts".to_owned(),
+                        location: None,
+                        runnable: false,
+                    },
+                    TestItem {
+                        id: format!("{file_id}:selected"),
+                        root_id: root_id.clone(),
+                        parent_id: Some(file_id.clone()),
+                        kind: TestItemKind::Test,
+                        label: "selected".to_owned(),
+                        location: None,
+                        runnable: true,
+                    },
+                    TestItem {
+                        id: format!("{file_id}:sibling"),
+                        root_id,
+                        parent_id: Some(file_id),
+                        kind: TestItemKind::Test,
+                        label: "sibling".to_owned(),
+                        location: None,
+                        runnable: true,
+                    },
+                ],
+            })
+        }
+
+        fn plan(
+            &self,
+            root: &TestRoot,
+            _profile: &TestProfile,
+            _scope: &TestScope,
+            context: &TestPlanContext,
+        ) -> Result<TestPlan, TestError> {
+            let report = context
+                .project_root
+                .join(".engine/test-reports/selection.json");
+            let script = r#"cat > .engine/test-reports/selection.json <<'ELUCID_EOF'
+{"success":true,"testResults":[{"name":"src/app.test.ts","status":"passed","message":"","assertionResults":[{"ancestorTitles":[],"title":"selected","status":"passed"},{"ancestorTitles":[],"title":"sibling","status":"skipped"}]}]}
+ELUCID_EOF
+"#;
+            Ok(TestPlan {
+                commands: vec![TestCommand {
+                    program: "/bin/sh".into(),
+                    args: vec!["-c".into(), script.into()],
+                    cwd: root.cwd.clone(),
+                    env: Vec::new(),
+                }],
+                parser: Box::new(FakeParser {
+                    results: Vec::new(),
+                }),
+                report_paths: vec![report],
+                coverage_report: None,
+            })
+        }
+    }
+
+    #[derive(Debug)]
+    struct TapSelectionProvider;
+
+    impl TestProvider for TapSelectionProvider {
+        fn id(&self) -> &'static str {
+            "vitest"
+        }
+
+        fn label(&self) -> &'static str {
+            "TAP selection"
+        }
+
+        fn roots(&self, project_root: &Path) -> Result<Vec<TestRoot>, TestError> {
+            Ok(vec![TestRoot {
+                id: "vitest:root".to_owned(),
+                provider_id: "vitest".to_owned(),
+                label: "TAP selection root".to_owned(),
+                cwd: project_root.to_path_buf(),
+                profiles: vec![TestProfile {
+                    id: "run".to_owned(),
+                    label: "Run".to_owned(),
+                    kind: TestProfileKind::Run,
+                    supported: true,
+                    reason: None,
+                }],
+            }])
+        }
+
+        fn discover(
+            &self,
+            root: &TestRoot,
+            _runner: &dyn CommandRunner,
+        ) -> Result<TestCatalog, TestError> {
+            let root_id = root.id.clone();
+            let file_id = "vitest:root:src/app.test.ts".to_owned();
+            Ok(TestCatalog {
+                roots: vec![root.clone()],
+                items: vec![
+                    TestItem {
+                        id: root_id.clone(),
+                        root_id: root_id.clone(),
+                        parent_id: None,
+                        kind: TestItemKind::Root,
+                        label: root.label.clone(),
+                        location: None,
+                        runnable: true,
+                    },
+                    TestItem {
+                        id: file_id.clone(),
+                        root_id: root_id.clone(),
+                        parent_id: Some(root_id.clone()),
+                        kind: TestItemKind::File,
+                        label: "src/app.test.ts".to_owned(),
+                        location: None,
+                        runnable: false,
+                    },
+                    TestItem {
+                        id: format!("{file_id}:selected"),
+                        root_id: root_id.clone(),
+                        parent_id: Some(file_id.clone()),
+                        kind: TestItemKind::Test,
+                        label: "selected".to_owned(),
+                        location: None,
+                        runnable: true,
+                    },
+                    TestItem {
+                        id: format!("{file_id}:skipped sibling"),
+                        root_id,
+                        parent_id: Some(file_id),
+                        kind: TestItemKind::Test,
+                        label: "skipped sibling".to_owned(),
+                        location: None,
+                        runnable: true,
+                    },
+                ],
+            })
+        }
+
+        fn plan(
+            &self,
+            root: &TestRoot,
+            _profile: &TestProfile,
+            _scope: &TestScope,
+            _context: &TestPlanContext,
+        ) -> Result<TestPlan, TestError> {
+            let script = r#"cat <<'ELUCID_EOF'
+TAP version 13
+1..1
+ok 1 - src/app.test.ts # time=1.00ms {
+    1..2
+    ok 1 - selected # time=0.30ms
+    ok 2 - skipped sibling # SKIP
+}
+ELUCID_EOF
+"#;
+            Ok(TestPlan {
+                commands: vec![TestCommand {
+                    program: "/bin/sh".into(),
+                    args: vec!["-c".into(), script.into()],
+                    cwd: root.cwd.clone(),
+                    env: Vec::new(),
+                }],
+                parser: Box::new(VitestReportParser::new(root.id.clone(), root.cwd.clone())),
+                report_paths: Vec::new(),
+                coverage_report: None,
+            })
+        }
+    }
+
     struct Harness {
         service: Arc<TestService>,
         _dir: tempfile::TempDir,
@@ -4961,6 +5324,26 @@ ELUCID_EOF
             location: None,
             output: None,
         }
+    }
+
+    fn finished_run_info(events: &[TestServiceEvent]) -> &TestRunInfo {
+        events
+            .iter()
+            .find_map(|event| match &event.event {
+                TestServiceEventKind::Finished { run, .. } => Some(run),
+                _ => None,
+            })
+            .expect("finished event")
+    }
+
+    fn result_event_ids(events: &[TestServiceEvent]) -> Vec<&str> {
+        events
+            .iter()
+            .filter_map(|event| match &event.event {
+                TestServiceEventKind::Result { result, .. } => Some(result.item_id.as_str()),
+                _ => None,
+            })
+            .collect()
     }
 
     #[tokio::test]
@@ -5287,7 +5670,253 @@ ELUCID_EOF
                 .iter()
                 .any(|item| item.label == "test two")
         );
-        assert_eq!(record.unresolved_item_ids, vec!["fake:ghost".to_owned()]);
+        assert!(
+            results.iter().all(|result| result.item_id != "fake:ghost"),
+            "an unselected result must not be ingested for an explicit scope"
+        );
+        assert!(record.unresolved_item_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn explicit_leaf_selection_reports_only_the_selected_item() {
+        let provider = FakeProvider::new(
+            &["test one", "test two", "test three"],
+            vec![
+                result("fake:test1", TestStatus::Passed, None),
+                result("fake:test2", TestStatus::Skipped, None),
+                result("fake:test3", TestStatus::Skipped, None),
+            ],
+        );
+        let harness = harness(provider, PREVIEW_TTL_MS);
+        discover(&harness).await;
+        let scope = TestScope::Items {
+            root_id: "fake:root".to_owned(),
+            item_ids: vec!["fake:test1".to_owned()],
+        };
+        let (_, events) = run(&harness.service, request("run", scope)).await;
+        let run = finished_run_info(&events);
+        assert_eq!(run.state, TestRunStatus::Passed);
+        let summary = run.summary.as_ref().expect("summary");
+        assert_eq!((summary.total, summary.passed, summary.skipped), (1, 1, 0));
+        let record = harness
+            .service
+            .get_test_results(Some(&run.run_id))
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.results.len(), 1);
+        assert_eq!(record.results[0].item_id, "fake:test1");
+        assert_eq!(record.results[0].status, TestStatus::Passed);
+        assert_eq!(result_event_ids(&events), vec!["fake:test1"]);
+    }
+
+    #[tokio::test]
+    async fn failed_scope_reports_only_selected_failed_items() {
+        let provider = FakeProvider::new(
+            &["test one", "test two"],
+            vec![
+                result("fake:test1", TestStatus::Failed, Some("boom")),
+                result("fake:test2", TestStatus::Skipped, None),
+            ],
+        );
+        let harness = harness(provider, PREVIEW_TTL_MS);
+        discover(&harness).await;
+        let scope = TestScope::Failed {
+            root_id: "fake:root".to_owned(),
+            item_ids: vec!["fake:test1".to_owned()],
+        };
+        let (_, events) = run(&harness.service, request("run", scope)).await;
+        let run = finished_run_info(&events);
+        assert_eq!(run.state, TestRunStatus::Failed);
+        let summary = run.summary.as_ref().expect("summary");
+        assert_eq!((summary.total, summary.failed, summary.skipped), (1, 1, 0));
+        let record = harness
+            .service
+            .get_test_results(Some(&run.run_id))
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.results.len(), 1);
+        assert_eq!(record.results[0].item_id, "fake:test1");
+        assert_eq!(record.results[0].status, TestStatus::Failed);
+        assert_eq!(result_event_ids(&events), vec!["fake:test1"]);
+    }
+
+    #[tokio::test]
+    async fn selected_suite_keeps_descendants_and_drops_sibling_results() {
+        let harness = harness(SuiteSelectionProvider, PREVIEW_TTL_MS);
+        discover(&harness).await;
+        let scope = TestScope::Items {
+            root_id: "fake:root".to_owned(),
+            item_ids: vec!["fake:root:suite:a".to_owned()],
+        };
+        let (_, events) = run(&harness.service, request("run", scope)).await;
+        let run = finished_run_info(&events);
+        assert_eq!(run.state, TestRunStatus::Passed);
+        let summary = run.summary.as_ref().expect("summary");
+        assert_eq!(
+            (
+                summary.total,
+                summary.passed,
+                summary.skipped,
+                summary.failed
+            ),
+            (2, 1, 1, 0)
+        );
+        let record = harness
+            .service
+            .get_test_results(Some(&run.run_id))
+            .unwrap()
+            .unwrap();
+        let ids: Vec<&str> = record
+            .results
+            .iter()
+            .map(|result| result.item_id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["fake:root:test:a1", "fake:root:test:a2"]);
+        assert_eq!(
+            result_event_ids(&events),
+            vec!["fake:root:test:a1", "fake:root:test:a2"]
+        );
+    }
+
+    #[tokio::test]
+    async fn broad_run_all_keeps_result_only_static_skip_and_unresolved_ids() {
+        let provider = FakeProvider::new(
+            &["test one"],
+            vec![
+                result("fake:test1", TestStatus::Passed, None),
+                result("fake:static-skip", TestStatus::Skipped, None),
+            ],
+        );
+        let harness = harness(provider, PREVIEW_TTL_MS);
+        discover(&harness).await;
+        let (_, events) = run(&harness.service, request("run", TestScope::All)).await;
+        let run = finished_run_info(&events);
+        assert_eq!(run.state, TestRunStatus::Passed);
+        let summary = run.summary.as_ref().expect("summary");
+        assert_eq!((summary.total, summary.passed, summary.skipped), (2, 1, 1));
+        let record = harness
+            .service
+            .get_test_results(Some(&run.run_id))
+            .unwrap()
+            .unwrap();
+        assert!(
+            record
+                .results
+                .iter()
+                .any(|result| result.item_id == "fake:static-skip"
+                    && result.status == TestStatus::Skipped)
+        );
+        assert_eq!(
+            record.unresolved_item_ids,
+            vec!["fake:static-skip".to_owned()]
+        );
+        assert_eq!(
+            result_event_ids(&events),
+            vec!["fake:test1", "fake:static-skip"]
+        );
+    }
+
+    #[tokio::test]
+    async fn explicit_tap_results_drop_filtered_skipped_siblings() {
+        let harness = harness(TapSelectionProvider, PREVIEW_TTL_MS);
+        discover(&harness).await;
+        let request = TestRunRequest {
+            provider_id: "vitest".to_owned(),
+            root_id: "vitest:root".to_owned(),
+            profile_id: "run".to_owned(),
+            scope: TestScope::Items {
+                root_id: "vitest:root".to_owned(),
+                item_ids: vec!["vitest:root:src/app.test.ts:selected".to_owned()],
+            },
+        };
+        let (_, events) = run(&harness.service, request).await;
+        let run = finished_run_info(&events);
+        assert_eq!(run.state, TestRunStatus::Passed);
+        let summary = run.summary.as_ref().expect("summary");
+        assert_eq!((summary.total, summary.passed, summary.skipped), (1, 1, 0));
+        let record = harness
+            .service
+            .get_test_results(Some(&run.run_id))
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.results.len(), 1);
+        assert_eq!(
+            record.results[0].item_id,
+            "vitest:root:src/app.test.ts:selected"
+        );
+        assert_eq!(
+            result_event_ids(&events),
+            vec!["vitest:root:src/app.test.ts:selected"]
+        );
+    }
+
+    #[tokio::test]
+    async fn explicit_artifact_results_drop_filtered_siblings() {
+        let harness = harness(ArtifactSelectionProvider, PREVIEW_TTL_MS);
+        discover(&harness).await;
+        let request = TestRunRequest {
+            provider_id: "vitest".to_owned(),
+            root_id: "vitest:root".to_owned(),
+            profile_id: "run".to_owned(),
+            scope: TestScope::Items {
+                root_id: "vitest:root".to_owned(),
+                item_ids: vec!["vitest:root:src/app.test.ts:selected".to_owned()],
+            },
+        };
+        let (_, events) = run(&harness.service, request).await;
+        let run = finished_run_info(&events);
+        assert_eq!(run.state, TestRunStatus::Passed);
+        let summary = run.summary.as_ref().expect("summary");
+        assert_eq!((summary.total, summary.passed, summary.skipped), (1, 1, 0));
+        let record = harness
+            .service
+            .get_test_results(Some(&run.run_id))
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.results.len(), 1);
+        assert_eq!(
+            record.results[0].item_id,
+            "vitest:root:src/app.test.ts:selected"
+        );
+        assert_eq!(
+            result_event_ids(&events),
+            vec!["vitest:root:src/app.test.ts:selected"]
+        );
+    }
+
+    #[tokio::test]
+    async fn explicit_scope_preserves_run_level_error_results() {
+        let provider = FakeProvider::new(
+            &["test one", "test two"],
+            vec![
+                result("fake:test1", TestStatus::Passed, None),
+                result("run", TestStatus::Errored, Some("collector failure")),
+                result("fake:test2", TestStatus::Skipped, None),
+            ],
+        );
+        let harness = harness(provider, PREVIEW_TTL_MS);
+        discover(&harness).await;
+        let scope = TestScope::Items {
+            root_id: "fake:root".to_owned(),
+            item_ids: vec!["fake:test1".to_owned()],
+        };
+        let (_, events) = run(&harness.service, request("run", scope)).await;
+        let run = finished_run_info(&events);
+        assert_eq!(run.state, TestRunStatus::Errored);
+        let summary = run.summary.as_ref().expect("summary");
+        assert_eq!((summary.total, summary.passed, summary.errored), (2, 1, 1));
+        let record = harness
+            .service
+            .get_test_results(Some(&run.run_id))
+            .unwrap()
+            .unwrap();
+        let ids: Vec<&str> = record
+            .results
+            .iter()
+            .map(|result| result.item_id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["fake:test1", "run"]);
+        assert_eq!(result_event_ids(&events), vec!["fake:test1", "run"]);
     }
 
     #[tokio::test]
