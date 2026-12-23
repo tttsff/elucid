@@ -20,6 +20,15 @@ describe('CapabilityBadge', () => {
     }
   })
 
+  it('keeps the full readable status on the compact summary', () => {
+    render(<CapabilityBadge capabilities={capabilitiesFixture()} error={null} />)
+    const summary = screen
+      .getByText('Capabilities')
+      .closest('summary') as HTMLElement
+    expect(summary).toHaveAccessibleName('Capabilities launch detected')
+    expect(summary).toHaveAttribute('title', 'Capabilities launch detected')
+  })
+
   it('shows unavailable capabilities with the loading and error states', () => {
     const { rerender } = render(<CapabilityBadge capabilities={null} error={null} />)
     expect(screen.getByText('Capabilities loading')).toBeInTheDocument()

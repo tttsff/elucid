@@ -238,4 +238,25 @@ describe('full App accessibility', () => {
     )
     expect(messages, messages.join('\n')).toEqual([])
   })
+
+  it('keeps the instrument-strip controls named, ordered and tooltipped', async () => {
+    render(<App />)
+    const topbar = await screen.findByRole('banner', { name: 'Elucid workspace' })
+    const controls = within(topbar).getAllByRole('button')
+    const names = controls.map(
+      (control) => control.getAttribute('aria-label') ?? control.textContent?.trim(),
+    )
+
+    expect(names.slice(0, 2)).toEqual(['Search project', 'AI explanations and settings'])
+    expect(names[2]).toMatch(/^Cycle theme \(current: /)
+    expect(names.slice(3)).toEqual([
+      'Open data and diagnostics',
+      'Open command palette',
+      'Index',
+    ])
+    for (const control of controls) {
+      expect(control).toHaveAttribute('title')
+    }
+    expect(screen.getByRole('contentinfo', { name: 'Status bar' })).toBeInTheDocument()
+  })
 })

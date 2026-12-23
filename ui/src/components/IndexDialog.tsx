@@ -335,14 +335,15 @@ export function IndexDialog({
         id="index-trigger"
         className="index-trigger"
         disabled={!projectOpen}
+        aria-label={triggerLabel}
         aria-busy={state === 'running'}
         data-index-state={state}
-        title={queryError ?? status?.error ?? undefined}
+        title={queryError ?? status?.error ?? triggerLabel}
       >
         <span className="index-trigger-icon" aria-hidden="true">
           <StateGlyph state={state} />
         </span>
-        <span>{triggerLabel}</span>
+        <span className="index-trigger-label">{triggerLabel}</span>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Backdrop className="index-dialog-backdrop" />

@@ -1,4 +1,4 @@
-import { ShieldCheck } from 'lucide-react'
+import { ChevronDown, ShieldCheck } from 'lucide-react'
 import type { Capabilities } from '../types'
 
 export type CapabilityBadgeProps = {
@@ -28,14 +28,22 @@ export function CapabilityBadge({ capabilities, error }: CapabilityBadgeProps) {
     )
   }
 
+  const launchLabel = `launch ${stateLabel(capabilities.launch.state)}`
+
   return (
     <details className="capability-badge">
-      <summary>
+      <summary
+        aria-label={`Capabilities ${launchLabel}`}
+        title={`Capabilities ${launchLabel}`}
+      >
         <ShieldCheck size={13} aria-hidden="true" />
-        <span>Capabilities</span>
-        <span className="capability-badge-summary">
-          launch {stateLabel(capabilities.launch.state)}
-        </span>
+        <span className="capability-badge-label">Capabilities</span>
+        <span className="capability-badge-summary">{launchLabel}</span>
+        <ChevronDown
+          size={11}
+          className="capability-badge-chevron"
+          aria-hidden="true"
+        />
       </summary>
       <div className="capability-list" role="status">
         <p>

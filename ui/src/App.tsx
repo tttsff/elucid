@@ -14,6 +14,7 @@ import {
   Command as CommandIcon,
   Contrast,
   Database,
+  FolderClosed,
   Maximize2,
   Moon,
   PanelLeftOpen,
@@ -150,6 +151,19 @@ function errorMessage(error: unknown): string {
   if (typeof error === 'string') return error
   if (error instanceof Error) return error.message
   return 'The engine reported an unexpected error.'
+}
+
+function projectPathParts(root: string | null | undefined): {
+  name: string
+  parent: string | null
+} | null {
+  if (!root) return null
+  const trimmed = root.length > 1 ? root.replace(/[\\/]+$/, '') : root
+  if (!trimmed) return { name: root, parent: null }
+  const separator = trimmed.includes('\\') && !trimmed.includes('/') ? '\\' : '/'
+  const parts = trimmed.split(/[\\/]/)
+  const name = parts.pop() || trimmed
+  return { name, parent: parts.join(separator) || null }
 }
 
 function sortActions(actions: Action[]): Action[] {
@@ -1729,6 +1743,8 @@ export default function App() {
     .filter(Boolean)
     .join(' ')
 
+  const project = projectPathParts(summary?.root)
+
   if (startupError) {
     return (
       <main className="startup-error" role="alert">
@@ -1752,113 +1768,130 @@ export default function App() {
         aria-label="Elucid workspace"
         hidden={zen}
       >
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            <Waypoints size={17} />
-          </span>
-          <span className="brand-name">Elucid</span>
-          <span className="brand-badge">0.1</span>
+        <div className="topbar-identity">
+          <div className="brand">
+            <span className="brand-mark" aria-hidden="true">
+              <Waypoints size={15} />
+            </span>
+            <span className="brand-name">Elucid</span>
+            <span className="brand-badge">0.1</span>
+          </div>
+          <span className="topbar-divider" aria-hidden="true" />
+          <div className="topbar-context">
+            <span className="topbar-project" title={summary?.root ?? undefined}>
+              <FolderClosed
+                size={14}
+                className="topbar-project-icon"
+                aria-hidden="true"
+              />
+              {project ? (
+                <>
+                  <span className="topbar-project-name">{project.name}</span>
+                  {project.parent ? (
+                    <span className="topbar-project-parent">{project.parent}</span>
+                  ) : null}
+                </>
+              ) : (
+                <span className="topbar-project-name is-empty">
+                  No project open
+                </span>
+              )}
+            </span>
+            <span
+              className={`session-state${session ? ' is-live' : ''}`}
+              aria-live="polite"
+            >
+              <span className="session-dot" aria-hidden="true" />
+              {session ? 'Session live' : 'No session'}
+            </span>
+          </div>
         </div>
 
-        <div className="topbar-context">
-          <span className="topbar-project" title={summary?.root ?? undefined}>
-            <span className="topbar-project-label">project</span>
-            <span
-              className={`topbar-project-path${summary ? '' : ' is-empty'}`}
-            >
-              {summary?.root ?? 'No project open'}
-            </span>
-          </span>
-          <span
-            className={`session-pill${session ? ' is-live' : ''}`}
-            aria-live="polite"
-          >
-            <span className="session-dot" aria-hidden="true" />
-            {session ? 'Session live' : 'No session'}
-          </span>
-          <button
-            type="button"
-            className="search-trigger"
-            onClick={() => setSearchOpen(true)}
-            aria-label="Search project"
-            aria-keyshortcuts="Control+K Meta+K"
-            title="Search project"
-          >
-            <SearchIcon size={14} aria-hidden="true" />
-            <span>Search project</span>
-            <kbd aria-hidden="true">
-              {/Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
-            </kbd>
-          </button>
-          <button
-            type="button"
-            className="search-trigger"
-            onClick={() => {
-              setAiTarget(null)
-              setAiOpen(true)
-            }}
-            aria-label="AI explanations and settings"
-            title="AI explanations and settings"
-          >
-            <Sparkles size={14} aria-hidden="true" />
-            <span>AI</span>
-          </button>
-          {summary !== null ? (
+        <button
+          type="button"
+          className="command-bar"
+          onClick={() => setSearchOpen(true)}
+          aria-label="Search project"
+          aria-keyshortcuts="Control+K Meta+K"
+          title="Search project"
+        >
+          <SearchIcon size={15} aria-hidden="true" />
+          <span className="command-bar-label">Search project</span>
+          <kbd aria-hidden="true">
+            {/Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
+          </kbd>
+        </button>
+
+        <div className="topbar-actions">
+          <div className="topbar-actions-group">
             <button
               type="button"
-              className="search-trigger"
-              onClick={openApiWorkspace}
-              aria-label="Open the API workspace"
-              title="API workspace"
+              className="topbar-action"
+              onClick={() => {
+                setAiTarget(null)
+                setAiOpen(true)
+              }}
+              aria-label="AI explanations and settings"
+              title="AI explanations and settings"
             >
-              <Braces size={14} aria-hidden="true" />
-              <span>API</span>
+              <Sparkles size={16} aria-hidden="true" />
             </button>
-          ) : null}
-          <button
-            type="button"
-            className="search-trigger"
-            onClick={() => cycleThemeNow()}
-            aria-label={`Cycle theme (current: ${themeLabel(theme)})`}
-            title={`Theme: ${themeLabel(theme)} · click to cycle`}
-          >
-            {theme === 'dark' ? (
-              <Moon size={14} aria-hidden="true" />
-            ) : theme === 'light' ? (
-              <Sun size={14} aria-hidden="true" />
-            ) : (
-              <Contrast size={14} aria-hidden="true" />
-            )}
-            <span>{themeLabel(theme)}</span>
-          </button>
-          <button
-            type="button"
-            className="search-trigger"
-            onClick={() => setDataOpen(true)}
-            aria-label="Open data and diagnostics"
-            title="Data, retention and diagnostics"
-          >
-            <Database size={14} aria-hidden="true" />
-            <span>Data</span>
-          </button>
-          <button
-            type="button"
-            className="search-trigger"
-            onClick={openPalette}
-            aria-label="Open command palette"
-            title="Command palette"
-            aria-keyshortcuts="Control+Shift+P Meta+Shift+P"
-          >
-            <CommandIcon size={14} aria-hidden="true" />
-            <span>Commands</span>
-          </button>
-          <CapabilityBadge capabilities={capabilities} error={capabilitiesError} />
-          <IndexDialog
-            key={summary?.root ?? 'no-project'}
-            status={indexStatus}
-            queryError={indexPollError}
-            projectOpen={summary !== null}
-          />
+            {summary !== null ? (
+              <button
+                type="button"
+                className="topbar-action"
+                onClick={openApiWorkspace}
+                aria-label="Open the API workspace"
+                title="API workspace"
+              >
+                <Braces size={16} aria-hidden="true" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="topbar-action"
+              onClick={() => cycleThemeNow()}
+              aria-label={`Cycle theme (current: ${themeLabel(theme)})`}
+              title={`Theme: ${themeLabel(theme)} · click to cycle`}
+            >
+              {theme === 'dark' ? (
+                <Moon size={16} aria-hidden="true" />
+              ) : theme === 'light' ? (
+                <Sun size={16} aria-hidden="true" />
+              ) : (
+                <Contrast size={16} aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              className="topbar-action"
+              onClick={() => setDataOpen(true)}
+              aria-label="Open data and diagnostics"
+              title="Data, retention and diagnostics"
+            >
+              <Database size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="topbar-action"
+              onClick={openPalette}
+              aria-label="Open command palette"
+              title="Command palette"
+              aria-keyshortcuts="Control+Shift+P Meta+Shift+P"
+            >
+              <CommandIcon size={16} aria-hidden="true" />
+            </button>
+          </div>
+          <span className="topbar-divider" aria-hidden="true" />
+          <div className="topbar-status">
+            <CapabilityBadge capabilities={capabilities} error={capabilitiesError} />
+            <IndexDialog
+              key={summary?.root ?? 'no-project'}
+              status={indexStatus}
+              queryError={indexPollError}
+              projectOpen={summary !== null}
+            />
+          </div>
         </div>
       </header>
 
@@ -2177,10 +2210,9 @@ export default function App() {
         <span className={`status-mode${insertMode ? ' is-insert' : ''}`}>
           {insertMode ? 'INSERT' : 'NAVIGATE'}
         </span>
-        <span className="statusbar-item">
+        <span className="statusbar-project">
           {summary?.root ?? 'No project open'}
         </span>
-        <span className="statusbar-item">{session ? 'Session live' : 'No session'}</span>
         <span className="statusbar-spacer" />
         <span className="statusbar-hint">
           <kbd>{keymap['help.open'] ?? '?'}</kbd> Help
@@ -2188,13 +2220,12 @@ export default function App() {
         <span className="statusbar-hint">
           <kbd>{keymap['search.open'] ?? 'Mod+K'}</kbd> Search
         </span>
-        <span className="statusbar-hint">
+        <span className="statusbar-hint statusbar-hint-quick-open">
           <kbd>{keymap['quickopen.open'] ?? 'Mod+P'}</kbd> Quick open
         </span>
-        <span className="statusbar-hint">
+        <span className="statusbar-hint statusbar-hint-ai">
           <kbd>{keymap['ai.open'] ?? ''}</kbd> AI
         </span>
-        <span className="statusbar-hint">{themeLabel(theme)}</span>
       </footer>
       {paletteOpen ? (
         <CommandPalette
