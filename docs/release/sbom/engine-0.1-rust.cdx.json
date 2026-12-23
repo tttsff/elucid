@@ -3,7 +3,7 @@
   "specVersion": "1.6",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-20T19:38:54.000000000Z",
+    "timestamp": "2026-12-23T11:05:22.000000000Z",
     "tools": [
       {
         "vendor": "CycloneDX",
@@ -139,6 +139,14 @@
       "version": "0.1.0",
       "scope": "required",
       "purl": "pkg:cargo/engine-store@0.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/engine-testing@0.1.0",
+      "name": "engine-testing",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:cargo/engine-testing@0.1.0"
     },
     {
       "type": "library",
@@ -23959,6 +23967,7 @@
         "pkg:cargo/engine-search@0.1.0",
         "pkg:cargo/engine-speech@0.1.0",
         "pkg:cargo/engine-store@0.1.0",
+        "pkg:cargo/engine-testing@0.1.0",
         "pkg:cargo/engine-ucm@0.1.0",
         "registry+https://github.com/rust-lang/crates.io-index#keyring@3.6.3",
         "registry+https://github.com/rust-lang/crates.io-index#nix@0.32.0",
@@ -24114,6 +24123,15 @@
         "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
         "registry+https://github.com/rust-lang/crates.io-index#sha2@0.11.3",
+        "registry+https://github.com/rust-lang/crates.io-index#thiserror@2.0.21"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/engine-testing@0.1.0",
+      "dependsOn": [
+        "registry+https://github.com/rust-lang/crates.io-index#nix@0.32.0",
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
         "registry+https://github.com/rust-lang/crates.io-index#thiserror@2.0.21"
       ]
     },
