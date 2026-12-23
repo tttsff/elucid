@@ -2,7 +2,7 @@
 
 2026-12-23 · review of `ui/src` at `3c7fc19`; source crop, `docs/research/screenshots/2026-12-23-*` and terminal shots. The topbar and matching statusbar direction is implemented in this pass; the broader items remain follow-ups.
 
-**Final status (Revision 4, 2026-12-23):** The design pass is implemented in `57e46f5`/`5aaa20a`; final review C accepted `d5169ba`; final review B accepted `4e54f35`; final review D is pending. This audit is historical input; the final package is `9b67661` on `4e54f35`, and the remaining audit items are carries, not final-sign-off claims.
+**Final status (Revision 5, 2026-12-23):** The design pass is implemented in `57e46f5`/`5aaa20a`; final reviews A and C accepted `d5169ba`; final review B accepted `4e54f35`; final review D accepted the final package (`9b67661`)/code (`4e54f35`) and final 2B sign-off is recorded. This audit is historical input; the package remains `9b67661`, unsigned and not published. The remaining audit items are accepted carries; phases 3–9 and phase 10 remain pending.
 
 ## 1. Direction — an instrument strip, not a pill kit
 

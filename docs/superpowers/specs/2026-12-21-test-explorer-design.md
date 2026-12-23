@@ -5,9 +5,11 @@ on branch `build/engine-0.1` for phase 2B, with the final Task 10 package and
 verification recorded in the [Test Explorer release record](../../release/2026-12-21-test-explorer.md)
 and [live check](../../research/2026-12-21-test-explorer-live-check.md). Final
 scoped reviews A and C accepted `d5169ba`; final review B accepted `4e54f35`;
-final review D and final 2B sign-off are pending. The previous blocking
-selected/rerun-scope finding was fixed by `4e54f35` and live-verified; the
-previous `b7dc3e5` package is history. Implementation plan:
+final review D accepted the final package (`9b67661`), code (`4e54f35`) and docs
+(`3909413`), and final 2B sign-off is recorded; phase 2B is closed. The previous
+blocking selected/rerun-scope finding was fixed by `4e54f35` and live-verified;
+the previous `b7dc3e5` package is history. The package remains `9b67661`,
+unsigned and not published; phases 3–9 and phase 10 remain pending. Implementation plan:
 [Test Explorer plan](../plans/2026-12-21-test-explorer.md). This is phase 2B of the
 [Elucid workspace program](2026-12-21-elucid-workspace-program-design.md), in
 the existing `build/engine-0.1` worktree. It consumes the bottom panel and

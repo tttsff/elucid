@@ -4,9 +4,12 @@ Live-window verification of phase 2B on the final Task 10 package built from
 release-tree commit `9b67661` (final code/design `4e54f35`), following the
 [Test Explorer design](../superpowers/specs/2026-12-21-test-explorer-design.md).
 Final scoped reviews A and C accepted `d5169ba`; B accepted `4e54f35`; final
-review D and the final 2B sign-off are **not** claimed. The previous blocking
-finding on `b7dc3e5` (selected/rerun scope included filtered-out siblings) is
-fixed by `4e54f35` and live-verified here. `b7dc3e5`/`15acbeb` are history.
+review D accepted the final package (`9b67661`), code (`4e54f35`) and docs
+(`3909413`) with residual non-blocking evidence-record corrections folded into
+the final 2B sign-off docs commit. Final 2B sign-off is recorded. The previous
+blocking finding on `b7dc3e5` (selected/rerun scope included filtered-out
+siblings) is fixed by `4e54f35` and live-verified here. `b7dc3e5`/`15acbeb` are
+history.
 
 ## Environment and isolation
 
@@ -48,7 +51,7 @@ fixed by `4e54f35` and live-verified here. `b7dc3e5`/`15acbeb` are history.
   images, new names; the previous 32 images remain history). Fixture
   harness/README/sources and manifests are in
   [notes](../superpowers/notes/2026-12-21-test-explorer/livecheck-fixtures/).
-  The durable SHA-256 manifest of the 157-file evidence root is
+  The durable SHA-256 manifest of the 165-file evidence root is
   [2026-12-23-final-9b67661-evidence-sha256.txt](../superpowers/notes/2026-12-21-test-explorer/2026-12-23-final-9b67661-evidence-sha256.txt).
 - **Agent:** scripted local provider `live-t10` (kind
   `open_ai_compatible`, base URL `http://127.0.0.1:18094/v1`, model
@@ -68,8 +71,8 @@ branch was not exercised. No skip is called a pass.
 | F1 project open, no session | Tests work without Start; no Action | **Pass:** 6 items in 3 files, all not run; `run_sessions` 0; Actions 0. | [`final-02`](screenshots/2026-12-23-test-explorer-final-9b67661-02-project-open-no-session.png), [`final-03`](screenshots/2026-12-23-test-explorer-final-9b67661-03-tests-discovered.png) |
 | F1 Run All | 6 discovery / 7 results (5 passed, 1 failed, 1 skipped) | **Pass:** Action `Tests: Vitest · all` failed, summary 1 failed/5 passed/1 skipped/7 tests; discovery still 6 (static skip result-only). | [`final-04`](screenshots/2026-12-23-test-explorer-final-9b67661-04-f1-run-all.png) |
 | F1 failure detail + source navigation | failure text and correct file/line | **Pass:** failure detail and source link; opening it activated `src/calc.test.ts` at line 15 (gutter markers visible). | [`final-05`](screenshots/2026-12-23-test-explorer-final-9b67661-05-f1-failure-detail.png), [`final-06`](screenshots/2026-12-23-test-explorer-final-9b67661-06-f1-source-nav.png) |
-| F1 Run Selected | one selected leaf; summary 1 selected | **Pass:** Action `Tests: Vitest · 1 test`, completed, summary 1 passed/0 skipped/1 total; siblings are not marked skipped. | [`final-07`](screenshots/2026-12-23-test-explorer-final-9b67661-07-f1-run-selected.png), `db/final-run-selected-attributes.txt` |
-| F1 Rerun Failed | only failed id; summary 1 selected | **Pass:** Action `Tests: Vitest · rerun failed (1 test)`, failed, summary 1 failed/0 skipped/1 total. | [`final-08`](screenshots/2026-12-23-test-explorer-final-9b67661-08-f1-rerun-failed.png), `db/final-test-action-summaries.txt` |
+| F1 Run Selected | one selected leaf; summary 1 selected | **Pass:** Action `Tests: Vitest · 1 test`, completed, summary 1 passed/0 skipped/1 total; siblings are not marked skipped. | [`final-07`](screenshots/2026-12-23-test-explorer-final-9b67661-07-f1-run-selected.png), `db/final-run-selected-attributes.txt` (genuine Run Selected action), `db/final-run-selected-attributes-wrong-run-all.txt` (retained mislabeled capture) |
+| F1 Rerun Failed | only failed id; summary 1 selected | **Pass:** Action `Tests: Vitest · rerun failed (1 test)`, failed, summary 1 failed/0 skipped/1 total. | [`final-08`](screenshots/2026-12-23-test-explorer-final-9b67661-08-f1-rerun-failed.png), `db/final-rerun-failed-attributes.txt`, `db/final-test-action-summaries.txt` |
 | F1 profiles / coverage availability | Coverage disabled with exact reason if no package | **Pass (reason):** menu shows `coverage provider package (@vitest/coverage-v8 or @vitest/coverage-istanbul) is not installed`; explicit skip. | [`final-09`](screenshots/2026-12-23-test-explorer-final-9b67661-09-f1-profiles.png), `skips/vitest-coverage-absent.txt` |
 | F1 Watch | initial run, watching state, one debounced rerun, explicit stop, no rerun after stop | **Pass:** Watching + "Last trigger: project change (1 file)"; one rerun; stopped; later edit made no new Action. | [`final-10`](screenshots/2026-12-23-test-explorer-final-9b67661-10-f1-watch.png), [`final-11`](screenshots/2026-12-23-test-explorer-final-9b67661-11-f1-watch-rerun.png), [`final-12`](screenshots/2026-12-23-test-explorer-final-9b67661-12-f1-watch-stopped.png) |
 | F2 Cargo tree | 7 tests across lib/bin/integration | **Pass:** `t10-fixture:lib` 5, `t10-fixture:bin` 1, `integration:test` 1. | [`final-16`](screenshots/2026-12-23-test-explorer-final-9b67661-16-f2-cargo-tree.png) |
@@ -100,13 +103,18 @@ remain history).
 ## Final review status and resolved finding
 
 - **Scoped final reviews:** A accepted `d5169ba`; C accepted `d5169ba`; B
-  accepted `4e54f35`. Final D is pending; final 2B sign-off is not claimed.
+  accepted `4e54f35`; D accepted the final package (`9b67661`), code
+  (`4e54f35`) and docs (`3909413`). Final 2B sign-off is recorded; phase 2B is
+  closed. The residual D evidence-record corrections are folded into the sign-off
+  docs commit and do not change package or product bytes.
 - **Resolved finding:** The `b7dc3e5` package failed live when Vitest Run
   Selected and Rerun Failed ingested filtered-out sibling tests as skipped.
   `4e54f35` fixes explicit-scope result ingestion; this live check confirms
   Run Selected 1 passed/1 test and Rerun Failed 1 failed/1 test, while Run All
   remains 7 results (5/1/1) and discovery 6. No new blocking live finding was
-  observed.
+  observed. The genuine selected attributes are in
+  `db/final-run-selected-attributes.txt`; the earlier Run All capture is retained
+  only as `db/final-run-selected-attributes-wrong-run-all.txt`.
 - **C I-2 propagation:** the additive `file_scope_fallback`/
   `fileScopeFallback` provider capability and wire field (Cargo true;
   Vitest/CTRF false, serde-defaulted and legacy-tolerant in the agent panel)
@@ -141,6 +149,7 @@ Clean-install/SBOM/hash details are in the
 `.deb` was clean-installed and live-driven. The final package is unsigned, not
 published, not pushed and not in the AUR. 2A, the previous Task 10 package
 `b7dc3e5`, and the candidate remain retained; final/2A/previous/candidate were
-copied off-target with verified `SHA256SUMS`. This record does **not** claim
-final 2B acceptance or program completion; final review D must complete the
-final sign-off.
+copied off-target with verified `SHA256SUMS`. Final review D accepted the
+package and recorded final 2B sign-off; this record is the live-check evidence
+for that sign-off. Phases 3–9 and phase 10 remain pending; whole-program
+completion is not claimed.

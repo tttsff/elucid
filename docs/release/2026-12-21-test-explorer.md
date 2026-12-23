@@ -1,21 +1,26 @@
 # Elucid (Engine 0.1 codebase) — Test Explorer final Task 10 build
 
-Status: **final Task 10 verification and local, unsigned Linux package build**
-of branch `build/engine-0.1` at release-tree commit
+Status: **final 2B sign-off (phase 2B closure) and local, unsigned Linux package
+build** of branch `build/engine-0.1` at release-tree commit
 `9b676612b7497da8b23c5393e29de7589eab0bf8` (`9b67661`; SBOM-only commit on the
 final code/design `4e54f35a1136826874292a088726c0854a70214a`). Final scoped
-reviews A and C accepted `d5169ba`; final review B accepted `4e54f35`; **final
-review D and the final 2B sign-off remain pending**. This is **not** final 2B
-sign-off, not a new approved Engine release version and not whole-program
-completion. The package version remains `0.1.0`; artifacts are unsigned, not
-published, not pushed and not in the AUR. The Engine licence/public-source
-decision and macOS signing/notarization remain open/external.
+reviews A and C accepted `d5169ba`; final review B accepted `4e54f35`;
+**final review D accepted the final package (`9b67661`), code (`4e54f35`) and
+docs (`3909413`) with residual non-blocking evidence-record corrections folded
+into this sign-off docs commit. Phase 2B is signed off and closed; this sign-off
+docs commit is the phase 3 closure baseline.** This is not a new approved Engine
+release version and not whole-program completion. The package version remains
+`0.1.0`; artifacts are unsigned, not published, not pushed and not in the AUR.
+The Engine licence/public-source decision and macOS signing/notarization remain
+open/external. The package README was frozen before D acceptance; its
+"Not final 2B sign-off" line and its gate parenthetical are superseded by this
+final record, with package bytes and hashes unchanged.
 
 The blocking finding in the previous Task 10 package (`b7dc3e5`: Vitest Run
 Selected and Rerun Failed included filtered-out sibling tests as skipped) was
 fixed by `4e54f35` and is live-verified on this package: Run Selected is **1
-passed / 1 test** and Rerun Failed is **1 failed / 1 test**. Final review D must
-still complete the final sign-off. The earlier Task 10 package `b7dc3e5` and
+passed / 1 test** and Rerun Failed is **1 failed / 1 test**. Final review D
+accepted this final package and code. The earlier Task 10 package `b7dc3e5` and
 docs commit `15acbeb` are history, as are candidate `8a9e98f`/`e0233a8` and the
 stale SBOM commit `52f4ac8`.
 
@@ -71,7 +76,7 @@ with npm 11.21.3, Tauri CLI 2.13.0, WebKitGTK 2.52.6; clean worktree). Evidence:
 | Gate | Command | Verified result |
 | --- | --- | --- |
 | Format | `cargo fmt --all -- --check` | exit 0. |
-| Rust tests | `cargo test --workspace` | exit 0; **926 passed, 0 failed, 0 ignored**. The log has **100 lines containing `test result:`**: 98 actual Cargo summary lines (73 test binaries + 17 doc-test suites) and 2 embedded test-output matches. No warnings. The previous `d5169ba` count was 920/0/0. |
+| Rust tests | `cargo test --workspace` | exit 0; **926 passed, 0 failed, 0 ignored**. The log has **100 lines containing `test result:`**: 98 actual Cargo summary lines (**73 test binaries + 17 doc-test suites + 8 shell-integration child re-execution summaries**) and 2 embedded test-output matches. No warnings. The previous `d5169ba` count was 920/0/0. |
 | Clippy | `cargo clippy --workspace --all-targets -- -D warnings` | exit 0; no warnings. |
 | UI typecheck | `(cd ui && npm exec tsc -- -b)` | exit 0. |
 | UI tests | `npm --prefix ui test -- --run` | **59 files, 650 tests passed**, 0 failed. |
@@ -83,8 +88,16 @@ disposable build rootfs. Dependency/licence checks: the lockfile adds only
 first-party `engine-testing`; `engine` gains the existing `rusqlite` as a
 dev-dependency; UI package files are unchanged. `cargo deny check` passes
 advisories/bans/licences/sources; both npm audits report zero vulnerabilities.
-Evidence: `dependency-diff.txt`, `cargo-lock-added-names.txt`,
-`cargo-deny.log`, `npm-audit-*.log`.
+Evidence in the final root: `logs/dependency-diff.txt`,
+`logs/cargo-lock-added-names.txt`, `logs/cargo-deny.log`,
+`logs/npm-audit-all.log`, `logs/npm-audit-prod.log`. These audit logs were copied
+from the `d5169ba` final-run evidence root because the dependency inputs are
+unchanged across `d5169ba`, `4e54f35` and `9b67661` (identical hashes of
+`Cargo.lock`, `Cargo.toml`, `ui/package.json`, `ui/package-lock.json`;
+`git diff --name-only d5169ba..4e54f35 -- Cargo.toml Cargo.lock ui/package.json
+ui/package-lock.json crates apps` lists only `crates/engine/src/testing.rs`; the
+source proof is `logs/dependency-audit-SOURCE.txt`). They were not rerun in the
+final root (docs-only evidence-record correction; no dependency change).
 
 ## Provider support and limitations
 
@@ -180,10 +193,13 @@ Live verification on this package:
 - **Rerun Failed**: Action `Tests: Vitest · rerun failed (1 test)`, failed,
   summary `failed:1, skipped:0, total:1` (1 failed/1 test).
 - Run All remains 7 results (5 passed/1 failed/1 skipped); discovery remains 6.
-Evidence: `db/final-test-action-summaries.txt`, `db/final-run-selected-attributes.txt`,
-and committed screenshots `2026-12-23-test-explorer-final-9b67661-07-f1-run-selected.png`
-and `-08-f1-rerun-failed.png`. No new blocking live finding was observed. Final
-review D must still complete the final sign-off.
+Evidence: `db/final-test-action-summaries.txt`, the genuine Run Selected and
+Rerun Failed attributes in `db/final-run-selected-attributes.txt` and
+`db/final-rerun-failed-attributes.txt` (the previous mislabeled Run All capture is
+retained as `db/final-run-selected-attributes-wrong-run-all.txt`), and committed
+screenshots `2026-12-23-test-explorer-final-9b67661-07-f1-run-selected.png` and
+`-08-f1-rerun-failed.png`. No new blocking live finding was observed. Final
+review D accepted this final package and code; final 2B sign-off is recorded.
 
 ## Watch and coverage semantics
 
@@ -242,7 +258,13 @@ Actions with explicit project roots and synthetic session ids, and no
 contract is implemented (C I-1) and live-verified on a Cargo lib whose only
 test is macro-generated: the Tests view lists the root/test and shows "Source
 locations unavailable" naming `Cargo / t10-unlocated`; no location or gutter
-marker is invented.
+marker is invented. The genuine Run Selected attributes are in
+`evidence/db/final-run-selected-attributes.txt` (Action
+`01MAJ87VQH1RPWZY3A2ZQPG25K`, completed, summary 1 passed/0 skipped/1 total);
+the previous mislabeled Run All capture is retained only as
+`final-run-selected-attributes-wrong-run-all.txt`. Rerun Failed is documented in
+`final-rerun-failed-attributes.txt` (Action `01MAJ88F554X3QN7Z2PQ1PVK9N`, failed,
+1 failed/0 skipped/1 total).
 
 ## Agent approval contract
 
@@ -268,7 +290,7 @@ The final installed `.deb` was exercised in the isolated Ubuntu 24.04.5 clean
 rootfs with the prepared fixtures plus the final unlocated/overlap Cargo
 fixtures. Full environments, matrices, skips and evidence paths are in the
 [final live-check record](../research/2026-12-21-test-explorer-live-check.md).
-The 157-file host evidence tree is hash-recorded in
+The 165-file host evidence tree is hash-recorded in
 [2026-12-23-final-9b67661-evidence-sha256.txt](../superpowers/notes/2026-12-21-test-explorer/2026-12-23-final-9b67661-evidence-sha256.txt).
 
 Verified: no-session first run/project open; F1 discovery 6 and Run All **7
@@ -306,8 +328,9 @@ not live-launched. None is claimed as a pass.
   (`.deb`, `.rpm`, AppImage, pacman source tarball, `.SRCINFO`, `PKGBUILD`,
   locally built Arch package, `third-party-notices.md`, aggregate
   `engine-0.1.cdx.json`, `README.md`, `SHA256SUMS`). `.SRCINFO` was verified
-  byte-identical to the build rootfs's generated file. README documents the
-  final state and pending D review.
+  byte-identical to the build rootfs's generated file. The package README was
+  frozen before D acceptance; its pending-D text is superseded by this sign-off
+  record and the package bytes are unchanged.
 - **Hashes (SHA-256):** deb
   `32c711dbfaa42da1cddfea37871033ec85eea094a724ee82d143f2d4b9948348`,
   rpm `377eedf2c6d0b64733ec3431127d5ea515bee0a718c2b6f16020a99d877e1442`,
@@ -321,12 +344,22 @@ not live-launched. None is claimed as a pass.
   bundle README `948a87ac5dfed6d891784d53765b7a608ec190b6ec507fb9241f4c3844d032dd`;
   `SHA256SUMS` `944f9c3b67efd0fdd8118ff74f9c5f8eec27f9230e68bc5381f1f25435d68d1e`;
   all entries verify (`evidence/logs/package-sha256-check.log`). The Arch
-  package used the established local copy-only ownership workaround.
+  package used the established local copy-only ownership workaround. The
+  package README hash remains `948a87ac5dfed6d891784d53765b7a608ec190b6ec507fb9241f4c3844d032dd`;
+  it was frozen before D acceptance. Its "Not final 2B sign-off" line and its
+  parenthetical gate accounting (73 test binaries + 17 doc-test suites) are
+  superseded by this final sign-off record: 100 raw matches = 98 actual summary
+  lines (73 test binaries + 17 doc-test suites + 8 shell-integration child
+  re-execution summaries) + 2 embedded matches; 926 total. Package bytes and
+  hashes were not changed for these docs-only corrections.
 - **SBOM refresh (2026-12-23, source `4e54f35`):** Rust **701**, UI **312**, JVM
   extension **19** (unchanged), OTel agent **64** (unchanged), aggregate
   **1,100** recursively. Generated with cargo-cyclonedx 0.5.10 and `npm sbom`
   (Node 24.24.0/npm 11.21.3); merged and all five BOMs validated with CycloneDX
-  CLI 0.33.1 (output spec 1.6; UI spec 1.5). Hashes: Rust
+  CLI 0.33.1 (output spec 1.6; UI spec 1.5). The final provenance log
+  `evidence/logs/sbom-provenance.txt` records cargo-cyclonedx **0.5.10**
+  (corrected from a blank capture using the generated Rust BOM metadata; no SBOM
+  bytes changed). Hashes: Rust
   `3f145c2adffb005f292168822a08398be4de76800641410ae29723f3144df169`,
   UI `f5a819efb010fbe630fc98d0098665d9bb610debca7ac54f963d2c0c329751b8`,
   aggregate `d1c3af80…ff116f9`. `docs/release/sbom/README.md` and notices were
@@ -353,14 +386,18 @@ not live-launched. None is claimed as a pass.
   `SHA256SUMS`. 2A remains the rollback package.
 - **Status:** local, unsigned, not published/pushed/AUR; package `0.1.0`;
   licence/public-source and macOS signing open/external. Final 2B sign-off is
-  not claimed; final review D is pending.
+  accepted by final review D; the package remains final and unchanged. Phases
+  3–9 and phase 10 remain pending.
 
 ## Final-review status and known limitations
 
 - Final scoped reviews: **A accepted** `d5169ba`; **C accepted** `d5169ba` (C
   I-1/I-2 closed; design pass accepted; its three-theme/contrast axe carry
   remains noted); **B accepted** `4e54f35` (the selected-scope fix and the
-  Cargo file-fallback resolution). **Final review D is pending.** The selected/
+  Cargo file-fallback resolution); **D accepted** the final package `9b67661`,
+  code `4e54f35` and docs `3909413` (residual non-blocking evidence-record
+  corrections folded into this sign-off docs commit). **Final 2B sign-off is
+  recorded; phase 2B is closed.** The selected/
   rerun-scope finding from the `b7dc3e5` live check is resolved by `4e54f35`
   and verified live; no new blocking live finding.
 - Accepted carries: 2A terminal-title preference to phase 5; generic 2A and
@@ -371,9 +408,18 @@ not live-launched. None is claimed as a pass.
   `list_tests` discovery-approval live card; no dark/light/contrast axe
   paint-level coverage; vendor `node_modules` is not committed (lockfile + SHA
   manifest and usage notes are).
-- This package was built from `9b67661` after the selected-scope fix; any
-  further code fix requires a new release-tree commit, gates, SBOM, package,
-  clean install and focused live rerun. Do not overwrite 2A or history packages.
+- This package was built from `9b67661` after the selected-scope fix and was
+  accepted by final review D; the package remains final and unchanged. Any
+  further code fix would require a new release-tree commit, gates, SBOM,
+  package, clean install and focused live rerun. Do not overwrite 2A or history
+  packages.
+- Final D evidence-record corrections (docs/evidence only): dependency-audit logs
+  copied from the `d5169ba` root with an unchanged-input source note; genuine
+  Run Selected/Rerun Failed attributes written and the mislabeled capture
+  retained as such; gate accounting corrected; SBOM provenance cargo-cyclonedx
+  0.5.10 recorded; historical plan/addendum Task 5/interface wording marked
+  historical; SBOM README's old 3f8407e paragraph marked historical. None changed
+  product code, design, package bytes or hashes.
 
 ## Rollback
 

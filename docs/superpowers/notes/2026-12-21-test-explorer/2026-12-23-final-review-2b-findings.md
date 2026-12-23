@@ -1,3 +1,5 @@
+> **Historical input — later outcome:** final review D later accepted the final package (`9b67661`), code (`4e54f35`) and docs (`3909413`), and final 2B sign-off is recorded in Revision 5 of the accepted-decisions addendum. This file records the earlier review at `3c7fc19`; the findings below were inputs to the final fix wave.
+
 # Phase 2B final review findings (2026-12-23, HEAD 3c7fc19)
 
 Final review split: A providers/process ACCEPT; B Engine/Store/evidence/agent

@@ -19,10 +19,13 @@ These are source-level release SBOMs generated for Engine 0.1. The aggregate fil
 - Engine's own workspace components have no licence field because the project owner has not selected Engine's licence. The aggregate root does not assert an Engine licence.
 - The aggregate BOM and each ecosystem BOM validate with CycloneDX CLI 0.33.1 (the UI BOM uses CycloneDX 1.5; the others 1.6).
 - The SBOMs are not signed or attested.
-- The final package from source commit `3f8407e` and its packaged-copy verification are recorded in the [final branch build notes](../2026-12-20-engine-0.1-final-build.md). That package's embedded aggregate BOM matches this repository file; its embedded notices match the `3f8407e` tree, and the repository notice at that time added a link to that build record with no dependency or licence change. The later [Elucid/Story-source-fallback package](../2026-12-20-elucid-story-fallback-build.md) reuses this aggregate BOM with the same counts and roots; later builds update the notices further.
+- **Historical 0.1 branch package.** The package from source commit `3f8407e` and its packaged-copy verification are recorded in the [final branch build notes](../2026-12-20-engine-0.1-final-build.md). That package's embedded aggregate BOM matches this repository file; its embedded notices match the `3f8407e` tree, and the repository notice at that time added a link to that build record with no dependency or licence change. The later [Elucid/Story-source-fallback package](../2026-12-20-elucid-story-fallback-build.md) reuses this aggregate BOM with the same counts and roots; later builds update the notices further. This bullet is historical and is not the final 2B package.
 
 The final phase 2B refresh (Rust 701, aggregate 1,100) and its hashes are
 recorded in the [Test Explorer build notes](../2026-12-21-test-explorer.md).
+Final review D accepted final package `9b67661`/code `4e54f35`; final 2B sign-off
+is recorded in that release record, and the package/notices/SBOM bytes are
+unchanged.
 
 ## Regeneration
 

@@ -3,7 +3,8 @@
 Date: 2026-12-21. Status: architecture approved; phases 1 and 2A delivered;
 phase 2B implemented with the final Task 10 package and verification recorded;
 final scoped A and C reviews accepted `d5169ba`, final review B accepted
-`4e54f35`, and final review D/final 2B sign-off are pending; the previous
+`4e54f35`, and final review D accepted the final package (`9b67661`)/code
+(`4e54f35`); final 2B sign-off is recorded and phase 2B is closed; the previous
 selected/rerun-scope live finding was fixed by `4e54f35`; NVIDIA NOCA added as
 phase 8. Branch
 `build/engine-0.1`, existing worktree only. This
@@ -330,6 +331,8 @@ Test Explorer, with the final Task 10 package and verification recorded in the
 [Test Explorer release record](../../release/2026-12-21-test-explorer.md) and
 [live check](../../research/2026-12-21-test-explorer-live-check.md). Final
 scoped A and C reviews accepted `d5169ba`; final review B accepted `4e54f35`;
-final review D/final 2B sign-off are pending. The previous blocking
-selected/rerun-scope finding was fixed by `4e54f35` and live-verified. Later
-phases are developed from their own specs.
+final review D accepted the final package (`9b67661`)/code (`4e54f35`) and
+recorded final 2B sign-off. The previous blocking selected/rerun-scope finding
+was fixed by `4e54f35` and live-verified. The package remains `9b67661`,
+unsigned and not published; phases 3–9 and phase 10 remain pending. Later phases
+are developed from their own specs.

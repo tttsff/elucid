@@ -1,4 +1,4 @@
-a061d531bc6e2e2edf9953119bbc3edc5f5d25e39d154e01124f429ab512e781  ./README.md
+b445e83e7e538d68773d04a4aa15cdaf49ea087dca78d01407bcb90204f7c81f  ./README.md
 97f1362f970179532a321e9ace896dcf769ee23e1c2e26194716368f7db5bce1  ./db/final-actions.txt
 18db6c81da75fd0c1f9b8e4753f8269d5a375ba78d96216f7815bf98b2971ccb  ./db/final-agent-actions-after-deny.txt
 68e65a3eab1f606117240267eb716ea5383f0aa97b4d31ca427d03577b4e36e4  ./db/final-agent-sessions.txt
@@ -8,7 +8,9 @@ c047058efe48d5b63d26c9a3ae090899d4f122ab14539c1a9deb08100f37b368  ./db/final-ctr
 fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb  ./db/final-engine.db-shm
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./db/final-engine.db-wal
 9b8b852ec7e1b1ade4d91779346921c51eb518a6f0185fefcf79869cf30c0a2e  ./db/final-f1-run-attributes.txt
-9b8b852ec7e1b1ade4d91779346921c51eb518a6f0185fefcf79869cf30c0a2e  ./db/final-run-selected-attributes.txt
+d547fcfd607d2e0d7992e9754b47351aeb814d3c8908c130576d6c2525711272  ./db/final-rerun-failed-attributes.txt
+9b8b852ec7e1b1ade4d91779346921c51eb518a6f0185fefcf79869cf30c0a2e  ./db/final-run-selected-attributes-wrong-run-all.txt
+e206e0c0f60fdf5423669a79c362ac70fae1a62f7b025e3fbce84e3898d35a6c  ./db/final-run-selected-attributes.txt
 4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865  ./db/final-run-sessions-count.txt
 5ff2febcd13ec410a08ed13f8e0d38382c0edd0de351c0ed4f79f9e44e8f29cc  ./db/final-run-sessions.txt
 36378c3fb967102665208096983e27721ec7cc8656a88582587118f044583c09  ./db/final-tables.txt
@@ -30,11 +32,15 @@ ee71ff594e688fef40c4ed3e39bdf8a54b1c12a1c09b478124c7ff7258f4997c  ./files/t10-ct
 f11d264001625ae01944e59129840e3d89bfb0c6f11bd5a82b12a073333a03dd  ./files/t10-vitest-slow-source-check.txt
 d346569cfef48ebcc70ed72c800541e68186ab9aac24e762a3b2148ab1dfd02a  ./final-commit.txt
 0902bede591b49852081126011f5554eead87fde3f0cf8c5460becb48adf1107  ./final-head.txt
-68d8fb64a1fea2de7c3d97848ca6801e5f71202ce9d22dd9259dd2bba6607b03  ./final-live-findings.txt
+5f64015ba4d66f3a0ddbacf597e07588b93d5f8ed73ff3bbd37bb25279f7ab51  ./final-live-findings.txt
 36a506dfc8269a892bfe99368c1e987b1c903f0c478db4df152dc67da9500e28  ./logs/agent-stub-cargo-requests.jsonl
 3e52a8d11f15384ef2d0ca4dfe4aaa233f88d20fc69f5f186031cd5db34b6145  ./logs/agent-stub-cargo.log
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./logs/app-final-9b67661.log
 4733e8920a8e59558c075cd1b922731e887366d8c6782f0d877b027060ff1ac9  ./logs/arch-package.log
+afdffb4d2e1a3f9cffea9bffc3f43539d65a5a89b544a23dba7d9cfd8a6b317e  ./logs/cargo-deny.log
+7a1d64c99d90b676c351e5d19add3adf84a04d8e77d12617253af52d5b1f0c9a  ./logs/cargo-lock-added-names.txt
+4533f6f05381716facf38906f349033daa533467aa3d012fa571293015f7488a  ./logs/dependency-audit-SOURCE.txt
+f37f4735f6f5ad383257767a7f1b7de90631959df3c2d3e58ef1fe71dbbc4629  ./logs/dependency-diff.txt
 4e34e983ff196518930b1ec34afb85d4380078be6de52b4cd75e475b0152fdf9  ./logs/environment.txt
 d4e49dd8b59469b9ec9b4026c9796f2e272e46b3e0dfe7486db13f05630cfbf9  ./logs/gates-01-fmt.log
 9fe6b67d09dc6ce7440025811461ee5fbfc1dfbaa1af41c4bc49f0112776bf72  ./logs/gates-02-cargo-test.log
@@ -43,6 +49,8 @@ d4e49dd8b59469b9ec9b4026c9796f2e272e46b3e0dfe7486db13f05630cfbf9  ./logs/gates-0
 306012ce0922622051ada3041156582ade5523ef83d07bedb90f5bc78c773338  ./logs/gates-05-ui-tests.log
 b3829e0f6d00148eedf3bb209b5295f262a009de0a20aed9040cebeb3e9e805b  ./logs/gates-06-lint.log
 f72063c2df924c493ce73f1ee3067a30c38a3e715c51f3e98025c553f5a324ba  ./logs/gates-07-ui-build.log
+3115503a3e9b0962b9195060eff08dc7b9328d0aaa148be1a7bba6fabc4f4dd3  ./logs/npm-audit-all.log
+3115503a3e9b0962b9195060eff08dc7b9328d0aaa148be1a7bba6fabc4f4dd3  ./logs/npm-audit-prod.log
 7f9df16185aac26adfb833793cfc69bb83956e23de7ff9b148da311396990527  ./logs/openbox-98.log
 40c584de295aeeebfe712f5bcc7d2d43a657a2b417ec095c93e94671e87378dd  ./logs/package-build.log
 379787cea3e15cc6462cb9538ff3533581f87d425ee93ffe301896f5fd71363b  ./logs/package-environment.txt
@@ -53,7 +61,7 @@ f3d66989a3337ac1fbd409ba6c0a3cf54bc1fa4a926f40f9f19bb94a96ad50e7  ./logs/package
 57d117c4d8258bca0b81f756afce671a62875ee180802b7abb6bf608fa936c60  ./logs/sbom-hashes.txt
 9951be54dbb30ab44ff5c67470040cf44d64d9d9b7dd47d80f39e0dd3128448c  ./logs/sbom-merge.log
 93cea7c6332b3dcba4ae33783fae496f7c29bf4bc4caa92b592749d4d5807b7c  ./logs/sbom-notices-audit.txt
-c8e23e27a59a3908c2ecddcaee4920167f2cf7ce19f2c9c8b61b35a1e7792d6c  ./logs/sbom-provenance.txt
+9b098834b4e0bbe4cae1d989670705f6b13e7ecb626592ef746e5d30a7734aa0  ./logs/sbom-provenance.txt
 2ff41dee1ca6eba04deaad580fe20944f74647e60781ec7a1ac70e0d8c04bd48  ./logs/sbom-rust-normalize.log
 d4e49dd8b59469b9ec9b4026c9796f2e272e46b3e0dfe7486db13f05630cfbf9  ./logs/sbom-rust.log
 d4e49dd8b59469b9ec9b4026c9796f2e272e46b3e0dfe7486db13f05630cfbf9  ./logs/sbom-ui.log

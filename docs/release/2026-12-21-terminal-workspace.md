@@ -14,9 +14,10 @@ and the [terminal workspace
 design](../superpowers/specs/2026-12-21-terminal-workspace-design.md).
 **This is phase 2A only** — phase 2B is recorded separately as the final
 Task 10 package in the [Test Explorer release record](2026-12-21-test-explorer.md)
-(final review D/sign-off pending; the previous blocking selected-scope finding was
-fixed by `4e54f35` and is live-verified on package `9b67661`); phases 3–9 and the
-deferred remote-access phase 10 are not complete.
+(final review D accepted package `9b67661`/code `4e54f35` and recorded final 2B
+sign-off; the previous blocking selected-scope finding was fixed by `4e54f35` and
+live-verified); phases 3–9 and the deferred remote-access phase 10 are not
+complete.
 
 The visible product name is Elucid. The Tauri `productName` remains `Engine`;
 the package names (`engine` deb, `Engine` rpm, `engine-bin` Arch), binary
@@ -304,9 +305,10 @@ sudo pacman -U ./engine-bin-0.1.0-1-x86_64.pkg.tar.zst
 
 - **Phase 2A only.** The terminal workspace ships; the
   [program](../superpowers/specs/2026-12-21-elucid-workspace-program-design.md)'s
-  phase 2B is recorded separately as the final Task 10 package (final review
-  D/sign-off pending; the previous blocking selected-scope finding was fixed by
-  `4e54f35` and live-verified on package `9b67661`), and phases 3–9 (agent skills and
+  phase 2B is recorded separately as the final Task 10 package (final review D
+  accepted package `9b67661`/code `4e54f35` and recorded final 2B sign-off; the
+  previous blocking selected-scope finding was fixed by `4e54f35` and
+  live-verified), and phases 3–9 (agent skills and
   global memory, CodeMirror/LSP editor, Tern local workspace features, session
   daemon, NVIDIA NOCA (Open Computer Agent) computer-use integration, and final
   hardening/packaging as phase 9), plus the deferred remote-access phase 10,

@@ -1,3 +1,5 @@
+> **Historical report — later outcome:** final review D accepted the final package (`9b67661`), code (`4e54f35`) and docs (`3909413`), and final 2B sign-off is recorded in Revision 5 of the accepted-decisions addendum. Statements below about the stale candidate, pending Task 10 rerun/package/docs, and D review describe the time of this report; the final package remains `9b67661` and is unchanged.
+
 # Final 2B review fix wave report
 
 **Base:** `5aaa20a` (`style: refine workspace surfaces`) on top of `57e46f5`; worktree clean.
@@ -112,7 +114,7 @@ All commands from `/home/elam/Developer/engine/.worktrees/engine-0.1`:
 
 - The UI still cannot know file→target ownership without provider planning; that is the accepted 2B limitation (option b) to record in the accepted-decisions addendum/final Task 10 docs, with the future per-file preview API noted. The provider error is surfaced visibly rather than silently.
 - `fileScopeFallback` gating is global by design (per controller ruling: globally or per provider/root); a located runnable target in any provider suppresses fallback for that file.
-- Candidate package remains stale; final Task 10 rerun/package/docs remain pending. No Task 10 docs, design surfaces, or Phase 3 code changed.
+- At the time of this report the candidate package remained stale and the final Task 10 rerun/package/docs were pending; they later completed at package `9b67661`/code `4e54f35` (Revision 5). No Task 10 docs, design surfaces, or Phase 3 code changed in this fix wave.
 
 **Worktree:** clean after `d5169ba`.
 
@@ -161,6 +163,6 @@ Vitest explicit `Items`/`Failed` runs (e.g. Run Selected / Rerun Failed) can emi
 
 - The provider still emits filtered-out sibling results; the service owns the selection filter by controller ruling. This keeps provider output unchanged and applies uniformly to TAP/live and artifact/JSON ingestion.
 - Only explicit `Items`/`Failed` scopes are filtered; broad `All`/`File`/root scopes intentionally remain unchanged, preserving the accepted Vitest static-skip 6/7 behavior.
-- The b7dc3e5 package remains stale; final Task 10 must rerun gates/package/live checks from this new HEAD.
+- The b7dc3e5 package was stale at that point; final Task 10 later reran gates/package/live checks from `4e54f35` and built `9b67661` (Revision 5).
 
 **Worktree:** clean after `4e54f35`.

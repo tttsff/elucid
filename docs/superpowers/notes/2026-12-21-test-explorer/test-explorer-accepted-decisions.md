@@ -1,34 +1,36 @@
-# Phase 2B (Test Explorer) — accepted decisions and addendum (Revision 4, final Task 10 package)
+# Phase 2B (Test Explorer) — accepted decisions and addendum (Revision 5, final 2B sign-off)
 
-**Status:** **Revision 4 — final Task 10 package and records.** Tasks 1–9 are accepted. Final scoped
-reviews A and C accepted the code/design head `d5169ba`; final review B accepted the selected-scope
-fix head `4e54f35`; final review D and the final 2B sign-off are **pending**. The final Task 10 local,
-unsigned package is built from release-tree commit `9b67661` (code/design `4e54f35` plus refreshed
-SBOM), clean-installed and live-checked. The previous blocking selected/rerun-scope finding on
-`b7dc3e5` is fixed by `4e54f35` and live-verified (Run Selected **1 passed/1 test**; Rerun Failed
-**1 failed/1 test**); no new blocking live finding was observed. The previous Task 10 release tree
-`b7dc3e5`/docs `15acbeb`, candidate `8a9e98f`/`e0233a8` and stale intermediate SBOM commit `52f4ac8`
-are history and must not be presented as the final release tree. Final authority comes only when
-final review D accepts and the final package/release record name the same commit. This addendum records
-decisions accepted by the controller; later controller rulings may amend it. The approved spec/plan
-remain binding; this addendum records their accepted interpretation/amendment. Task reports and
-reviews are acceptance evidence, not a normative tier; conflicts are escalated and recorded here. It
-is not acceptance evidence for an unimplemented task. Date: 2026-12-22; Revision 2 2026-12-23;
-Revision 3 2026-12-23; Revision 4 (final Task 10 package) 2026-12-23.
+**Status:** **Revision 5 — final 2B sign-off and phase 2B closure.** Tasks 1–10 are accepted. Final
+scoped reviews A and C accepted the code/design head `d5169ba`; final review B accepted the
+selected-scope fix head `4e54f35`; **final review D accepted the final package (`9b67661`), code
+(`4e54f35`) and docs (`3909413`) with residual non-blocking evidence-record corrections folded into
+this sign-off docs commit. Final 2B sign-off is recorded; phase 2B is closed.** The final local,
+unsigned package remains `target/post-0.1-bundle/2026-12-23-9b67661/`, built from release-tree commit
+`9b67661` (code/design `4e54f35` plus refreshed SBOM), clean-installed and live-checked. The previous
+blocking selected/rerun-scope finding on `b7dc3e5` is fixed by `4e54f35` and live-verified (Run
+Selected **1 passed/1 test**; Rerun Failed **1 failed/1 test**); no new blocking live finding was
+observed. The previous Task 10 release tree `b7dc3e5`/docs `15acbeb`, candidate
+`8a9e98f`/`e0233a8` and stale intermediate SBOM commit `52f4ac8` are history and must not be
+presented as the final release tree. The package is unsigned and not published; phases 3–9 and phase
+10 remain pending. This addendum records decisions accepted by the controller; later controller
+rulings may amend it. The approved spec/plan remain binding; this addendum records their accepted
+interpretation/amendment. Task reports and reviews are acceptance evidence, not a normative tier;
+conflicts are escalated and recorded here. It is not acceptance evidence for an unimplemented task.
+Date: 2026-12-22; Revision 2 2026-12-23; Revision 3 2026-12-23; Revision 4 (final Task 10 package)
+2026-12-23; Revision 5 (final 2B sign-off) 2026-12-23.
 
 **Repository:** `/home/elam/Developer/engine/.worktrees/engine-0.1`, branch `build/engine-0.1`.
 **Phase-2B base:** `a7c0e3e` (phase-2A final docs; product code `e8991aa`). Do **not** use
 `main...<FINAL_HEAD>`: the merge base with `main` is `d86c45f`, which would pull in phase 2A.
 **Final release-tree commit:** `9b676612b7497da8b23c5393e29de7589eab0bf8` (`9b67661`), on top of final
 code/design head `4e54f35a1136826874292a088726c0854a70214a` (`4e54f35`); package
-`target/post-0.1-bundle/2026-12-23-9b67661/`. The docs-only record commit follows it. The previous
-release tree `b7dc3e5` (and docs `15acbeb`) is history. `<FINAL_HEAD>` placeholders below remain for
-the post-D sign-off state.
-**State while written (Revision 4):** Tasks 1–9 are accepted; final A/C accepted `d5169ba`; final B
-accepted `4e54f35`; final review D and final 2B sign-off are pending. Task 10 final gates/SBOM/package/
-clean-install/live checks and the final records are recorded. The selected/rerun-scope finding from
-`b7dc3e5` is resolved and live-verified; no new blocking live finding. Final review is not complete
-until D accepts.
+`target/post-0.1-bundle/2026-12-23-9b67661/`. The docs-only final sign-off commit follows docs
+`3909413`; this commit is the phase 3 closure baseline. The previous release tree `b7dc3e5` (and docs
+`15acbeb`) is history. The final package is unchanged by the sign-off evidence corrections.
+**State while written (Revision 5):** Tasks 1–10 are accepted; final A/C accepted `d5169ba`; final B
+accepted `4e54f35`; final D accepted the final package `9b67661`/code `4e54f35`/docs `3909413`;
+final 2B sign-off is recorded and phase 2B is closed. The package remains final, unsigned and not
+published; phases 3–9 and phase 10 remain pending.
 
 **Authority:** approved spec/plan remain binding; later controller rulings may amend this addendum.
 Implementation tasks 5–10 remain subject to acceptance reports and scoped reviews. Anything marked
@@ -66,22 +68,23 @@ under `/home/elam/tmp/elucid-drafts/`; §6 says which must become repository rec
 | 2 — Vitest provider | Accepted | `2d9b519` (initial), `89be939` (fix round 1); 53 crate tests (`L:89–95`, T2R) |
 | 3 — Cargo provider | Accepted | `431c0b4`, `9eccc82` (fix round 1), `965e209` (fix round 2); 124 crate tests (`L:96–131`, T3R) |
 | 4 — Generic CTRF provider/registry | Accepted | `794b82c`, `b9cf137` (fix round 1), `fb7f281` (fix round 2); 182 crate tests (23 lib + 64 Cargo + 55 CTRF + 10 process + 30 Vitest); scoped re-review ACCEPT at `fb7f281` (`L:132–138`, T4R) |
-| 5 — Engine Test Service, Actions, Tauri | Accepted | `b4b191a` (initial), `373a3e5` (service fixes), `bb062cd` (tests/seams); reviews and fixes closed at the Task 5 acceptance. Report T5R/T5RC/T5TR/T5F1. Final full-workspace counts at `4e54f35` are 926 passed / 0 failed / 0 ignored; the log has 100 lines containing `test result:` (98 actual Cargo summary lines: 73 binaries + 17 doc-test suites; two embedded test-output matches). The previous `d5169ba` count was 920/0/0 across 98 summary lines; earlier candidate counts were 915/100 (rootfs) and 917/102 (host cross-check) and are corrected here. |
+| 5 — Engine Test Service, Actions, Tauri | Accepted | `b4b191a` (initial), `373a3e5` (service fixes), `bb062cd` (tests/seams); reviews and fixes closed at the Task 5 acceptance. Report T5R/T5RC/T5TR/T5F1. Final full-workspace counts at `4e54f35` are 926 passed / 0 failed / 0 ignored; the log has 100 lines containing `test result:` = 98 actual Cargo summary lines (73 test binaries + 17 doc-test suites + 8 shell-integration child re-execution summaries) + 2 embedded test-output matches. The previous `d5169ba` count was 920/0/0 across 98 summary lines; earlier candidate counts were 915/100 (rootfs) and 917/102 (host cross-check) and are corrected here. |
 | 6 — UI client and workspace state | Accepted | `37dba24` (client/state), `448966b` (hydration/ownership fixes); report T6R. |
 | 7–8 — Explorer/Results/editor integration | Accepted | `50fb087` (Explorer/Results), `06e50dd` (review fixes), `77db62f` (gutter/commands), `4ee47d6`/`1fbf0fb` (Task 8 fixes), `a321262` (coverage gaps); reports T7R/T8R. |
 | 9 — Approval-gated agent access | Accepted | `d23fab8` (tools/approval UI), `deb223e` (review fixes); report T9R. |
-| 10 — Verification, docs, package | Final Task 10 package; final review D pending | Final gates at `4e54f35` (926 passed/0 failed/0 ignored; 100 raw `test result:` matches = 98 actual summary lines + 2 embedded output matches; UI 59/650; lint 4 warnings; build), SBOM Rust 701/UI 312/JVM 19/OTel 64/aggregate 1,100, final release-tree `9b67661`, final package `target/post-0.1-bundle/2026-12-23-9b67661/`, clean-install and installed-package live checks are recorded in the final release/live records. The previous `b7dc3e5` findings are resolved: Vitest 6 discovery/7 results, Run Selected **1 passed/1 test**, Rerun Failed **1 failed/1 test**, Cargo 7/5/1/1 with `--no-fail-fast`, CTRF root/coverage (6666 bps functions)/six error canaries and C I-1/C I-2/overlap/unmapped paths, plus watch/cancel/preview/agent/active-switch; no new blocking live finding. Clean install: engine `install ok installed`; openSSH client remains `install ok half-configured` (apt exit 100; `dpkg -C` reports it); installed binary `abbec380…ff493b`. `b7dc3e5`/`15acbeb`, `52f4ac8`, `8a9e98f`/`e0233a8` are history. **Not accepted; final 2B sign-off not claimed.** |
+| 10 — Verification, docs, package | Accepted — final 2B sign-off | Final gates at `4e54f35` (926 passed/0 failed/0 ignored; 100 raw `test result:` matches = 98 actual summary lines [73 test binaries + 17 doc-test suites + 8 shell-integration child re-execution summaries] + 2 embedded output matches; UI 59/650; lint 4 warnings; build), SBOM Rust 701/UI 312/JVM 19/OTel 64/aggregate 1,100, final release-tree `9b67661`, final package `target/post-0.1-bundle/2026-12-23-9b67661/`, clean-install and installed-package live checks are recorded in the final release/live records. The previous `b7dc3e5` findings are resolved: Vitest 6 discovery/7 results, Run Selected **1 passed/1 test**, Rerun Failed **1 failed/1 test**, Cargo 7/5/1/1 with `--no-fail-fast`, CTRF root/coverage (6666 bps functions)/six error canaries and C I-1/C I-2/overlap/unmapped paths, plus watch/cancel/preview/agent/active-switch; no new blocking live finding. Clean install: engine `install ok installed`; openSSH client remains `install ok half-configured` (apt exit 100; `dpkg -C` reports it); installed binary `abbec380…ff493b`. `b7dc3e5`/`15acbeb`, `52f4ac8`, `8a9e98f`/`e0233a8` are history. Final review D accepted the package; final 2B sign-off is recorded. The immutable package README predates D acceptance, and its pending-D/gate parenthetical text is superseded by the sign-off record; package bytes are unchanged. |
 
 **Final review scope.** Review the complete range `a7c0e3e..<FINAL_HEAD>`, with the review diff saved as
 `review-a7c0e3e..<FINAL_HEAD>.diff` using the preflight packet (PRE §5). Eligibility requires: Tasks 5–10
 accepted with reports; no open Critical/Important findings; clean worktree; final source commit
 `<FINAL_HEAD>`; the final package built from that commit; Task 10 release/live evidence and package
-materials complete; all PRE "B" items resolved or explicitly ruled. Final scoped reviews A and C
-accepted `d5169ba`; final review B accepted `4e54f35`; final review D is pending. The Task 10 final
-package is built from `9b67661` for D; `b7dc3e5`/`15acbeb`, candidate `8a9e98f` and `52f4ac8` are
-history and not eligible. PRE's current-head text predates Tasks 6–10 and remains historical; the
-addendum and final Task 10 records carry the current state. The previous blocking selected/rerun-scope
-finding is fixed by `4e54f35` and live-verified; no new blocking live finding.
+materials complete; all PRE "B" items resolved or explicitly ruled. The final reviews are complete:
+A and C accepted `d5169ba`, B accepted `4e54f35`, and D accepted the final package (`9b67661`), code
+(`4e54f35`) and docs (`3909413`). Final 2B sign-off is recorded and phase 2B is closed. The Task 10
+final package remains `9b67661`; `b7dc3e5`/`15acbeb`, candidate `8a9e98f` and `52f4ac8` are history
+and not eligible. PRE's current-head text predates Tasks 6–10 and remains historical; the addendum
+and final Task 10 records carry the current state. The previous blocking selected/rerun-scope finding
+is fixed by `4e54f35` and live-verified; no new blocking live finding.
 
 **Review split (four read-only reviewers, controller consolidates):**
 
@@ -99,7 +102,7 @@ finding is fixed by `4e54f35` and live-verified; no new blocking live finding.
 | ID | Ruling / accepted position | Source |
 |---|---|---|
 | C-1 | **No breaking Task 1 contract changes.** The normalized models, `TestProvider`/`TestOutputParser`/`TestPlan`/`TestPlanContext`, registry semantics and provider files stay compatible. Task 4 adds additive free registry/availability/artifact APIs in `provider.rs` and additive exports; Task 5 may add additive process-runner APIs and the additive path-aware watch API. | `L:85, 89, 118`; T4D 1; T5D 1–2; T5I §10.9 |
-| C-2 | `TestRunRequest` carries **`provider_id`** plus `root_id`, `profile_id` and `scope`, validated against the selected root. The plan's interface summary omitted it. | `L:50` |
+| C-2 | `TestRunRequest` carries **`provider_id`** plus `root_id`, `profile_id` and `scope`, validated against the selected root. The plan's interface summary omitted it (historical plan wording; the accepted implementation carries it, and the plan Task 5 block is marked historical). | `L:50` |
 | C-3 | All Eq-derived model numbers are **integers** (ms/counts/basis points); coverage is integer basis points `0..=10000`, no floats. No model-level range check is required. | `L:56`; PRE P-01 |
 | C-4 | Task 1 adds only the workspace member; `engine-testing` is added to `crates/engine/Cargo.toml` in Task 5. **`Cargo.lock` is committed with Task 1**, although the plan's add line names only `Cargo.toml` and `crates/testing`. | `L:58, 80` |
 | C-5 | **No new third-party dependencies.** Task 4 uses std temp dirs/inline JSON (no `tempfile`); Task 2's promotion of `serde_json` from dev- to normal dependency in `crates/testing/Cargo.toml` is a plan omission, not a new third-party dependency. Task 5 adds the planned `engine-testing` dependency and `rusqlite = { version = "0.44", features = ["bundled"] }` as an **engine dev-dependency** solely for the direct `run_sessions` assertion; `rusqlite` is already a licensed workspace dependency, adds no new external crate and does not enter the package. Provider tools (Vitest, Cargo, nextest, CTRF) remain user/project tools and are never installed or bundled. Task 10 must still audit the SBOM/dependency graph and notices. | `L:89`; T4D 5; T5R:108–109; T5RC; P global constraints |
@@ -213,8 +216,8 @@ its fixture self-check passing **21/21 groups**. It amends T10P as follows.
 - **Controller ruling:** record as a known 2B limitation/carry; do not reopen Task 2 now. Task 10 expects
   **6 discovery / 7 run** and must verify how the service/UI presents the **result-only skipped item**
   (tree/catalog merge, results row, counts, label/location source, warnings); no invented location or
-  marker. The **final review decides whether the discovery gap blocks 2B**. This is a provider/plan
-  expectation gap, not a fixture defect; Task 2 remains accepted.
+  marker. Final review B accepted this known 2B limitation (LC-1); it did not block 2B. This is a
+  provider/plan expectation gap, not a fixture defect; Task 2 remains accepted.
 - **Cargo base count:** lib+bin+integration gives **7 tests (5/1/1)**, not T10P's 6 (4/1/1); the bin
   target exercises Task 3 target-kind (and nextest lib/bin prefix) handling.
 - **Vitest vendor layout:** use `<stage>/vendor/vitest/node_modules` with symlinks
@@ -300,7 +303,7 @@ following is the controlling summary for this addendum.
 | P-03 | Parsers cannot emit `Cancelled`; cancellation is service-owned and must be represented truthfully. | T5 | **B** |
 | P-04/P-05/P-06 | Vitest limits: duplicate names, source-scan heuristics (`it.each`/`.skip`/`.only`/interpolated names), read_dir abort, uncapped lines, lossy path, ancestor binary search; deferred test gaps. Locations are omitted, never guessed. | T2/T10 | D |
 | P-07 | Visible "locations unavailable" gap | T7/T10 | **B until §3 tests** |
-| LC-1 | Vitest 5.1.2 `list` omits statically skipped tests (discovery 6, run 7; scan fallback only when `list` fails). Accepted known 2B limitation/carry; do not reopen Task 2. Task 10 must record 6/7 and verify how the service/UI presents the result-only skipped item; final review decides whether it blocks 2B. | T10/final | Final-review adjudication; T10 evidence B |
+| LC-1 | Vitest 5.1.2 `list` omits statically skipped tests (discovery 6, run 7; scan fallback only when `list` fails). Accepted known 2B limitation/carry; do not reopen Task 2. Task 10 must record 6/7 and verify how the service/UI presents the result-only skipped item. Final review B accepted this known 2B limitation (LC-1); final review D accepted the final package and 2B sign-off. | T10/final | B accepted LC-1; D accepted final package; T10 evidence B |
 | P-08/P-09/P-10 | Cargo accepted limits (nextest collisions/arrival order, mixed failure+abort, result locations `None`, gated nextest capture, `PermissionsExt` Unix-only; compile stderr deferred; custom harnesses/bench; coverage+nextest; manifest subset; out-of-tree; lossy ids; `**` single segment) and 9 deferred test gaps (T3TR). | T3/T5/T10 | D |
 | P-11/P-12 | CTRF residuals: attempt metadata inert, report file/suite items lack locations, root excluded by design, discovery ignores `run_errors` (Task 5 must surface post-exit), Task 4 positive-coverage notes only. | T4/T5 | D (+ E-03) |
 | R-01/R-02 | Six process carries and exact-limit truncation flag; required process API and tests. | T5 | **B** |
@@ -369,7 +372,7 @@ are narrowed to the real `.engine/test-reports/` directory; report freshness and
 stricter than the plan's summary. CTRF is strict 0.3.x, not "0.4-compatible"; discovery ignores run
 errors; report/suite items have no locations.
 
-**Task 5 (in progress; required contract).** Planned files plus `crates/testing/src/process.rs` and its
+**Task 5 (accepted; the original plan interface summary is historical).** Planned files plus `crates/testing/src/process.rs` and its
 tests, additive `crates/code/src/watch.rs` API/tests, `crates/engine/src/error.rs`, engine fixtures, and
 `test_results`. The planned six Engine methods are only a subset: the async service adds preview,
 discovery-handle, catalog-page, result-by-id and shutdown methods (§2.3), `TestCatalogReport` return,
@@ -433,8 +436,7 @@ the Vitest vendor path, pins coverage basis points and the Task 9 stub schema (�
 ### 6.1 Notes that should be committed (or appended) to the repository
 
 Recommended home: `docs/superpowers/notes/2026-12-21-test-explorer/` (or append to the spec/plan where
-indicated). This Revision 4 decision record is committed as the current decision index; it becomes final-review
-authority only after final review D and final 2B sign-off. The Task 10 fixture README, harness, fixture sources, vendor lockfiles,
+indicated). This Revision 5 decision record is the final 2B sign-off decision index; it records the D acceptance and final closure. The Task 10 fixture README, harness, fixture sources, vendor lockfiles,
 SHA256 manifest and the fixture-preparation report are committed in that directory; T10P itself was not
 committed and its executed outcomes are recorded in the live-check research record.
 
@@ -506,7 +508,7 @@ accepted-report/evidence paths. Do not bury accepted decisions only under `/home
     final counts and available evidence, not invented review files.
 17. **Live-check fixture findings (T10F, 2026-12-22):** Vitest `list` omits the static skip (6 discovery/
     7 run) although T10P expects it in tree/gutter; Cargo base is 7/5/1/1, not 6/4/1/1. Fix vendor path,
-    6666 bps, Task 9 stub schema and result-only-skip presentation; final review decides blocking; Task 2 not reopened.
+    6666 bps, Task 9 stub schema and result-only-skip presentation; final review B accepted the 6/7 gap (LC-1); Task 2 not reopened.
 
 ## 7. Acceptance criteria the final review must verify
 
@@ -548,7 +550,7 @@ accepted-report/evidence paths. Do not bury accepted decisions only under `/home
     correction, unsigned/not-published, and the durable notes/decision record (§6). No later-phase
     feature or whole-program claim.
 13. Live-check fixtures (§2.7): record Vitest **6 discovery / 7 run** and truthful presentation of the
-    result-only skipped test; final review decides whether that gap blocks 2B. Cargo **7/5/1/1**; vendor
+    result-only skipped test; final review B accepted the 6/7 discovery gap (LC-1). Cargo **7/5/1/1**; vendor
     layout, 6666-bps coverage and Task 9-schema stub as recorded; T10P/T10F reconciled.
 
 ## 8. Revision 3 history (b7dc3e5 package; superseded)
@@ -556,7 +558,7 @@ accepted-report/evidence paths. Do not bury accepted decisions only under `/home
 **This section is historical.** It recorded the Task 10 finalization at code/design `d5169ba` and
 release tree `b7dc3e5`, including the blocking selected/rerun-scope finding that the final live check
 observed on that package. That finding was fixed by `4e54f35`; the current final package is
-`9b67661`. See §9 (Revision 4).
+`9b67661`. See §9 (Revision 4 record) and §10 (Revision 5 final sign-off).
 
 - **Final code/design head:** `d5169ba2d8977f6f4674f35006768e9892e1c0e3` (`d5169ba`), including the
   accepted design pass `57e46f5`/`5aaa20a`, final-review fixes `6f6015d`, lives-check fixes `3c7fc19`,
@@ -567,7 +569,7 @@ observed on that package. That finding was fixed by `4e54f35`; the current final
   `419e3339ac7a6a2f9669695a27abf3a9dd59439eed8782ae81e37a9786e5f920`, SHA256SUMS
   `b3d6866531dfedbd32b12e012d05a1e0280cdfceab36de28a6c366a07afc1da2`; all entries verify.
 - **Final gates at `d5169ba` (Ubuntu 24.04.5 rootfs; clean):** fmt exit 0; cargo test workspace
-  **920 passed, 0 failed, 0 ignored** across 98 result lines (73 test binaries + 17 doc-test suites);
+  **920 passed, 0 failed, 0 ignored** across 98 result lines (73 test binaries + 17 doc-test suites + 8 shell-integration child re-execution summaries);
   clippy exit 0; tsc exit 0; UI **59 files/650 tests**; lint 0 errors/4 warnings; UI build exit 0;
   cargo deny and both npm audits pass. The earlier candidate gate values (915/100 rootfs and 917/102
   host cross-check) are history, not final.
@@ -580,8 +582,9 @@ observed on that package. That finding was fixed by `4e54f35`; the current final
   `install ok installed`; `ldd` no missing; installed binary equals deb payload
   `489989d1…6bad2100`; installed notices/aggregate SBOM/OTel licence report/JVM JARs match the release
   tree. Do not claim `dpkg -C` clean. Only the `.deb` was clean-installed/live-driven.
-- **Final review status:** final scoped A, B and C accepted `d5169ba`; final D and final 2B sign-off
-  are pending. C's two finalization gates are addressed: the option-(b) ruling/accepted limitation is
+- **Final review status at Revision 3:** final scoped A, B and C accepted `d5169ba`; final D and
+  final 2B sign-off were pending at that time (D later accepted the 9b67661 package; final 2B
+  sign-off is recorded in §10). C's two finalization gates are addressed: the option-(b) ruling/accepted limitation is
   recorded in §3.6 and UI-14, and `52f4ac8`/`8a9e98f`/`e0233a8` are recorded as history, not the final
   release tree/package. The design audit is committed at
   `docs/superpowers/notes/2026-12-21-test-explorer/2026-12-23-elucid-design-audit.md`.
@@ -594,18 +597,19 @@ observed on that package. That finding was fixed by `4e54f35`; the current final
 - **Blocking final live finding:** Vitest Run Selected and Rerun Failed label Actions as 1 test but
   include the filtered-out sibling tests as skipped results (`1 passed/3 skipped/4 tests` and
   `1 failed/3 skipped/4 tests`). The Task 10 plan expected the selected/rerun scope to reflect 1
-  selected test. No product code was changed in Task 10 after observing this; final review D must
-  adjudicate and a fix would require a new release tree/package. Graceful app-exit cleanup was not
+  selected test. No product code was changed in Task 10 after observing this; final review D later
+  accepted the fix at `4e54f35` and the final package. Graceful app-exit cleanup was not
   live-verified (X11 harness limits); the native active-switch guard dialog was auto-accepted by the
   synthetic Enter, while the active switch itself cancelled the run. These limitations are recorded,
   not converted into passes.
 - **Final records:** `docs/release/2026-12-21-test-explorer.md`,
   `docs/research/2026-12-21-test-explorer-live-check.md`, final 32 screenshots under
   `docs/research/screenshots/2026-12-23-test-explorer-final-*`, committed fixture harness/checksums and
-  design audit. Phase 2B is not signed off; phases 3–9 and phase 10 are not complete.
+  design audit. At the time of Revision 3 phase 2B was not signed off; final 2B sign-off is recorded
+  in §10. Phases 3–9 and phase 10 remain pending.
 
 
-## 9. Revision 4 — final Task 10 package (9b67661 on 4e54f35)
+## 9. Revision 4 record — 9b67661 package (D accepted; final sign-off in §10)
 
 - **Final code/design head:** `4e54f35a1136826874292a088726c0854a70214a` (`4e54f35`). It contains the
   accepted design pass `57e46f5`/`5aaa20a`, live fixes `3c7fc19`, final-review fixes `6f6015d`, A/C
@@ -619,7 +623,8 @@ observed on that package. That finding was fixed by `4e54f35`; the current final
   `.SRCINFO` verified equal to the build rootfs (`fbdc68079740abb0cd6824c3ae3bfad78afd2adaa93be16ba7a092dc1bbc421c`).
 - **Final gates at `4e54f35` (Ubuntu 24.04.5 rootfs; clean):** fmt exit 0; cargo test workspace
   **926 passed, 0 failed, 0 ignored**; the log has 100 lines containing `test result:` (98 actual
-  Cargo summary lines: 73 test binaries + 17 doc-test suites; two embedded test-output matches);
+  Cargo summary lines: 73 test binaries + 17 doc-test suites + 8 shell-integration child re-execution
+  summaries; two embedded test-output matches);
   clippy exit 0; tsc exit 0; UI **59 files/650 tests**; lint 0 errors/4 warnings; UI build exit 0;
   cargo deny and both npm audits pass. The previous `d5169ba` count was 920/0/0 across 98 summary
   lines; candidate counts 915/100 (rootfs) and 917/102 (host) are history.
@@ -636,7 +641,8 @@ observed on that package. That finding was fixed by `4e54f35`; the current final
   SBOM/OTel licence report/JVM JARs match the release tree. Do not claim `dpkg -C` clean. Only the
   `.deb` was clean-installed/live-driven.
 - **Final review status:** final scoped A and C accepted `d5169ba`; final B accepted `4e54f35`; final
-  D and final 2B sign-off are pending. C's option-(b) file-fallback ruling/accepted limitation is
+  D accepted the final package `9b67661`/code `4e54f35`/docs `3909413`; final 2B sign-off is recorded
+  in §10. C's option-(b) file-fallback ruling/accepted limitation is
   recorded in §3.6/UI-14; `b7dc3e5`/`15acbeb`, `52f4ac8` and `8a9e98f`/`e0233a8` are history. The
   design audit is committed at
   `docs/superpowers/notes/2026-12-21-test-explorer/2026-12-23-elucid-design-audit.md`.
@@ -661,7 +667,60 @@ observed on that package. That finding was fixed by `4e54f35`; the current final
   AT-SPI not used; real model not evaluated; RPM/AppImage/Arch not live-launched.
 - **Final records:** `docs/release/2026-12-21-test-explorer.md`,
   `docs/research/2026-12-21-test-explorer-live-check.md`, 35 final screenshots under
-  `docs/research/screenshots/2026-12-23-test-explorer-final-9b67661-*`, 157-file evidence manifest
+  `docs/research/screenshots/2026-12-23-test-explorer-final-9b67661-*`, 165-file evidence manifest
   `docs/superpowers/notes/2026-12-21-test-explorer/2026-12-23-final-9b67661-evidence-sha256.txt`,
-  committed fixture harness/checksums and design audit. Phase 2B is not signed off; phases 3–9 and
-  phase 10 are not complete.
+  committed fixture harness/checksums and design audit. Final 2B sign-off is recorded in §10;
+  phases 3–9 and phase 10 remain pending.
+
+## 10. Revision 5 — final review D acceptance and final 2B sign-off
+
+- **Final review D accepted the final package (`9b67661`), code (`4e54f35`) and docs
+  (`3909413`) with residual non-blocking evidence-record corrections.** This sign-off docs commit
+  folds those corrections in. **Final 2B sign-off is recorded; phase 2B is closed.** This commit is
+  the phase 3 closure baseline.
+- **Final scoped reviews:** A and C accepted `d5169ba`; B accepted `4e54f35`; D accepted
+  `9b67661`/`4e54f35`/`3909413`. The selected/rerun-scope blocking finding from the `b7dc3e5` live
+  check is fixed by `4e54f35` and live-verified (Run Selected **1 passed/1 test**; Rerun Failed
+  **1 failed/1 test**); no new blocking live finding.
+- **Package unchanged:** the final package remains
+  `target/post-0.1-bundle/2026-12-23-9b67661/` with the same artifact hashes and `SHA256SUMS`
+  (`944f9c3b67efd0fdd8118ff74f9c5f8eec27f9230e68bc5381f1f25435d68d1e`). It is unsigned, not
+  published, not pushed and not in the AUR. Phases 3–9 and phase 10 remain pending; this is final 2B
+  closure, not whole-program completion. The package README was frozen before D acceptance; its
+  "Not final 2B sign-off"/pending-D text and its parenthetical gate accounting (73 test binaries + 17
+  doc-test suites) are superseded by this record, and the package bytes are not edited. Corrected
+  accounting: 100 raw `test result:` lines = 98 summary lines (73 test binaries + 17 doc-test suites
+  + 8 shell-integration child re-execution summaries) + 2 embedded test-output matches; 926 passed,
+  0 failed, 0 ignored.
+- **Evidence-record corrections (docs/evidence only; no product/design/package change):**
+  1. Dependency-audit logs (`dependency-diff.txt`, `cargo-lock-added-names.txt`, `cargo-deny.log`,
+     `npm-audit-all.log`, `npm-audit-prod.log`) copied from the `d5169ba` final-run evidence root into
+     the `9b67661` root. Dependency inputs are unchanged across `d5169ba`/`4e54f35`/`9b67661`
+     (`Cargo.lock`, `Cargo.toml`, `ui/package.json`, `ui/package-lock.json` identical; the only
+     d5169ba..4e54f35 source diff is `crates/engine/src/testing.rs`, and 9b67661 changes only SBOM
+     JSON). The source note is `evidence/logs/dependency-audit-SOURCE.txt`; copied logs were not rerun
+     in the final root.
+  2. `evidence/db/final-run-selected-attributes.txt` now contains the genuine Run Selected leaf
+     action (`Tests: Vitest · 1 test`, Action `01MAJ87VQH1RPWZY3A2ZQPG25K`, completed, summary
+     1 passed/0 skipped/1 total); the previously mislabeled Run All capture is retained as
+     `final-run-selected-attributes-wrong-run-all.txt`. `final-rerun-failed-attributes.txt` holds the
+     genuine rerun action (`01MAJ88F554X3QN7Z2PQ1PVK9N`, failed, 1 failed/0 skipped/1 total).
+  3. Gate accounting corrected as above; the 926 total is unchanged.
+  4. `evidence/logs/sbom-provenance.txt` records cargo-cyclonedx **0.5.10**; the original blank field
+     was corrected from `metadata.tools` of `engine-0.1-rust.cdx.json` with a provenance note. No
+     SBOM bytes changed.
+  5. Historical wording: the plan's Task 5 interface block is marked historical, the addendum Task 5
+     contract is marked accepted/historical, C-2 notes the original plan omission, and the SBOM
+     README's `3f8407e` paragraph is marked historical. `b7dc3e5`/`15acbeb`, `52f4ac8` and
+     `8a9e98f`/`e0233a8` remain history and are not eligible as the final package.
+- **Remaining accepted limitations:** graceful app-exit cleanup not live-verified (X11 harness;
+  `xdotool windowclose` destroys the window and Alt+F4 is not delivered); native active-switch guard
+  dialog auto-accepted by synthetic Enter while the switch cancellation was verified; CTRF smoke root
+  visible/enabled but not separately run; separate `list_tests` discovery-approval card not
+  captured; nextest/cargo-llvm-cov/Vitest coverage packages absent (explicit skips); AT-SPI bus
+  present but no screen-reader automation; real-model agent not evaluated; RPM/AppImage/Arch not
+  live-launched. These are accepted limits, not passes; phases 3–9/10 remain pending.
+- **Final sign-off records:** `docs/release/2026-12-21-test-explorer.md`,
+  `docs/research/2026-12-21-test-explorer-live-check.md`, the refreshed evidence manifest
+  (`docs/superpowers/notes/2026-12-21-test-explorer/2026-12-23-final-9b67661-evidence-sha256.txt` is
+  refreshed by the sign-off commit), 35 final screenshots, and the committed fixture harness.

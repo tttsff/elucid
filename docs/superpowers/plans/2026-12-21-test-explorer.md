@@ -12,7 +12,7 @@
 
 **Program context:** [Elucid workspace program design](../specs/2026-12-21-elucid-workspace-program-design.md)
 
-**Status (2026-12-23, Revision 4):** Tasks 1–9 are accepted; final scoped reviews A and C accepted `d5169ba`; final review B accepted `4e54f35`; final review D and final 2B sign-off are pending. The final Task 10 package (release tree `9b67661` on final code `4e54f35`) and final gates/SBOM/clean-install/live records are written. The previous blocking selected/rerun-scope issue was fixed by `4e54f35` and live-verified (Run Selected 1 passed/1 test; Rerun Failed 1 failed/1 test); the earlier `b7dc3e5`/`15acbeb` records are history. The checkboxes below record completed implementation steps, not final acceptance; see the [final release record](../../release/2026-12-21-test-explorer.md) and [live check](../../research/2026-12-21-test-explorer-live-check.md).
+**Status (2026-12-23, Revision 5):** Tasks 1–10 are accepted; final scoped reviews A and C accepted `d5169ba`, final review B accepted `4e54f35`, and final review D accepted the final package (`9b67661`), code (`4e54f35`) and docs (`3909413`). **Final 2B sign-off is recorded; phase 2B is closed.** The final package remains `target/post-0.1-bundle/2026-12-23-9b67661/`, unsigned and not published; phases 3–9 and phase 10 remain pending. The previous blocking selected/rerun-scope issue was fixed by `4e54f35` and live-verified (Run Selected 1 passed/1 test; Rerun Failed 1 failed/1 test); the earlier `b7dc3e5`/`15acbeb` records are history. The checkboxes below record completed implementation steps; see the [final release record](../../release/2026-12-21-test-explorer.md) and [live check](../../research/2026-12-21-test-explorer-live-check.md).
 
 ## Global Constraints
 
@@ -201,6 +201,8 @@ git commit -m "feat: add generic CTRF test commands"
 ```
 
 ## Task 5: Engine Test Service, Actions and Tauri commands
+
+> **Status/historical wording:** Task 5 is accepted. The interface summary below is the original planning summary and is retained as history; the controlling accepted contract adds `TestRunRequest.provider_id` (addendum C-2) and the Task 5 API/file/event additions recorded in the accepted-decisions addendum §5.2.
 
 **Files:**
 - Create: `crates/engine/src/testing.rs` (keep provider parsing out of Engine)
