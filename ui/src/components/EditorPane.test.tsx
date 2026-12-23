@@ -42,6 +42,7 @@ import {
   EditorPane,
   type EditorPaneProps,
 } from './EditorPane'
+import { BOTTOM_PANEL_LAYOUT_STORAGE_KEY } from './bottomPanelLayout'
 
 vi.mock('../api', () => ({
   closeTerminal: vi.fn(),
@@ -2614,6 +2615,44 @@ describe('EditorPane', () => {
     )
   })
 
+  it('announces a discovery failure in the Test activity region', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    vi.mocked(client.discover).mockRejectedValueOnce(
+      new Error('discovery failed'),
+    )
+    renderEditor(true, undefined, { testClient: client })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    const live = screen.getByRole('status', { name: 'Test activity' })
+    await waitFor(() =>
+      expect(live).toHaveTextContent(
+        'Test discovery failed: discovery failed.',
+      ),
+    )
+  })
+
+  it('keeps one identical discovery message across Refresh', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    renderEditor(true, undefined, { testClient: client })
+    await user.click(screen.getByRole('tab', { name: 'Tests' }))
+    const live = screen.getByRole('status', { name: 'Test activity' })
+    await waitFor(() =>
+      expect(live).toHaveTextContent('Tests discovered: 1 test.'),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() =>
+      expect(client.discover).toHaveBeenCalledTimes(2),
+    )
+    expect(
+      screen.getAllByRole('status', { name: 'Test activity' }),
+    ).toHaveLength(1)
+    expect(live).toHaveTextContent(/^Tests discovered: 1 test\.$/)
+  })
+
   it('does not auto-open results or steal focus for hydrated recent runs', async () => {
     const request: TestRunRequest = {
       providerId: 'vitest',
@@ -2672,6 +2711,11 @@ describe('EditorPane', () => {
       expect(control.client.startWatch).toHaveBeenCalledTimes(1),
     )
     await screen.findByText('Watch Vitest')
+    await waitFor(() =>
+      expect(
+        screen.getByRole('tab', { name: 'Tests' }),
+      ).toHaveAccessibleDescription('1 active test watch'),
+    )
     const live = screen.getByRole('status', { name: 'Test activity' })
     act(() => {
       control.emitWatchEvent('watching', 'initial')
@@ -2703,6 +2747,14 @@ describe('EditorPane', () => {
     expect(focusTarget).toHaveFocus()
     expect(live).not.toHaveTextContent('Test run started')
     act(() => {
+      control.emitWatchEvent('error', null)
+    })
+    await waitFor(() =>
+      expect(live).toHaveTextContent(
+        'Test watch error: Watch Vitest: the watcher stopped unexpectedly.',
+      ),
+    )
+    act(() => {
       control.emitWatchEvent('stopped', null)
     })
     await waitFor(() =>
@@ -2720,6 +2772,12 @@ describe('EditorPane', () => {
     await waitFor(() =>
       expect(client.discover).toHaveBeenCalledTimes(1),
     )
+    const explorer = screen.getByRole('region', {
+      name: 'Test Explorer',
+    })
+    expect(
+      within(explorer).getByRole('button', { name: 'Stop' }),
+    ).toBeDisabled()
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Run All' })).toBeEnabled(),
     )
@@ -2728,6 +2786,9 @@ describe('EditorPane', () => {
     await waitFor(() =>
       expect(testsTab).toHaveAccessibleDescription('1 active test run'),
     )
+    expect(
+      within(explorer).getByRole('button', { name: 'Stop' }),
+    ).toBeEnabled()
     expect(within(testsTab).getByText('1')).toBeInTheDocument()
 
     const panel = await screen.findByRole('region', {
@@ -2763,6 +2824,35 @@ describe('EditorPane', () => {
     expect(
       screen.getByRole('button', { name: 'Toggle bottom panel' }),
     ).toBeVisible()
+  })
+
+  it('focuses the global panel toggle when closing the panel in Tests', async () => {
+    const user = userEvent.setup()
+    const client = makeTestClient()
+    window.localStorage.setItem(
+      EDITOR_SIDEBAR_STORAGE_KEY,
+      JSON.stringify({ view: 'tests' }),
+    )
+    window.localStorage.setItem(
+      BOTTOM_PANEL_LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        open: true,
+        activeTab: 'test-results',
+        height: 245,
+        maximized: false,
+      }),
+    )
+    renderEditor(true, undefined, { testClient: client })
+    const panel = await screen.findByRole('region', {
+      name: 'Bottom panel',
+    })
+    await user.click(
+      within(panel).getByRole('button', { name: 'Close panel' }),
+    )
+    const toggle = screen.getByRole('button', {
+      name: 'Toggle bottom panel',
+    })
+    await waitFor(() => expect(toggle).toHaveFocus())
   })
 
   it('disables Run Selected for a selected root without a supported Run profile', async () => {

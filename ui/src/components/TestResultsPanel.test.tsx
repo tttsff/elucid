@@ -3,6 +3,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -526,6 +527,81 @@ describe('TestResultsPanel', () => {
       screen.queryByRole('button', { name: 'Jump to latest' }),
     ).not.toBeInTheDocument()
     expect(pre.scrollTop).toBe(1000)
+  })
+
+  it('follows new output while scrolled at the bottom', async () => {
+    const user = userEvent.setup()
+    const first = run({
+      view: {
+        output: {
+          stdout: 'first\n',
+          stderr: '',
+          truncated: false,
+        },
+      },
+    })
+    const view = render(
+      <TestResultsPanel
+        runs={[first]}
+        selectedRun={first}
+        selectedRunId={first.info.runId}
+        selectedTestId={null}
+        loadingRun={false}
+        error={null}
+        labelFor={(itemId) => itemId}
+        onSelectRun={vi.fn()}
+        onSelectTest={vi.fn()}
+        onOpenLocation={vi.fn()}
+      />,
+    )
+    await user.click(screen.getByText('Standard output'))
+    const pre = screen.getByLabelText(
+      'Standard output',
+    ) as HTMLPreElement
+    Object.defineProperty(pre, 'scrollHeight', {
+      configurable: true,
+      value: 1000,
+    })
+    Object.defineProperty(pre, 'clientHeight', {
+      configurable: true,
+      value: 200,
+    })
+    Object.defineProperty(pre, 'scrollTop', {
+      configurable: true,
+      writable: true,
+      value: 800,
+    })
+    fireEvent.scroll(pre)
+    expect(
+      screen.queryByRole('button', { name: 'Jump to latest' }),
+    ).not.toBeInTheDocument()
+    const second = run({
+      view: {
+        output: {
+          stdout: 'first\nsecond\n',
+          stderr: '',
+          truncated: false,
+        },
+      },
+    })
+    view.rerender(
+      <TestResultsPanel
+        runs={[second]}
+        selectedRun={second}
+        selectedRunId={second.info.runId}
+        selectedTestId={null}
+        loadingRun={false}
+        error={null}
+        labelFor={(itemId) => itemId}
+        onSelectRun={vi.fn()}
+        onSelectTest={vi.fn()}
+        onOpenLocation={vi.fn()}
+      />,
+    )
+    await waitFor(() => expect(pre.scrollTop).toBe(1000))
+    expect(
+      screen.queryByRole('button', { name: 'Jump to latest' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shows coverage only for coverage runs and keeps coverage errors separate', () => {

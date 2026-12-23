@@ -286,16 +286,32 @@ describe('BottomPanel', () => {
     expect(opener).toHaveFocus()
   })
 
-  it('does not focus a hidden fallback when no opener was captured', async () => {
+  it('chooses the visible fallback when the opener becomes hidden', async () => {
     const user = userEvent.setup()
 
-    function HiddenFallbackHost() {
+    function HiddenOpenerHost() {
+      const [layout, setLayout] = useState(
+        initialLayout({ open: false }),
+      )
+      const [openerHidden, setOpenerHidden] = useState(false)
       const fallbackRef = useRef<HTMLButtonElement | null>(null)
-      const [layout, setLayout] = useState(initialLayout())
       return (
         <div>
-          <button ref={fallbackRef} type="button" hidden>
-            Hidden fallback
+          <button
+            type="button"
+            hidden={openerHidden}
+            onClick={() => setLayout({ ...layout, open: true })}
+          >
+            Open panel
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpenerHidden(true)}
+          >
+            Hide opener
+          </button>
+          <button ref={fallbackRef} type="button">
+            Visible fallback
           </button>
           <BottomPanel
             layout={layout}
@@ -307,12 +323,15 @@ describe('BottomPanel', () => {
       )
     }
 
-    render(<HiddenFallbackHost />)
-    const fallback = screen.getByText('Hidden fallback')
+    render(<HiddenOpenerHost />)
+    await user.click(screen.getByRole('button', { name: 'Open panel' }))
+    await user.click(screen.getByRole('button', { name: 'Hide opener' }))
     await user.click(
-      screen.getByRole('button', { name: 'Close panel' }),
+      await screen.findByRole('button', { name: 'Close panel' }),
     )
-    expect(fallback).not.toHaveFocus()
+    expect(
+      screen.getByRole('button', { name: 'Visible fallback' }),
+    ).toHaveFocus()
   })
 
   it('does not steal focus when the panel closes from outside', async () => {

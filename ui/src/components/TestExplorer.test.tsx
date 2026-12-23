@@ -798,9 +798,13 @@ describe('TestExplorer', () => {
     expect(
       screen.getByText(/Some tests couldn't be discovered:/),
     ).toBeInTheDocument()
-    expect(
-      screen.getByText(/Some test providers are unavailable:/),
-    ).toBeInTheDocument()
+    const providerAlert = screen
+      .getByText(/Some test providers are unavailable:/)
+      .closest('[role="alert"]')
+    expect(providerAlert).not.toBeNull()
+    expect(providerAlert).toHaveTextContent(
+      'invalid .engine/tests.json: report path is outside the project',
+    )
     expect(screen.getAllByText('Vitest').length).toBeGreaterThan(0)
     expect(
       screen.getAllByText('Unavailable').length,
@@ -1028,12 +1032,13 @@ describe('TestExplorer', () => {
     await waitFor(() => expect(suiteAfter).toHaveFocus())
   })
 
-  it('moves focus to the Tests heading when a filter hides the whole tree', async () => {
+  it('moves focus from a hidden tree host to the Tests heading', async () => {
     const { view, props } = renderExplorer()
-    const provider = screen.getByRole('treeitem', {
-      name: 'Vitest, provider',
+    const treeRoot = screen.getByRole('tree', {
+      name: 'Tests in project',
     })
-    provider.focus()
+    treeRoot.setAttribute('tabindex', '-1')
+    treeRoot.focus()
     const filters: TestFilters = {
       providerId: 'all',
       query: 'zzz',
