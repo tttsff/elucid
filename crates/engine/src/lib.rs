@@ -4,6 +4,7 @@ mod api;
 mod engine;
 mod error;
 mod index;
+mod memory;
 mod pipeline;
 mod pty;
 mod retention;
@@ -45,7 +46,11 @@ pub use engine_launch::{DetectionOutcome, RunPlan};
 pub use engine_search::{
     EmbeddingModelInfo, ModelAssetStatus, SearchMode, SearchRequest, SearchResponse, SearchResult,
 };
-pub use engine_store::{StoreEvidenceUsage as EvidenceUsage, StorePruneReport as PruneReport};
+pub use engine_store::{
+    AgentProfileRecord, MemoryCategory, MemoryEntryRecord, MemoryOrigin, MemoryProposalAction,
+    MemoryProposalRecord, MemoryScope, MemoryTarget, StoreEvidenceUsage as EvidenceUsage,
+    StorePruneReport as PruneReport,
+};
 pub use engine_testing::{
     ProviderStatus as TestProviderStatus, TestCatalog, TestCatalogError, TestCatalogReport,
     TestCoverageSummary, TestItem, TestItemKind, TestLocation, TestProfile, TestProfileKind,
@@ -54,6 +59,11 @@ pub use engine_testing::{
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use error::EngineError;
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
+pub use memory::{
+    MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryView, MemoryError, MemoryInput,
+    MemoryOverview, MemoryPatch, MemoryReviewAction, MemoryReviewDecision, MemoryReviewOutcome,
+    MemoryScopeOverview, MemoryService, MemorySweepReport,
+};
 pub use pty::{TerminalEvent, TerminalInfo, TerminalOpenRequest};
 pub use retention::RetentionPolicy;
 pub use run::{

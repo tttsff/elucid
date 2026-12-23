@@ -1,7 +1,7 @@
 use super::{Store, StoreError, sha256_hex};
 use engine_search::fts_query;
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -12,6 +12,15 @@ pub const MEMORY_TAGS_MAX: usize = 20;
 pub const MEMORY_TAG_MAX_CHARS: usize = 40;
 pub const MEMORY_SEARCH_QUERY_MAX_CHARS: usize = 512;
 pub const MEMORY_SEARCH_LIMIT_MAX: usize = 20;
+pub const MEMORY_PENDING_MAX: usize = 50;
+pub const MEMORY_PINNED_GLOBAL_MAX_CHARS: usize = 4_000;
+pub const MEMORY_PINNED_PROJECT_MAX_CHARS: usize = 3_000;
+pub const MEMORY_ARCHIVE_GLOBAL_ENTRIES: u64 = 2_000;
+pub const MEMORY_ARCHIVE_GLOBAL_BYTES: u64 = 8 * 1024 * 1024;
+pub const MEMORY_ARCHIVE_PROJECT_ENTRIES: u64 = 1_000;
+pub const MEMORY_ARCHIVE_PROJECT_BYTES: u64 = 4 * 1024 * 1024;
+pub const MEMORY_ARCHIVE_TOTAL_ENTRIES: u64 = 10_000;
+pub const MEMORY_ARCHIVE_TOTAL_BYTES: u64 = 40 * 1024 * 1024;
 
 const MEMORY_ENTRY_COLUMNS: &str = "m.id, m.scope, m.project_root, m.category, m.title, \
     m.content, m.tags, m.pinned, m.origin, m.source_session_id, m.source_label, \
@@ -26,7 +35,7 @@ const IMPORT_BATCH_COLUMNS: &str = "b.id, b.source_format, b.source_version, b.s
 const IMPORT_BATCH_ITEM_COLUMNS: &str = "i.batch_id, i.entry_id, i.scope, i.project_root, \
     i.title, i.initial_content_hash, i.initial_updated_at_ms, i.initial_pinned";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MemoryScope {
     Global,
@@ -50,7 +59,7 @@ impl MemoryScope {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MemoryCategory {
     Preference,
@@ -80,7 +89,7 @@ impl MemoryCategory {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MemoryOrigin {
     User,
@@ -107,7 +116,7 @@ impl MemoryOrigin {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MemoryProposalAction {
     Add,
@@ -134,7 +143,7 @@ impl MemoryProposalAction {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MemoryImportBatchStatus {
     Applied,
@@ -311,6 +320,29 @@ pub struct AgentSweepReport {
     pub proposals: u64,
     pub import_batches: u64,
     pub import_batch_items: u64,
+}
+
+/// Current usage for one memory target. Pending counts cover proposals whose
+/// scope/project match the target; they are never indexed in FTS.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryScopeUsage {
+    pub entries: u64,
+    pub pinned: u64,
+    pub pinned_chars: u64,
+    pub text_bytes: u64,
+    pub pending: u64,
+}
+
+/// Counts for one target clear. `import_batches` counts batches deleted because
+/// their last entry effect disappeared without a profile-replacement snapshot.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryTargetClearReport {
+    pub entries: u64,
+    pub proposals: u64,
+    pub import_batch_items: u64,
+    pub import_batches: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -808,6 +840,238 @@ fn count(conn: &Connection, sql: &str) -> Result<u64, StoreError> {
     u64::try_from(value.max(0)).map_err(|_| StoreError::Conversion("negative row count".to_owned()))
 }
 
+fn nonnegative_u64(value: i64, field: &str) -> Result<u64, StoreError> {
+    u64::try_from(value.max(0))
+        .map_err(|_| StoreError::Conversion(format!("negative {field} count")))
+}
+
+fn memory_entry_text_bytes(entry: &MemoryEntryRecord) -> u64 {
+    let mut bytes = entry.title.len().saturating_add(entry.content.len());
+    for tag in &entry.tags {
+        bytes = bytes.saturating_add(tag.len());
+    }
+    u64::try_from(bytes).unwrap_or(u64::MAX)
+}
+
+fn memory_target_label(target: &MemoryTarget) -> &'static str {
+    match target.scope() {
+        MemoryScope::Global => "global memory",
+        MemoryScope::Project => "project memory",
+    }
+}
+
+fn memory_target_limits(target: &MemoryTarget) -> (u64, u64, u64) {
+    match target.scope() {
+        MemoryScope::Global => (
+            MEMORY_ARCHIVE_GLOBAL_ENTRIES,
+            MEMORY_ARCHIVE_GLOBAL_BYTES,
+            MEMORY_PINNED_GLOBAL_MAX_CHARS as u64,
+        ),
+        MemoryScope::Project => (
+            MEMORY_ARCHIVE_PROJECT_ENTRIES,
+            MEMORY_ARCHIVE_PROJECT_BYTES,
+            MEMORY_PINNED_PROJECT_MAX_CHARS as u64,
+        ),
+    }
+}
+
+fn memory_usage_for_target(
+    conn: &Connection,
+    target: &MemoryTarget,
+    exclude_id: Option<&str>,
+) -> Result<(u64, u64, u64, u64), StoreError> {
+    target.validate()?;
+    let (entries, pinned, pinned_chars, text_bytes): (i64, i64, i64, i64) = conn.query_row(
+        "SELECT COUNT(*),
+                COALESCE(SUM(CASE WHEN pinned THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN pinned THEN length(content) ELSE 0 END), 0),
+                COALESCE(SUM(
+                    length(CAST(title AS BLOB))
+                    + length(CAST(content AS BLOB))
+                    + COALESCE((
+                        SELECT SUM(length(CAST(tag.value AS BLOB)))
+                        FROM json_each(tags) AS tag
+                    ), 0)
+                ), 0)
+         FROM memory_entries
+         WHERE scope = ?1
+           AND ((?2 IS NULL AND project_root IS NULL) OR project_root = ?2)
+           AND (?3 IS NULL OR id <> ?3)",
+        params![target.scope().as_str(), target.project_root(), exclude_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?;
+    Ok((
+        nonnegative_u64(entries, "memory entry")?,
+        nonnegative_u64(pinned, "pinned memory entry")?,
+        nonnegative_u64(pinned_chars, "pinned character")?,
+        nonnegative_u64(text_bytes, "memory text byte")?,
+    ))
+}
+
+fn memory_usage_total(
+    conn: &Connection,
+    exclude_id: Option<&str>,
+) -> Result<(u64, u64), StoreError> {
+    let (entries, text_bytes): (i64, i64) = conn.query_row(
+        "SELECT COUNT(*),
+                COALESCE(SUM(
+                    length(CAST(title AS BLOB))
+                    + length(CAST(content AS BLOB))
+                    + COALESCE((
+                        SELECT SUM(length(CAST(tag.value AS BLOB)))
+                        FROM json_each(tags) AS tag
+                    ), 0)
+                ), 0)
+         FROM memory_entries
+         WHERE (?1 IS NULL OR id <> ?1)",
+        params![exclude_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok((
+        nonnegative_u64(entries, "memory entry")?,
+        nonnegative_u64(text_bytes, "memory text byte")?,
+    ))
+}
+
+fn enforce_memory_caps(
+    conn: &Connection,
+    entry: &MemoryEntryRecord,
+    exclude_id: Option<&str>,
+) -> Result<(), StoreError> {
+    let target = target_for_parts(entry.scope, entry.project_root.as_deref())?;
+    let (entries, _pinned, pinned_chars, text_bytes) =
+        memory_usage_for_target(conn, &target, exclude_id)?;
+    let (total_entries, total_text_bytes) = memory_usage_total(conn, exclude_id)?;
+    let entry_text_bytes = memory_entry_text_bytes(entry);
+    let new_entries = entries.saturating_add(1);
+    let new_bytes = text_bytes.saturating_add(entry_text_bytes);
+    let new_total_entries = total_entries.saturating_add(1);
+    let new_total_bytes = total_text_bytes.saturating_add(entry_text_bytes);
+    let (entries_limit, bytes_limit, pinned_limit) = memory_target_limits(&target);
+    let target_label = memory_target_label(&target);
+    if new_entries > entries_limit {
+        return Err(StoreError::InvalidAgentData(format!(
+            "memory archive cap reached for {target_label}: {new_entries} of {entries_limit} entries; delete an entry in that scope before adding another"
+        )));
+    }
+    if new_bytes > bytes_limit {
+        return Err(StoreError::InvalidAgentData(format!(
+            "memory archive text budget reached for {target_label}: {new_bytes} of {bytes_limit} bytes; shorten or delete an entry in that scope"
+        )));
+    }
+    if new_total_entries > MEMORY_ARCHIVE_TOTAL_ENTRIES {
+        return Err(StoreError::InvalidAgentData(format!(
+            "app-wide memory archive cap reached: {new_total_entries} of {MEMORY_ARCHIVE_TOTAL_ENTRIES} entries; delete memory entries from any project"
+        )));
+    }
+    if new_total_bytes > MEMORY_ARCHIVE_TOTAL_BYTES {
+        return Err(StoreError::InvalidAgentData(format!(
+            "app-wide memory archive text budget reached: {new_total_bytes} of {MEMORY_ARCHIVE_TOTAL_BYTES} bytes; delete or shorten memory entries"
+        )));
+    }
+    if entry.pinned {
+        let new_pinned_chars = pinned_chars.saturating_add(entry.content.chars().count() as u64);
+        if new_pinned_chars > pinned_limit {
+            return Err(StoreError::InvalidAgentData(format!(
+                "pinned memory budget reached for {target_label}: {new_pinned_chars} of {pinned_limit} characters; unpin or shorten a pinned entry"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn insert_memory_entry_row(
+    conn: &Connection,
+    entry: &MemoryEntryRecord,
+    tags: &str,
+    content_hash: &str,
+) -> Result<(), StoreError> {
+    conn.execute(
+        "INSERT INTO memory_entries (
+            id, scope, project_root, category, title, content, tags, pinned, origin,
+            source_session_id, source_label, content_hash, import_batch_id,
+            created_at_ms, updated_at_ms, last_used_at_ms
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+        params![
+            &entry.id,
+            entry.scope.as_str(),
+            entry.project_root.as_deref(),
+            entry.category.as_str(),
+            &entry.title,
+            &entry.content,
+            tags,
+            entry.pinned,
+            entry.origin.as_str(),
+            entry.source_session_id.as_deref(),
+            entry.source_label.as_deref(),
+            content_hash,
+            entry.import_batch_id.as_deref(),
+            entry.created_at_ms,
+            entry.updated_at_ms,
+            entry.last_used_at_ms,
+        ],
+    )?;
+    Ok(())
+}
+
+fn update_memory_entry_row(
+    conn: &Connection,
+    entry: &MemoryEntryRecord,
+    target: &MemoryTarget,
+    tags: &str,
+    content_hash: &str,
+) -> Result<usize, StoreError> {
+    conn.execute(
+        "UPDATE memory_entries
+         SET category = ?1, title = ?2, content = ?3, tags = ?4, pinned = ?5,
+             content_hash = ?6, updated_at_ms = ?7
+         WHERE id = ?8 AND scope = ?9
+           AND ((?10 IS NULL AND project_root IS NULL) OR project_root = ?10)",
+        params![
+            entry.category.as_str(),
+            &entry.title,
+            &entry.content,
+            tags,
+            entry.pinned,
+            content_hash,
+            entry.updated_at_ms,
+            &entry.id,
+            target.scope().as_str(),
+            target.project_root(),
+        ],
+    )
+    .map_err(StoreError::from)
+}
+
+fn memory_proposal_by_id(
+    conn: &Connection,
+    id: &str,
+) -> Result<Option<MemoryProposalRecord>, StoreError> {
+    let sql = format!("SELECT {MEMORY_PROPOSAL_COLUMNS} FROM memory_proposals p WHERE p.id = ?1");
+    let mut statement = conn.prepare(&sql)?;
+    let mut rows = statement.query(params![id])?;
+    match rows.next()? {
+        Some(row) => Ok(Some(memory_proposal_from_row(row)?)),
+        None => Ok(None),
+    }
+}
+
+fn current_memory_hash(
+    conn: &Connection,
+    id: &str,
+    target: &MemoryTarget,
+) -> Result<Option<String>, StoreError> {
+    conn.query_row(
+        "SELECT content_hash FROM memory_entries
+         WHERE id = ?1 AND scope = ?2
+           AND ((?3 IS NULL AND project_root IS NULL) OR project_root = ?3)",
+        params![id, target.scope().as_str(), target.project_root()],
+        |row| row.get::<_, String>(0),
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
 impl Store {
     pub fn agent_profile(&self) -> Result<Option<AgentProfileRecord>, StoreError> {
         let conn = self.lock()?;
@@ -947,6 +1211,143 @@ impl Store {
             entries.push(memory_entry_from_row(row)?);
         }
         Ok(entries)
+    }
+
+    /// Current entries/pinned/text/pending usage for one target.
+    pub fn memory_scope_usage(
+        &self,
+        target: &MemoryTarget,
+    ) -> Result<MemoryScopeUsage, StoreError> {
+        target.validate()?;
+        let conn = self.lock()?;
+        let (entries, pinned, pinned_chars, text_bytes) =
+            memory_usage_for_target(&conn, target, None)?;
+        let pending = conn.query_row(
+            "SELECT COUNT(*) FROM memory_proposals
+             WHERE scope = ?1
+               AND ((?2 IS NULL AND project_root IS NULL) OR project_root = ?2)",
+            params![target.scope().as_str(), target.project_root()],
+            |row| row.get::<_, i64>(0),
+        )?;
+        Ok(MemoryScopeUsage {
+            entries,
+            pinned,
+            pinned_chars,
+            text_bytes,
+            pending: nonnegative_u64(pending, "memory proposal")?,
+        })
+    }
+
+    /// Inserts an entry after checking all archive and pinned budgets in the
+    /// same transaction as the insert.
+    pub fn insert_memory_entry_within_caps(
+        &self,
+        entry: &MemoryEntryRecord,
+    ) -> Result<(), StoreError> {
+        validate_entry_fields(entry)?;
+        let tags = serde_json::to_string(&entry.tags)?;
+        let content_hash =
+            memory_content_hash(entry.category, &entry.title, &entry.content, &entry.tags);
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        enforce_memory_caps(&tx, entry, None)?;
+        insert_memory_entry_row(&tx, entry, &tags, &content_hash)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Updates an entry after checking budgets (excluding the old row) and an
+    /// optional expected base hash, transactionally. Returns false when the
+    /// target is missing or the expected hash is stale.
+    pub fn update_memory_entry_within_caps(
+        &self,
+        entry: &MemoryEntryRecord,
+        target: &MemoryTarget,
+        expected_content_hash: Option<&str>,
+    ) -> Result<bool, StoreError> {
+        target.validate()?;
+        validate_entry_fields(entry)?;
+        let entry_target = target_for_parts(entry.scope, entry.project_root.as_deref())?;
+        if entry_target != *target {
+            return Err(StoreError::InvalidAgentData(
+                "memory entry update target does not match the entry".to_owned(),
+            ));
+        }
+        let tags = serde_json::to_string(&entry.tags)?;
+        let content_hash =
+            memory_content_hash(entry.category, &entry.title, &entry.content, &entry.tags);
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        let Some(current_hash) = current_memory_hash(&tx, &entry.id, target)? else {
+            return Ok(false);
+        };
+        if let Some(expected) = expected_content_hash
+            && current_hash != expected
+        {
+            return Ok(false);
+        }
+        enforce_memory_caps(&tx, entry, Some(&entry.id))?;
+        let updated = update_memory_entry_row(&tx, entry, target, &tags, &content_hash)?;
+        tx.commit()?;
+        Ok(updated > 0)
+    }
+
+    /// Pins/unpins an entry with the pinned character budget checked in the same
+    /// transaction.
+    pub fn set_memory_pinned_within_caps(
+        &self,
+        id: &str,
+        target: &MemoryTarget,
+        pinned: bool,
+        updated_at_ms: i64,
+    ) -> Result<bool, StoreError> {
+        target.validate()?;
+        if id.is_empty() {
+            return Err(StoreError::InvalidAgentData(
+                "memory entry id must not be empty".to_owned(),
+            ));
+        }
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        let content = tx
+            .query_row(
+                "SELECT content FROM memory_entries
+                 WHERE id = ?1 AND scope = ?2
+                   AND ((?3 IS NULL AND project_root IS NULL) OR project_root = ?3)",
+                params![id, target.scope().as_str(), target.project_root()],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        let Some(content) = content else {
+            return Ok(false);
+        };
+        if pinned {
+            let (_entries, _pinned, pinned_chars, _text_bytes) =
+                memory_usage_for_target(&tx, target, Some(id))?;
+            let (_entries_limit, _bytes_limit, pinned_limit) = memory_target_limits(target);
+            let new_chars = pinned_chars.saturating_add(content.chars().count() as u64);
+            if new_chars > pinned_limit {
+                return Err(StoreError::InvalidAgentData(format!(
+                    "pinned memory budget reached for {}: {new_chars} of {pinned_limit} characters; unpin or shorten a pinned entry",
+                    memory_target_label(target)
+                )));
+            }
+        }
+        let updated = tx.execute(
+            "UPDATE memory_entries
+             SET pinned = ?1, updated_at_ms = ?2
+             WHERE id = ?3 AND scope = ?4
+               AND ((?5 IS NULL AND project_root IS NULL) OR project_root = ?5)",
+            params![
+                pinned,
+                updated_at_ms,
+                id,
+                target.scope().as_str(),
+                target.project_root(),
+            ],
+        )?;
+        tx.commit()?;
+        Ok(updated > 0)
     }
 
     pub fn update_memory_entry(
@@ -1154,14 +1555,15 @@ impl Store {
     ) -> Result<(), StoreError> {
         validate_proposal_shape(proposal)?;
         let tags = serde_json::to_string(&proposal.tags)?;
-        let conn = self.lock()?;
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
         if proposal.action != MemoryProposalAction::Add {
             let target_id = proposal.target_id.as_deref().ok_or_else(|| {
                 StoreError::InvalidAgentData(
                     "an update or remove proposal requires a target".to_owned(),
                 )
             })?;
-            let target = conn
+            let target = tx
                 .query_row(
                     "SELECT scope, project_root, content_hash
                      FROM memory_entries WHERE id = ?1",
@@ -1191,7 +1593,18 @@ impl Store {
                 ));
             }
         }
-        conn.execute(
+        let live: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM memory_proposals WHERE expires_at_ms > ?1",
+            params![proposal.created_at_ms],
+            |row| row.get(0),
+        )?;
+        let live = nonnegative_u64(live, "memory proposal")?;
+        if live >= MEMORY_PENDING_MAX as u64 {
+            return Err(StoreError::InvalidAgentData(format!(
+                "memory pending proposal queue is full: {live} of {MEMORY_PENDING_MAX} pending; review or reject pending proposals before adding more"
+            )));
+        }
+        tx.execute(
             "INSERT INTO memory_proposals (
                 id, action, target_id, base_hash, scope, project_root, category,
                 title, content, tags, pinned, origin, source_session_id, source_label,
@@ -1216,6 +1629,7 @@ impl Store {
                 proposal.expires_at_ms,
             ],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -1348,6 +1762,194 @@ impl Store {
         let conn = self.lock()?;
         let deleted = conn.execute("DELETE FROM import_batches WHERE id = ?1", params![id])?;
         Ok(deleted > 0)
+    }
+
+    /// Clears one scope (global or the supplied project) transactionally:
+    /// active entries and their FTS rows, pending proposals for that scope, and
+    /// the import-batch items/effects for the removed entries. Batches retain a
+    /// profile-replacement snapshot; otherwise batches with no remaining items
+    /// or profile effect are removed. The profile and other scopes are untouched.
+    pub fn clear_memory_target(
+        &self,
+        target: &MemoryTarget,
+    ) -> Result<MemoryTargetClearReport, StoreError> {
+        target.validate()?;
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        let entries: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM memory_entries
+             WHERE scope = ?1
+               AND ((?2 IS NULL AND project_root IS NULL) OR project_root = ?2)",
+            params![target.scope().as_str(), target.project_root()],
+            |row| row.get(0),
+        )?;
+        let proposals: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM memory_proposals
+             WHERE scope = ?1
+               AND ((?2 IS NULL AND project_root IS NULL) OR project_root = ?2)",
+            params![target.scope().as_str(), target.project_root()],
+            |row| row.get(0),
+        )?;
+        let items: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM import_batch_items
+             WHERE scope = ?1
+               AND ((?2 IS NULL AND project_root IS NULL) OR project_root = ?2)",
+            params![target.scope().as_str(), target.project_root()],
+            |row| row.get(0),
+        )?;
+        tx.execute(
+            "DELETE FROM import_batch_items
+             WHERE scope = ?1
+               AND ((?2 IS NULL AND project_root IS NULL) OR project_root = ?2)",
+            params![target.scope().as_str(), target.project_root()],
+        )?;
+        tx.execute(
+            "DELETE FROM memory_entries
+             WHERE scope = ?1
+               AND ((?2 IS NULL AND project_root IS NULL) OR project_root = ?2)",
+            params![target.scope().as_str(), target.project_root()],
+        )?;
+        tx.execute(
+            "DELETE FROM memory_proposals
+             WHERE scope = ?1
+               AND ((?2 IS NULL AND project_root IS NULL) OR project_root = ?2)",
+            params![target.scope().as_str(), target.project_root()],
+        )?;
+        tx.execute(
+            "UPDATE import_batches
+             SET entry_count = (
+                SELECT COUNT(*) FROM import_batch_items i
+                WHERE i.batch_id = import_batches.id
+             )",
+            [],
+        )?;
+        let batches = tx.execute(
+            "DELETE FROM import_batches
+             WHERE entry_count = 0
+               AND (profile_replaced = 0 OR status = 'undone')",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(MemoryTargetClearReport {
+            entries: nonnegative_u64(entries, "cleared memory entry")?,
+            proposals: nonnegative_u64(proposals, "cleared memory proposal")?,
+            import_batch_items: nonnegative_u64(items, "cleared import batch item")?,
+            import_batches: u64::try_from(batches).map_err(|_| {
+                StoreError::Conversion("import batch delete count exceeds u64".to_owned())
+            })?,
+        })
+    }
+
+    /// Applies an approved memory proposal transactionally. Add/update require
+    /// the fully constructed replacement entry; remove requires no entry. The
+    /// target entry's current content hash is checked against the proposal's
+    /// base hash inside the transaction, and budgets are rechecked for add and
+    /// update. Stale or missing targets leave the proposal pending.
+    pub fn apply_memory_proposal(
+        &self,
+        proposal_id: &str,
+        target: &MemoryTarget,
+        entry: Option<&MemoryEntryRecord>,
+    ) -> Result<(), StoreError> {
+        target.validate()?;
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        let proposal = memory_proposal_by_id(&tx, proposal_id)?.ok_or_else(|| {
+            StoreError::InvalidAgentData("a memory proposal must exist".to_owned())
+        })?;
+        let proposal_target = target_for_parts(proposal.scope, proposal.project_root.as_deref())?;
+        if proposal_target != *target {
+            return Err(StoreError::InvalidAgentData(
+                "a memory proposal must match its scope and project".to_owned(),
+            ));
+        }
+        match proposal.action {
+            MemoryProposalAction::Add => {
+                let entry = entry.ok_or_else(|| {
+                    StoreError::InvalidAgentData(
+                        "an approved add proposal requires the new memory entry".to_owned(),
+                    )
+                })?;
+                validate_entry_fields(entry)?;
+                if target_for_parts(entry.scope, entry.project_root.as_deref())? != *target {
+                    return Err(StoreError::InvalidAgentData(
+                        "an approved add proposal entry must match its target".to_owned(),
+                    ));
+                }
+                let tags = serde_json::to_string(&entry.tags)?;
+                let content_hash =
+                    memory_content_hash(entry.category, &entry.title, &entry.content, &entry.tags);
+                enforce_memory_caps(&tx, entry, None)?;
+                insert_memory_entry_row(&tx, entry, &tags, &content_hash)?;
+            }
+            MemoryProposalAction::Update => {
+                let entry = entry.ok_or_else(|| {
+                    StoreError::InvalidAgentData(
+                        "an approved update proposal requires the replacement entry".to_owned(),
+                    )
+                })?;
+                validate_entry_fields(entry)?;
+                if target_for_parts(entry.scope, entry.project_root.as_deref())? != *target {
+                    return Err(StoreError::InvalidAgentData(
+                        "an approved update proposal entry must match its target".to_owned(),
+                    ));
+                }
+                if proposal.target_id.as_deref() != Some(entry.id.as_str()) {
+                    return Err(StoreError::InvalidAgentData(
+                        "an approved update proposal entry must match its target id".to_owned(),
+                    ));
+                }
+                let current = current_memory_hash(&tx, &entry.id, target)?.ok_or_else(|| {
+                    StoreError::InvalidAgentData(
+                        "a memory proposal target no longer exists".to_owned(),
+                    )
+                })?;
+                if proposal.base_hash.as_deref() != Some(current.as_str()) {
+                    return Err(StoreError::InvalidAgentData(
+                        "a memory proposal base hash is stale".to_owned(),
+                    ));
+                }
+                let tags = serde_json::to_string(&entry.tags)?;
+                let content_hash =
+                    memory_content_hash(entry.category, &entry.title, &entry.content, &entry.tags);
+                enforce_memory_caps(&tx, entry, Some(&entry.id))?;
+                update_memory_entry_row(&tx, entry, target, &tags, &content_hash)?;
+            }
+            MemoryProposalAction::Remove => {
+                if entry.is_some() {
+                    return Err(StoreError::InvalidAgentData(
+                        "an approved remove proposal cannot carry entry fields".to_owned(),
+                    ));
+                }
+                let target_id = proposal.target_id.as_deref().ok_or_else(|| {
+                    StoreError::InvalidAgentData(
+                        "an approved remove proposal requires a target".to_owned(),
+                    )
+                })?;
+                let current = current_memory_hash(&tx, target_id, target)?.ok_or_else(|| {
+                    StoreError::InvalidAgentData(
+                        "a memory proposal target no longer exists".to_owned(),
+                    )
+                })?;
+                if proposal.base_hash.as_deref() != Some(current.as_str()) {
+                    return Err(StoreError::InvalidAgentData(
+                        "a memory proposal base hash is stale".to_owned(),
+                    ));
+                }
+                tx.execute(
+                    "DELETE FROM memory_entries
+                     WHERE id = ?1 AND scope = ?2
+                       AND ((?3 IS NULL AND project_root IS NULL) OR project_root = ?3)",
+                    params![target_id, target.scope().as_str(), target.project_root(),],
+                )?;
+            }
+        }
+        tx.execute(
+            "DELETE FROM memory_proposals WHERE id = ?1",
+            params![proposal_id],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Deletes expired proposals and import batches (with their items and

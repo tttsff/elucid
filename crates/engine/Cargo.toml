@@ -15,6 +15,7 @@ engine-http = { path = "../http" }
 engine-languages = { path = "../languages" }
 engine-launch = { path = "../launch" }
 engine-search = { path = "../search", default-features = false, features = ["embeddinggemma"] }
+engine-secrets = { path = "../secrets" }
 engine-speech = { path = "../speech" }
 engine-store = { path = "../store" }
 engine-testing = { path = "../testing" }

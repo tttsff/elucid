@@ -1418,6 +1418,7 @@ dependencies = [
  "engine-languages",
  "engine-launch",
  "engine-search",
+ "engine-secrets",
  "engine-speech",
  "engine-store",
  "engine-testing",

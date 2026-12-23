@@ -423,6 +423,12 @@ impl Engine {
         }
         let ai = Arc::new(AiRuntime::new(Arc::clone(&store)));
         let test_service = TestService::new(Arc::clone(&store), data_dir.to_path_buf());
+        if let Err(error) =
+            crate::memory::MemoryService::new(Arc::clone(&store), data_dir.to_path_buf())
+                .sweep(now_ms())
+        {
+            eprintln!("engine: memory startup sweep failed: {error}");
+        }
         Ok(Self {
             inner: Arc::new(EngineInner {
                 _instance_lock: instance_lock,

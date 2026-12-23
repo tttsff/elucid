@@ -1,17 +1,19 @@
 use engine::{
-    AgentApprovalDecision, AgentFileChangeView, AgentMode, AgentSendRequest,
+    AgentApprovalDecision, AgentFileChangeView, AgentMode, AgentProfileRecord, AgentSendRequest,
     AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView, AgentStreamEvent,
     AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
     ApiHttpResponse, ApiOpenApiImport, ApiOriginGrant, ApiPrepareInput, ApiPreparedView,
     ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, Engine,
     FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
-    ManualStart, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
-    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SourceContent, StructureOverview,
-    SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
-    TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord,
-    TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode,
-    VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
-    VoiceTranscript, WebSettings, WebStatus,
+    ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord,
+    MemoryEntryView, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
+    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, Payload, ProjectSummary,
+    RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus,
+    SessionInfo, SourceContent, StructureOverview, SymbolContext, TerminalCommand, TerminalEvent,
+    TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult, TestCatalogReport,
+    TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent, TestWatchId,
+    TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio, VoiceCaptureInfo, VoiceInputDevice,
+    VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -1441,6 +1443,138 @@ pub async fn agent_delete_session(
 ) -> Result<bool, String> {
     engine
         .agent_delete_session(&session_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_profile(
+    engine: State<'_, Engine>,
+) -> Result<Option<AgentProfileRecord>, String> {
+    engine
+        .agent_profile()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn set_agent_profile(
+    engine: State<'_, Engine>,
+    content: String,
+) -> Result<Option<AgentProfileRecord>, String> {
+    engine
+        .set_agent_profile(&content)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_entries(
+    engine: State<'_, Engine>,
+    scope: Option<MemoryScope>,
+    limit: Option<u32>,
+) -> Result<Vec<MemoryEntryView>, String> {
+    engine
+        .memory_entries(scope, limit)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_search(
+    engine: State<'_, Engine>,
+    query: String,
+    scope: Option<MemoryScope>,
+    limit: Option<u32>,
+) -> Result<Vec<MemoryEntryView>, String> {
+    engine
+        .memory_search(&query, scope, limit)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_overview(engine: State<'_, Engine>) -> Result<MemoryOverview, String> {
+    engine
+        .memory_overview()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_create(
+    engine: State<'_, Engine>,
+    input: MemoryInput,
+) -> Result<MemoryEntryRecord, String> {
+    engine
+        .memory_create(input)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_update(
+    engine: State<'_, Engine>,
+    patch: MemoryPatch,
+) -> Result<MemoryEntryRecord, String> {
+    engine
+        .memory_update(patch)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_delete(
+    engine: State<'_, Engine>,
+    id: String,
+) -> Result<MemoryDeleteReport, String> {
+    engine
+        .memory_delete(&id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_set_pinned(
+    engine: State<'_, Engine>,
+    id: String,
+    pinned: bool,
+) -> Result<MemoryEntryView, String> {
+    engine
+        .memory_set_pinned(&id, pinned)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_proposals(
+    engine: State<'_, Engine>,
+    limit: Option<u32>,
+) -> Result<Vec<MemoryProposalRecord>, String> {
+    engine
+        .memory_proposals(limit)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_review(
+    engine: State<'_, Engine>,
+    decision: MemoryReviewDecision,
+) -> Result<MemoryReviewOutcome, String> {
+    engine
+        .memory_review(decision)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn memory_clear(
+    engine: State<'_, Engine>,
+    clear: MemoryClear,
+) -> Result<MemoryClearReport, String> {
+    engine
+        .memory_clear(clear)
         .await
         .map_err(|error| error.to_string())
 }

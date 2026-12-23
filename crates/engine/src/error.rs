@@ -1,3 +1,4 @@
+use crate::memory::MemoryError;
 use crate::testing::TestServiceError;
 use engine_code::CodeError;
 use engine_evidence::EvidenceError;
@@ -87,6 +88,8 @@ pub enum EngineError {
     Terminal(String),
     #[error("agent: {0}")]
     Agent(String),
+    #[error("memory: {0}")]
+    Memory(#[from] MemoryError),
     #[error("UCM node is not present in the active index: {0}")]
     UcmNodeNotFound(String),
     #[error("i/o failed: {0}")]
