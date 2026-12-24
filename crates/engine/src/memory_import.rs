@@ -52,6 +52,10 @@ pub const MEMORY_IMPORT_MAX_ENTRIES: usize = 1_000;
 /// Lifetime of memory picker and import-review tokens (15 minutes).
 pub const MEMORY_TOKEN_TTL_MS: i64 = 15 * 60 * 1_000;
 
+/// Maximum scalar length of a project display label in an export, preview or
+/// batch mapping. The canonical project root is stored separately in full.
+const MEMORY_PROJECT_LABEL_MAX_CHARS: usize = 200;
+
 const STAGED_SOURCE_FILE: &str = "source.json";
 
 fn now_ms() -> i64 {
@@ -98,11 +102,19 @@ pub struct MemoryProjectRef {
 }
 
 fn project_ref_from_root(root: &str) -> MemoryProjectRef {
-    let label = Path::new(root)
+    let derived = Path::new(root)
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| root.to_owned());
+    // A long directory basename is valid on disk but the label is display
+    // metadata and the v1 importer bounds it to 200 scalars. Truncate the
+    // derived label so an export is always accepted by its own importer; the
+    // canonical root above stays complete.
+    let label = derived
+        .chars()
+        .take(MEMORY_PROJECT_LABEL_MAX_CHARS)
+        .collect();
     MemoryProjectRef {
         label,
         root: root.to_owned(),
@@ -399,7 +411,12 @@ fn validate_scalar_text(
 }
 
 fn validate_project_ref(project: &MemoryProjectRef, field: &str) -> Result<(), MemoryError> {
-    validate_scalar_text(&format!("{field} label"), &project.label, 1, 200)?;
+    validate_scalar_text(
+        &format!("{field} label"),
+        &project.label,
+        1,
+        MEMORY_PROJECT_LABEL_MAX_CHARS,
+    )?;
     validate_scalar_text(&format!("{field} root"), &project.root, 1, 4_096)?;
     Ok(())
 }
@@ -692,6 +709,26 @@ fn read_import_file(path: &Path) -> Result<Vec<u8>, MemoryError> {
     read_limited_file(path, MEMORY_IMPORT_MAX_BYTES, "memory import file")
 }
 
+/// The staging folder itself must be a real directory, never a symlink or a
+/// special entry. The digest check still protects staged content, but this
+/// prevents a swapped staging parent from being followed at all.
+fn verify_staging_directory(staging_dir: &Path) -> Result<(), MemoryError> {
+    match fs::symlink_metadata(staging_dir) {
+        Ok(metadata) if metadata.file_type().is_dir() && !metadata.file_type().is_symlink() => {
+            Ok(())
+        }
+        Ok(_) => Err(MemoryError::Invalid(
+            "the memory import staging folder is not a real directory".to_owned(),
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(MemoryError::Invalid(
+            "the memory import staging folder is missing".to_owned(),
+        )),
+        Err(error) => Err(MemoryError::Invalid(format!(
+            "could not inspect the memory import staging folder: {error}"
+        ))),
+    }
+}
+
 fn read_staged_source(staging_dir: &Path) -> Result<Vec<u8>, MemoryError> {
     read_limited_file(
         &staging_dir.join(STAGED_SOURCE_FILE),
@@ -711,12 +748,45 @@ fn remove_staging_dir(path: &Path) -> Result<bool, MemoryError> {
                 ))),
             }
         }
+        Ok(metadata) if metadata.file_type().is_symlink() || metadata.file_type().is_file() => {
+            // Removing the invalid entry itself never follows a symlink.
+            match fs::remove_file(path) {
+                Ok(()) => Ok(true),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+                Err(error) => Err(MemoryError::Invalid(format!(
+                    "could not remove the invalid memory import staging entry: {error}"
+                ))),
+            }
+        }
         Ok(_) => Ok(false),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(MemoryError::Invalid(format!(
             "could not inspect the memory import staging folder: {error}"
         ))),
     }
+}
+
+/// Commit a fully written and fsynced private export temp file to its final
+/// name without ever replacing an existing destination. On Linux/Android the
+/// no-clobber rename is atomic. Other platforms use a hard link, which also
+/// fails atomically when the destination already exists, then remove the temp.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn commit_export_temp(temp: &Path, destination: &Path) -> std::io::Result<()> {
+    rustix::fs::renameat_with(
+        rustix::fs::CWD,
+        temp,
+        rustix::fs::CWD,
+        destination,
+        rustix::fs::RenameFlags::NOREPLACE,
+    )
+    .map_err(std::io::Error::from)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn commit_export_temp(temp: &Path, destination: &Path) -> std::io::Result<()> {
+    std::fs::hard_link(temp, destination)?;
+    let _ = std::fs::remove_file(temp);
+    Ok(())
 }
 
 fn remove_expired_orphan_dirs(
@@ -1085,6 +1155,10 @@ impl MemoryTokenRegistry {
             return Err(MemoryError::NotFound(
                 "the memory import preview token has expired or was already used".to_owned(),
             ));
+        }
+        if let Err(error) = verify_staging_directory(&record.staging_dir) {
+            let _ = remove_staging_dir(&record.staging_dir);
+            return Err(error);
         }
         Ok(record)
     }
@@ -1959,6 +2033,7 @@ impl MemoryImportService {
                     .to_owned(),
             ));
         }
+        verify_staging_directory(&record.staging_dir)?;
         let bytes = read_staged_source(&record.staging_dir)?;
         if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != record.source_bytes
             || sha256_hex(&bytes) != record.source_digest
@@ -2240,20 +2315,9 @@ impl MemoryImportService {
         let (path, destination_label) = self
             .tokens
             .take_export_destination(destination_token, now)?;
-        match fs::symlink_metadata(&path) {
-            Ok(_) => {
-                return Err(MemoryError::Conflict(
-                    "the memory export destination already exists; choose a new file name"
-                        .to_owned(),
-                ));
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(MemoryError::Invalid(format!(
-                    "could not inspect the memory export destination: {error}"
-                )));
-            }
-        }
+        let parent = path.parent().ok_or_else(|| {
+            MemoryError::Invalid("the memory export destination has no parent folder".to_owned())
+        })?;
         let document = self.export_document(project_root, now)?;
         let payload = serde_json::to_string_pretty(&document).map_err(|_| {
             MemoryError::Invalid("the memory export could not be serialized".to_owned())
@@ -2264,30 +2328,49 @@ impl MemoryImportService {
         // Parsed field values are scanned as well so a JSON escape cannot
         // hide a value that would be stored in plaintext by an importer.
         scan_document_fields(&document, "memory-export")?;
-        let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                return Err(MemoryError::Conflict(
-                    "the memory export destination already exists; choose a new file name"
-                        .to_owned(),
-                ));
+        let temp_path = parent.join(format!(
+            ".elucid-memory-export-{}.tmp",
+            Uuid::new_v4().simple()
+        ));
+        let write_result = (|| -> Result<(), MemoryError> {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
             }
-            Err(error) => {
-                return Err(MemoryError::Invalid(format!(
-                    "could not create the memory export: {error}"
-                )));
-            }
-        };
-        if let Err(error) = file
-            .write_all(payload.as_bytes())
-            .and_then(|_| file.sync_all())
-        {
+            let mut file = options.open(&temp_path).map_err(|error| {
+                MemoryError::Invalid(format!("could not create the memory export: {error}"))
+            })?;
+            set_private_file(&temp_path)?;
+            file.write_all(payload.as_bytes()).map_err(|error| {
+                MemoryError::Invalid(format!("could not write the memory export: {error}"))
+            })?;
+            file.sync_all().map_err(|error| {
+                MemoryError::Invalid(format!("could not finish the memory export: {error}"))
+            })?;
             drop(file);
-            let _ = fs::remove_file(&path);
-            return Err(MemoryError::Invalid(format!(
-                "could not write the memory export: {error}"
-            )));
+            match commit_export_temp(&temp_path, &path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    Err(MemoryError::Conflict(
+                        "the memory export destination already exists; choose a new file name"
+                            .to_owned(),
+                    ))
+                }
+                Err(error) => Err(MemoryError::Invalid(format!(
+                    "could not commit the memory export: {error}"
+                ))),
+            }
+        })();
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&temp_path);
+            return Err(error);
         }
+        // Linux rename moved the temp; other platforms removed it in the
+        // helper. This is a harmless best-effort cleanup for any residual.
+        let _ = fs::remove_file(&temp_path);
         let bytes = u64::try_from(payload.len()).unwrap_or(u64::MAX);
         Ok(MemoryExportResult {
             format: document.format,

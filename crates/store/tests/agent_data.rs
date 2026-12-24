@@ -2552,3 +2552,102 @@ fn memory_import_batch_expiry_keeps_entries_and_clears_their_batch_links() {
     assert!(store.import_batch(batch_id).unwrap().is_none());
     assert!(store.import_batch_items(batch_id).unwrap().is_empty());
 }
+
+#[test]
+fn memory_import_apply_allows_the_hundredth_live_batch_and_refuses_the_hundred_first() {
+    let (_dir, store, _data) = open_store();
+    let now = 10_000;
+    for index in 0..99 {
+        let id = format!("live-{index}");
+        let batch = make_batch(&id, now, now + engine_store::MEMORY_IMPORT_BATCH_TTL_MS, 0);
+        store.insert_import_batch(&batch, &[]).unwrap();
+    }
+    let hundred = make_batch(
+        "live-99",
+        now + 1,
+        now + 1 + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        0,
+    );
+    let report = apply_test_import(&store, &hundred, &[], None).unwrap();
+    assert_eq!(report.expired_batches_swept, 0);
+    assert!(store.import_batch("live-99").unwrap().is_some());
+    assert_eq!(store.import_batches(200).unwrap().len(), 100);
+
+    let extra = make_batch(
+        "live-100",
+        now + 2,
+        now + 2 + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        0,
+    );
+    let error = apply_test_import(&store, &extra, &[], None)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("import batch cap reached: 100 live import batches of 100"),
+        "{error}"
+    );
+    assert!(store.import_batch("live-100").unwrap().is_none());
+    assert_eq!(store.import_batches(200).unwrap().len(), 100);
+}
+
+#[test]
+fn memory_import_apply_requires_entries_and_items_to_match_when_entry_count_matches() {
+    let (_dir, store, _data) = open_store();
+    let batch_id = "entries-items-guard";
+    let imported_at = 10_000;
+    let batch = make_batch(
+        batch_id,
+        imported_at,
+        imported_at + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
+        1,
+    );
+    let entry = make_imported_entry(
+        "guard-entry",
+        batch_id,
+        MemoryScope::Global,
+        None,
+        "Guard entry",
+        "guard content",
+        false,
+        imported_at,
+    );
+    let items = vec![make_batch_item(batch_id, &entry, entry.pinned)];
+    assert_eq!(
+        batch.entry_count,
+        u64::try_from(items.len()).unwrap(),
+        "validate_batch must pass so only the entries/items guard can reject"
+    );
+    let error = store
+        .apply_memory_import(&batch, &items, &[], None)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("import batch entry count must match its items"),
+        "{error}"
+    );
+    assert!(store.import_batch(batch_id).unwrap().is_none());
+    assert!(store.import_batches(10).unwrap().is_empty());
+    assert!(store.import_batch_items(batch_id).unwrap().is_empty());
+    assert!(store.memory_entry("guard-entry").unwrap().is_none());
+
+    let second = make_imported_entry(
+        "guard-entry-two",
+        batch_id,
+        MemoryScope::Global,
+        None,
+        "Guard entry two",
+        "guard content two",
+        false,
+        imported_at,
+    );
+    let error = store
+        .apply_memory_import(&batch, &items, &[entry.clone(), second], None)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("import batch entry count must match its items"),
+        "{error}"
+    );
+    assert!(store.import_batch(batch_id).unwrap().is_none());
+    assert!(store.import_batches(10).unwrap().is_empty());
+}
