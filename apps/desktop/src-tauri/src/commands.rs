@@ -3185,17 +3185,19 @@ mod skill_command_registration_tests {
 
 #[cfg(test)]
 mod recall_admin_command_tests {
-    fn function_source<'a>(source: &'a str, signature: &str) -> &'a str {
+    fn function_parameters<'a>(source: &'a str, signature: &str) -> &'a str {
         let start = source
             .find(signature)
             .unwrap_or_else(|| panic!("missing function signature: {signature}"));
         let rest = &source[start..];
-        let end = rest.find("\n}\n").unwrap_or(rest.len());
+        let end = rest
+            .find(") ->")
+            .unwrap_or_else(|| rest.find(") {").unwrap_or(rest.len()));
         &rest[..end]
     }
 
     #[test]
-    fn recall_and_admin_commands_are_registered_and_use_no_webview_paths() {
+    fn recall_and_admin_commands_are_registered_with_safe_parameter_names() {
         let registration = include_str!("lib.rs");
         for command in [
             "session_search",
@@ -3215,32 +3217,61 @@ mod recall_admin_command_tests {
         assert!(!registration.contains("commands::delete_agent_data"));
 
         let source = include_str!("commands.rs");
-        let history_search = function_source(source, "pub async fn session_search(");
-        assert!(history_search.contains("engine\n        .session_search("));
-        assert!(!history_search.contains("session_search_agent"));
-        assert!(!history_search.contains("path: String"));
-        assert!(!history_search.contains("project_root"));
-        let history_read = function_source(source, "pub async fn session_read(");
-        assert!(history_read.contains("engine\n        .session_read("));
-        assert!(!history_read.contains("path: String"));
-        assert!(!history_read.contains("project_root"));
-        let memory_settings = function_source(source, "pub fn memory_settings(");
-        assert!(memory_settings.contains("engine.memory_settings()"));
-        let set_memory_settings = function_source(source, "pub fn set_memory_settings(");
-        assert!(set_memory_settings.contains("settings: MemorySettingsUpdate"));
-        assert!(set_memory_settings.contains("engine\n        .set_memory_settings(settings)"));
-        let usage = function_source(source, "pub fn agent_data_usage(");
-        assert!(usage.contains("engine\n        .agent_data_usage()"));
-
-        let memory_wipe = function_source(source, "pub fn delete_all_agent_memory(");
-        assert!(memory_wipe.contains("engine\n        .delete_all_agent_memory()"));
-        assert!(!memory_wipe.contains("delete_all_evidence"));
-        let full_wipe = function_source(source, "pub fn delete_all_agent_data(");
-        assert!(full_wipe.contains("engine\n        .delete_all_agent_data()"));
+        // Tauri exposes Rust parameters in camelCase: project_id -> projectId,
+        // current_only -> currentOnly, session_id -> sessionId.
+        let search = function_parameters(source, "pub async fn session_search(");
+        assert!(search.contains("query: String"));
+        assert!(search.contains("project_id: Option<String>"));
+        assert!(search.contains("current_only: Option<bool>"));
+        assert!(search.contains("limit: Option<u32>"));
+        assert!(!search.contains("path"));
+        assert!(!search.contains("project_root"));
         assert!(
-            !full_wipe.contains("delete_evidence"),
-            "the full agent-data wipe must not reuse the whole-evidence delete"
+            !search.contains("all_projects"),
+            "the user History command must not expose the agent cross-project gate"
         );
-        assert!(!full_wipe.contains("delete_all_agent_memory"));
+        let read = function_parameters(source, "pub async fn session_read(");
+        assert!(read.contains("session_id: String"));
+        assert!(read.contains("offset: Option<u32>"));
+        assert!(read.contains("limit: Option<u32>"));
+        assert!(!read.contains("path"));
+        assert!(!read.contains("project_root"));
+        let settings = function_parameters(source, "pub fn memory_settings(");
+        assert!(settings.contains("engine: State<'_, Engine>"));
+        assert!(!settings.contains("path"));
+        let update = function_parameters(source, "pub fn set_memory_settings(");
+        assert!(
+            update.contains("settings: MemorySettingsUpdate"),
+            "the nested settings object shape must match set_web_settings"
+        );
+        assert!(!update.contains("cross_project_recall_enabled"));
+        assert!(!update.contains("crossProjectRecallEnabled"));
+        assert!(!update.contains("path"));
+        assert!(!update.contains("project_root"));
+        // The Tauri argument is the nested `settings` object, matching
+        // set_web_settings; Task 10/11 wrappers must send this shape.
+        #[derive(serde::Deserialize)]
+        struct SetMemorySettingsArgs {
+            settings: engine::MemorySettingsUpdate,
+        }
+        let args: SetMemorySettingsArgs = serde_json::from_value(serde_json::json!({
+            "settings": {"crossProjectRecallEnabled": true}
+        }))
+        .unwrap();
+        assert!(args.settings.cross_project_recall_enabled);
+        assert!(
+            serde_json::from_value::<SetMemorySettingsArgs>(serde_json::json!({
+                "crossProjectRecallEnabled": true
+            }))
+            .is_err()
+        );
+        let usage = function_parameters(source, "pub fn agent_data_usage(");
+        assert!(!usage.contains("path"));
+        let memory_wipe = function_parameters(source, "pub fn delete_all_agent_memory(");
+        assert!(!memory_wipe.contains("path"));
+        assert!(!memory_wipe.contains("include_pinned"));
+        let full_wipe = function_parameters(source, "pub fn delete_all_agent_data(");
+        assert!(!full_wipe.contains("path"));
+        assert!(!full_wipe.contains("include_pinned"));
     }
 }

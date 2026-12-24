@@ -5796,8 +5796,10 @@ impl Engine {
     /// token and staging directory plus every live skill picker token. It does
     /// not remove skill files, skill roots or app settings.
     pub fn wipe_skill_import_staging(&self) -> Result<u64, EngineError> {
-        let removed = self.skills_service().wipe_staging()?;
+        // Invalidate picker tokens first: even if cleaning the skill staging
+        // namespace fails, no selection token may survive the wipe.
         let pickers = self.path_selection_service().wipe_all();
+        let removed = self.skills_service().wipe_staging()?;
         Ok(removed.saturating_add(u64::try_from(pickers).unwrap_or(u64::MAX)))
     }
 

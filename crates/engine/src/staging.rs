@@ -327,7 +327,11 @@ impl SkillTokenRegistry {
             Err(error) => return Err(error.into()),
         };
         if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
-            return Ok(0);
+            // Never follow a symlinked/non-directory private staging base. The
+            // entry itself belongs to our private namespace, so removing the
+            // link (or stray file) is safe and leaves its target untouched.
+            fs::remove_file(&base)?;
+            return Ok(1);
         }
         let mut removed = 0u64;
         for entry in fs::read_dir(&base)? {

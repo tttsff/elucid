@@ -106,6 +106,8 @@ impl Default for MemorySettings {
 pub struct SessionSearchHit {
     pub message_id: String,
     pub session_id: String,
+    /// Prompt-derived session title, redacted at the recall boundary (a title
+    /// can repeat text from the first user prompt).
     pub session_title: String,
     pub project_id: String,
     pub project_label: String,
@@ -115,6 +117,7 @@ pub struct SessionSearchHit {
     pub role: String,
     /// Bounded, fully redacted snippet built after redacting the whole message.
     pub snippet: String,
+    /// Redacted spans in the title plus the complete message.
     pub redaction_count: u64,
     pub created_at_ms: i64,
 }
@@ -146,6 +149,7 @@ pub struct SessionReadMessage {
 #[serde(rename_all = "camelCase")]
 pub struct SessionRead {
     pub session_id: String,
+    /// Prompt-derived session title, redacted at the recall boundary.
     pub session_title: String,
     pub project_id: String,
     pub project_label: String,
@@ -260,18 +264,23 @@ fn redacted_hit(
     query: &str,
     include_project_root: bool,
 ) -> Result<SessionSearchHit, RecallError> {
-    let redacted = redact_session_text(&hit.content)?;
+    // The stored title is derived from the first user prompt, so it is a
+    // content-bearing field and must pass the same recall-boundary scanner as
+    // the message body. A title scan failure fails the whole search closed.
+    let redacted_title = redact_session_text(&hit.session_title)?;
+    let redacted_content = redact_session_text(&hit.content)?;
+    let redaction_count = redacted_title.count.saturating_add(redacted_content.count) as u64;
     Ok(SessionSearchHit {
         message_id: hit.message_id,
         session_id: hit.session_id,
-        session_title: hit.session_title,
+        session_title: redacted_title.text,
         project_id: project_id_for_root(&hit.project_root),
         project_label: project_label(&hit.project_root),
         project_root: include_project_root.then(|| hit.project_root.clone()),
         project_available: project_available(&hit.project_root),
         role: hit.role,
-        snippet: make_snippet(&redacted.text, query),
-        redaction_count: redacted.count as u64,
+        snippet: make_snippet(&redacted_content.text, query),
+        redaction_count,
         created_at_ms: hit.created_at_ms,
     })
 }
@@ -283,9 +292,10 @@ fn redacted_read(
     limit: usize,
     include_project_root: bool,
 ) -> Result<SessionRead, RecallError> {
+    let redacted_title = redact_session_text(&session.title)?;
     let page = store.agent_session_message_page(&session.id, offset, limit)?;
     let mut messages = Vec::with_capacity(page.messages.len());
-    let mut redaction_count = 0u64;
+    let mut redaction_count = redacted_title.count as u64;
     for message in page.messages {
         let redacted = redact_session_text(&message.content)?;
         let (content, truncated) = bounded_content(&redacted.text);
@@ -303,7 +313,7 @@ fn redacted_read(
     let offset_u64 = offset as u64;
     Ok(SessionRead {
         session_id: session.id,
-        session_title: session.title,
+        session_title: redacted_title.text,
         project_id: project_id_for_root(&session.project_root),
         project_label: project_label(&session.project_root),
         project_root: include_project_root.then(|| session.project_root.clone()),
@@ -653,11 +663,33 @@ impl Engine {
             .staged_previews
             .saturating_add(memory.staged_previews);
         let staged_tokens = skills.staged_tokens.saturating_add(memory.staged_tokens);
+        // Invalidate every process-lifetime token and attempt both private
+        // namespace cleanups before any Store commit. Both owners are always
+        // called, even when the first fails; a cleanup failure stops the wipe
+        // before the Store transaction and is surfaced instead of reporting
+        // success. In the normal path both token maps are empty and both
+        // namespaces are clean before the Store wipe commits.
+        let skill_cleanup = self.wipe_skill_import_staging();
+        let memory_cleanup = self.wipe_memory_import_staging();
+        match (skill_cleanup, memory_cleanup) {
+            (Ok(_), Ok(_)) => {}
+            (skill, memory) => {
+                let mut failures = Vec::new();
+                if let Err(error) = skill {
+                    failures.push(format!("skill staging: {error}"));
+                }
+                if let Err(error) = memory {
+                    failures.push(format!("memory import staging: {error}"));
+                }
+                return Err(EngineError::Agent(format!(
+                    "the full agent-data wipe was stopped before changing the Store because staging cleanup failed: {}",
+                    failures.join("; ")
+                )));
+            }
+        }
         let mut counts = self.retention_store().wipe_agent_data()?;
         counts.staged_previews = Some(staged_previews);
         counts.staged_tokens = Some(staged_tokens);
-        self.wipe_skill_import_staging()?;
-        self.wipe_memory_import_staging()?;
         Ok(counts)
     }
 }

@@ -6,7 +6,7 @@ use engine::{
     MemoryOrigin, MemoryPatch, MemoryProfileDiffLineKind, MemoryProposalAction,
     MemoryProposalRecord, MemoryReviewAction, MemoryReviewDecision, MemoryScope, MemoryService,
     MemorySettingsUpdate, MemoryTarget, MemoryTokenRegistry, PathSelectionPurpose,
-    SkillImportDestination,
+    SESSION_SNIPPET_MAX_CHARS, SkillImportDestination, SkillTokenRegistry, SkillsService,
 };
 use engine_ai::ProviderKind;
 use engine_store::{
@@ -4164,6 +4164,23 @@ fn memory_import_staging_does_not_follow_a_symlinked_namespace() {
 // Task 7: session recall, History data, settings, usage and admin wipes.
 // ---------------------------------------------------------------------------
 
+/// Count truly indexed FTS documents through fts5vocab. A plain COUNT over an
+/// external-content FTS5 table scans the content table and includes rows that
+/// the role-filtering triggers deliberately did not index.
+fn fts_indexed_rows(conn: &Connection, table: &str) -> i64 {
+    conn.execute_batch(&format!(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS temp.{table}_vocab
+         USING fts5vocab(main, {table}, 'instance');"
+    ))
+    .unwrap();
+    conn.query_row(
+        &format!("SELECT COUNT(DISTINCT doc) FROM temp.{table}_vocab"),
+        [],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
 fn recall_insert_session(
     store: &Store,
     id: &str,
@@ -4462,6 +4479,11 @@ fn seed_engine_admin_fixture(store: &Store, data: &Path, project_root: &str) {
     )
     .unwrap();
     std::fs::write(data.join("engine-admin-export.json"), b"export bytes").unwrap();
+    std::fs::write(
+        data.join("engine.db.pre-migration-v12-to-v13-1700000000000"),
+        b"backup bytes",
+    )
+    .unwrap();
 }
 
 struct StagingFixtures {
@@ -4611,12 +4633,22 @@ async fn recall_history_searches_all_projects_while_agent_recall_is_default_off_
     labels.sort();
     assert_eq!(labels, vec!["project-a", "project-b"]);
     assert!(history.hits.iter().all(|hit| hit.project_root.is_some()));
-    assert!(
-        history
-            .hits
-            .iter()
-            .all(|hit| hit.role == "user" && hit.created_at_ms > 0)
-    );
+    for hit in &history.hits {
+        assert_eq!(hit.role, "user");
+        match hit.project_label.as_str() {
+            "project-a" => {
+                assert_eq!(hit.session_title, "Project A session");
+                assert_eq!(hit.message_id, "scope-a-user");
+                assert_eq!(hit.created_at_ms, 1_000);
+            }
+            "project-b" => {
+                assert_eq!(hit.session_title, "Project B session");
+                assert_eq!(hit.message_id, "scope-b-user");
+                assert_eq!(hit.created_at_ms, 1_003);
+            }
+            other => panic!("unexpected project label: {other}"),
+        }
+    }
     let project_b_id = history
         .hits
         .iter()
@@ -4850,7 +4882,20 @@ async fn recall_redacts_full_messages_and_scanner_failure_blocks_both_search_and
     for hit in &response.hits {
         assert!(!hit.snippet.contains(secret));
         assert_eq!(hit.redaction_count, 1);
+        assert!(
+            hit.snippet.chars().count() <= SESSION_SNIPPET_MAX_CHARS,
+            "snippets must honor SESSION_SNIPPET_MAX_CHARS"
+        );
     }
+    let far = response
+        .hits
+        .iter()
+        .find(|hit| hit.message_id == "redact-far")
+        .unwrap();
+    assert!(
+        far.snippet.contains('…'),
+        "a long message must be windowed with an ellipsis"
+    );
     assert!(
         response
             .hits
@@ -4910,6 +4955,193 @@ async fn recall_redacts_full_messages_and_scanner_failure_blocks_both_search_and
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn recall_redacts_prompt_derived_session_titles_in_history_and_agent_paths() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project_a = root.path().join("project-a");
+    let project_b = root.path().join("project-b");
+    std::fs::create_dir_all(&project_a).unwrap();
+    std::fs::create_dir_all(&project_b).unwrap();
+    let project_a = project_a.canonicalize().unwrap();
+    let project_b = project_b.canonicalize().unwrap();
+    let project_a_text = project_a.to_string_lossy().into_owned();
+    let project_b_text = project_b.to_string_lossy().into_owned();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project_a).await.unwrap();
+    let store = Store::open(&data).unwrap();
+    let secret = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789";
+    // The stored title is derived from the first user prompt, exactly as the
+    // agent runtime does for a new session.
+    let prompt = format!("{secret} deploy release");
+    let title = prompt.chars().take(60).collect::<String>();
+    assert!(title.contains(secret));
+    recall_insert_session(
+        &store,
+        "title-secret-session",
+        &project_b_text,
+        &title,
+        2_000,
+    );
+    recall_insert_message(
+        &store,
+        "title-secret-message",
+        "title-secret-session",
+        "user",
+        &prompt,
+        1_000,
+    );
+
+    let history = engine
+        .session_search("deploy", None, false, None)
+        .await
+        .unwrap();
+    assert_eq!(history.hits.len(), 1);
+    let hit = &history.hits[0];
+    assert!(!hit.session_title.contains(secret));
+    assert!(hit.session_title.contains("[redacted]"));
+    assert!(!hit.snippet.contains(secret));
+    assert!(hit.snippet.contains("[redacted]"));
+    assert_eq!(hit.redaction_count, 2, "title plus message redactions");
+    assert_eq!(history.redaction_count, 2);
+
+    let read = engine
+        .session_read("title-secret-session", None, None)
+        .await
+        .unwrap();
+    assert!(!read.session_title.contains(secret));
+    assert!(read.session_title.contains("[redacted]"));
+    assert!(!read.messages[0].content.contains(secret));
+    assert_eq!(read.messages[0].redaction_count, 1);
+    assert_eq!(read.redaction_count, 2, "title plus message redactions");
+
+    assert!(
+        engine
+            .session_search_agent("deploy", true, None)
+            .await
+            .is_err()
+    );
+    engine
+        .set_memory_settings(MemorySettingsUpdate {
+            cross_project_recall_enabled: true,
+        })
+        .unwrap();
+    let agent_current = engine
+        .session_search_agent("deploy", false, None)
+        .await
+        .unwrap();
+    assert!(agent_current.hits.is_empty());
+    let agent = engine
+        .session_search_agent("deploy", true, None)
+        .await
+        .unwrap();
+    assert_eq!(agent.hits.len(), 1);
+    let agent_hit = &agent.hits[0];
+    assert!(!agent_hit.session_title.contains(secret));
+    assert!(agent_hit.session_title.contains("[redacted]"));
+    assert!(!agent_hit.snippet.contains(secret));
+    assert_eq!(agent_hit.redaction_count, 2);
+    assert!(agent_hit.project_root.is_none());
+    let agent_read = engine
+        .session_read_agent("title-secret-session", true, None, None)
+        .await
+        .unwrap();
+    assert!(!agent_read.session_title.contains(secret));
+    assert!(agent_read.session_title.contains("[redacted]"));
+    assert!(!agent_read.messages[0].content.contains(secret));
+    assert_eq!(agent_read.redaction_count, 2);
+    assert!(agent_read.project_root.is_none());
+
+    // A title scan failure must fail the whole call closed, never return a
+    // partially redacted hit/read.
+    let bad_title = vec![secret; 5_000].join(" ");
+    recall_insert_session(
+        &store,
+        "title-scanner-session",
+        &project_a_text,
+        &bad_title,
+        2_000,
+    );
+    recall_insert_message(
+        &store,
+        "title-scanner-message",
+        "title-scanner-session",
+        "user",
+        "titlescannerblock",
+        1_000,
+    );
+    let error = engine
+        .session_search("titlescannerblock", None, false, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret scanning failed"), "{error}");
+    assert!(!error.contains(secret), "{error}");
+    let error = engine
+        .session_read("title-scanner-session", None, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret scanning failed"), "{error}");
+    assert!(!error.contains(secret), "{error}");
+    let error = engine
+        .session_search_agent("titlescannerblock", true, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret scanning failed"), "{error}");
+    assert!(!error.contains(secret), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn recall_snippets_are_windowed_and_bounded_with_ellipses() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project = root.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    let project_text = project.to_string_lossy().into_owned();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project).await.unwrap();
+    let store = Store::open(&data).unwrap();
+    let content = format!("{} snippetwindowtoken {}", "p".repeat(300), "s".repeat(300));
+    recall_insert_session(
+        &store,
+        "snippet-session",
+        &project_text,
+        "Snippet session",
+        2_000,
+    );
+    recall_insert_message(
+        &store,
+        "snippet-message",
+        "snippet-session",
+        "user",
+        &content,
+        1_000,
+    );
+    let response = engine
+        .session_search("snippetwindowtoken", None, false, None)
+        .await
+        .unwrap();
+    assert_eq!(response.hits.len(), 1);
+    let hit = &response.hits[0];
+    assert_eq!(hit.message_id, "snippet-message");
+    assert_eq!(hit.session_title, "Snippet session");
+    assert_eq!(hit.created_at_ms, 1_000);
+    let snippet = &hit.snippet;
+    assert_eq!(
+        snippet.chars().count(),
+        SESSION_SNIPPET_MAX_CHARS,
+        "the window plus both ellipses must fit the documented bound"
+    );
+    assert!(snippet.starts_with('…'));
+    assert!(snippet.ends_with('…'));
+    assert!(snippet.contains("snippetwindowtoken"));
+    assert_ne!(snippet, &content);
+    assert!(content.chars().count() > SESSION_SNIPPET_MAX_CHARS);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn recall_reads_are_bounded_role_filtered_and_report_unavailable_projects() {
     let root = tempdir().unwrap();
     let data = root.path().join("data");
@@ -4948,6 +5180,11 @@ async fn recall_reads_are_bounded_role_filtered_and_report_unavailable_projects(
         .unwrap();
     assert_eq!(first.total, 30);
     assert_eq!(first.messages.len(), 5);
+    assert_eq!(first.session_title, "Bounded session");
+    assert_eq!(first.session_created_at_ms, 3_000);
+    assert_eq!(first.session_updated_at_ms, 3_000);
+    assert_eq!(first.messages[0].message_id, "bounded-0");
+    assert_eq!(first.messages[0].created_at_ms, 1_000);
     assert!(first.has_more);
     assert!(
         first
@@ -5227,6 +5464,11 @@ async fn agent_data_usage_reports_exact_counts_and_file_layer_staging_without_co
     assert_eq!(usage.skill_roots, 1);
     assert_eq!(usage.staged_previews, 2);
     assert_eq!(usage.staged_tokens, 2);
+    let conn = Connection::open(data.join("engine.db")).unwrap();
+    let memory_fts_rows = fts_indexed_rows(&conn, "memory_entries_fts");
+    let session_fts_rows = fts_indexed_rows(&conn, "agent_messages_fts");
+    assert_eq!(usage.memory_index_rows, memory_fts_rows as u64);
+    assert_eq!(usage.session_index_rows, session_fts_rows as u64);
     assert!(!staging.skill_review_token.is_empty());
     let json = serde_json::to_string(&usage).unwrap();
     for content in [
@@ -5304,6 +5546,11 @@ async fn admin_memory_wipe_leaves_evidence_sessions_skills_settings_and_staging(
     assert_eq!(store.skill_roots().unwrap().len(), 1);
     assert_eq!(store.ai_providers().unwrap().len(), 1);
     assert!(data.join("engine-admin-export.json").is_file());
+    assert!(
+        data.join("engine.db.pre-migration-v12-to-v13-1700000000000")
+            .is_file(),
+        "pre-migration backups survive the memory wipe"
+    );
     assert!(data.join("skills/engine-skill/SKILL.md").is_file());
     assert!(
         project
@@ -5338,6 +5585,15 @@ async fn admin_full_wipe_removes_every_p3_17_category_and_preserves_files_roots_
     let memory_picker = engine
         .issue_memory_export_selection(staging.memory_export_destination.clone())
         .unwrap();
+    let (memory_fts_before, session_fts_before) = {
+        let conn = Connection::open(data.join("engine.db")).unwrap();
+        (
+            fts_indexed_rows(&conn, "memory_entries_fts"),
+            fts_indexed_rows(&conn, "agent_messages_fts"),
+        )
+    };
+    assert_eq!(memory_fts_before, 2);
+    assert_eq!(session_fts_before, 1);
 
     let counts = engine.delete_all_agent_data().unwrap();
     assert_eq!(counts.actions, Some(1));
@@ -5353,8 +5609,16 @@ async fn admin_full_wipe_removes_every_p3_17_category_and_preserves_files_roots_
     assert_eq!(counts.memory_proposals, Some(1));
     assert_eq!(counts.import_batches, Some(1));
     assert_eq!(counts.import_batch_items, Some(1));
-    assert_eq!(counts.memory_index_rows, Some(2));
-    assert_eq!(counts.session_index_rows, Some(1));
+    assert_eq!(
+        counts.memory_index_rows,
+        Some(u64::try_from(memory_fts_before).unwrap()),
+        "memory index count must equal the FTS row count"
+    );
+    assert_eq!(
+        counts.session_index_rows,
+        Some(u64::try_from(session_fts_before).unwrap()),
+        "session index count must equal the FTS row count"
+    );
     assert_eq!(counts.skill_preferences, Some(2));
     assert_eq!(counts.skill_pins, Some(1));
     assert_eq!(counts.staged_previews, Some(2));
@@ -5406,6 +5670,11 @@ async fn admin_full_wipe_removes_every_p3_17_category_and_preserves_files_roots_
         Some("false")
     );
     assert!(data.join("engine-admin-export.json").is_file());
+    assert!(
+        data.join("engine.db.pre-migration-v12-to-v13-1700000000000")
+            .is_file(),
+        "pre-migration backups survive the full wipe"
+    );
     assert!(data.join("skills/engine-skill/SKILL.md").is_file());
     assert!(
         project
@@ -5414,23 +5683,60 @@ async fn admin_full_wipe_removes_every_p3_17_category_and_preserves_files_roots_
     );
     for base in ["skills", "memory"] {
         let path = data.join("import-staging").join(base);
-        if let Ok(entries) = std::fs::read_dir(&path) {
-            assert_eq!(entries.count(), 0, "staging namespace {base} must be empty");
-        }
+        assert!(
+            path.is_dir(),
+            "staging namespace {base} must remain a directory"
+        );
+        assert_eq!(
+            std::fs::read_dir(&path).unwrap().count(),
+            0,
+            "staging namespace {base} must be empty"
+        );
     }
     let conn = Connection::open(data.join("engine.db")).unwrap();
-    let session_fts: i64 = conn
-        .query_row("SELECT COUNT(*) FROM agent_messages_fts", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    let memory_fts: i64 = conn
-        .query_row("SELECT COUNT(*) FROM memory_entries_fts", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
+    let session_fts = fts_indexed_rows(&conn, "agent_messages_fts");
+    let memory_fts = fts_indexed_rows(&conn, "memory_entries_fts");
     assert_eq!(session_fts, 0);
     assert_eq!(memory_fts, 0);
+    drop(conn);
+    recall_insert_session(
+        &store,
+        "post-wipe-session",
+        &project_text,
+        "Post wipe session",
+        4_000,
+    );
+    recall_insert_message(
+        &store,
+        "post-wipe-message",
+        "post-wipe-session",
+        "user",
+        "postwipetoken",
+        4_000,
+    );
+    assert_eq!(
+        store
+            .search_agent_messages("postwipetoken", Some(Path::new(&project_text)), 20)
+            .unwrap()
+            .len(),
+        1,
+        "the session FTS triggers must keep working after the wipe"
+    );
+    store
+        .insert_memory_entry(&direct_global_entry(
+            "post-wipe-entry",
+            "Post wipe entry",
+            "postwipeentrytoken",
+        ))
+        .unwrap();
+    assert_eq!(
+        store
+            .search_memory("postwipeentrytoken", &MemoryTarget::global(), 20)
+            .unwrap()
+            .len(),
+        1,
+        "the memory FTS triggers must keep working after the wipe"
+    );
 
     let error = engine
         .skill_import_preview(&skill_picker.token, SkillImportDestination::User)
@@ -5554,7 +5860,41 @@ async fn admin_wipes_refuse_during_an_active_turn_and_leave_data_and_staging() {
             .len(),
         1
     );
-    assert_eq!(store.agent_data_usage().unwrap().agent_sessions, 2);
+    assert_eq!(
+        engine
+            .memory_entries(Some(MemoryScope::Project), None)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let usage = store.agent_data_usage().unwrap();
+    assert_eq!(usage.actions, 1);
+    assert_eq!(usage.steps, 1);
+    assert_eq!(usage.payloads, 1);
+    assert_eq!(usage.run_sessions, 1);
+    assert_eq!(usage.answers, 1);
+    assert_eq!(usage.agent_sessions, 2);
+    assert!(usage.agent_messages >= 2);
+    assert_eq!(usage.agent_file_changes, 1);
+    assert_eq!(usage.memory_profiles, 1);
+    assert_eq!(usage.memory_entries, 2);
+    assert_eq!(usage.memory_proposals, 1);
+    assert_eq!(usage.import_batches, 1);
+    assert_eq!(usage.import_batch_items, 1);
+    assert_eq!(usage.memory_index_rows, 2);
+    assert!(usage.session_index_rows >= 1);
+    assert_eq!(usage.skill_preferences, 2);
+    assert_eq!(usage.skill_pins, 1);
+    assert_eq!(usage.skill_roots, 1);
+    let engine_usage = engine.agent_data_usage().unwrap();
+    assert_eq!(engine_usage.actions, 1);
+    assert_eq!(engine_usage.agent_sessions, 2);
+    assert_eq!(engine_usage.memory_entries, 2);
+    assert_eq!(engine_usage.skill_preferences, 2);
+    assert_eq!(engine_usage.skill_roots, 1);
+    assert_eq!(engine_usage.staged_previews, 2);
+    assert_eq!(engine_usage.staged_tokens, 0);
     assert!(skill_leftover.exists());
     assert!(memory_leftover.exists());
     assert_eq!(engine.skill_staging_counts().staged_previews, 1);
@@ -5568,18 +5908,77 @@ async fn admin_wipes_refuse_during_an_active_turn_and_leave_data_and_staging() {
     result.unwrap();
 }
 
-#[test]
-fn full_agent_data_wipe_does_not_reuse_the_whole_evidence_delete() {
-    let store_source = include_str!("../../store/src/session_search.rs");
-    let recall_source = include_str!("../src/recall.rs");
-    assert!(
-        !store_source.contains("delete_evidence"),
-        "the P3-17 Store wipe must not alias the existing whole-evidence delete"
+#[tokio::test(flavor = "multi_thread")]
+async fn delete_evidence_keeps_memory_and_skill_data_while_the_full_wipe_removes_it() {
+    let root = tempdir().unwrap();
+    let data_evidence = root.path().join("data-evidence");
+    let project_evidence = root.path().join("project-evidence");
+    std::fs::create_dir_all(&project_evidence).unwrap();
+    let project_evidence = project_evidence.canonicalize().unwrap();
+    let engine_evidence = Engine::new(&data_evidence).unwrap();
+    engine_evidence
+        .open_project(&project_evidence)
+        .await
+        .unwrap();
+    let store_evidence = Store::open(&data_evidence).unwrap();
+    seed_engine_admin_fixture(
+        &store_evidence,
+        &data_evidence,
+        &project_evidence.to_string_lossy(),
     );
-    assert!(
-        !recall_source.contains("delete_evidence"),
-        "the P3-17 Engine wipe must not call the existing whole-evidence delete"
+    engine_evidence.delete_all_evidence(true).unwrap();
+
+    let evidence_usage = store_evidence.agent_data_usage().unwrap();
+    assert_eq!(evidence_usage.actions, 0);
+    assert_eq!(evidence_usage.steps, 0);
+    assert_eq!(evidence_usage.payloads, 0);
+    assert_eq!(evidence_usage.run_sessions, 0);
+    assert_eq!(evidence_usage.answers, 0);
+    assert_eq!(evidence_usage.agent_sessions, 0);
+    assert_eq!(evidence_usage.agent_messages, 0);
+    assert_eq!(evidence_usage.agent_file_changes, 0);
+    assert_eq!(
+        evidence_usage.session_index_rows, 0,
+        "delete_evidence removes session FTS rows too"
     );
+    assert_eq!(evidence_usage.memory_profiles, 1);
+    assert_eq!(evidence_usage.memory_entries, 2);
+    assert_eq!(evidence_usage.memory_proposals, 1);
+    assert_eq!(evidence_usage.import_batches, 1);
+    assert_eq!(evidence_usage.import_batch_items, 1);
+    assert_eq!(evidence_usage.memory_index_rows, 2);
+    assert_eq!(evidence_usage.skill_preferences, 2);
+    assert_eq!(evidence_usage.skill_pins, 1);
+    assert_eq!(evidence_usage.skill_roots, 1);
+
+    let data_full = root.path().join("data-full");
+    let project_full = root.path().join("project-full");
+    std::fs::create_dir_all(&project_full).unwrap();
+    let project_full = project_full.canonicalize().unwrap();
+    let engine_full = Engine::new(&data_full).unwrap();
+    engine_full.open_project(&project_full).await.unwrap();
+    let store_full = Store::open(&data_full).unwrap();
+    seed_engine_admin_fixture(&store_full, &data_full, &project_full.to_string_lossy());
+    let counts = engine_full.delete_all_agent_data().unwrap();
+    assert_eq!(
+        counts.agent_sessions,
+        Some(1),
+        "full wipe removes sessions directly"
+    );
+    assert_eq!(counts.memory_profiles, Some(1));
+    assert_eq!(counts.memory_entries, Some(2));
+    assert_eq!(counts.skill_preferences, Some(2));
+    let full_usage = store_full.agent_data_usage().unwrap();
+    assert_eq!(full_usage.agent_sessions, 0);
+    assert_eq!(full_usage.agent_messages, 0);
+    assert_eq!(full_usage.memory_profiles, 0);
+    assert_eq!(full_usage.memory_entries, 0);
+    assert_eq!(full_usage.memory_proposals, 0);
+    assert_eq!(full_usage.import_batches, 0);
+    assert_eq!(full_usage.import_batch_items, 0);
+    assert_eq!(full_usage.skill_preferences, 0);
+    assert_eq!(full_usage.skill_pins, 0);
+    assert_eq!(full_usage.skill_roots, 1);
 }
 
 #[test]
@@ -5613,10 +6012,346 @@ fn recall_and_memory_settings_dtos_serialize_camel_case() {
         assert!(value.get(key).is_some(), "missing camelCase key {key}");
     }
     assert!(value.get("projectRoot").is_none());
+    let response = engine::SessionSearchResponse {
+        hits: vec![hit.clone()],
+        redaction_count: 1,
+    };
+    let response_value = serde_json::to_value(&response).unwrap();
+    assert!(response_value.get("hits").is_some());
+    assert_eq!(response_value["redactionCount"], 1);
+
+    let message = engine::SessionReadMessage {
+        message_id: "message-1".to_owned(),
+        role: "user".to_owned(),
+        content: "redacted content".to_owned(),
+        truncated: false,
+        redaction_count: 2,
+        created_at_ms: 1,
+    };
+    let read = engine::SessionRead {
+        session_id: "session-1".to_owned(),
+        session_title: "Session".to_owned(),
+        project_id: "prj_1".to_owned(),
+        project_label: "project".to_owned(),
+        project_root: None,
+        project_available: true,
+        session_created_at_ms: 1,
+        session_updated_at_ms: 2,
+        offset: 0,
+        limit: 20,
+        total: 1,
+        has_more: false,
+        redaction_count: 2,
+        messages: vec![message],
+    };
+    let read_value = serde_json::to_value(&read).unwrap();
+    for key in [
+        "sessionId",
+        "sessionTitle",
+        "projectId",
+        "projectLabel",
+        "projectAvailable",
+        "sessionCreatedAtMs",
+        "sessionUpdatedAtMs",
+        "offset",
+        "limit",
+        "total",
+        "hasMore",
+        "redactionCount",
+        "messages",
+    ] {
+        assert!(read_value.get(key).is_some(), "missing camelCase key {key}");
+    }
+    assert!(read_value.get("projectRoot").is_none());
+    let message_value = &read_value["messages"][0];
+    for key in [
+        "messageId",
+        "role",
+        "content",
+        "truncated",
+        "redactionCount",
+        "createdAtMs",
+    ] {
+        assert!(
+            message_value.get(key).is_some(),
+            "missing camelCase message key {key}"
+        );
+    }
+
+    let usage = engine::AgentDataUsage {
+        actions: 1,
+        steps: 2,
+        payloads: 3,
+        run_sessions: 4,
+        answers: 5,
+        agent_sessions: 6,
+        agent_messages: 7,
+        agent_file_changes: 8,
+        memory_profiles: 9,
+        memory_entries: 10,
+        memory_proposals: 11,
+        import_batches: 12,
+        import_batch_items: 13,
+        memory_index_rows: 14,
+        session_index_rows: 15,
+        skill_preferences: 16,
+        skill_pins: 17,
+        skill_roots: 18,
+        staged_previews: 19,
+        staged_tokens: 20,
+    };
+    let usage_value = serde_json::to_value(&usage).unwrap();
+    for key in [
+        "actions",
+        "steps",
+        "payloads",
+        "runSessions",
+        "answers",
+        "agentSessions",
+        "agentMessages",
+        "agentFileChanges",
+        "memoryProfiles",
+        "memoryEntries",
+        "memoryProposals",
+        "importBatches",
+        "importBatchItems",
+        "memoryIndexRows",
+        "sessionIndexRows",
+        "skillPreferences",
+        "skillPins",
+        "skillRoots",
+        "stagedPreviews",
+        "stagedTokens",
+    ] {
+        assert!(usage_value.get(key).is_some(), "missing usage key {key}");
+    }
+    assert_eq!(usage_value["stagedPreviews"], 19);
+    assert_eq!(usage_value["importBatchItems"], 13);
+
+    let counts = engine::AgentDeleteCounts {
+        actions: Some(1),
+        import_batch_items: Some(2),
+        memory_index_rows: Some(3),
+        session_index_rows: Some(4),
+        skill_pins: Some(5),
+        staged_previews: Some(6),
+        staged_tokens: Some(7),
+        ..engine::AgentDeleteCounts::default()
+    };
+    let counts_value = serde_json::to_value(&counts).unwrap();
+    for key in [
+        "actions",
+        "importBatchItems",
+        "memoryIndexRows",
+        "sessionIndexRows",
+        "skillPins",
+        "stagedPreviews",
+        "stagedTokens",
+    ] {
+        assert!(counts_value.get(key).is_some(), "missing count key {key}");
+    }
+    assert!(counts_value.get("steps").is_none());
+    assert!(counts_value.get("import_batch_items").is_none());
+
     let update = serde_json::to_value(MemorySettingsUpdate {
         cross_project_recall_enabled: true,
     })
     .unwrap();
     assert_eq!(update["crossProjectRecallEnabled"], true);
     assert!(update.get("cross_project_recall_enabled").is_none());
+}
+
+#[test]
+fn admin_wipes_are_idempotent_on_an_empty_database() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let engine = Engine::new(&data).unwrap();
+    let memory_first = engine.delete_all_agent_memory().unwrap();
+    assert_eq!(memory_first.memory_profiles, Some(0));
+    assert_eq!(memory_first.memory_entries, Some(0));
+    assert_eq!(memory_first.memory_proposals, Some(0));
+    assert_eq!(memory_first.import_batches, Some(0));
+    assert_eq!(memory_first.import_batch_items, Some(0));
+    assert_eq!(memory_first.memory_index_rows, Some(0));
+    assert_eq!(memory_first.actions, None);
+    assert_eq!(memory_first.agent_sessions, None);
+    assert_eq!(memory_first.skill_preferences, None);
+    assert_eq!(memory_first.staged_previews, None);
+    assert_eq!(memory_first.staged_tokens, None);
+    let memory_second = engine.delete_all_agent_memory().unwrap();
+    assert_eq!(
+        memory_first, memory_second,
+        "memory wipe must be idempotent"
+    );
+
+    let full_first = engine.delete_all_agent_data().unwrap();
+    for value in [
+        full_first.actions,
+        full_first.steps,
+        full_first.payloads,
+        full_first.run_sessions,
+        full_first.answers,
+        full_first.agent_sessions,
+        full_first.agent_messages,
+        full_first.agent_file_changes,
+        full_first.memory_profiles,
+        full_first.memory_entries,
+        full_first.memory_proposals,
+        full_first.import_batches,
+        full_first.import_batch_items,
+        full_first.memory_index_rows,
+        full_first.session_index_rows,
+        full_first.skill_preferences,
+        full_first.skill_pins,
+        full_first.staged_previews,
+        full_first.staged_tokens,
+    ] {
+        assert_eq!(value, Some(0), "an empty full wipe must enumerate zero");
+    }
+    let full_second = engine.delete_all_agent_data().unwrap();
+    assert_eq!(full_first, full_second, "full wipe must be idempotent");
+    assert_eq!(engine.skill_staging_counts().staged_previews, 0);
+    assert_eq!(engine.skill_staging_counts().staged_tokens, 0);
+    assert_eq!(engine.memory_staging_counts().staged_previews, 0);
+    assert_eq!(engine.memory_staging_counts().staged_tokens, 0);
+    let usage = engine.agent_data_usage().unwrap();
+    assert_eq!(usage.actions, 0);
+    assert_eq!(usage.agent_sessions, 0);
+    assert_eq!(usage.memory_entries, 0);
+    assert_eq!(usage.skill_preferences, 0);
+    assert_eq!(usage.skill_roots, 0);
+    assert_eq!(usage.staged_previews, 0);
+    assert_eq!(usage.staged_tokens, 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn skill_staging_wipe_removes_a_symlinked_namespace_without_following_it() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("data");
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(data.join("import-staging")).unwrap();
+    std::fs::create_dir_all(outside.join("tree")).unwrap();
+    std::fs::write(outside.join("keep.txt"), "keep").unwrap();
+    std::fs::write(outside.join("tree/SKILL.md"), "keep").unwrap();
+    let sentinel = outside.join("keep.txt");
+    let base = data.join("import-staging/skills");
+    std::os::unix::fs::symlink(&outside, &base).unwrap();
+    let tokens = SkillTokenRegistry::new(&data);
+    assert_eq!(tokens.wipe_all().unwrap(), 1);
+    assert!(sentinel.is_file(), "the symlink target must be preserved");
+    assert!(
+        outside.join("tree/SKILL.md").is_file(),
+        "entries inside the symlink target must be preserved"
+    );
+    assert!(
+        std::fs::symlink_metadata(&base).is_err(),
+        "the symlink entry itself must be removed, not followed"
+    );
+    assert_eq!(tokens.counts(), (0, 0));
+
+    let store = Arc::new(Store::open(&data).unwrap());
+    let service = SkillsService::new(Arc::clone(&store), &data, None);
+    std::os::unix::fs::symlink(&outside, &base).unwrap();
+    assert_eq!(service.wipe_staging().unwrap(), 1);
+    assert!(sentinel.is_file());
+    assert!(outside.join("tree/SKILL.md").is_file());
+    assert!(
+        std::fs::symlink_metadata(&base).is_err(),
+        "SkillsService::wipe_staging must also remove the symlink entry"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn full_wipe_clears_all_tokens_before_commit_and_surfaces_staging_cleanup_failure() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project = root.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    let project_text = project.to_string_lossy().into_owned();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project).await.unwrap();
+    let store = Store::open(&data).unwrap();
+    seed_engine_admin_fixture(&store, &data, &project_text);
+    let staging = create_engine_staging(&engine, root.path(), &data).await;
+    let skill_picker = engine
+        .issue_skill_import_selection(staging.skill_source.clone())
+        .unwrap();
+    let memory_picker = engine
+        .issue_memory_export_selection(staging.memory_export_destination.clone())
+        .unwrap();
+    let usage_before = store.agent_data_usage().unwrap();
+
+    let skills_base = data.join("import-staging/skills");
+    let original = std::fs::metadata(&skills_base).unwrap().permissions();
+    let mut read_only = original.clone();
+    read_only.set_mode(0o500);
+    std::fs::set_permissions(&skills_base, read_only).unwrap();
+    let error = engine.delete_all_agent_data().unwrap_err().to_string();
+    std::fs::set_permissions(&skills_base, original).unwrap();
+    assert!(error.contains("staging cleanup failed"), "{error}");
+
+    // Every token was invalidated before the Store commit was refused, and the
+    // memory cleanup was still attempted even though skill cleanup failed.
+    assert_eq!(engine.skill_staging_counts().staged_tokens, 0);
+    assert_eq!(engine.memory_staging_counts().staged_tokens, 0);
+    assert_eq!(engine.memory_staging_counts().staged_previews, 0);
+    assert_eq!(
+        engine.skill_staging_counts().staged_previews,
+        1,
+        "the failed skill namespace cleanup left its preview in place"
+    );
+    for error in [
+        engine
+            .skill_import_preview(&skill_picker.token, SkillImportDestination::User)
+            .await
+            .unwrap_err()
+            .to_string(),
+        engine
+            .memory_export(&memory_picker.token)
+            .await
+            .unwrap_err()
+            .to_string(),
+        engine
+            .skill_import(
+                &staging.skill_review_token,
+                &staging.skill_manifest_digest,
+                SkillImportDestination::User,
+            )
+            .await
+            .unwrap_err()
+            .to_string(),
+        engine
+            .memory_import(
+                &staging.memory_review_token,
+                &staging.memory_source_digest,
+                None,
+            )
+            .await
+            .unwrap_err()
+            .to_string(),
+    ] {
+        assert!(
+            error.contains("not valid") || error.contains("expired"),
+            "every picker/review token must be dead after the failed wipe: {error}"
+        );
+    }
+    assert_eq!(
+        store.agent_data_usage().unwrap(),
+        usage_before,
+        "the Store wipe must not commit when namespace cleanup fails"
+    );
+
+    let counts = engine.delete_all_agent_data().unwrap();
+    assert_eq!(counts.agent_sessions, Some(1));
+    assert_eq!(counts.memory_entries, Some(2));
+    assert_eq!(counts.skill_preferences, Some(2));
+    assert_eq!(engine.skill_staging_counts().staged_previews, 0);
+    assert_eq!(engine.memory_staging_counts().staged_previews, 0);
+    assert_eq!(engine.skill_staging_counts().staged_tokens, 0);
+    assert_eq!(engine.memory_staging_counts().staged_tokens, 0);
 }

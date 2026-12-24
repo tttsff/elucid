@@ -170,6 +170,24 @@ fn memory_fts_matches(conn: &Connection, token: &str) -> i64 {
     .unwrap()
 }
 
+/// Count truly indexed documents. A plain `SELECT COUNT(*) FROM fts` on an
+/// external-content FTS5 table scans the content table and therefore includes
+/// rows the triggers deliberately did not index (for example tool messages).
+/// The fts5vocab instance table exposes only indexed documents.
+fn fts_indexed_rows(conn: &Connection, table: &str) -> i64 {
+    conn.execute_batch(&format!(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS temp.{table}_vocab
+         USING fts5vocab(main, {table}, 'instance');"
+    ))
+    .unwrap();
+    conn.query_row(
+        &format!("SELECT COUNT(DISTINCT doc) FROM temp.{table}_vocab"),
+        [],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
 fn make_entry(
     id: &str,
     scope: MemoryScope,
@@ -2966,6 +2984,16 @@ fn admin_memory_wipe_removes_memory_only_and_preserves_sessions_evidence_skills_
     assert_eq!(usage.skill_preferences, 2);
     assert_eq!(usage.skill_pins, 1);
     assert_eq!(usage.skill_roots, 1);
+    let memory_fts_rows = fts_indexed_rows(&conn, "memory_entries_fts");
+    let session_fts_rows = fts_indexed_rows(&conn, "agent_messages_fts");
+    assert_eq!(
+        usage.memory_index_rows,
+        u64::try_from(memory_fts_rows).unwrap()
+    );
+    assert_eq!(
+        usage.session_index_rows,
+        u64::try_from(session_fts_rows).unwrap()
+    );
     assert_eq!(store.agent_messages("admin-session").unwrap().len(), 2);
     assert_eq!(store.ai_providers().unwrap().len(), 1);
     assert_eq!(
@@ -2984,6 +3012,15 @@ fn admin_full_wipe_enumerates_every_category_and_preserves_roots_settings_export
     let (_dir, store, data) = open_store();
     seed_admin_fixture(&store, &data);
 
+    let (memory_fts_before, session_fts_before) = {
+        let conn = Connection::open(data.join("engine.db")).unwrap();
+        (
+            fts_indexed_rows(&conn, "memory_entries_fts"),
+            fts_indexed_rows(&conn, "agent_messages_fts"),
+        )
+    };
+    assert_eq!(memory_fts_before, 3);
+    assert_eq!(session_fts_before, 2);
     let counts = store.wipe_agent_data().unwrap();
     assert_eq!(counts.actions, Some(1));
     assert_eq!(counts.steps, Some(1));
@@ -2998,8 +3035,16 @@ fn admin_full_wipe_enumerates_every_category_and_preserves_roots_settings_export
     assert_eq!(counts.memory_proposals, Some(1));
     assert_eq!(counts.import_batches, Some(1));
     assert_eq!(counts.import_batch_items, Some(1));
-    assert_eq!(counts.memory_index_rows, Some(3));
-    assert_eq!(counts.session_index_rows, Some(2));
+    assert_eq!(
+        counts.memory_index_rows,
+        Some(u64::try_from(memory_fts_before).unwrap()),
+        "memory index count must equal the FTS row count"
+    );
+    assert_eq!(
+        counts.session_index_rows,
+        Some(u64::try_from(session_fts_before).unwrap()),
+        "session index count must equal the FTS row count"
+    );
     assert_eq!(counts.skill_preferences, Some(2));
     assert_eq!(counts.skill_pins, Some(1));
     assert_eq!(counts.staged_previews, None);
