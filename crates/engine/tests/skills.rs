@@ -5702,3 +5702,49 @@ fn root_add_requires_exactly_one_selector() {
     );
     assert_eq!(h.store.skill_roots().unwrap().len(), 1);
 }
+
+#[test]
+#[cfg(unix)]
+fn sweeps_and_counts_do_not_follow_a_symlinked_skill_staging_base() {
+    let h = Harness::new();
+    let target = h.dir.path().join("outside-staging-target");
+    let old_preview = target.join("old-preview");
+    fs::create_dir_all(old_preview.join("tree")).unwrap();
+    fs::write(old_preview.join("tree/file.txt"), b"outside").unwrap();
+    set_old_mtime(&old_preview);
+    let staging_parent = h.data.join("import-staging");
+    fs::create_dir_all(&staging_parent).unwrap();
+    let base = staging_parent.join("skills");
+    std::os::unix::fs::symlink(&target, &base).unwrap();
+    let registry = engine::SkillTokenRegistry::new(&h.data);
+    let now = actual_now_ms();
+
+    assert_eq!(registry.sweep(now).unwrap(), 0);
+    assert!(old_preview.join("tree/file.txt").is_file());
+    let metadata = fs::symlink_metadata(&base).unwrap();
+    assert!(
+        metadata.file_type().is_symlink(),
+        "the staging base symlink must not be followed or replaced"
+    );
+
+    assert_eq!(registry.sweep_startup(now).unwrap(), 0);
+    assert!(old_preview.join("tree/file.txt").is_file());
+    let (previews, tokens) = registry.counts();
+    assert_eq!(previews, 0);
+    assert_eq!(tokens, 0);
+    assert!(
+        fs::symlink_metadata(&base)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+
+    // A non-directory staging base is skipped too.
+    fs::remove_file(&base).unwrap();
+    fs::write(&base, b"not a directory").unwrap();
+    assert_eq!(registry.sweep(now).unwrap(), 0);
+    assert_eq!(registry.sweep_startup(now).unwrap(), 0);
+    assert_eq!(registry.counts().0, 0);
+    assert_eq!(fs::read(&base).unwrap(), b"not a directory");
+    assert!(old_preview.join("tree/file.txt").is_file());
+}

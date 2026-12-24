@@ -105,6 +105,20 @@ impl SkillTokenRegistry {
         self.staging_base().join(token)
     }
 
+    /// Return the skill staging base only when every namespace component below
+    /// app data is a real directory. A symlinked, missing or special base is
+    /// never followed by sweepers or counts.
+    fn real_staging_base(&self) -> Option<PathBuf> {
+        let mut base = self.data_dir.clone();
+        for component in ["import-staging", "skills"] {
+            base.push(component);
+            if !is_real_directory(&base) {
+                return None;
+            }
+        }
+        Some(base)
+    }
+
     /// Create the private staging namespace for one import preview.
     pub fn prepare_import_staging(&self, token: &str) -> Result<PathBuf, StagingError> {
         if !is_safe_token(token) {
@@ -259,10 +273,15 @@ impl SkillTokenRegistry {
                 removed = removed.saturating_add(1);
             }
         }
-        for dir in expired_dirs {
-            remove_dir_if_present(&dir);
+        let real_base = self.real_staging_base();
+        if real_base.is_some() {
+            for dir in expired_dirs {
+                remove_dir_if_present(&dir);
+            }
         }
-        removed = removed.saturating_add(sweep_orphan_dirs(&self.staging_base(), now)?);
+        if let Some(base) = real_base {
+            removed = removed.saturating_add(sweep_orphan_dirs(&base, now)?);
+        }
         Ok(removed)
     }
 
@@ -270,8 +289,7 @@ impl SkillTokenRegistry {
     /// live token, so every leftover directory is removed.
     pub fn sweep_startup(&self, now: i64) -> Result<u64, StagingError> {
         let mut removed = self.sweep(now)?;
-        let base = self.staging_base();
-        if base.is_dir() {
+        if let Some(base) = self.real_staging_base() {
             for entry in fs::read_dir(&base)? {
                 let entry = entry?;
                 if !entry.file_type()?.is_dir() {
@@ -297,7 +315,9 @@ impl SkillTokenRegistry {
             Err(_) => 0,
         };
         let mut previews = 0u64;
-        if let Ok(entries) = fs::read_dir(self.staging_base()) {
+        if let Some(base) = self.real_staging_base()
+            && let Ok(entries) = fs::read_dir(base)
+        {
             for entry in entries.flatten() {
                 if entry
                     .file_type()
@@ -312,6 +332,11 @@ impl SkillTokenRegistry {
     }
 }
 
+fn is_real_directory(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .is_ok_and(|metadata| metadata.file_type().is_dir() && !metadata.file_type().is_symlink())
+}
+
 fn remove_dir_if_present(path: &Path) {
     if let Ok(metadata) = fs::symlink_metadata(path)
         && metadata.file_type().is_dir()
@@ -322,14 +347,12 @@ fn remove_dir_if_present(path: &Path) {
 
 fn sweep_orphan_dirs(base: &Path, now: i64) -> Result<u64, StagingError> {
     let mut removed = 0u64;
-    if !base.is_dir() {
+    if !is_real_directory(base) {
         return Ok(0);
     }
     for entry in fs::read_dir(base)? {
         let entry = entry?;
-        let metadata = entry
-            .metadata()
-            .or_else(|_| fs::symlink_metadata(entry.path()))?;
+        let metadata = fs::symlink_metadata(entry.path())?;
         if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
             continue;
         }
