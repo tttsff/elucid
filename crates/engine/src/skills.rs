@@ -48,17 +48,9 @@ const MASTER_SETTING_KEY: &str = "skills.master.enabled.v1";
 const OPERATION_LOG_KEY: &str = "skills.operationLog.v1";
 const OPERATION_LOG_LIMIT: usize = 100;
 /// Reserved prefix for crash-residue temporary files and folders. These are
-/// never skill candidates, resources, trust-manifest entries or exports.
-const SKILL_TEMP_PREFIX: &str = ".elucid-";
-
+/// never skill candidate names, imports, trust-manifest entries or exports.
 fn is_reserved_temp_name(name: &str) -> bool {
-    name.starts_with(SKILL_TEMP_PREFIX)
-}
-
-fn is_extra_excluded_path(relative: &str, paths: &[String]) -> bool {
-    paths
-        .iter()
-        .any(|path| relative == path || relative.starts_with(&format!("{path}/")))
+    name.starts_with(engine_skills::tree::RESERVED_TEMP_PREFIX)
 }
 
 fn paths_overlap(left: &Path, right: &Path) -> bool {
@@ -2905,6 +2897,7 @@ impl SkillsService {
         now: i64,
     ) -> Result<SkillsOverview, SkillsError> {
         let _ = self.tokens.sweep(now);
+        let _ = self.selection.sweep(now);
         let snapshot = self.build_snapshot(project_root, now)?;
         self.record_operation(
             "reload",
@@ -5186,7 +5179,6 @@ fn walk_export_files(
     prefix: &str,
     depth: usize,
     files: &mut Vec<(String, ResourceKind, u64, String)>,
-    extra_excluded_paths: &[String],
     total_bytes: &mut u64,
 ) -> Result<(), SkillsError> {
     if depth > MAX_TREE_DEPTH {
@@ -5216,22 +5208,12 @@ fn walk_export_files(
         } else {
             format!("{prefix}/{name}")
         };
-        if is_extra_excluded_path(&relative, extra_excluded_paths) {
-            continue;
-        }
         let metadata = fs::symlink_metadata(&path)?;
         if metadata.file_type().is_symlink() {
             continue;
         }
         if metadata.file_type().is_dir() {
-            walk_export_files(
-                &path,
-                &relative,
-                depth + 1,
-                files,
-                extra_excluded_paths,
-                total_bytes,
-            )?;
+            walk_export_files(&path, &relative, depth + 1, files, total_bytes)?;
         } else if metadata.file_type().is_file() {
             if files.len() >= MAX_TREE_FILES {
                 return Err(SkillsError::Invalid(
@@ -5254,10 +5236,7 @@ fn walk_export_files(
     Ok(())
 }
 
-fn export_snapshot(
-    candidate: &Candidate,
-    exclusions: &SkillExclusions,
-) -> Result<ExportSnapshot, SkillsError> {
+fn export_snapshot(candidate: &Candidate) -> Result<ExportSnapshot, SkillsError> {
     if candidate.scanned.scanner_failed {
         return Err(SkillsError::Scanner(
             "the secret scanner failed; export is blocked".to_owned(),
@@ -5286,6 +5265,11 @@ fn export_snapshot(
             binary_assets,
         });
     }
+    if candidate.scanned.scope != SkillScope::UserNative {
+        return Err(SkillsError::Invalid(
+            "tree-less hard-failure export is limited to user-managed app-data skills".to_owned(),
+        ));
+    }
     let base = fs::canonicalize(&candidate.scanned.base_path).map_err(|_| {
         SkillsError::Invalid("the skill folder is not available for export".to_owned())
     })?;
@@ -5294,54 +5278,9 @@ fn export_snapshot(
             "the skill folder is not available for export".to_owned(),
         ));
     }
-    let extra_excluded_paths = match candidate.scanned.scope {
-        SkillScope::UserNative => Vec::new(),
-        SkillScope::ProjectNative
-        | SkillScope::ProjectCrossClient
-        | SkillScope::ProjectOptional => {
-            let Some(project) = exclusions.project_root.as_deref() else {
-                return Err(SkillsError::Invalid(
-                    "a project folder is required to export a project skill".to_owned(),
-                ));
-            };
-            if !base.starts_with(project) || base == project {
-                return Err(SkillsError::Invalid(
-                    "a project skill folder is outside the current project".to_owned(),
-                ));
-            }
-            let relative = base
-                .strip_prefix(project)
-                .ok()
-                .and_then(relative_components)
-                .ok_or_else(|| {
-                    SkillsError::Invalid(
-                        "a project skill folder is not inside the current project".to_owned(),
-                    )
-                })?;
-            if exclusions.is_excluded_project_path(&relative) {
-                return Err(SkillsError::Invalid(
-                    "the skill folder is excluded by the active project policy".to_owned(),
-                ));
-            }
-            exclusions.extra_excluded_paths(Some(&relative))
-        }
-        _ => {
-            return Err(SkillsError::Invalid(
-                "tree-less hard-failure export is limited to user-managed app-data skills and project skills inside the current project"
-                    .to_owned(),
-            ));
-        }
-    };
     let mut walked = Vec::new();
     let mut total_bytes = 0u64;
-    walk_export_files(
-        &base,
-        "",
-        0,
-        &mut walked,
-        &extra_excluded_paths,
-        &mut total_bytes,
-    )?;
+    walk_export_files(&base, "", 0, &mut walked, &mut total_bytes)?;
     walked.sort_by(|left, right| left.0.cmp(&right.0));
     let mut findings = candidate.scanned.findings.clone();
     let mut binary_assets = Vec::new();
@@ -5452,7 +5391,6 @@ impl SkillsService {
         destination: &Path,
         destination_label: &str,
         candidate: &Candidate,
-        exclusions: &SkillExclusions,
         now: i64,
     ) -> Result<SkillExportResult, SkillsError> {
         let key = candidate.scanned.key.as_str();
@@ -5463,7 +5401,7 @@ impl SkillsService {
             .map(|tree| tree.base.clone())
             .unwrap_or_else(|| candidate.scanned.base_path.clone());
         self.ensure_export_destination_safe(project_root, destination, &source_base)?;
-        let snapshot = export_snapshot(candidate, exclusions)?;
+        let snapshot = export_snapshot(candidate)?;
         let folder_name = candidate.scanned.relative_path.clone();
         if !is_safe_component(&folder_name) {
             return Err(SkillsError::Invalid(
@@ -5519,7 +5457,6 @@ impl SkillsService {
         now: i64,
     ) -> Result<SkillExportResult, SkillsError> {
         let key = request.key.as_str();
-        let exclusions = SkillExclusions::for_project(&self.store, project_root)?;
         if request.acknowledge {
             let Some(review_token) = request.review_token.as_deref() else {
                 return Err(SkillsError::Invalid(
@@ -5570,7 +5507,7 @@ impl SkillsService {
                 );
                 return Err(error);
             }
-            let snapshot = export_snapshot(&candidate, &exclusions)?;
+            let snapshot = export_snapshot(&candidate)?;
             if snapshot.digest != record.manifest_digest {
                 self.record_operation(
                     "export",
@@ -5721,7 +5658,6 @@ impl SkillsService {
             &selected.path,
             &selected.label,
             &candidate,
-            &exclusions,
             now,
         )?;
         if let Some(review_token) = &result.review_token {

@@ -192,6 +192,24 @@ fn overview_synthesizes_defaults_and_ignores_unadded_client_roots() {
         "Hidden body.",
     );
     write_skill(
+        &project.join(".dsh/skills"),
+        "hidden-project-dsh",
+        "Hidden project dsh",
+        "Hidden body.",
+    );
+    for (directory, name) in [
+        (".dsh", "hidden-user-dsh"),
+        (".codex", "hidden-user-codex"),
+        (".hermes", "hidden-user-hermes"),
+    ] {
+        write_skill(
+            &h.home.join(directory).join("skills"),
+            name,
+            "Hidden client skill",
+            "Hidden body.",
+        );
+    }
+    write_skill(
         &native.join("nested/deeper"),
         "deeper",
         "Nested",
@@ -212,6 +230,20 @@ fn overview_synthesizes_defaults_and_ignores_unadded_client_roots() {
             .any(|c| c.name == "project-skill")
     );
     assert!(!overview.candidates.iter().any(|c| c.name == "hidden"));
+    for name in [
+        "hidden-project-dsh",
+        "hidden-user-dsh",
+        "hidden-user-codex",
+        "hidden-user-hermes",
+    ] {
+        assert!(
+            !overview
+                .candidates
+                .iter()
+                .any(|candidate| candidate.name == name),
+            "unadded client root skill was scanned: {name}"
+        );
+    }
     assert!(!overview.candidates.iter().any(|c| c.name == "deeper"));
     let project_root = overview
         .roots
@@ -237,15 +269,26 @@ fn overview_synthesizes_defaults_and_ignores_unadded_client_roots() {
     );
     assert_eq!(overview.limits.max_catalog_skills, 64);
     assert_eq!(overview.limits.max_envelope_characters, 20_000);
-    let suggestion = overview
-        .root_suggestions
-        .iter()
-        .find(|suggestion| suggestion.path == ".claude/skills")
-        .expect("project suggestion");
-    assert!(suggestion.available);
-    assert!(!suggestion.added);
-    assert!(!suggestion.id.contains("claude"));
-    assert!(!suggestion.id.contains(".claude"));
+    for (scope, suffix) in [
+        (SkillRootScope::Project, ".claude/skills"),
+        (SkillRootScope::Project, ".dsh/skills"),
+        (SkillRootScope::User, ".dsh/skills"),
+        (SkillRootScope::User, ".codex/skills"),
+        (SkillRootScope::User, ".hermes/skills"),
+    ] {
+        let suggestion = overview
+            .root_suggestions
+            .iter()
+            .find(|suggestion| suggestion.scope == scope && suggestion.path.ends_with(suffix))
+            .unwrap_or_else(|| panic!("missing suggestion {scope:?} {suffix}"));
+        assert!(
+            suggestion.available,
+            "unavailable suggestion {scope:?} {suffix}"
+        );
+        assert!(!suggestion.added, "added suggestion {scope:?} {suffix}");
+        assert!(!suggestion.id.contains("claude"));
+        assert!(!suggestion.id.contains(".dsh"));
+    }
 }
 
 #[test]
@@ -1828,9 +1871,16 @@ fn trust_current_is_exact_all_or_nothing_and_bundled_is_idempotent() {
     assert!(candidate(&overview, &bundled_candidate.key).enabled);
     assert_eq!(h.store.skill_preferences().unwrap().len(), 2);
 
-    // Trusting an enabled skill preserves its enabled state.
+    // Trusting an enabled skill preserves its enabled state and does not
+    // create or modify preference rows for entries that were not supplied.
     let overview = enable_skill(&h, None, &one.key);
     assert!(candidate(&overview, &one.key).enabled);
+    let rows_before_subset = h.store.skill_preferences().unwrap();
+    let two_before_subset = rows_before_subset
+        .iter()
+        .find(|row| row.relative_path == "trust-two")
+        .unwrap()
+        .clone();
     let overview = h
         .service
         .trust_current(
@@ -1844,6 +1894,64 @@ fn trust_current_is_exact_all_or_nothing_and_bundled_is_idempotent() {
         .unwrap();
     assert!(candidate(&overview, &one.key).enabled);
     assert!(candidate(&overview, &one.key).pinned);
+    let rows_after_subset = h.store.skill_preferences().unwrap();
+    assert_eq!(rows_after_subset.len(), 2);
+    let two_after_subset = rows_after_subset
+        .iter()
+        .find(|row| row.relative_path == "trust-two")
+        .unwrap();
+    assert_eq!(two_after_subset.key, two_before_subset.key);
+    assert_eq!(two_after_subset.enabled, two_before_subset.enabled);
+    assert_eq!(
+        two_after_subset.pinned_at_ms,
+        two_before_subset.pinned_at_ms
+    );
+    assert_eq!(
+        two_after_subset.updated_at_ms,
+        two_before_subset.updated_at_ms
+    );
+
+    // Duplicate keys and keys that are not current candidates are refused
+    // without changing any row.
+    let rows_before_errors = h.store.skill_preferences().unwrap();
+    let one_entry = SkillTrustCurrentEntry {
+        key: one.key.clone(),
+        manifest_digest: one.manifest_digest.clone().unwrap(),
+    };
+    assert!(
+        h.service
+            .trust_current(None, &[one_entry.clone(), one_entry], NOW)
+            .is_err()
+    );
+    assert!(
+        h.service
+            .trust_current(
+                None,
+                &[
+                    SkillTrustCurrentEntry {
+                        key: one.key.clone(),
+                        manifest_digest: one.manifest_digest.clone().unwrap(),
+                    },
+                    SkillTrustCurrentEntry {
+                        key: format!("sk_{}", "f".repeat(16)),
+                        manifest_digest: "0".repeat(64),
+                    },
+                ],
+                NOW,
+            )
+            .is_err()
+    );
+    let rows_after_errors = h.store.skill_preferences().unwrap();
+    assert_eq!(rows_after_errors.len(), rows_before_errors.len());
+    for row in &rows_before_errors {
+        let saved = rows_after_errors
+            .iter()
+            .find(|candidate| candidate.key == row.key)
+            .unwrap();
+        assert_eq!(saved.enabled, row.enabled);
+        assert_eq!(saved.pinned_at_ms, row.pinned_at_ms);
+        assert_eq!(saved.updated_at_ms, row.updated_at_ms);
+    }
 }
 
 #[test]
@@ -1862,7 +1970,7 @@ fn master_off_still_allows_manager_trust_and_pins() {
             None,
             &[SkillTrustCurrentEntry {
                 key: key.clone(),
-                manifest_digest: digest,
+                manifest_digest: digest.clone(),
             }],
             NOW,
         )
@@ -1877,6 +1985,27 @@ fn master_off_still_allows_manager_trust_and_pins() {
     assert_eq!(rows.len(), 1);
     assert!(rows[0].enabled);
     assert!(rows[0].pinned_at_ms.is_some());
+
+    // Direct set_enabled calls remain available while exposure is off.
+    let overview = h
+        .service
+        .set_enabled(None, &key, false, Some(&digest), NOW)
+        .unwrap();
+    assert!(!overview.master);
+    assert!(overview.model_catalog.is_empty());
+    let disabled = candidate(&overview, &key);
+    assert!(!disabled.enabled);
+    assert!(disabled.pinned);
+    let overview = h
+        .service
+        .set_enabled(None, &key, true, Some(&digest), NOW)
+        .unwrap();
+    assert!(!overview.master);
+    assert!(overview.model_catalog.is_empty());
+    let enabled = candidate(&overview, &key);
+    assert!(enabled.enabled);
+    assert!(enabled.trusted);
+    assert!(enabled.pinned);
 }
 
 #[test]
@@ -3393,6 +3522,50 @@ fn tree_less_export_fallback_enforces_scope_and_caps() {
                 )
                 .is_err()
         );
+
+        // Tree-less fallback is limited to user-managed app-data skills. A
+        // project-scope skill that failed its tree scan is refused even though
+        // its canonical folder is inside the active project.
+        let project = h.project("project");
+        let project_text = project_str(&project);
+        let project_broken = project.join(".engine/skills/broken-project");
+        fs::create_dir_all(&project_broken).unwrap();
+        fs::write(
+            project_broken.join("SKILL.md"),
+            skill_md("broken-project", "Broken project", "Body."),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&outside, project_broken.join("link.txt")).unwrap();
+        let overview = h.service.overview(Some(&project_text), NOW).unwrap();
+        let project_candidate = overview
+            .candidates
+            .iter()
+            .find(|candidate| candidate.name == "broken-project")
+            .unwrap();
+        assert_eq!(project_candidate.scope, engine::SkillScope::ProjectNative);
+        assert!(project_candidate.manifest_digest.is_none());
+        let destination = h.dir.path().join("project-broken-export");
+        fs::create_dir_all(&destination).unwrap();
+        let token = h
+            .service
+            .path_selection()
+            .issue_at(PathSelectionPurpose::SkillExport, &destination, NOW)
+            .unwrap();
+        assert!(
+            h.service
+                .export(
+                    Some(&project_text),
+                    &SkillExportRequest {
+                        key: project_candidate.key.clone(),
+                        destination_token: Some(token.token),
+                        review_token: None,
+                        acknowledge: false,
+                    },
+                    NOW,
+                )
+                .is_err()
+        );
+        assert!(!destination.join("broken-project").exists());
     }
 }
 
@@ -3478,7 +3651,6 @@ fn configured_project_exclusions_are_used_for_scans_import_and_export() {
                 ".engine/skills/excluded-skill/generated".to_owned(),
                 ".engine/skills/excluded-skill/private".to_owned(),
                 ".claude/skills/import-excluded/generated".to_owned(),
-                ".engine/skills/fallback-excluded/generated".to_owned(),
             ],
         )
         .unwrap();
@@ -3594,38 +3766,8 @@ fn configured_project_exclusions_are_used_for_scans_import_and_export() {
 
     #[cfg(unix)]
     {
-        let fallback = project.join(".engine/skills/fallback-excluded");
-        fs::create_dir_all(&fallback).unwrap();
-        fs::write(
-            fallback.join("SKILL.md"),
-            skill_md("fallback-excluded", "Fallback excluded", "Body."),
-        )
-        .unwrap();
-        fs::create_dir_all(fallback.join("generated")).unwrap();
-        fs::write(fallback.join("generated/leak.txt"), "skip me").unwrap();
-        fs::write(fallback.join("keep.txt"), b"keep").unwrap();
         let outside = h.dir.path().join("fallback-outside");
         fs::write(&outside, b"outside").unwrap();
-        std::os::unix::fs::symlink(&outside, fallback.join("link.txt")).unwrap();
-        let overview = h.service.overview(Some(&project_text), NOW).unwrap();
-        let candidate = overview
-            .candidates
-            .iter()
-            .find(|candidate| candidate.name == "fallback-excluded")
-            .unwrap();
-        assert!(candidate.manifest_digest.is_none());
-        let destination = h.dir.path().join("fallback-export");
-        let (review, _) = export_preflight(&h, Some(&project_text), &candidate.key, &destination);
-        let exported = confirm_export(
-            &h,
-            Some(&project_text),
-            &candidate.key,
-            review.review_token.as_deref().unwrap(),
-        );
-        assert_eq!(exported.status, SkillExportStatus::Exported);
-        assert!(!destination.join("fallback-excluded/generated").exists());
-        assert!(destination.join("fallback-excluded/keep.txt").is_file());
-
         // A user-global skill is outside the project, so project-relative
         // exclusions do not alter its tree or export.
         let user_fallback = h.user_skills().join("user-fallback");
@@ -4145,6 +4287,7 @@ fn overview_and_reload_sweep_expired_staging_and_selection_tokens() {
             .unwrap();
         assert_eq!(h.service.staging_counts().staged_previews, 1);
         assert_eq!(h.service.staging_counts().staged_tokens, 1);
+        assert_eq!(h.service.path_selection().token_count(), 1);
         let future = NOW + engine::SKILL_TOKEN_TTL_MS + 1;
         if use_reload {
             h.service.reload(None, future).unwrap();
@@ -4153,6 +4296,7 @@ fn overview_and_reload_sweep_expired_staging_and_selection_tokens() {
         }
         assert_eq!(h.service.staging_counts().staged_previews, 0);
         assert_eq!(h.service.staging_counts().staged_tokens, 0);
+        assert_eq!(h.service.path_selection().token_count(), 0);
         assert!(
             h.service
                 .import(
@@ -5143,9 +5287,14 @@ fn engine_skill_commands_derive_the_active_project_and_switch_overview() {
         );
         let outside = dir.path().join("outside");
         fs::create_dir_all(&outside).unwrap();
-        let engine =
-            Engine::new_with_embedder(&data, Arc::new(engine_search::HashingEmbedder::new()))
-                .unwrap();
+        let orphan = data.join("import-staging/skills/orphan-startup");
+        fs::create_dir_all(orphan.join("tree")).unwrap();
+        fs::write(orphan.join("tree/file.txt"), b"orphan").unwrap();
+        let engine = Engine::new(&data).unwrap();
+        assert!(
+            !orphan.exists(),
+            "Engine construction must sweep orphan skill staging"
+        );
         engine.open_project(&project_a).await.unwrap();
         let overview = engine.skills_overview().await.unwrap();
         assert_eq!(
@@ -5262,4 +5411,294 @@ fn reserved_temp_prefix_is_not_a_candidate_resource_or_export() {
             .join("temp-residue/.elucid-skill-write-abc.tmp")
             .exists()
     );
+}
+
+#[test]
+#[cfg(unix)]
+fn export_review_rejects_destination_inside_source_outside_configured_roots() {
+    let h = Harness::new();
+    let target = h.dir.path().join("isolated-target");
+    fs::create_dir_all(&target).unwrap();
+    fs::write(
+        target.join("SKILL.md"),
+        skill_md("linked-source", "Linked source", "Body."),
+    )
+    .unwrap();
+    fs::write(target.join("keep.txt"), b"keep").unwrap();
+    assert!(!target.starts_with(h.data.canonicalize().unwrap()));
+    assert!(!target.starts_with(h.home.canonicalize().unwrap()));
+    fs::create_dir_all(h.user_skills()).unwrap();
+    std::os::unix::fs::symlink(&target, h.user_skills().join("linked-source")).unwrap();
+    let overview = h.service.overview(None, NOW).unwrap();
+    let candidate = overview
+        .candidates
+        .iter()
+        .find(|candidate| candidate.name == "linked-source")
+        .unwrap();
+    assert!(candidate.manifest_digest.is_some());
+    assert_eq!(
+        candidate.base_directory,
+        target.canonicalize().unwrap().to_string_lossy()
+    );
+    let destination = target.join("inside-source");
+    fs::create_dir_all(&destination).unwrap();
+    let token = h
+        .service
+        .path_selection()
+        .issue_at(PathSelectionPurpose::SkillExport, &destination, NOW)
+        .unwrap();
+    let error = h
+        .service
+        .export(
+            None,
+            &SkillExportRequest {
+                key: candidate.key.clone(),
+                destination_token: Some(token.token),
+                review_token: None,
+                acknowledge: false,
+            },
+            NOW,
+        )
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("skill folder or a folder inside it"),
+        "{error}"
+    );
+    assert!(fs::read_dir(&destination).unwrap().next().is_none());
+}
+
+#[test]
+fn export_ack_refuses_after_tree_backed_source_content_changes() {
+    let h = Harness::new();
+    let directory = write_skill(&h.user_skills(), "export-change", "Export change", "Body.");
+    fs::write(directory.join("keep.txt"), b"keep").unwrap();
+    let overview = h.service.overview(None, NOW).unwrap();
+    let candidate = overview
+        .candidates
+        .iter()
+        .find(|candidate| candidate.name == "export-change")
+        .unwrap();
+    assert!(candidate.manifest_digest.is_some());
+    let key = candidate.key.clone();
+    let destination = h.dir.path().join("export-change-destination");
+    let (review, _) = export_preflight(&h, None, &key, &destination);
+    assert_eq!(review.status, SkillExportStatus::Review);
+    fs::write(
+        directory.join("SKILL.md"),
+        skill_md("export-change", "Export change", "Changed body."),
+    )
+    .unwrap();
+    let error = h
+        .service
+        .export(
+            None,
+            &SkillExportRequest {
+                key: key.clone(),
+                destination_token: None,
+                review_token: review.review_token.clone(),
+                acknowledge: true,
+            },
+            NOW,
+        )
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("changed after export review"),
+        "{error}"
+    );
+    assert!(!destination.join("export-change").exists());
+    // The acknowledgement consumed the one-use review token.
+    assert!(
+        h.service
+            .export(
+                None,
+                &SkillExportRequest {
+                    key,
+                    destination_token: None,
+                    review_token: review.review_token,
+                    acknowledge: true,
+                },
+                NOW,
+            )
+            .is_err()
+    );
+}
+
+#[test]
+fn reserved_temp_prefix_is_excluded_from_import_discovery_and_optional_root_preallocation() {
+    let h = Harness::new();
+    let source = h.dir.path().join("temp-import-source");
+    write_skill(&source, "temp-import-real", "Temp import real", "Body.");
+    for phantom in [".elucid-create-phantom", ".elucid-import-phantom"] {
+        let directory = source.join(phantom);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(
+            directory.join("SKILL.md"),
+            skill_md(phantom, "Phantom", "Body."),
+        )
+        .unwrap();
+    }
+    let preview = preview_import(&h, None, &source, SkillImportDestination::User);
+    assert!(preview.can_import);
+    assert_eq!(preview.candidates.len(), 1);
+    assert_eq!(preview.candidates[0].name, "temp-import-real");
+    assert!(
+        !preview
+            .candidates
+            .iter()
+            .any(|candidate| candidate.name.contains(".elucid"))
+    );
+
+    let optional = h.home.join(".claude/skills");
+    write_skill(&optional, "temp-root-real", "Temp root real", "Body.");
+    for phantom in [".elucid-create-phantom", ".elucid-import-phantom"] {
+        let directory = optional.join(phantom);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(
+            directory.join("SKILL.md"),
+            skill_md(phantom, "Phantom", "Body."),
+        )
+        .unwrap();
+    }
+    let token = h
+        .service
+        .path_selection()
+        .issue_scoped_at(
+            PathSelectionPurpose::SkillRoot,
+            &optional,
+            SkillRootScope::User,
+            NOW,
+        )
+        .unwrap();
+    let overview = h
+        .service
+        .roots_update(
+            None,
+            SkillRootsUpdateRequest::Add {
+                scope: SkillRootScope::User,
+                selection_token: Some(token.token),
+                suggestion_id: None,
+            },
+            NOW,
+        )
+        .unwrap();
+    assert!(
+        overview
+            .candidates
+            .iter()
+            .any(|candidate| candidate.name == "temp-root-real")
+    );
+    assert!(
+        !overview
+            .candidates
+            .iter()
+            .any(|candidate| candidate.name.contains(".elucid"))
+    );
+    let root = overview
+        .roots
+        .iter()
+        .find(|root| {
+            root.optional && root.path == optional.canonicalize().unwrap().to_string_lossy()
+        })
+        .unwrap();
+    assert_eq!(root.skill_count, 1);
+}
+
+#[test]
+fn import_discovery_accepts_exactly_two_thousand_directories() {
+    let h = Harness::new();
+    let source = h.dir.path().join("limit-exact-source");
+    fs::create_dir_all(&source).unwrap();
+    write_skill(&source, "limit-edge", "Limit edge", "Body.");
+    for index in 0..1_999 {
+        fs::create_dir(source.join(format!("dir-{index:04}"))).unwrap();
+    }
+    let preview = preview_import(&h, None, &source, SkillImportDestination::User);
+    assert!(preview.can_import);
+    assert_eq!(preview.candidates.len(), 1);
+    assert_eq!(preview.candidates[0].name, "limit-edge");
+    assert!(
+        !preview
+            .findings
+            .iter()
+            .any(|finding| finding.code == "scan_limit")
+    );
+}
+
+#[test]
+fn root_add_requires_exactly_one_selector() {
+    let h = Harness::new();
+    let project = h.project("project");
+    let optional = project.join("custom/skills");
+    write_skill(&optional, "selector-skill", "Selector skill", "Body.");
+    write_skill(
+        &project.join(".claude/skills"),
+        "suggested-skill",
+        "Suggested skill",
+        "Body.",
+    );
+    let overview = h
+        .service
+        .overview(Some(&project_str(&project)), NOW)
+        .unwrap();
+    let suggestion_id = overview
+        .root_suggestions
+        .iter()
+        .find(|suggestion| suggestion.path == ".claude/skills")
+        .unwrap()
+        .id
+        .clone();
+    let token = h
+        .service
+        .path_selection()
+        .issue_scoped_at(
+            PathSelectionPurpose::SkillRoot,
+            &optional,
+            SkillRootScope::Project,
+            NOW,
+        )
+        .unwrap();
+    assert!(
+        h.service
+            .roots_update(
+                Some(&project_str(&project)),
+                SkillRootsUpdateRequest::Add {
+                    scope: SkillRootScope::Project,
+                    selection_token: None,
+                    suggestion_id: None,
+                },
+                NOW,
+            )
+            .is_err()
+    );
+    assert!(
+        h.service
+            .roots_update(
+                Some(&project_str(&project)),
+                SkillRootsUpdateRequest::Add {
+                    scope: SkillRootScope::Project,
+                    selection_token: Some(token.token.clone()),
+                    suggestion_id: Some(suggestion_id),
+                },
+                NOW,
+            )
+            .is_err()
+    );
+    assert!(h.store.skill_roots().unwrap().is_empty());
+    // A rejected shape check does not consume the selection token.
+    assert!(
+        h.service
+            .roots_update(
+                Some(&project_str(&project)),
+                SkillRootsUpdateRequest::Add {
+                    scope: SkillRootScope::Project,
+                    selection_token: Some(token.token),
+                    suggestion_id: None,
+                },
+                NOW,
+            )
+            .is_ok()
+    );
+    assert_eq!(h.store.skill_roots().unwrap().len(), 1);
 }

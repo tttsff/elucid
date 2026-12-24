@@ -298,6 +298,11 @@ impl PathSelectionService {
         })
     }
 
+    /// Number of currently retained picker tokens (diagnostic/testing only).
+    pub fn token_count(&self) -> usize {
+        self.tokens.lock().map(|tokens| tokens.len()).unwrap_or(0)
+    }
+
     /// Remove expired tokens; returns how many were removed.
     pub fn sweep(&self, now: i64) -> usize {
         let Ok(mut tokens) = self.tokens.lock() else {
