@@ -26,6 +26,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::time::timeout;
+use uuid::Uuid;
 
 fn current_ms() -> i64 {
     SystemTime::now()
@@ -2138,6 +2139,24 @@ fn seed_live_batch(store: &Store, id: &str, now: i64) {
     store.insert_import_batch(&batch, &[]).unwrap();
 }
 
+fn assert_plaintext_heuristic_warnings(warnings: &[String], canaries: &[&str]) {
+    let joined = warnings.join("\n");
+    assert!(
+        warnings.iter().any(|warning| warning.contains("plaintext")),
+        "expected a plaintext warning: {warnings:?}"
+    );
+    assert!(
+        warnings.iter().any(|warning| warning.contains("heuristic")),
+        "expected a heuristic/no-guarantee warning: {warnings:?}"
+    );
+    for canary in canaries {
+        assert!(
+            !joined.contains(canary),
+            "warning text must not echo {canary}: {joined}"
+        );
+    }
+}
+
 fn direct_global_entry(id: &str, title: &str, content: &str) -> MemoryEntryRecord {
     let category = MemoryCategory::Fact;
     let tags: Vec<String> = Vec::new();
@@ -3001,10 +3020,7 @@ fn memory_import_profile_is_left_alone_or_replaced_and_restored_on_undo() {
         batch.profile_post_hash.as_deref(),
         Some(profile_content_hash("only profile").as_str())
     );
-    assert_eq!(
-        batch.expires_at_ms - batch.imported_at_ms,
-        engine_store::MEMORY_IMPORT_BATCH_TTL_MS
-    );
+    assert_eq!(batch.expires_at_ms - batch.imported_at_ms, 7_776_000_000);
     assert!(
         store
             .import_batch_items(&result.batch_id)
@@ -3497,7 +3513,7 @@ async fn memory_import_applies_previewed_file_and_undo_reports_exact_counts() {
     assert_eq!(batches.len(), 1);
     assert_eq!(
         batches[0].expires_at_ms - batches[0].imported_at_ms,
-        engine_store::MEMORY_IMPORT_BATCH_TTL_MS
+        7_776_000_000
     );
     assert_eq!(batches[0].entry_count, 4);
     assert!(batches[0].profile_restore_available);
@@ -6406,4 +6422,1008 @@ async fn full_wipe_clears_all_tokens_before_commit_and_surfaces_staging_cleanup_
     assert_eq!(engine.memory_staging_counts().staged_previews, 0);
     assert_eq!(engine.skill_staging_counts().staged_tokens, 0);
     assert_eq!(engine.memory_staging_counts().staged_tokens, 0);
+}
+
+#[test]
+fn memory_import_rejects_changed_options_and_discards_the_preview() {
+    let (_dir, data, store, tokens, service) = open_import_service();
+    let now = 10_000;
+    let source = write_import_file(
+        &data,
+        "options-mismatch.json",
+        &import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                "Options entry",
+                "options content",
+                false,
+                &[],
+            )],
+            None,
+            None,
+        ),
+    );
+    let preview_options = MemoryImportOptions {
+        project_mapping: MemoryImportProjectMapping::Global,
+        replace_profile: false,
+        preserve_pins: false,
+    };
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service
+        .preview(&token.token, Some(preview_options.clone()), None, now)
+        .unwrap();
+    assert_eq!(preview.options, preview_options);
+    assert!(preview.can_import);
+    let changed = MemoryImportOptions {
+        project_mapping: MemoryImportProjectMapping::Global,
+        replace_profile: true,
+        preserve_pins: false,
+    };
+    let error = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            Some(changed),
+            None,
+            now,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("options changed"), "{error}");
+    assert!(!import_staging_dir(&data, &preview.review_token).exists());
+    let counts = tokens.counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+    let error = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            Some(preview_options),
+            None,
+            now,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("not valid"), "{error}");
+    assert!(
+        store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(store.import_batches(10).unwrap().is_empty());
+}
+
+#[test]
+fn memory_import_uses_the_staged_bytes_after_the_source_is_deleted_or_changed() {
+    let (_dir, data, store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    let deleted_source = write_import_file(
+        &data,
+        "source-deleted.json",
+        &import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                "Staged after delete",
+                "staged delete content",
+                false,
+                &[],
+            )],
+            None,
+            None,
+        ),
+    );
+    let token = service.issue_import_source(&deleted_source, now).unwrap();
+    let preview = service.preview(&token.token, None, None, now).unwrap();
+    std::fs::remove_file(&deleted_source).unwrap();
+    let result = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert_eq!(result.imported_entries, 1);
+    assert!(!deleted_source.exists());
+    assert!(
+        store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .iter()
+            .any(|entry| entry.title == "Staged after delete")
+    );
+
+    let changed_source = write_import_file(
+        &data,
+        "source-changed.json",
+        &import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                "Staged after change",
+                "staged change content",
+                false,
+                &[],
+            )],
+            None,
+            None,
+        ),
+    );
+    let token = service.issue_import_source(&changed_source, now).unwrap();
+    let preview = service.preview(&token.token, None, None, now).unwrap();
+    std::fs::write(
+        &changed_source,
+        serde_json::to_vec(&import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                "Changed source ignored",
+                "changed source content",
+                false,
+                &[],
+            )],
+            None,
+            None,
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let result = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert_eq!(result.imported_entries, 1);
+    let entries = store.memory_entries(&MemoryTarget::global(), 10).unwrap();
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.title == "Staged after change")
+    );
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry.title != "Changed source ignored")
+    );
+}
+
+#[test]
+fn memory_import_export_tokens_expire_at_the_boundary() {
+    let (_dir, data, _store, tokens, service) = open_import_service();
+    let now = 20_000;
+    let expired_destination = data.join("expired-export.json");
+    let token = service
+        .issue_export_destination(&expired_destination, now)
+        .unwrap();
+    assert_eq!(token.expires_at_ms, now + MEMORY_TOKEN_TTL_MS);
+    let error = service
+        .export(&token.token, None, now + MEMORY_TOKEN_TTL_MS)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("expired"), "{error}");
+    assert!(!expired_destination.exists());
+    assert_eq!(tokens.counts().staged_tokens, 0);
+
+    let fresh_destination = data.join("fresh-export.json");
+    let token = service
+        .issue_export_destination(&fresh_destination, now)
+        .unwrap();
+    let result = service
+        .export(&token.token, None, now + MEMORY_TOKEN_TTL_MS - 1)
+        .unwrap();
+    assert_eq!(result.entries, 0);
+    assert!(fresh_destination.is_file());
+}
+
+#[test]
+fn memory_import_warnings_are_plaintext_heuristic_and_value_free() {
+    let (_dir, data, _store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    let title_canary = "WARNING_TITLE_CANARY_5c1f";
+    let content_canary = "WARNING_CONTENT_CANARY_7a2d";
+    let profile_canary = "WARNING_PROFILE_CANARY_9b3e";
+    let source = write_import_file(
+        &data,
+        "warnings.json",
+        &import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                title_canary,
+                content_canary,
+                false,
+                &[],
+            )],
+            Some(profile_canary),
+            None,
+        ),
+    );
+    let canaries = [title_canary, content_canary, profile_canary];
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service.preview(&token.token, None, None, now).unwrap();
+    assert_plaintext_heuristic_warnings(&preview.warnings, &canaries);
+    let result = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert_plaintext_heuristic_warnings(&result.warnings, &canaries);
+    let destination = data.join("warnings-export.json");
+    let token = service.issue_export_destination(&destination, now).unwrap();
+    let export = service.export(&token.token, None, now).unwrap();
+    assert_plaintext_heuristic_warnings(&export.warnings, &canaries);
+}
+
+#[test]
+fn memory_import_preview_does_not_echo_entry_content_and_confines_profile_text_to_the_diff() {
+    let (_dir, data, _store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    let entry_content = "ENTRY_CONTENT_CANARY_4d8a";
+    let profile_content = "PROFILE_CANARY_ALPHA\nPROFILE_CANARY_BETA";
+    let source_label = "ENTRY_SOURCE_LABEL_CANARY_6e0b";
+    let mut entry = import_entry_json("global", "fact", "Preview title", entry_content, false, &[]);
+    entry["sourceLabel"] = json!(source_label);
+    let source = write_import_file(
+        &data,
+        "preview-echo.json",
+        &import_document_json(vec![entry], Some(profile_content), None),
+    );
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service.preview(&token.token, None, None, now).unwrap();
+    let value = serde_json::to_value(&preview).unwrap();
+    let serialized = value.to_string();
+    assert!(
+        !serialized.contains(entry_content),
+        "entry content must not be echoed in the preview"
+    );
+    assert!(!serialized.contains(source_label));
+    let mut without_diff = value.as_object().unwrap().clone();
+    without_diff.remove("profileDiff");
+    assert!(
+        !Value::Object(without_diff)
+            .to_string()
+            .contains("PROFILE_CANARY_ALPHA"),
+        "profile text is only echoed inside the deliberate profile diff"
+    );
+    assert!(serialized.contains("PROFILE_CANARY_ALPHA"));
+    let diff = preview.profile_diff.as_ref().unwrap();
+    assert!(
+        diff.lines
+            .iter()
+            .any(|line| line.text == "PROFILE_CANARY_ALPHA")
+    );
+    assert!(
+        diff.lines
+            .iter()
+            .any(|line| line.text == "PROFILE_CANARY_BETA")
+    );
+}
+
+#[test]
+fn memory_import_preview_refuses_bom_invalid_utf8_and_unknown_fields() {
+    let (_dir, data, store, tokens, service) = open_import_service();
+    let now = 10_000;
+    let valid_document = import_document_json(
+        vec![import_entry_json(
+            "global",
+            "fact",
+            "Parser entry",
+            "parser content",
+            false,
+            &[],
+        )],
+        None,
+        None,
+    );
+
+    let mut bom = vec![0xEF, 0xBB, 0xBF];
+    bom.extend(serde_json::to_vec(&valid_document).unwrap());
+    let bom_path = data.join("bom.json");
+    std::fs::write(&bom_path, bom).unwrap();
+    let token = service.issue_import_source(&bom_path, now).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not valid") && error.contains("JSON"),
+        "{error}"
+    );
+
+    let invalid_utf8 = data.join("invalid-utf8.json");
+    std::fs::write(&invalid_utf8, [0xFF, 0xFE, 0xFD]).unwrap();
+    let token = service.issue_import_source(&invalid_utf8, now).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("UTF-8"), "{error}");
+
+    let unknown_top_field = "UNKNOWN_TOP_LEVEL_FIELD_CANARY";
+    let mut unknown_top = valid_document.clone();
+    unknown_top[unknown_top_field] = json!(true);
+    let path = write_import_file(&data, "unknown-top.json", &unknown_top);
+    let token = service.issue_import_source(&path, now).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not valid") && error.contains("JSON"),
+        "{error}"
+    );
+    assert!(!error.contains(unknown_top_field), "{error}");
+
+    let unknown_entry_field = "UNKNOWN_ENTRY_FIELD_CANARY";
+    let mut unknown_entry = valid_document.clone();
+    unknown_entry["entries"][0][unknown_entry_field] = json!(1);
+    let path = write_import_file(&data, "unknown-entry.json", &unknown_entry);
+    let token = service.issue_import_source(&path, now).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not valid") && error.contains("JSON"),
+        "{error}"
+    );
+    assert!(!error.contains(unknown_entry_field), "{error}");
+
+    let supplied_id = "00000000-0000-4000-8000-000000000000";
+    let mut with_id = valid_document;
+    with_id["entries"][0]["id"] = json!(supplied_id);
+    let path = write_import_file(&data, "entry-id.json", &with_id);
+    let token = service.issue_import_source(&path, now).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not valid") && error.contains("JSON"),
+        "{error}"
+    );
+    assert!(!error.contains(supplied_id), "{error}");
+
+    assert_eq!(tokens.counts().staged_previews, 0);
+    assert!(
+        store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(store.import_batches(10).unwrap().is_empty());
+}
+
+#[test]
+fn memory_import_preserves_source_labels_regenerates_ids_and_marks_import_origin() {
+    let (_dir, data, store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    let mut first = import_entry_json(
+        "global",
+        "fact",
+        "Labeled import A",
+        "labeled import content A",
+        false,
+        &[],
+    );
+    first["sourceLabel"] = json!("Captured source label A");
+    let mut second = import_entry_json(
+        "global",
+        "fact",
+        "Labeled import B",
+        "labeled import content B",
+        false,
+        &[],
+    );
+    second["sourceLabel"] = json!("Captured source label B");
+    let source = write_import_file(
+        &data,
+        "source-labels.json",
+        &import_document_json(vec![first, second], None, None),
+    );
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service.preview(&token.token, None, None, now).unwrap();
+    let result = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert_eq!(result.imported_entries, 2);
+    let entries = store.memory_entries(&MemoryTarget::global(), 10).unwrap();
+    assert_eq!(entries.len(), 2);
+    let first_entry = entries
+        .iter()
+        .find(|entry| entry.title == "Labeled import A")
+        .unwrap();
+    let second_entry = entries
+        .iter()
+        .find(|entry| entry.title == "Labeled import B")
+        .unwrap();
+    assert_eq!(
+        first_entry.source_label.as_deref(),
+        Some("Captured source label A")
+    );
+    assert_eq!(
+        second_entry.source_label.as_deref(),
+        Some("Captured source label B")
+    );
+    for entry in [first_entry, second_entry] {
+        assert_eq!(entry.origin, MemoryOrigin::Import);
+        assert_eq!(
+            entry.import_batch_id.as_deref(),
+            Some(result.batch_id.as_str())
+        );
+        let parsed = Uuid::parse_str(&entry.id).unwrap();
+        assert_eq!(parsed.get_version_num(), 4);
+        assert!(result.entry_ids.contains(&entry.id));
+    }
+    assert_ne!(first_entry.id, second_entry.id);
+}
+
+#[test]
+fn memory_import_accepts_exactly_one_thousand_entries_and_four_mib_files() {
+    let (_dir, data, store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    let entries = (0..1_000)
+        .map(|index| {
+            import_entry_json(
+                "global",
+                "fact",
+                &format!("Exact entry {index}"),
+                "exact entry content",
+                false,
+                &[],
+            )
+        })
+        .collect::<Vec<_>>();
+    let source = write_import_file(
+        &data,
+        "exactly-1000.json",
+        &import_document_json(entries, None, None),
+    );
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service.preview(&token.token, None, None, now).unwrap();
+    assert_eq!(preview.entry_count, 1_000);
+    assert_eq!(preview.import_count, 1_000);
+    assert!(preview.can_import);
+    let result = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert_eq!(result.imported_entries, 1_000);
+    assert_eq!(result.entry_ids.len(), 1_000);
+    assert_eq!(
+        store
+            .memory_entries(&MemoryTarget::global(), 2_000)
+            .unwrap()
+            .len(),
+        1_000
+    );
+    let batch = store.import_batch(&result.batch_id).unwrap().unwrap();
+    assert_eq!(batch.entry_count, 1_000);
+    assert_eq!(
+        store.import_batch_items(&result.batch_id).unwrap().len(),
+        1_000
+    );
+
+    let (_size_dir, size_data, size_store, _size_tokens, size_service) = open_import_service();
+    let document = import_document_json(
+        vec![import_entry_json(
+            "global",
+            "fact",
+            "Exact size entry",
+            "exact size content",
+            false,
+            &[],
+        )],
+        None,
+        None,
+    );
+    let mut bytes = serde_json::to_vec(&document).unwrap();
+    assert!(bytes.len() < MEMORY_IMPORT_MAX_BYTES);
+    bytes.resize(MEMORY_IMPORT_MAX_BYTES, b' ');
+    let source = size_data.join("exactly-4mib.json");
+    std::fs::write(&source, &bytes).unwrap();
+    assert_eq!(
+        std::fs::metadata(&source).unwrap().len(),
+        MEMORY_IMPORT_MAX_BYTES as u64
+    );
+    let token = size_service.issue_import_source(&source, now).unwrap();
+    let preview = size_service.preview(&token.token, None, None, now).unwrap();
+    assert_eq!(preview.source_bytes, MEMORY_IMPORT_MAX_BYTES as u64);
+    assert_eq!(preview.import_count, 1);
+    assert!(preview.can_import);
+    let result = size_service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+    assert_eq!(result.imported_entries, 1);
+    assert_eq!(
+        size_store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn memory_import_staging_is_removed_when_the_profile_changes_before_apply() {
+    let (_dir, data, store, tokens, service) = open_import_service();
+    let now = 10_000;
+    store.set_agent_profile("previewed profile", now).unwrap();
+    let source = write_import_file(
+        &data,
+        "profile-change.json",
+        &import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                "Profile change entry",
+                "profile change content",
+                false,
+                &[],
+            )],
+            Some("replacement profile"),
+            None,
+        ),
+    );
+    let replace = MemoryImportOptions {
+        project_mapping: MemoryImportProjectMapping::Global,
+        replace_profile: true,
+        preserve_pins: false,
+    };
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service
+        .preview(&token.token, Some(replace), None, now)
+        .unwrap();
+    assert!(preview.profile_replacement);
+    store.set_agent_profile("changed profile", now + 1).unwrap();
+    let error = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now + 2,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile changed since the preview"),
+        "{error}"
+    );
+    assert!(!import_staging_dir(&data, &preview.review_token).exists());
+    let counts = tokens.counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+    let error = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now + 2,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("not valid"), "{error}");
+    assert!(store.import_batches(10).unwrap().is_empty());
+    assert!(
+        store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        store.agent_profile().unwrap().unwrap().content,
+        "changed profile"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn memory_import_preview_is_bound_to_its_project_across_a_switch() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project_a = root.path().join("project-a");
+    let project_b = root.path().join("project-b");
+    std::fs::create_dir_all(project_a.join("src")).unwrap();
+    std::fs::create_dir_all(project_b.join("src")).unwrap();
+    std::fs::write(project_a.join("src/app.js"), "console.log('a')\n").unwrap();
+    std::fs::write(project_b.join("src/app.js"), "console.log('b')\n").unwrap();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project_a).await.unwrap();
+    let source = write_import_file(
+        &data,
+        "project-bound.json",
+        &import_document_json(
+            vec![import_entry_json(
+                "project",
+                "fact",
+                "Project-bound entry",
+                "project-bound content",
+                false,
+                &[],
+            )],
+            None,
+            Some(("source-project", "/tmp/source-project")),
+        ),
+    );
+    let canonical_a = project_a
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let canonical_b = project_b
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let token = engine.issue_memory_import_selection(source).unwrap();
+    let preview = engine
+        .memory_import_preview(&token.token, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        preview.options.project_mapping,
+        MemoryImportProjectMapping::CurrentProject
+    );
+    assert_eq!(preview.current_project.as_ref().unwrap().root, canonical_a);
+    assert!(preview.can_import);
+    let review_token = preview.review_token.clone();
+    let digest = preview.source_digest.clone();
+
+    engine.open_project(&project_b).await.unwrap();
+    let error = engine
+        .memory_import(&review_token, &digest, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("current project changed"), "{error}");
+    let side_store = Store::open(&data).unwrap();
+    assert!(
+        side_store
+            .memory_entries(&MemoryTarget::project(canonical_a.clone()), 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        side_store
+            .memory_entries(&MemoryTarget::project(canonical_b), 10)
+            .unwrap()
+            .is_empty(),
+        "a project-A preview must not rebind its project entries to project B"
+    );
+    assert!(
+        side_store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(side_store.import_batches(10).unwrap().is_empty());
+    assert!(!import_staging_dir(&data, &review_token).exists());
+    let counts = engine.memory_staging_counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+
+    engine.open_project(&project_a).await.unwrap();
+    let error = engine
+        .memory_import(&review_token, &digest, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("not valid"), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn memory_import_picker_tokens_are_bound_to_the_selected_paths() {
+    let (root, data, store, tokens, service) = open_import_service();
+    let now = 10_000;
+    let document = |title: &str| {
+        import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                title,
+                "picker path content",
+                false,
+                &[],
+            )],
+            None,
+            None,
+        )
+    };
+
+    let deleted = write_import_file(&data, "picker-deleted.json", &document("Picker deleted"));
+    let token = service.issue_import_source(&deleted, now).unwrap();
+    std::fs::remove_file(&deleted).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("no longer available"), "{error}");
+
+    let original = write_import_file(&data, "picker-original.json", &document("Picker original"));
+    let other = write_import_file(&data, "picker-other.json", &document("Picker other"));
+    let token = service.issue_import_source(&original, now).unwrap();
+    std::fs::remove_file(&original).unwrap();
+    std::os::unix::fs::symlink(&other, &original).unwrap();
+    let error = service
+        .preview(&token.token, None, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("changed since it was selected"), "{error}");
+
+    let export_parent = root.path().join("picker-export-parent");
+    std::fs::create_dir_all(&export_parent).unwrap();
+    let destination = export_parent.join("out.json");
+    let token = service.issue_export_destination(&destination, now).unwrap();
+    std::fs::remove_dir(&export_parent).unwrap();
+    let error = service
+        .export(&token.token, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("no longer available"), "{error}");
+    assert!(!destination.exists());
+
+    let export_parent = root.path().join("picker-export-retarget");
+    std::fs::create_dir_all(&export_parent).unwrap();
+    let outside = root.path().join("picker-export-outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let destination = export_parent.join("out.json");
+    let token = service.issue_export_destination(&destination, now).unwrap();
+    std::fs::remove_dir(&export_parent).unwrap();
+    std::os::unix::fs::symlink(&outside, &export_parent).unwrap();
+    let error = service
+        .export(&token.token, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("changed since it was selected"), "{error}");
+    assert!(!outside.join("out.json").exists());
+
+    let raced_destination = root.path().join("picker-raced.json");
+    let token = service
+        .issue_export_destination(&raced_destination, now)
+        .unwrap();
+    std::fs::write(&raced_destination, b"keep-existing").unwrap();
+    let error = service
+        .export(&token.token, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("already exists"), "{error}");
+    assert_eq!(std::fs::read(&raced_destination).unwrap(), b"keep-existing");
+
+    let counts = tokens.counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+    assert!(
+        store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(store.import_batches(10).unwrap().is_empty());
+}
+
+#[test]
+fn memory_import_export_file_is_private_and_never_partially_overwrites() {
+    let (root, _data, _store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    let export_dir = root.path().join("private-export");
+    std::fs::create_dir_all(&export_dir).unwrap();
+    let list_names = || {
+        let mut names = std::fs::read_dir(&export_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    };
+
+    let existing = export_dir.join("existing.json");
+    std::fs::write(&existing, b"keep-existing").unwrap();
+    let token = service.issue_export_destination(&existing, now).unwrap();
+    let error = service
+        .export(&token.token, None, now)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("already exists"), "{error}");
+    assert_eq!(std::fs::read(&existing).unwrap(), b"keep-existing");
+    assert_eq!(list_names(), vec!["existing.json"]);
+
+    let destination = export_dir.join("memory.json");
+    let token = service.issue_export_destination(&destination, now).unwrap();
+    let result = service.export(&token.token, None, now).unwrap();
+    assert_eq!(result.entries, 0);
+    assert!(destination.is_file());
+    assert_eq!(list_names(), vec!["existing.json", "memory.json"]);
+    let value: Value = serde_json::from_slice(&std::fs::read(&destination).unwrap()).unwrap();
+    assert_eq!(value["format"], "elucid.agent-memory");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&destination)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+}
+
+#[test]
+fn memory_import_export_truncates_long_project_labels_for_a_round_trip() {
+    let (root, data, store, _tokens, service) = open_import_service();
+    let now = 10_000;
+    let long_name = "p".repeat(220);
+    let project_root = root.path().join(&long_name);
+    std::fs::create_dir_all(&project_root).unwrap();
+    let project_root = project_root
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let memory = MemoryService::new(Arc::clone(&store), data.clone());
+    memory
+        .create(
+            &MemoryTarget::project(&project_root),
+            memory_input(
+                MemoryScope::Project,
+                MemoryCategory::Fact,
+                "Long label entry",
+                "long label content",
+            ),
+            now,
+        )
+        .unwrap();
+    let destination = data.join("long-label-export.json");
+    let token = service.issue_export_destination(&destination, now).unwrap();
+    let exported = service
+        .export(&token.token, Some(&project_root), now)
+        .unwrap();
+    assert_eq!(exported.entries, 1);
+    let value: Value = serde_json::from_slice(&std::fs::read(&destination).unwrap()).unwrap();
+    let label = value["project"]["label"].as_str().unwrap();
+    assert_eq!(label.chars().count(), 200);
+    assert_eq!(value["project"]["root"], project_root.as_str());
+
+    let (_import_dir, import_data, import_store, _import_tokens, import_service) =
+        open_import_service();
+    let token = import_service
+        .issue_import_source(&destination, now)
+        .unwrap();
+    let preview = import_service
+        .preview(&token.token, None, Some(&project_root), now)
+        .unwrap();
+    assert!(preview.can_import);
+    assert_eq!(preview.entry_count, 1);
+    assert_eq!(
+        preview
+            .source_project
+            .as_ref()
+            .unwrap()
+            .label
+            .chars()
+            .count(),
+        200
+    );
+    assert_eq!(
+        preview
+            .current_project
+            .as_ref()
+            .unwrap()
+            .label
+            .chars()
+            .count(),
+        200
+    );
+    let result = import_service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            Some(&project_root),
+            now,
+        )
+        .unwrap();
+    assert_eq!(result.imported_entries, 1);
+    assert_eq!(
+        import_store
+            .memory_entries(&MemoryTarget::project(&project_root), 10)
+            .unwrap()
+            .len(),
+        1
+    );
+    let _ = import_data;
+}
+
+#[cfg(unix)]
+#[test]
+fn memory_import_staging_symlink_directory_is_refused_and_cleaned() {
+    let (root, data, store, tokens, service) = open_import_service();
+    let now = 10_000;
+    let source = write_import_file(
+        &data,
+        "staging-symlink-source.json",
+        &import_document_json(
+            vec![import_entry_json(
+                "global",
+                "fact",
+                "Staging symlink entry",
+                "staging symlink content",
+                false,
+                &[],
+            )],
+            None,
+            None,
+        ),
+    );
+    let token = service.issue_import_source(&source, now).unwrap();
+    let preview = service.preview(&token.token, None, None, now).unwrap();
+    let staging = import_staging_dir(&data, &preview.review_token);
+    let staged_bytes = std::fs::read(staging.join("source.json")).unwrap();
+    let outside = root.path().join("staging-outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("source.json"), &staged_bytes).unwrap();
+    std::fs::remove_dir_all(&staging).unwrap();
+    std::os::unix::fs::symlink(&outside, &staging).unwrap();
+    let error = service
+        .import(
+            &preview.review_token,
+            &preview.source_digest,
+            None,
+            None,
+            now,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("staging folder is not a real directory"),
+        "{error}"
+    );
+    assert!(
+        outside.join("source.json").is_file(),
+        "the symlink target must not be removed"
+    );
+    assert!(
+        std::fs::symlink_metadata(&staging).is_err(),
+        "the invalid staging symlink must be cleaned"
+    );
+    let counts = tokens.counts();
+    assert_eq!(counts.staged_previews, 0);
+    assert_eq!(counts.staged_tokens, 0);
+    assert!(
+        store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(store.import_batches(10).unwrap().is_empty());
 }
