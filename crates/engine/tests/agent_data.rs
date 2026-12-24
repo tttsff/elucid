@@ -6162,6 +6162,58 @@ fn recall_and_memory_settings_dtos_serialize_camel_case() {
 }
 
 #[test]
+fn memory_settings_read_model_serializes_camel_case() {
+    let root = tempdir().unwrap();
+    let engine = Engine::new(&root.path().join("data")).unwrap();
+    let value = serde_json::to_value(engine.memory_settings().unwrap()).unwrap();
+    for key in [
+        "crossProjectRecallEnabled",
+        "crossProjectRecallDefault",
+        "crossProjectRecallSettingKey",
+        "crossProjectRecallRequiresExplicitAllProjects",
+        "crossProjectRecallWarning",
+        "historySearchGated",
+    ] {
+        assert!(
+            value.get(key).is_some(),
+            "missing camelCase MemorySettings key {key}"
+        );
+    }
+    for key in [
+        "cross_project_recall_enabled",
+        "cross_project_recall_default",
+        "cross_project_recall_setting_key",
+        "cross_project_recall_requires_explicit_all_projects",
+        "cross_project_recall_warning",
+        "history_search_gated",
+    ] {
+        assert!(
+            value.get(key).is_none(),
+            "snake_case MemorySettings key must not be serialized: {key}"
+        );
+    }
+    assert_eq!(
+        value.as_object().unwrap().len(),
+        6,
+        "the read model must serialize exactly its six camelCase fields"
+    );
+    assert_eq!(value["crossProjectRecallEnabled"], false);
+    assert_eq!(value["crossProjectRecallDefault"], false);
+    assert_eq!(
+        value["crossProjectRecallSettingKey"],
+        MEMORY_CROSS_PROJECT_RECALL_SETTING_KEY
+    );
+    assert_eq!(value["crossProjectRecallRequiresExplicitAllProjects"], true);
+    assert!(
+        value["crossProjectRecallWarning"]
+            .as_str()
+            .unwrap()
+            .contains("remote model")
+    );
+    assert_eq!(value["historySearchGated"], false);
+}
+
+#[test]
 fn admin_wipes_are_idempotent_on_an_empty_database() {
     let root = tempdir().unwrap();
     let data = root.path().join("data");
