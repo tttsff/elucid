@@ -2880,6 +2880,13 @@ impl SkillsService {
         }
     }
 
+    /// Remove every Task 4 staging preview/review token and the skill staging
+    /// namespace. Picker tokens are process-lifetime state on the shared
+    /// `PathSelectionService` and are cleared by the Engine's full-wipe hook.
+    pub fn wipe_staging(&self) -> Result<u64, SkillsError> {
+        Ok(self.tokens.wipe_all()?)
+    }
+
     pub fn overview(
         &self,
         project_root: Option<&str>,
@@ -5783,6 +5790,15 @@ impl Engine {
 
     pub fn skill_staging_counts(&self) -> SkillStagingCounts {
         self.skills_service().staging_counts()
+    }
+
+    /// Task 7 P3-17 full-wipe hook: removes every skill import/export review
+    /// token and staging directory plus every live skill picker token. It does
+    /// not remove skill files, skill roots or app settings.
+    pub fn wipe_skill_import_staging(&self) -> Result<u64, EngineError> {
+        let removed = self.skills_service().wipe_staging()?;
+        let pickers = self.path_selection_service().wipe_all();
+        Ok(removed.saturating_add(u64::try_from(pickers).unwrap_or(u64::MAX)))
     }
 
     pub async fn skill_import_preview(

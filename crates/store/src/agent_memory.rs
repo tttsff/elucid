@@ -3,7 +3,6 @@ use engine_search::fts_query;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
 
 pub const AGENT_PROFILE_MAX_CHARS: usize = 4_000;
 pub const MEMORY_TITLE_MAX_CHARS: usize = 200;
@@ -307,18 +306,6 @@ pub struct MemoryImportBatchItemRecord {
     pub initial_pinned: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentMessageSearchHit {
-    pub message_id: String,
-    pub session_id: String,
-    pub project_root: String,
-    pub session_title: String,
-    pub role: String,
-    pub content: String,
-    pub created_at_ms: i64,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSweepReport {
@@ -469,6 +456,8 @@ pub struct AgentDeleteCounts {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub import_batches: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub import_batch_items: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub memory_index_rows: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_index_rows: Option<u64>,
@@ -502,15 +491,15 @@ pub fn memory_content_hash(
     sha256_hex(canonical.as_bytes())
 }
 
-fn limit_i64(limit: usize) -> Result<i64, StoreError> {
+pub(super) fn limit_i64(limit: usize) -> Result<i64, StoreError> {
     i64::try_from(limit).map_err(|_| StoreError::Conversion("query limit exceeds i64".to_owned()))
 }
 
-fn search_limit(limit: usize) -> usize {
+pub(super) fn search_limit(limit: usize) -> usize {
     limit.min(MEMORY_SEARCH_LIMIT_MAX)
 }
 
-fn bounded_fts_query(query: &str) -> Result<Option<String>, StoreError> {
+pub(super) fn bounded_fts_query(query: &str) -> Result<Option<String>, StoreError> {
     if query.chars().count() > MEMORY_SEARCH_QUERY_MAX_CHARS {
         return Err(StoreError::InvalidAgentData(format!(
             "search query exceeds {MEMORY_SEARCH_QUERY_MAX_CHARS} characters"
@@ -2507,52 +2496,28 @@ impl Store {
         })
     }
 
-    /// Bounded session FTS query. Only indexed user/assistant rows can match,
-    /// and the role filter is repeated in the query. `project_root` is `None`
-    /// only for the user-driven all-project History search; the agent recall
-    /// path must gate `all_projects` before calling.
-    pub fn search_agent_messages(
-        &self,
-        query: &str,
-        project_root: Option<&Path>,
-        limit: usize,
-    ) -> Result<Vec<AgentMessageSearchHit>, StoreError> {
-        let limit = search_limit(limit);
-        if limit == 0 {
-            return Ok(Vec::new());
-        }
-        let Some(match_query) = bounded_fts_query(query)? else {
-            return Ok(Vec::new());
+    /// Administrative all-project memory wipe. Removes the profile, active
+    /// entries and their FTS rows, pending proposals, import batches and their
+    /// items. Sessions, evidence, skill preferences/roots, settings, exports and
+    /// the file-layer staging namespaces are not touched.
+    pub fn wipe_agent_memory(&self) -> Result<AgentDeleteCounts, StoreError> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        let counts = AgentDeleteCounts {
+            memory_profiles: Some(count(&tx, "SELECT COUNT(*) FROM agent_profile")?),
+            memory_entries: Some(count(&tx, "SELECT COUNT(*) FROM memory_entries")?),
+            memory_proposals: Some(count(&tx, "SELECT COUNT(*) FROM memory_proposals")?),
+            import_batches: Some(count(&tx, "SELECT COUNT(*) FROM import_batches")?),
+            import_batch_items: Some(count(&tx, "SELECT COUNT(*) FROM import_batch_items")?),
+            memory_index_rows: Some(count(&tx, "SELECT COUNT(*) FROM memory_entries")?),
+            ..AgentDeleteCounts::default()
         };
-        let root = project_root.map(|root| root.to_string_lossy().into_owned());
-        let conn = self.lock()?;
-        let mut statement = conn.prepare(
-            "SELECT m.id, m.session_id, s.project_root, s.title, m.role, m.content,
-                    m.created_at_ms
-             FROM agent_messages_fts
-             JOIN agent_messages m ON m.rowid = agent_messages_fts.rowid
-             JOIN agent_sessions s ON s.id = m.session_id
-             WHERE agent_messages_fts MATCH ?1
-               AND m.role IN ('user', 'assistant')
-               AND (?2 IS NULL OR s.project_root = ?2)
-             ORDER BY bm25(agent_messages_fts), m.created_at_ms DESC, m.rowid ASC
-             LIMIT ?3",
-        )?;
-        let mut rows =
-            statement.query(params![&match_query, root.as_deref(), limit_i64(limit)?])?;
-        let mut hits = Vec::new();
-        while let Some(row) = rows.next()? {
-            hits.push(AgentMessageSearchHit {
-                message_id: row.get(0)?,
-                session_id: row.get(1)?,
-                project_root: row.get(2)?,
-                session_title: row.get(3)?,
-                role: row.get(4)?,
-                content: row.get(5)?,
-                created_at_ms: row.get(6)?,
-            });
-        }
-        Ok(hits)
+        tx.execute("DELETE FROM memory_proposals", [])?;
+        tx.execute("DELETE FROM memory_entries", [])?;
+        tx.execute("DELETE FROM import_batches", [])?;
+        tx.execute("DELETE FROM agent_profile", [])?;
+        tx.commit()?;
+        Ok(counts)
     }
 }
 

@@ -307,6 +307,18 @@ impl PathSelectionService {
         self.tokens.lock().map(|tokens| tokens.len()).unwrap_or(0)
     }
 
+    /// Clear every live picker token. Used by the P3-17 full agent-data wipe
+    /// so an outstanding skill import/export/root selection token cannot be
+    /// used after the wipe. Returns how many tokens were removed.
+    pub fn wipe_all(&self) -> usize {
+        let Ok(mut tokens) = self.tokens.lock() else {
+            return 0;
+        };
+        let removed = tokens.len();
+        tokens.clear();
+        removed
+    }
+
     /// Remove expired tokens; returns how many were removed.
     pub fn sweep(&self, now: i64) -> usize {
         let Ok(mut tokens) = self.tokens.lock() else {

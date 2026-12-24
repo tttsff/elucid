@@ -8,6 +8,7 @@ mod memory;
 mod memory_import;
 mod pipeline;
 mod pty;
+mod recall;
 mod retention;
 mod run;
 mod search;
@@ -51,10 +52,10 @@ pub use engine_search::{
     EmbeddingModelInfo, ModelAssetStatus, SearchMode, SearchRequest, SearchResponse, SearchResult,
 };
 pub use engine_store::{
-    AgentProfileRecord, MemoryCategory, MemoryEntryRecord, MemoryImportBatchStatus,
-    MemoryImportUndoConflict, MemoryImportUndoConflictKind, MemoryImportUndoOutcome, MemoryOrigin,
-    MemoryProposalAction, MemoryProposalRecord, MemoryScope, MemoryTarget,
-    StoreEvidenceUsage as EvidenceUsage, StorePruneReport as PruneReport,
+    AgentDataUsage, AgentDeleteCounts, AgentProfileRecord, MemoryCategory, MemoryEntryRecord,
+    MemoryImportBatchStatus, MemoryImportUndoConflict, MemoryImportUndoConflictKind,
+    MemoryImportUndoOutcome, MemoryOrigin, MemoryProposalAction, MemoryProposalRecord, MemoryScope,
+    MemoryTarget, StoreEvidenceUsage as EvidenceUsage, StorePruneReport as PruneReport,
 };
 pub use engine_testing::{
     ProviderStatus as TestProviderStatus, TestCatalog, TestCatalogError, TestCatalogReport,
@@ -78,6 +79,13 @@ pub use memory_import::{
     MemoryProjectRef, MemoryStagingCounts, MemoryTokenRegistry,
 };
 pub use pty::{TerminalEvent, TerminalInfo, TerminalOpenRequest};
+pub use recall::{
+    MEMORY_CROSS_PROJECT_RECALL_SETTING_KEY, MemorySettings, MemorySettingsUpdate, RecallError,
+    RecallService, SESSION_READ_LIMIT_DEFAULT, SESSION_READ_LIMIT_MAX,
+    SESSION_READ_MESSAGE_MAX_CHARS, SESSION_SEARCH_LIMIT_DEFAULT, SESSION_SEARCH_LIMIT_MAX,
+    SESSION_SEARCH_QUERY_MAX_CHARS, SESSION_SNIPPET_MAX_CHARS, SessionRead, SessionReadMessage,
+    SessionSearchHit, SessionSearchResponse,
+};
 pub use retention::RetentionPolicy;
 pub use run::{
     Capabilities, Capability, LanguageServersCapability, PlanDiffEntry, ReadingCapability,

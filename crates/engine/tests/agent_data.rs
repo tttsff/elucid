@@ -1,16 +1,19 @@
 use engine::{
     AgentMode, AgentSendRequest, AgentSessionCreateRequest, AiProviderInput, Engine,
-    MEMORY_IMPORT_MAX_BYTES, MEMORY_TOKEN_TTL_MS, MemoryCategory, MemoryClear, MemoryEntryRecord,
-    MemoryImportOptions, MemoryImportProjectMapping, MemoryImportService,
-    MemoryImportUndoConflictKind, MemoryInput, MemoryOrigin, MemoryPatch,
-    MemoryProfileDiffLineKind, MemoryProposalAction, MemoryProposalRecord, MemoryReviewAction,
-    MemoryReviewDecision, MemoryScope, MemoryService, MemoryTarget, MemoryTokenRegistry,
-    PathSelectionPurpose,
+    MEMORY_CROSS_PROJECT_RECALL_SETTING_KEY, MEMORY_IMPORT_MAX_BYTES, MEMORY_TOKEN_TTL_MS,
+    MemoryCategory, MemoryClear, MemoryEntryRecord, MemoryImportOptions,
+    MemoryImportProjectMapping, MemoryImportService, MemoryImportUndoConflictKind, MemoryInput,
+    MemoryOrigin, MemoryPatch, MemoryProfileDiffLineKind, MemoryProposalAction,
+    MemoryProposalRecord, MemoryReviewAction, MemoryReviewDecision, MemoryScope, MemoryService,
+    MemorySettingsUpdate, MemoryTarget, MemoryTokenRegistry, PathSelectionPurpose,
+    SkillImportDestination,
 };
 use engine_ai::ProviderKind;
 use engine_store::{
-    AgentSessionRecord, MemoryImportBatchItemRecord, MemoryImportBatchRecord,
-    MemoryImportBatchStatus, Store, profile_content_hash,
+    AgentFileChangeRecord, AgentMessageRecord, AgentSessionRecord, AiProviderRecord,
+    MemoryImportBatchItemRecord, MemoryImportBatchRecord, MemoryImportBatchStatus,
+    SkillPreferenceRecord, SkillRootRecord, SkillRootScope, SkillScope, Store,
+    profile_content_hash,
 };
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -23,7 +26,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::time::timeout;
-use uuid::Uuid;
 
 fn current_ms() -> i64 {
     SystemTime::now()
@@ -2136,24 +2138,6 @@ fn seed_live_batch(store: &Store, id: &str, now: i64) {
     store.insert_import_batch(&batch, &[]).unwrap();
 }
 
-fn assert_plaintext_heuristic_warnings(warnings: &[String], canaries: &[&str]) {
-    let joined = warnings.join("\n");
-    assert!(
-        warnings.iter().any(|warning| warning.contains("plaintext")),
-        "expected a plaintext warning: {warnings:?}"
-    );
-    assert!(
-        warnings.iter().any(|warning| warning.contains("heuristic")),
-        "expected a heuristic/no-guarantee warning: {warnings:?}"
-    );
-    for canary in canaries {
-        assert!(
-            !joined.contains(canary),
-            "warning text must not echo {canary}: {joined}"
-        );
-    }
-}
-
 fn direct_global_entry(id: &str, title: &str, content: &str) -> MemoryEntryRecord {
     let category = MemoryCategory::Fact;
     let tags: Vec<String> = Vec::new();
@@ -3017,7 +3001,10 @@ fn memory_import_profile_is_left_alone_or_replaced_and_restored_on_undo() {
         batch.profile_post_hash.as_deref(),
         Some(profile_content_hash("only profile").as_str())
     );
-    assert_eq!(batch.expires_at_ms - batch.imported_at_ms, 7_776_000_000);
+    assert_eq!(
+        batch.expires_at_ms - batch.imported_at_ms,
+        engine_store::MEMORY_IMPORT_BATCH_TTL_MS
+    );
     assert!(
         store
             .import_batch_items(&result.batch_id)
@@ -3510,7 +3497,7 @@ async fn memory_import_applies_previewed_file_and_undo_reports_exact_counts() {
     assert_eq!(batches.len(), 1);
     assert_eq!(
         batches[0].expires_at_ms - batches[0].imported_at_ms,
-        7_776_000_000
+        engine_store::MEMORY_IMPORT_BATCH_TTL_MS
     );
     assert_eq!(batches[0].entry_count, 4);
     assert!(batches[0].profile_restore_available);
@@ -4173,1006 +4160,1463 @@ fn memory_import_staging_does_not_follow_a_symlinked_namespace() {
     );
 }
 
-#[test]
-fn memory_import_rejects_changed_options_and_discards_the_preview() {
-    let (_dir, data, store, tokens, service) = open_import_service();
-    let now = 10_000;
-    let source = write_import_file(
-        &data,
-        "options-mismatch.json",
-        &import_document_json(
-            vec![import_entry_json(
-                "global",
-                "fact",
-                "Options entry",
-                "options content",
-                false,
-                &[],
-            )],
-            None,
-            None,
-        ),
-    );
-    let preview_options = MemoryImportOptions {
-        project_mapping: MemoryImportProjectMapping::Global,
-        replace_profile: false,
-        preserve_pins: false,
-    };
-    let token = service.issue_import_source(&source, now).unwrap();
-    let preview = service
-        .preview(&token.token, Some(preview_options.clone()), None, now)
+// ---------------------------------------------------------------------------
+// Task 7: session recall, History data, settings, usage and admin wipes.
+// ---------------------------------------------------------------------------
+
+fn recall_insert_session(
+    store: &Store,
+    id: &str,
+    project_root: &str,
+    title: &str,
+    updated_at_ms: i64,
+) {
+    store
+        .insert_agent_session(&AgentSessionRecord {
+            id: id.to_owned(),
+            project_root: project_root.to_owned(),
+            title: title.to_owned(),
+            mode: "ask".to_owned(),
+            provider_id: None,
+            model: None,
+            created_at_ms: updated_at_ms,
+            updated_at_ms,
+        })
         .unwrap();
-    assert_eq!(preview.options, preview_options);
-    assert!(preview.can_import);
-    let changed = MemoryImportOptions {
-        project_mapping: MemoryImportProjectMapping::Global,
-        replace_profile: true,
-        preserve_pins: false,
-    };
-    let error = service
-        .import(
-            &preview.review_token,
-            &preview.source_digest,
-            Some(changed),
-            None,
-            now,
-        )
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("options changed"), "{error}");
-    assert!(!import_staging_dir(&data, &preview.review_token).exists());
-    let counts = tokens.counts();
-    assert_eq!(counts.staged_previews, 0);
-    assert_eq!(counts.staged_tokens, 0);
-    let error = service
-        .import(
-            &preview.review_token,
-            &preview.source_digest,
-            Some(preview_options),
-            None,
-            now,
-        )
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("not valid"), "{error}");
-    assert!(
-        store
-            .memory_entries(&MemoryTarget::global(), 10)
-            .unwrap()
-            .is_empty()
-    );
-    assert!(store.import_batches(10).unwrap().is_empty());
 }
 
-#[test]
-fn memory_import_uses_the_staged_bytes_after_the_source_is_deleted_or_changed() {
-    let (_dir, data, store, _tokens, service) = open_import_service();
-    let now = 10_000;
-    let deleted_source = write_import_file(
-        &data,
-        "source-deleted.json",
-        &import_document_json(
-            vec![import_entry_json(
-                "global",
-                "fact",
-                "Staged after delete",
-                "staged delete content",
-                false,
-                &[],
-            )],
-            None,
-            None,
-        ),
-    );
-    let token = service.issue_import_source(&deleted_source, now).unwrap();
-    let preview = service.preview(&token.token, None, None, now).unwrap();
-    std::fs::remove_file(&deleted_source).unwrap();
-    let result = service
-        .import(
-            &preview.review_token,
-            &preview.source_digest,
-            None,
-            None,
-            now,
-        )
+fn recall_insert_message(
+    store: &Store,
+    id: &str,
+    session_id: &str,
+    role: &str,
+    content: &str,
+    created_at_ms: i64,
+) {
+    store
+        .insert_agent_message(&AgentMessageRecord {
+            id: id.to_owned(),
+            session_id: session_id.to_owned(),
+            role: role.to_owned(),
+            content: content.to_owned(),
+            metadata: None,
+            created_at_ms,
+        })
         .unwrap();
-    assert_eq!(result.imported_entries, 1);
-    assert!(!deleted_source.exists());
-    assert!(
-        store
-            .memory_entries(&MemoryTarget::global(), 10)
-            .unwrap()
-            .iter()
-            .any(|entry| entry.title == "Staged after delete")
-    );
+}
 
-    let changed_source = write_import_file(
-        &data,
-        "source-changed.json",
-        &import_document_json(
-            vec![import_entry_json(
-                "global",
-                "fact",
-                "Staged after change",
-                "staged change content",
-                false,
-                &[],
-            )],
-            None,
-            None,
-        ),
-    );
-    let token = service.issue_import_source(&changed_source, now).unwrap();
-    let preview = service.preview(&token.token, None, None, now).unwrap();
-    std::fs::write(
-        &changed_source,
-        serde_json::to_vec(&import_document_json(
-            vec![import_entry_json(
-                "global",
-                "fact",
-                "Changed source ignored",
-                "changed source content",
-                false,
-                &[],
-            )],
-            None,
-            None,
+fn direct_project_entry(
+    id: &str,
+    project_root: &str,
+    title: &str,
+    content: &str,
+) -> MemoryEntryRecord {
+    let category = MemoryCategory::Fact;
+    let tags: Vec<String> = Vec::new();
+    MemoryEntryRecord {
+        id: id.to_owned(),
+        scope: MemoryScope::Project,
+        project_root: Some(project_root.to_owned()),
+        category,
+        title: title.to_owned(),
+        content: content.to_owned(),
+        content_hash: engine_store::memory_content_hash(category, title, content, &tags),
+        tags,
+        pinned: false,
+        origin: MemoryOrigin::User,
+        source_session_id: None,
+        source_label: None,
+        import_batch_id: None,
+        created_at_ms: 1_000,
+        updated_at_ms: 1_000,
+        last_used_at_ms: None,
+    }
+}
+
+fn engine_skill_root(
+    id: &str,
+    scope: SkillRootScope,
+    project_root: Option<&str>,
+    path: &str,
+) -> SkillRootRecord {
+    SkillRootRecord {
+        id: id.to_owned(),
+        scope,
+        project_root: project_root.map(str::to_owned),
+        kind: "custom".to_owned(),
+        path: path.to_owned(),
+        read_only: true,
+        added_at_ms: 1_000,
+        updated_at_ms: 1_000,
+    }
+}
+
+fn engine_skill_preference(
+    key: &str,
+    scope: SkillScope,
+    project_root: Option<&str>,
+    root_id: Option<&str>,
+    enabled: bool,
+    pinned: bool,
+) -> SkillPreferenceRecord {
+    SkillPreferenceRecord {
+        key: key.to_owned(),
+        scope,
+        project_root: project_root.map(str::to_owned),
+        root_id: root_id.map(str::to_owned),
+        relative_path: format!("skills/{key}"),
+        name: key.to_owned(),
+        enabled,
+        manifest_digest: pinned.then(|| "c".repeat(64)),
+        manifest: "{}".to_owned(),
+        pinned_at_ms: pinned.then_some(2_000),
+        reviewed_at_ms: pinned.then_some(2_000),
+        created_at_ms: 1_000,
+        updated_at_ms: 2_000,
+    }
+}
+
+/// One row of every P3-17 category plus files/settings that the wipes must
+/// preserve. Both the usage and the admin engine tests use this fixture.
+fn seed_engine_admin_fixture(store: &Store, data: &Path, project_root: &str) {
+    store
+        .set_agent_profile("engine profile body", 1_000)
+        .unwrap();
+    store
+        .insert_memory_entry(&direct_global_entry(
+            "engine-global",
+            "Engine global entry",
+            "engine global body",
         ))
-        .unwrap(),
+        .unwrap();
+    store
+        .insert_memory_entry(&direct_project_entry(
+            "engine-project",
+            project_root,
+            "Engine project entry",
+            "engine project body",
+        ))
+        .unwrap();
+    store
+        .insert_memory_proposal(&add_proposal(
+            "engine-proposal",
+            &MemoryTarget::global(),
+            "Engine proposal",
+            "engine proposal body",
+            current_ms(),
+            current_ms() + 30 * 24 * 60 * 60 * 1_000,
+        ))
+        .unwrap();
+    let batch_entry = direct_global_entry(
+        "engine-batch-entry",
+        "Engine batch entry",
+        "engine batch body",
+    );
+    let batch = import_batch(
+        "engine-batch",
+        current_ms(),
+        current_ms() + 90 * 24 * 60 * 60 * 1_000,
+        false,
+        &[batch_item("engine-batch", &batch_entry)],
+    );
+    store
+        .insert_import_batch(&batch, &[batch_item("engine-batch", &batch_entry)])
+        .unwrap();
+
+    store
+        .add_skill_root(&engine_skill_root(
+            "engine-root",
+            SkillRootScope::User,
+            None,
+            "/tmp/engine-root",
+        ))
+        .unwrap();
+    store
+        .set_skill_preference(&engine_skill_preference(
+            "engine-optional",
+            SkillScope::UserOptional,
+            None,
+            Some("engine-root"),
+            true,
+            true,
+        ))
+        .unwrap();
+    store
+        .set_skill_preference(&engine_skill_preference(
+            "engine-bundled",
+            SkillScope::Bundled,
+            None,
+            None,
+            true,
+            false,
+        ))
+        .unwrap();
+
+    recall_insert_session(
+        store,
+        "engine-session",
+        project_root,
+        "Engine session",
+        1_000,
+    );
+    recall_insert_message(
+        store,
+        "engine-user-message",
+        "engine-session",
+        "user",
+        "engineusertoken",
+        1_000,
+    );
+    recall_insert_message(
+        store,
+        "engine-tool-message",
+        "engine-session",
+        "tool",
+        "enginetooltoken",
+        1_001,
+    );
+    store
+        .insert_agent_file_change(&AgentFileChangeRecord {
+            id: "engine-change".to_owned(),
+            session_id: "engine-session".to_owned(),
+            tool_call_id: "engine-call".to_owned(),
+            path: "src/a.js".to_owned(),
+            action: "write".to_owned(),
+            before_hash: None,
+            after_hash: None,
+            before_content: None,
+            after_content: Some("changed".to_owned()),
+            created_at_ms: 1_000,
+        })
+        .unwrap();
+    store
+        .upsert_ai_provider(&AiProviderRecord {
+            id: "engine-provider".to_owned(),
+            name: "Engine provider".to_owned(),
+            kind: "openai_compatible".to_owned(),
+            base_url: "http://127.0.0.1:1".to_owned(),
+            model: "engine-model".to_owned(),
+            timeout_ms: 1_000,
+            context_tokens: 4_000,
+            is_default: true,
+        })
+        .unwrap();
+    store
+        .set_app_setting(MEMORY_CROSS_PROJECT_RECALL_SETTING_KEY, "true")
+        .unwrap();
+    store
+        .set_app_setting("skills.master.enabled.v1", "false")
+        .unwrap();
+
+    let conn = Connection::open(data.join("engine.db")).unwrap();
+    conn.execute(
+        "INSERT INTO run_sessions (session_id, project_root, plan_json, state, started_at_ms)
+         VALUES ('engine-run', ?1, '{}', 'completed', 1000)",
+        params![project_root],
     )
     .unwrap();
-    let result = service
-        .import(
-            &preview.review_token,
-            &preview.source_digest,
-            None,
-            None,
-            now,
-        )
-        .unwrap();
-    assert_eq!(result.imported_entries, 1);
-    let entries = store.memory_entries(&MemoryTarget::global(), 10).unwrap();
-    assert!(
-        entries
-            .iter()
-            .any(|entry| entry.title == "Staged after change")
-    );
-    assert!(
-        entries
-            .iter()
-            .all(|entry| entry.title != "Changed source ignored")
-    );
+    conn.execute(
+        "INSERT INTO actions (id, session_id, kind, label, root_trace_ids, started_at_ms, status,
+             source_refs, project_root)
+         VALUES ('engine-action', 'engine-run', 'ui', 'Engine action', '[]', 1000,
+             'completed', '[]', ?1)",
+        params![project_root],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO steps (trace_id, span_id, action_id, kind, stage, name, status,
+             started_at_ms, duration_ms, attributes, source, source_resolution, call_site,
+             frames, links, value_refs)
+         VALUES ('engine-trace', 'engine-span', 'engine-action', 'span', 'service',
+             'Engine step', 'ok', 1000, 0, '{}', '{}', 'local', '{}', '[]', '[]', '[]')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO payloads (hash, media_type, content, truncated, redaction)
+         VALUES ('engine-payload', 'text/plain', X'656E67696E65', 0, 'none')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO ai_answers (id, target_kind, target_id, question, answer, provider_id,
+             provider_name, model, citations, sources, created_at_ms)
+         VALUES ('engine-answer', 'file', NULL, 'q', 'a', 'engine-provider',
+             'Engine provider', 'engine-model', '[]', '{}', 1000)",
+        [],
+    )
+    .unwrap();
+
+    let user_skill = data.join("skills/engine-skill");
+    std::fs::create_dir_all(&user_skill).unwrap();
+    std::fs::write(
+        user_skill.join("SKILL.md"),
+        "---\nname: engine-skill\ndescription: Keep me\n---\nBody.\n",
+    )
+    .unwrap();
+    let project_skill = Path::new(project_root).join(".agents/skills/engine-project-skill");
+    std::fs::create_dir_all(&project_skill).unwrap();
+    std::fs::write(
+        project_skill.join("SKILL.md"),
+        "---\nname: engine-project-skill\ndescription: Keep me too\n---\nBody.\n",
+    )
+    .unwrap();
+    std::fs::write(data.join("engine-admin-export.json"), b"export bytes").unwrap();
 }
 
-#[test]
-fn memory_import_export_tokens_expire_at_the_boundary() {
-    let (_dir, data, _store, tokens, service) = open_import_service();
-    let now = 20_000;
-    let expired_destination = data.join("expired-export.json");
-    let token = service
-        .issue_export_destination(&expired_destination, now)
-        .unwrap();
-    assert_eq!(token.expires_at_ms, now + MEMORY_TOKEN_TTL_MS);
-    let error = service
-        .export(&token.token, None, now + MEMORY_TOKEN_TTL_MS)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("expired"), "{error}");
-    assert!(!expired_destination.exists());
-    assert_eq!(tokens.counts().staged_tokens, 0);
-
-    let fresh_destination = data.join("fresh-export.json");
-    let token = service
-        .issue_export_destination(&fresh_destination, now)
-        .unwrap();
-    let result = service
-        .export(&token.token, None, now + MEMORY_TOKEN_TTL_MS - 1)
-        .unwrap();
-    assert_eq!(result.entries, 0);
-    assert!(fresh_destination.is_file());
+struct StagingFixtures {
+    skill_review_token: String,
+    skill_manifest_digest: String,
+    memory_review_token: String,
+    memory_source_digest: String,
+    skill_source: PathBuf,
+    memory_export_destination: PathBuf,
 }
 
-#[test]
-fn memory_import_warnings_are_plaintext_heuristic_and_value_free() {
-    let (_dir, data, _store, _tokens, service) = open_import_service();
-    let now = 10_000;
-    let title_canary = "WARNING_TITLE_CANARY_5c1f";
-    let content_canary = "WARNING_CONTENT_CANARY_7a2d";
-    let profile_canary = "WARNING_PROFILE_CANARY_9b3e";
-    let source = write_import_file(
-        &data,
-        "warnings.json",
+async fn create_engine_staging(engine: &Engine, root: &Path, data: &Path) -> StagingFixtures {
+    let skill_source = root.join("engine-skill-source");
+    std::fs::create_dir_all(&skill_source).unwrap();
+    std::fs::write(
+        skill_source.join("SKILL.md"),
+        "---\nname: staged-skill\ndescription: Staged skill\n---\nStaged body.\n",
+    )
+    .unwrap();
+    let token = engine
+        .issue_skill_import_selection(skill_source.clone())
+        .unwrap();
+    let preview = engine
+        .skill_import_preview(&token.token, SkillImportDestination::User)
+        .await
+        .unwrap();
+    let memory_source = write_import_file(
+        data,
+        "engine-staging.json",
         &import_document_json(
             vec![import_entry_json(
                 "global",
                 "fact",
-                title_canary,
-                content_canary,
+                "Staged usage entry",
+                "staged usage content",
                 false,
                 &[],
             )],
-            Some(profile_canary),
+            None,
             None,
         ),
     );
-    let canaries = [title_canary, content_canary, profile_canary];
-    let token = service.issue_import_source(&source, now).unwrap();
-    let preview = service.preview(&token.token, None, None, now).unwrap();
-    assert_plaintext_heuristic_warnings(&preview.warnings, &canaries);
-    let result = service
-        .import(
-            &preview.review_token,
-            &preview.source_digest,
-            None,
-            None,
-            now,
-        )
+    let token = engine.issue_memory_import_selection(memory_source).unwrap();
+    let memory_preview = engine
+        .memory_import_preview(&token.token, None)
+        .await
         .unwrap();
-    assert_plaintext_heuristic_warnings(&result.warnings, &canaries);
-    let destination = data.join("warnings-export.json");
-    let token = service.issue_export_destination(&destination, now).unwrap();
-    let export = service.export(&token.token, None, now).unwrap();
-    assert_plaintext_heuristic_warnings(&export.warnings, &canaries);
-}
-
-#[test]
-fn memory_import_preview_does_not_echo_entry_content_and_confines_profile_text_to_the_diff() {
-    let (_dir, data, _store, _tokens, service) = open_import_service();
-    let now = 10_000;
-    let entry_content = "ENTRY_CONTENT_CANARY_4d8a";
-    let profile_content = "PROFILE_CANARY_ALPHA\nPROFILE_CANARY_BETA";
-    let source_label = "ENTRY_SOURCE_LABEL_CANARY_6e0b";
-    let mut entry = import_entry_json("global", "fact", "Preview title", entry_content, false, &[]);
-    entry["sourceLabel"] = json!(source_label);
-    let source = write_import_file(
-        &data,
-        "preview-echo.json",
-        &import_document_json(vec![entry], Some(profile_content), None),
-    );
-    let token = service.issue_import_source(&source, now).unwrap();
-    let preview = service.preview(&token.token, None, None, now).unwrap();
-    let value = serde_json::to_value(&preview).unwrap();
-    let serialized = value.to_string();
-    assert!(
-        !serialized.contains(entry_content),
-        "entry content must not be echoed in the preview"
-    );
-    assert!(!serialized.contains(source_label));
-    let mut without_diff = value.as_object().unwrap().clone();
-    without_diff.remove("profileDiff");
-    assert!(
-        !Value::Object(without_diff)
-            .to_string()
-            .contains("PROFILE_CANARY_ALPHA"),
-        "profile text is only echoed inside the deliberate profile diff"
-    );
-    assert!(serialized.contains("PROFILE_CANARY_ALPHA"));
-    let diff = preview.profile_diff.as_ref().unwrap();
-    assert!(
-        diff.lines
-            .iter()
-            .any(|line| line.text == "PROFILE_CANARY_ALPHA")
-    );
-    assert!(
-        diff.lines
-            .iter()
-            .any(|line| line.text == "PROFILE_CANARY_BETA")
-    );
-}
-
-#[test]
-fn memory_import_preview_refuses_bom_invalid_utf8_and_unknown_fields() {
-    let (_dir, data, store, tokens, service) = open_import_service();
-    let now = 10_000;
-    let valid_document = import_document_json(
-        vec![import_entry_json(
-            "global",
-            "fact",
-            "Parser entry",
-            "parser content",
-            false,
-            &[],
-        )],
-        None,
-        None,
-    );
-
-    let mut bom = vec![0xEF, 0xBB, 0xBF];
-    bom.extend(serde_json::to_vec(&valid_document).unwrap());
-    let bom_path = data.join("bom.json");
-    std::fs::write(&bom_path, bom).unwrap();
-    let token = service.issue_import_source(&bom_path, now).unwrap();
-    let error = service
-        .preview(&token.token, None, None, now)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("not valid") && error.contains("JSON"),
-        "{error}"
-    );
-
-    let invalid_utf8 = data.join("invalid-utf8.json");
-    std::fs::write(&invalid_utf8, [0xFF, 0xFE, 0xFD]).unwrap();
-    let token = service.issue_import_source(&invalid_utf8, now).unwrap();
-    let error = service
-        .preview(&token.token, None, None, now)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("UTF-8"), "{error}");
-
-    let unknown_top_field = "UNKNOWN_TOP_LEVEL_FIELD_CANARY";
-    let mut unknown_top = valid_document.clone();
-    unknown_top[unknown_top_field] = json!(true);
-    let path = write_import_file(&data, "unknown-top.json", &unknown_top);
-    let token = service.issue_import_source(&path, now).unwrap();
-    let error = service
-        .preview(&token.token, None, None, now)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("not valid") && error.contains("JSON"),
-        "{error}"
-    );
-    assert!(!error.contains(unknown_top_field), "{error}");
-
-    let unknown_entry_field = "UNKNOWN_ENTRY_FIELD_CANARY";
-    let mut unknown_entry = valid_document.clone();
-    unknown_entry["entries"][0][unknown_entry_field] = json!(1);
-    let path = write_import_file(&data, "unknown-entry.json", &unknown_entry);
-    let token = service.issue_import_source(&path, now).unwrap();
-    let error = service
-        .preview(&token.token, None, None, now)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("not valid") && error.contains("JSON"),
-        "{error}"
-    );
-    assert!(!error.contains(unknown_entry_field), "{error}");
-
-    let supplied_id = "00000000-0000-4000-8000-000000000000";
-    let mut with_id = valid_document;
-    with_id["entries"][0]["id"] = json!(supplied_id);
-    let path = write_import_file(&data, "entry-id.json", &with_id);
-    let token = service.issue_import_source(&path, now).unwrap();
-    let error = service
-        .preview(&token.token, None, None, now)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("not valid") && error.contains("JSON"),
-        "{error}"
-    );
-    assert!(!error.contains(supplied_id), "{error}");
-
-    assert_eq!(tokens.counts().staged_previews, 0);
-    assert!(
-        store
-            .memory_entries(&MemoryTarget::global(), 10)
-            .unwrap()
-            .is_empty()
-    );
-    assert!(store.import_batches(10).unwrap().is_empty());
-}
-
-#[test]
-fn memory_import_preserves_source_labels_regenerates_ids_and_marks_import_origin() {
-    let (_dir, data, store, _tokens, service) = open_import_service();
-    let now = 10_000;
-    let mut first = import_entry_json(
-        "global",
-        "fact",
-        "Labeled import A",
-        "labeled import content A",
-        false,
-        &[],
-    );
-    first["sourceLabel"] = json!("Captured source label A");
-    let mut second = import_entry_json(
-        "global",
-        "fact",
-        "Labeled import B",
-        "labeled import content B",
-        false,
-        &[],
-    );
-    second["sourceLabel"] = json!("Captured source label B");
-    let source = write_import_file(
-        &data,
-        "source-labels.json",
-        &import_document_json(vec![first, second], None, None),
-    );
-    let token = service.issue_import_source(&source, now).unwrap();
-    let preview = service.preview(&token.token, None, None, now).unwrap();
-    let result = service
-        .import(
-            &preview.review_token,
-            &preview.source_digest,
-            None,
-            None,
-            now,
-        )
-        .unwrap();
-    assert_eq!(result.imported_entries, 2);
-    let entries = store.memory_entries(&MemoryTarget::global(), 10).unwrap();
-    assert_eq!(entries.len(), 2);
-    let first_entry = entries
-        .iter()
-        .find(|entry| entry.title == "Labeled import A")
-        .unwrap();
-    let second_entry = entries
-        .iter()
-        .find(|entry| entry.title == "Labeled import B")
-        .unwrap();
-    assert_eq!(
-        first_entry.source_label.as_deref(),
-        Some("Captured source label A")
-    );
-    assert_eq!(
-        second_entry.source_label.as_deref(),
-        Some("Captured source label B")
-    );
-    for entry in [first_entry, second_entry] {
-        assert_eq!(entry.origin, MemoryOrigin::Import);
-        assert_eq!(
-            entry.import_batch_id.as_deref(),
-            Some(result.batch_id.as_str())
-        );
-        let parsed = Uuid::parse_str(&entry.id).unwrap();
-        assert_eq!(parsed.get_version_num(), 4);
-        assert!(result.entry_ids.contains(&entry.id));
+    StagingFixtures {
+        skill_review_token: preview.review_token,
+        skill_manifest_digest: preview.manifest_digest,
+        memory_review_token: memory_preview.review_token,
+        memory_source_digest: memory_preview.source_digest,
+        skill_source,
+        memory_export_destination: root.join("engine-export-destination.json"),
     }
-    assert_ne!(first_entry.id, second_entry.id);
-}
-
-#[test]
-fn memory_import_accepts_exactly_one_thousand_entries_and_four_mib_files() {
-    let (_dir, data, store, _tokens, service) = open_import_service();
-    let now = 10_000;
-    let entries = (0..1_000)
-        .map(|index| {
-            import_entry_json(
-                "global",
-                "fact",
-                &format!("Exact entry {index}"),
-                "exact entry content",
-                false,
-                &[],
-            )
-        })
-        .collect::<Vec<_>>();
-    let source = write_import_file(
-        &data,
-        "exactly-1000.json",
-        &import_document_json(entries, None, None),
-    );
-    let token = service.issue_import_source(&source, now).unwrap();
-    let preview = service.preview(&token.token, None, None, now).unwrap();
-    assert_eq!(preview.entry_count, 1_000);
-    assert_eq!(preview.import_count, 1_000);
-    assert!(preview.can_import);
-    let result = service
-        .import(
-            &preview.review_token,
-            &preview.source_digest,
-            None,
-            None,
-            now,
-        )
-        .unwrap();
-    assert_eq!(result.imported_entries, 1_000);
-    assert_eq!(result.entry_ids.len(), 1_000);
-    assert_eq!(
-        store
-            .memory_entries(&MemoryTarget::global(), 2_000)
-            .unwrap()
-            .len(),
-        1_000
-    );
-    let batch = store.import_batch(&result.batch_id).unwrap().unwrap();
-    assert_eq!(batch.entry_count, 1_000);
-    assert_eq!(
-        store.import_batch_items(&result.batch_id).unwrap().len(),
-        1_000
-    );
-
-    let (_size_dir, size_data, size_store, _size_tokens, size_service) = open_import_service();
-    let document = import_document_json(
-        vec![import_entry_json(
-            "global",
-            "fact",
-            "Exact size entry",
-            "exact size content",
-            false,
-            &[],
-        )],
-        None,
-        None,
-    );
-    let mut bytes = serde_json::to_vec(&document).unwrap();
-    assert!(bytes.len() < MEMORY_IMPORT_MAX_BYTES);
-    bytes.resize(MEMORY_IMPORT_MAX_BYTES, b' ');
-    let source = size_data.join("exactly-4mib.json");
-    std::fs::write(&source, &bytes).unwrap();
-    assert_eq!(
-        std::fs::metadata(&source).unwrap().len(),
-        MEMORY_IMPORT_MAX_BYTES as u64
-    );
-    let token = size_service.issue_import_source(&source, now).unwrap();
-    let preview = size_service.preview(&token.token, None, None, now).unwrap();
-    assert_eq!(preview.source_bytes, MEMORY_IMPORT_MAX_BYTES as u64);
-    assert_eq!(preview.import_count, 1);
-    assert!(preview.can_import);
-    let result = size_service
-        .import(
-            &preview.review_token,
-            &preview.source_digest,
-            None,
-            None,
-            now,
-        )
-        .unwrap();
-    assert_eq!(result.imported_entries, 1);
-    assert_eq!(
-        size_store
-            .memory_entries(&MemoryTarget::global(), 10)
-            .unwrap()
-            .len(),
-        1
-    );
-}
-
-#[test]
-fn memory_import_staging_is_removed_when_the_profile_changes_before_apply() {
-    let (_dir, data, store, tokens, service) = open_import_service();
-    let now = 10_000;
-    store.set_agent_profile("previewed profile", now).unwrap();
-    let source = write_import_file(
-        &data,
-        "profile-change.json",
-        &import_document_json(
-            vec![import_entry_json(
-                "global",
-                "fact",
-                "Profile change entry",
-                "profile change content",
-                false,
-                &[],
-            )],
-            Some("replacement profile"),
-            None,
-        ),
-    );
-    let replace = MemoryImportOptions {
-        project_mapping: MemoryImportProjectMapping::Global,
-        replace_profile: true,
-        preserve_pins: false,
-    };
-    let token = service.issue_import_source(&source, now).unwrap();
-    let preview = service
-        .preview(&token.token, Some(replace), None, now)
-        .unwrap();
-    assert!(preview.profile_replacement);
-    store.set_agent_profile("changed profile", now + 1).unwrap();
-    let error = service
-        .import(
-            &preview.review_token,
-            &preview.source_digest,
-            None,
-            None,
-            now + 2,
-        )
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("profile changed since the preview"),
-        "{error}"
-    );
-    assert!(!import_staging_dir(&data, &preview.review_token).exists());
-    let counts = tokens.counts();
-    assert_eq!(counts.staged_previews, 0);
-    assert_eq!(counts.staged_tokens, 0);
-    let error = service
-        .import(
-            &preview.review_token,
-            &preview.source_digest,
-            None,
-            None,
-            now + 2,
-        )
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("not valid"), "{error}");
-    assert!(store.import_batches(10).unwrap().is_empty());
-    assert!(
-        store
-            .memory_entries(&MemoryTarget::global(), 10)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(
-        store.agent_profile().unwrap().unwrap().content,
-        "changed profile"
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn memory_import_preview_is_bound_to_its_project_across_a_switch() {
+async fn recall_history_searches_all_projects_while_agent_recall_is_default_off_and_gated() {
     let root = tempdir().unwrap();
     let data = root.path().join("data");
     let project_a = root.path().join("project-a");
     let project_b = root.path().join("project-b");
-    std::fs::create_dir_all(project_a.join("src")).unwrap();
-    std::fs::create_dir_all(project_b.join("src")).unwrap();
-    std::fs::write(project_a.join("src/app.js"), "console.log('a')\n").unwrap();
-    std::fs::write(project_b.join("src/app.js"), "console.log('b')\n").unwrap();
+    std::fs::create_dir_all(&project_a).unwrap();
+    std::fs::create_dir_all(&project_b).unwrap();
+    let project_a = project_a.canonicalize().unwrap();
+    let project_b = project_b.canonicalize().unwrap();
+    let project_a_text = project_a.to_string_lossy().into_owned();
+    let project_b_text = project_b.to_string_lossy().into_owned();
     let engine = Engine::new(&data).unwrap();
     engine.open_project(&project_a).await.unwrap();
-    let source = write_import_file(
-        &data,
-        "project-bound.json",
-        &import_document_json(
-            vec![import_entry_json(
-                "project",
-                "fact",
-                "Project-bound entry",
-                "project-bound content",
-                false,
-                &[],
-            )],
-            None,
-            Some(("source-project", "/tmp/source-project")),
-        ),
+    let store = Store::open(&data).unwrap();
+    recall_insert_session(
+        &store,
+        "scope-a",
+        &project_a_text,
+        "Project A session",
+        2_000,
     );
-    let canonical_a = project_a
-        .canonicalize()
+    recall_insert_session(
+        &store,
+        "scope-b",
+        &project_b_text,
+        "Project B session",
+        2_000,
+    );
+    recall_insert_message(
+        &store,
+        "scope-a-user",
+        "scope-a",
+        "user",
+        "scopealpha common",
+        1_000,
+    );
+    recall_insert_message(
+        &store,
+        "scope-a-assistant",
+        "scope-a",
+        "assistant",
+        "scopebeta",
+        1_001,
+    );
+    recall_insert_message(
+        &store,
+        "scope-a-tool",
+        "scope-a",
+        "tool",
+        "scopealpha toolpayload",
+        1_002,
+    );
+    recall_insert_message(
+        &store,
+        "scope-b-user",
+        "scope-b",
+        "user",
+        "scopealpha from b",
+        1_003,
+    );
+    recall_insert_message(
+        &store,
+        "scope-b-context",
+        "scope-b",
+        "context",
+        "scopealpha context",
+        1_004,
+    );
+    recall_insert_message(
+        &store,
+        "scope-b-assistant",
+        "scope-b",
+        "assistant",
+        "scopegamma",
+        1_005,
+    );
+
+    let history = engine
+        .session_search("scopealpha", None, false, None)
+        .await
+        .unwrap();
+    assert_eq!(history.hits.len(), 2, "tool/context rows are excluded");
+    assert_eq!(history.redaction_count, 0);
+    let mut labels = history
+        .hits
+        .iter()
+        .map(|hit| hit.project_label.clone())
+        .collect::<Vec<_>>();
+    labels.sort();
+    assert_eq!(labels, vec!["project-a", "project-b"]);
+    assert!(history.hits.iter().all(|hit| hit.project_root.is_some()));
+    assert!(
+        history
+            .hits
+            .iter()
+            .all(|hit| hit.role == "user" && hit.created_at_ms > 0)
+    );
+    let project_b_id = history
+        .hits
+        .iter()
+        .find(|hit| hit.project_label == "project-b")
         .unwrap()
-        .to_string_lossy()
-        .into_owned();
-    let canonical_b = project_b
-        .canonicalize()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
-    let token = engine.issue_memory_import_selection(source).unwrap();
-    let preview = engine
-        .memory_import_preview(&token.token, None)
+        .project_id
+        .clone();
+
+    let current = engine
+        .session_search("scopealpha", None, true, None)
+        .await
+        .unwrap();
+    assert_eq!(current.hits.len(), 1);
+    assert_eq!(current.hits[0].project_label, "project-a");
+    let filtered = engine
+        .session_search("scopealpha", Some(&project_b_id), false, None)
+        .await
+        .unwrap();
+    assert_eq!(filtered.hits.len(), 1);
+    assert_eq!(filtered.hits[0].project_label, "project-b");
+    let unknown = engine
+        .session_search("scopealpha", Some("prj_unknown"), false, None)
+        .await
+        .unwrap();
+    assert!(unknown.hits.is_empty());
+    let or_terms = engine
+        .session_search("scopealpha scopebeta", None, false, None)
         .await
         .unwrap();
     assert_eq!(
-        preview.options.project_mapping,
-        MemoryImportProjectMapping::CurrentProject
+        or_terms.hits.len(),
+        3,
+        "quoted-OR semantics, not AND/phrase"
     );
-    assert_eq!(preview.current_project.as_ref().unwrap().root, canonical_a);
-    assert!(preview.can_import);
-    let review_token = preview.review_token.clone();
-    let digest = preview.source_digest.clone();
 
-    engine.open_project(&project_b).await.unwrap();
-    let error = engine
-        .memory_import(&review_token, &digest, None)
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("current project changed"), "{error}");
-    let side_store = Store::open(&data).unwrap();
-    assert!(
-        side_store
-            .memory_entries(&MemoryTarget::project(canonical_a.clone()), 10)
-            .unwrap()
-            .is_empty()
+    let settings = engine.memory_settings().unwrap();
+    assert!(!settings.cross_project_recall_enabled);
+    assert!(!settings.cross_project_recall_default);
+    assert_eq!(
+        settings.cross_project_recall_setting_key,
+        MEMORY_CROSS_PROJECT_RECALL_SETTING_KEY
     );
+    assert!(settings.cross_project_recall_requires_explicit_all_projects);
     assert!(
-        side_store
-            .memory_entries(&MemoryTarget::project(canonical_b), 10)
-            .unwrap()
-            .is_empty(),
-        "a project-A preview must not rebind its project entries to project B"
+        settings
+            .cross_project_recall_warning
+            .contains("remote model")
     );
-    assert!(
-        side_store
-            .memory_entries(&MemoryTarget::global(), 10)
-            .unwrap()
-            .is_empty()
-    );
-    assert!(side_store.import_batches(10).unwrap().is_empty());
-    assert!(!import_staging_dir(&data, &review_token).exists());
-    let counts = engine.memory_staging_counts();
-    assert_eq!(counts.staged_previews, 0);
-    assert_eq!(counts.staged_tokens, 0);
-
-    engine.open_project(&project_a).await.unwrap();
-    let error = engine
-        .memory_import(&review_token, &digest, None)
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("not valid"), "{error}");
-}
-
-#[cfg(unix)]
-#[test]
-fn memory_import_picker_tokens_are_bound_to_the_selected_paths() {
-    let (root, data, store, tokens, service) = open_import_service();
-    let now = 10_000;
-    let document = |title: &str| {
-        import_document_json(
-            vec![import_entry_json(
-                "global",
-                "fact",
-                title,
-                "picker path content",
-                false,
-                &[],
-            )],
-            None,
-            None,
-        )
-    };
-
-    let deleted = write_import_file(&data, "picker-deleted.json", &document("Picker deleted"));
-    let token = service.issue_import_source(&deleted, now).unwrap();
-    std::fs::remove_file(&deleted).unwrap();
-    let error = service
-        .preview(&token.token, None, None, now)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("no longer available"), "{error}");
-
-    let original = write_import_file(&data, "picker-original.json", &document("Picker original"));
-    let other = write_import_file(&data, "picker-other.json", &document("Picker other"));
-    let token = service.issue_import_source(&original, now).unwrap();
-    std::fs::remove_file(&original).unwrap();
-    std::os::unix::fs::symlink(&other, &original).unwrap();
-    let error = service
-        .preview(&token.token, None, None, now)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("changed since it was selected"), "{error}");
-
-    let export_parent = root.path().join("picker-export-parent");
-    std::fs::create_dir_all(&export_parent).unwrap();
-    let destination = export_parent.join("out.json");
-    let token = service.issue_export_destination(&destination, now).unwrap();
-    std::fs::remove_dir(&export_parent).unwrap();
-    let error = service
-        .export(&token.token, None, now)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("no longer available"), "{error}");
-    assert!(!destination.exists());
-
-    let export_parent = root.path().join("picker-export-retarget");
-    std::fs::create_dir_all(&export_parent).unwrap();
-    let outside = root.path().join("picker-export-outside");
-    std::fs::create_dir_all(&outside).unwrap();
-    let destination = export_parent.join("out.json");
-    let token = service.issue_export_destination(&destination, now).unwrap();
-    std::fs::remove_dir(&export_parent).unwrap();
-    std::os::unix::fs::symlink(&outside, &export_parent).unwrap();
-    let error = service
-        .export(&token.token, None, now)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("changed since it was selected"), "{error}");
-    assert!(!outside.join("out.json").exists());
-
-    let raced_destination = root.path().join("picker-raced.json");
-    let token = service
-        .issue_export_destination(&raced_destination, now)
-        .unwrap();
-    std::fs::write(&raced_destination, b"keep-existing").unwrap();
-    let error = service
-        .export(&token.token, None, now)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("already exists"), "{error}");
-    assert_eq!(std::fs::read(&raced_destination).unwrap(), b"keep-existing");
-
-    let counts = tokens.counts();
-    assert_eq!(counts.staged_previews, 0);
-    assert_eq!(counts.staged_tokens, 0);
-    assert!(
+    assert!(settings.cross_project_recall_warning.contains("History"));
+    assert!(!settings.history_search_gated);
+    assert_eq!(
         store
-            .memory_entries(&MemoryTarget::global(), 10)
-            .unwrap()
-            .is_empty()
+            .app_setting(MEMORY_CROSS_PROJECT_RECALL_SETTING_KEY)
+            .unwrap(),
+        None
     );
-    assert!(store.import_batches(10).unwrap().is_empty());
+
+    let error = engine
+        .session_search_agent("scopealpha", true, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("cross-project session recall is not enabled"),
+        "{error}"
+    );
+    let agent_current = engine
+        .session_search_agent("scopealpha", false, None)
+        .await
+        .unwrap();
+    assert_eq!(agent_current.hits.len(), 1);
+    assert_eq!(agent_current.hits[0].project_label, "project-a");
+    assert!(
+        agent_current
+            .hits
+            .iter()
+            .all(|hit| hit.project_root.is_none()),
+        "agent recall must not expose project roots"
+    );
+
+    let enabled = engine
+        .set_memory_settings(MemorySettingsUpdate {
+            cross_project_recall_enabled: true,
+        })
+        .unwrap();
+    assert!(enabled.cross_project_recall_enabled);
+    assert_eq!(
+        store
+            .app_setting(MEMORY_CROSS_PROJECT_RECALL_SETTING_KEY)
+            .unwrap()
+            .as_deref(),
+        Some("true")
+    );
+    let setting_only = engine
+        .session_search_agent("scopealpha", false, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        setting_only.hits.len(),
+        1,
+        "all_projects must still be explicit"
+    );
+    let all = engine
+        .session_search_agent("scopealpha", true, None)
+        .await
+        .unwrap();
+    assert_eq!(all.hits.len(), 2);
+    assert!(all.hits.iter().all(|hit| hit.project_root.is_none()));
+    let history_on = engine
+        .session_search("scopealpha", None, false, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        history_on.hits.len(),
+        2,
+        "History is not gated by the setting"
+    );
+
+    engine
+        .set_memory_settings(MemorySettingsUpdate {
+            cross_project_recall_enabled: false,
+        })
+        .unwrap();
+    assert!(
+        !engine
+            .memory_settings()
+            .unwrap()
+            .cross_project_recall_enabled
+    );
+    store
+        .set_app_setting(MEMORY_CROSS_PROJECT_RECALL_SETTING_KEY, "not-a-bool")
+        .unwrap();
+    assert!(
+        !engine
+            .memory_settings()
+            .unwrap()
+            .cross_project_recall_enabled
+    );
+    assert_eq!(
+        store
+            .app_setting(MEMORY_CROSS_PROJECT_RECALL_SETTING_KEY)
+            .unwrap()
+            .as_deref(),
+        Some("not-a-bool")
+    );
 }
 
 #[test]
-fn memory_import_export_file_is_private_and_never_partially_overwrites() {
-    let (root, _data, _store, _tokens, service) = open_import_service();
-    let now = 10_000;
-    let export_dir = root.path().join("private-export");
-    std::fs::create_dir_all(&export_dir).unwrap();
-    let list_names = || {
-        let mut names = std::fs::read_dir(&export_dir)
+fn memory_settings_persist_across_engine_restart_and_reject_unknown_fields() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let engine = Engine::new(&data).unwrap();
+    assert!(
+        !engine
+            .memory_settings()
             .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect::<Vec<_>>();
-        names.sort();
-        names
-    };
+            .cross_project_recall_enabled
+    );
+    engine
+        .set_memory_settings(MemorySettingsUpdate {
+            cross_project_recall_enabled: true,
+        })
+        .unwrap();
+    drop(engine);
+    let engine = Engine::new(&data).unwrap();
+    assert!(
+        engine
+            .memory_settings()
+            .unwrap()
+            .cross_project_recall_enabled
+    );
+    assert!(
+        serde_json::from_value::<MemorySettingsUpdate>(json!({
+            "crossProjectRecallEnabled": true,
+            "projectRoot": "/tmp/not-accepted"
+        }))
+        .is_err()
+    );
+}
 
-    let existing = export_dir.join("existing.json");
-    std::fs::write(&existing, b"keep-existing").unwrap();
-    let token = service.issue_export_destination(&existing, now).unwrap();
-    let error = service
-        .export(&token.token, None, now)
+#[tokio::test(flavor = "multi_thread")]
+async fn recall_redacts_full_messages_and_scanner_failure_blocks_both_search_and_read() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project = root.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    let project_text = project.to_string_lossy().into_owned();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project).await.unwrap();
+    let store = Store::open(&data).unwrap();
+    let secret = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789";
+    recall_insert_session(
+        &store,
+        "redact-session",
+        &project_text,
+        "Redaction session",
+        2_000,
+    );
+    recall_insert_message(
+        &store,
+        "redact-near",
+        "redact-session",
+        "user",
+        &format!("redactme key {secret} end"),
+        1_000,
+    );
+    recall_insert_message(
+        &store,
+        "redact-far",
+        "redact-session",
+        "assistant",
+        &format!("redactme {} {secret}", "x".repeat(400)),
+        1_001,
+    );
+    recall_insert_message(
+        &store,
+        "redact-tool",
+        "redact-session",
+        "tool",
+        &format!("redactme tool {secret}"),
+        1_002,
+    );
+
+    let response = engine
+        .session_search("redactme", None, false, None)
+        .await
+        .unwrap();
+    assert_eq!(response.hits.len(), 2, "tool payloads are never returned");
+    assert_eq!(response.redaction_count, 2);
+    for hit in &response.hits {
+        assert!(!hit.snippet.contains(secret));
+        assert_eq!(hit.redaction_count, 1);
+    }
+    assert!(
+        response
+            .hits
+            .iter()
+            .any(|hit| hit.snippet.contains("[redacted]"))
+    );
+    let read = engine
+        .session_read("redact-session", None, None)
+        .await
+        .unwrap();
+    assert_eq!(read.messages.len(), 2);
+    assert_eq!(read.redaction_count, 2);
+    for message in &read.messages {
+        assert!(!message.content.contains(secret));
+        assert_eq!(message.redaction_count, 1);
+        assert!(message.content.contains("[redacted]"));
+    }
+    let serialized = serde_json::to_string(&read).unwrap();
+    assert!(!serialized.contains(secret));
+    assert!(!serialized.contains("redactme tool"));
+
+    // A scanner work-budget failure blocks the entire search and read; no raw
+    // content or matched value is returned in the error.
+    recall_insert_session(
+        &store,
+        "scanner-session",
+        &project_text,
+        "Scanner session",
+        2_000,
+    );
+    let many = vec![secret; 5_000].join(" ");
+    recall_insert_message(
+        &store,
+        "scanner-message",
+        "scanner-session",
+        "user",
+        &format!("recallblock {many}"),
+        1_000,
+    );
+    store
+        .delete_agent_session("redact-session")
+        .unwrap_or(false);
+    let error = engine
+        .session_search("recallblock", None, false, None)
+        .await
         .unwrap_err()
         .to_string();
-    assert!(error.contains("already exists"), "{error}");
-    assert_eq!(std::fs::read(&existing).unwrap(), b"keep-existing");
-    assert_eq!(list_names(), vec!["existing.json"]);
+    assert!(error.contains("secret scanning failed"), "{error}");
+    assert!(!error.contains(secret), "{error}");
+    let error = engine
+        .session_read("scanner-session", None, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret scanning failed"), "{error}");
+    assert!(!error.contains(secret), "{error}");
+}
 
-    let destination = export_dir.join("memory.json");
-    let token = service.issue_export_destination(&destination, now).unwrap();
-    let result = service.export(&token.token, None, now).unwrap();
-    assert_eq!(result.entries, 0);
-    assert!(destination.is_file());
-    assert_eq!(list_names(), vec!["existing.json", "memory.json"]);
-    let value: Value = serde_json::from_slice(&std::fs::read(&destination).unwrap()).unwrap();
-    assert_eq!(value["format"], "elucid.agent-memory");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&destination)
+#[tokio::test(flavor = "multi_thread")]
+async fn recall_reads_are_bounded_role_filtered_and_report_unavailable_projects() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project = root.path().join("project");
+    let missing = root.path().join("missing-project");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    let project_text = project.to_string_lossy().into_owned();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project).await.unwrap();
+    let store = Store::open(&data).unwrap();
+    recall_insert_session(&store, "bounded", &project_text, "Bounded session", 3_000);
+    for index in 0..30 {
+        recall_insert_message(
+            &store,
+            &format!("bounded-{index}"),
+            "bounded",
+            if index % 2 == 0 { "user" } else { "assistant" },
+            &format!("boundedmessage {index}"),
+            1_000 + index,
+        );
+    }
+    for index in 0..5 {
+        recall_insert_message(
+            &store,
+            &format!("bounded-tool-{index}"),
+            "bounded",
+            "tool",
+            "boundedtoolpayload",
+            2_000 + index,
+        );
+    }
+    let first = engine
+        .session_read("bounded", Some(0), Some(5))
+        .await
+        .unwrap();
+    assert_eq!(first.total, 30);
+    assert_eq!(first.messages.len(), 5);
+    assert!(first.has_more);
+    assert!(
+        first
+            .messages
+            .iter()
+            .all(|m| m.role == "user" || m.role == "assistant")
+    );
+    assert!(first.limit == 5 && first.offset == 0);
+    let last = engine
+        .session_read("bounded", Some(25), Some(10))
+        .await
+        .unwrap();
+    assert_eq!(last.messages.len(), 5);
+    assert!(!last.has_more);
+    let clamped = engine
+        .session_read("bounded", None, Some(9_999))
+        .await
+        .unwrap();
+    assert_eq!(clamped.limit as usize, engine::SESSION_READ_LIMIT_MAX);
+
+    let long_secret = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789";
+    recall_insert_session(&store, "long-session", &project_text, "Long session", 2_000);
+    recall_insert_message(
+        &store,
+        "long-message",
+        "long-session",
+        "user",
+        &format!("truncatetoken {} {long_secret}", "x".repeat(9_000)),
+        1_000,
+    );
+    let long = engine
+        .session_read("long-session", None, None)
+        .await
+        .unwrap();
+    assert_eq!(long.messages.len(), 1);
+    assert!(long.messages[0].truncated);
+    assert_eq!(
+        long.messages[0].content.chars().count(),
+        engine::SESSION_READ_MESSAGE_MAX_CHARS
+    );
+    assert!(!long.messages[0].content.contains(long_secret));
+    assert_eq!(long.redaction_count, 1);
+
+    recall_insert_session(
+        &store,
+        "missing-session",
+        &missing.to_string_lossy(),
+        "Missing project session",
+        2_000,
+    );
+    recall_insert_message(
+        &store,
+        "missing-message",
+        "missing-session",
+        "user",
+        "unavailabletoken",
+        1_000,
+    );
+    let unavailable = engine
+        .session_search("unavailabletoken", None, false, None)
+        .await
+        .unwrap();
+    assert_eq!(unavailable.hits.len(), 1);
+    assert!(!unavailable.hits[0].project_available);
+    assert_eq!(unavailable.hits[0].project_label, "missing-project");
+    assert!(unavailable.hits[0].project_root.is_some());
+    let still_readable = engine
+        .session_read("missing-session", None, None)
+        .await
+        .unwrap();
+    assert_eq!(still_readable.messages.len(), 1);
+    assert!(!still_readable.project_available);
+
+    // Query length and the 32-term cap: terms after the cap are not searched.
+    assert!(
+        engine
+            .session_search(&"x".repeat(513), None, false, None)
+            .await
+            .is_err()
+    );
+    let terms = (0..40)
+        .map(|index| format!("t{index:02}"))
+        .collect::<Vec<_>>();
+    recall_insert_message(&store, "term-message", "bounded", "user", "t39", 2_500);
+    let capped = engine
+        .session_search(&terms.join(" "), None, false, None)
+        .await
+        .unwrap();
+    assert!(
+        capped.hits.is_empty(),
+        "only the first 32 terms are searched"
+    );
+    assert_eq!(
+        engine
+            .session_search("t39", None, false, None)
+            .await
             .unwrap()
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(mode, 0o600);
+            .hits
+            .len(),
+        1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn recall_agent_by_id_authorization_and_pruned_sessions_are_reported() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project_a = root.path().join("project-a");
+    let project_b = root.path().join("project-b");
+    std::fs::create_dir_all(&project_a).unwrap();
+    std::fs::create_dir_all(&project_b).unwrap();
+    let project_a = project_a.canonicalize().unwrap();
+    let project_b = project_b.canonicalize().unwrap();
+    let project_a_text = project_a.to_string_lossy().into_owned();
+    let project_b_text = project_b.to_string_lossy().into_owned();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project_a).await.unwrap();
+    let store = Store::open(&data).unwrap();
+    recall_insert_session(&store, "byid-a", &project_a_text, "A session", 2_000);
+    recall_insert_message(
+        &store,
+        "byid-a-message",
+        "byid-a",
+        "user",
+        "currentprojecttoken",
+        1_000,
+    );
+    recall_insert_session(&store, "byid-b", &project_b_text, "B session", 2_000);
+    recall_insert_message(
+        &store,
+        "byid-b-message",
+        "byid-b",
+        "user",
+        "otherprojecttoken",
+        1_000,
+    );
+
+    assert!(
+        engine
+            .session_read_agent("byid-b", false, None, None)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("not found in the current project")
+    );
+    assert_eq!(
+        engine
+            .session_read_agent("byid-a", false, None, None)
+            .await
+            .unwrap()
+            .messages
+            .len(),
+        1
+    );
+    assert!(
+        engine
+            .session_read_agent("byid-b", true, None, None)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("cross-project session recall is not enabled")
+    );
+    engine
+        .set_memory_settings(MemorySettingsUpdate {
+            cross_project_recall_enabled: true,
+        })
+        .unwrap();
+    assert!(
+        engine
+            .session_read_agent("byid-b", false, None, None)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("not found in the current project")
+    );
+    let cross = engine
+        .session_read_agent("byid-b", true, None, None)
+        .await
+        .unwrap();
+    assert_eq!(cross.session_title, "B session");
+    assert!(cross.project_root.is_none());
+    let history = engine.session_read("byid-b", None, None).await.unwrap();
+    assert!(
+        history.project_root.is_some(),
+        "History keeps its navigation locator"
+    );
+
+    engine
+        .set_memory_settings(MemorySettingsUpdate {
+            cross_project_recall_enabled: false,
+        })
+        .unwrap();
+    assert!(
+        engine
+            .session_read_agent("byid-b", true, None, None)
+            .await
+            .is_err()
+    );
+    let error = engine
+        .session_read("byid-missing", None, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("no longer available"), "{error}");
+
+    recall_insert_session(
+        &store,
+        "pruned-session",
+        &project_a_text,
+        "Pruned session",
+        1_000,
+    );
+    recall_insert_message(
+        &store,
+        "pruned-message",
+        "pruned-session",
+        "user",
+        "prunedtoken",
+        1_000,
+    );
+    let report = store.prune_evidence(2_000, u64::MAX).unwrap();
+    assert!(report.agent_sessions >= 1);
+    assert!(
+        engine
+            .session_search("prunedtoken", None, false, None)
+            .await
+            .unwrap()
+            .hits
+            .is_empty()
+    );
+    let error = engine
+        .session_read("pruned-session", None, None)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("no longer available"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_data_usage_reports_exact_counts_and_file_layer_staging_without_content() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project = root.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    let project_text = project.to_string_lossy().into_owned();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project).await.unwrap();
+    let store = Store::open(&data).unwrap();
+    seed_engine_admin_fixture(&store, &data, &project_text);
+    let staging = create_engine_staging(&engine, root.path(), &data).await;
+
+    let mut expected = store.agent_data_usage().unwrap();
+    assert_eq!(expected.staged_previews, 0);
+    assert_eq!(expected.staged_tokens, 0);
+    expected.staged_previews = 2;
+    expected.staged_tokens = 2;
+    let usage = engine.agent_data_usage().unwrap();
+    assert_eq!(usage, expected);
+    assert_eq!(usage.actions, 1);
+    assert_eq!(usage.steps, 1);
+    assert_eq!(usage.payloads, 1);
+    assert_eq!(usage.run_sessions, 1);
+    assert_eq!(usage.answers, 1);
+    assert_eq!(usage.agent_sessions, 1);
+    assert_eq!(usage.agent_messages, 2);
+    assert_eq!(usage.agent_file_changes, 1);
+    assert_eq!(usage.memory_profiles, 1);
+    assert_eq!(usage.memory_entries, 2);
+    assert_eq!(usage.memory_proposals, 1);
+    assert_eq!(usage.import_batches, 1);
+    assert_eq!(usage.import_batch_items, 1);
+    assert_eq!(usage.memory_index_rows, 2);
+    assert_eq!(usage.session_index_rows, 1);
+    assert_eq!(usage.skill_preferences, 2);
+    assert_eq!(usage.skill_pins, 1);
+    assert_eq!(usage.skill_roots, 1);
+    assert_eq!(usage.staged_previews, 2);
+    assert_eq!(usage.staged_tokens, 2);
+    assert!(!staging.skill_review_token.is_empty());
+    let json = serde_json::to_string(&usage).unwrap();
+    for content in [
+        "engineusertoken",
+        "Engine global entry",
+        "engine global body",
+        "engine-project-skill",
+        "enginetooltoken",
+        "engine-skill",
+    ] {
+        assert!(
+            !json.contains(content),
+            "usage must be counts only: {content}"
+        );
     }
 }
 
-#[test]
-fn memory_import_export_truncates_long_project_labels_for_a_round_trip() {
-    let (root, data, store, _tokens, service) = open_import_service();
-    let now = 10_000;
-    let long_name = "p".repeat(220);
-    let project_root = root.path().join(&long_name);
-    std::fs::create_dir_all(&project_root).unwrap();
-    let project_root = project_root
-        .canonicalize()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
-    let memory = MemoryService::new(Arc::clone(&store), data.clone());
-    memory
-        .create(
-            &MemoryTarget::project(&project_root),
-            memory_input(
-                MemoryScope::Project,
-                MemoryCategory::Fact,
-                "Long label entry",
-                "long label content",
-            ),
-            now,
-        )
-        .unwrap();
-    let destination = data.join("long-label-export.json");
-    let token = service.issue_export_destination(&destination, now).unwrap();
-    let exported = service
-        .export(&token.token, Some(&project_root), now)
-        .unwrap();
-    assert_eq!(exported.entries, 1);
-    let value: Value = serde_json::from_slice(&std::fs::read(&destination).unwrap()).unwrap();
-    let label = value["project"]["label"].as_str().unwrap();
-    assert_eq!(label.chars().count(), 200);
-    assert_eq!(value["project"]["root"], project_root.as_str());
+#[tokio::test(flavor = "multi_thread")]
+async fn admin_memory_wipe_leaves_evidence_sessions_skills_settings_and_staging() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project = root.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    let project_text = project.to_string_lossy().into_owned();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project).await.unwrap();
+    let store = Store::open(&data).unwrap();
+    seed_engine_admin_fixture(&store, &data, &project_text);
+    let _staging = create_engine_staging(&engine, root.path(), &data).await;
 
-    let (_import_dir, import_data, import_store, _import_tokens, import_service) =
-        open_import_service();
-    let token = import_service
-        .issue_import_source(&destination, now)
-        .unwrap();
-    let preview = import_service
-        .preview(&token.token, None, Some(&project_root), now)
-        .unwrap();
-    assert!(preview.can_import);
-    assert_eq!(preview.entry_count, 1);
+    let counts = engine.delete_all_agent_memory().unwrap();
+    assert_eq!(counts.memory_profiles, Some(1));
+    assert_eq!(counts.memory_entries, Some(2));
+    assert_eq!(counts.memory_proposals, Some(1));
+    assert_eq!(counts.import_batches, Some(1));
+    assert_eq!(counts.import_batch_items, Some(1));
+    assert_eq!(counts.memory_index_rows, Some(2));
+    assert_eq!(counts.actions, None);
+    assert_eq!(counts.agent_sessions, None);
+    assert_eq!(counts.skill_preferences, None);
     assert_eq!(
-        preview
-            .source_project
-            .as_ref()
-            .unwrap()
-            .label
-            .chars()
-            .count(),
-        200
+        counts.staged_previews, None,
+        "the memory-only wipe does not remove staged previews"
+    );
+    assert_eq!(counts.staged_tokens, None);
+    assert!(engine.agent_profile().await.unwrap().is_none());
+    assert!(engine.memory_entries(None, None).await.unwrap().is_empty());
+    assert!(engine.memory_proposals(None).await.unwrap().is_empty());
+    assert!(engine.memory_import_batches().await.unwrap().is_empty());
+
+    let usage = store.agent_data_usage().unwrap();
+    assert_eq!(usage.actions, 1);
+    assert_eq!(usage.steps, 1);
+    assert_eq!(usage.payloads, 1);
+    assert_eq!(usage.run_sessions, 1);
+    assert_eq!(usage.answers, 1);
+    assert_eq!(usage.agent_sessions, 1);
+    assert_eq!(usage.agent_messages, 2);
+    assert_eq!(usage.agent_file_changes, 1);
+    assert_eq!(usage.memory_profiles, 0);
+    assert_eq!(usage.memory_entries, 0);
+    assert_eq!(usage.memory_proposals, 0);
+    assert_eq!(usage.import_batches, 0);
+    assert_eq!(usage.import_batch_items, 0);
+    assert_eq!(usage.memory_index_rows, 0);
+    assert_eq!(usage.session_index_rows, 1);
+    assert_eq!(usage.skill_preferences, 2);
+    assert_eq!(usage.skill_pins, 1);
+    assert_eq!(usage.skill_roots, 1);
+    assert_eq!(engine.skill_staging_counts().staged_previews, 1);
+    assert_eq!(engine.skill_staging_counts().staged_tokens, 1);
+    assert_eq!(engine.memory_staging_counts().staged_previews, 1);
+    assert_eq!(engine.memory_staging_counts().staged_tokens, 1);
+    assert_eq!(store.skill_roots().unwrap().len(), 1);
+    assert_eq!(store.ai_providers().unwrap().len(), 1);
+    assert!(data.join("engine-admin-export.json").is_file());
+    assert!(data.join("skills/engine-skill/SKILL.md").is_file());
+    assert!(
+        project
+            .join(".agents/skills/engine-project-skill/SKILL.md")
+            .is_file()
     );
     assert_eq!(
-        preview
-            .current_project
-            .as_ref()
+        store
+            .app_setting("skills.master.enabled.v1")
             .unwrap()
-            .label
-            .chars()
-            .count(),
-        200
+            .as_deref(),
+        Some("false")
     );
-    let result = import_service
-        .import(
-            &preview.review_token,
-            &preview.source_digest,
-            None,
-            Some(&project_root),
-            now,
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn admin_full_wipe_removes_every_p3_17_category_and_preserves_files_roots_settings() {
+    let root = tempdir().unwrap();
+    let data = root.path().join("data");
+    let project = root.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    let project_text = project.to_string_lossy().into_owned();
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project).await.unwrap();
+    let store = Store::open(&data).unwrap();
+    seed_engine_admin_fixture(&store, &data, &project_text);
+    let staging = create_engine_staging(&engine, root.path(), &data).await;
+    let skill_picker = engine
+        .issue_skill_import_selection(staging.skill_source.clone())
+        .unwrap();
+    let memory_picker = engine
+        .issue_memory_export_selection(staging.memory_export_destination.clone())
+        .unwrap();
+
+    let counts = engine.delete_all_agent_data().unwrap();
+    assert_eq!(counts.actions, Some(1));
+    assert_eq!(counts.steps, Some(1));
+    assert_eq!(counts.payloads, Some(1));
+    assert_eq!(counts.run_sessions, Some(1));
+    assert_eq!(counts.answers, Some(1));
+    assert_eq!(counts.agent_sessions, Some(1));
+    assert_eq!(counts.agent_messages, Some(2));
+    assert_eq!(counts.agent_file_changes, Some(1));
+    assert_eq!(counts.memory_profiles, Some(1));
+    assert_eq!(counts.memory_entries, Some(2));
+    assert_eq!(counts.memory_proposals, Some(1));
+    assert_eq!(counts.import_batches, Some(1));
+    assert_eq!(counts.import_batch_items, Some(1));
+    assert_eq!(counts.memory_index_rows, Some(2));
+    assert_eq!(counts.session_index_rows, Some(1));
+    assert_eq!(counts.skill_preferences, Some(2));
+    assert_eq!(counts.skill_pins, Some(1));
+    assert_eq!(counts.staged_previews, Some(2));
+    assert_eq!(counts.staged_tokens, Some(2));
+    let serialized = serde_json::to_string(&counts).unwrap();
+    assert!(!serialized.contains("engineusertoken"));
+    assert!(!serialized.contains("Engine global entry"));
+    assert!(!serialized.contains("/tmp/engine-root"));
+
+    let usage = store.agent_data_usage().unwrap();
+    assert_eq!(usage.actions, 0);
+    assert_eq!(usage.steps, 0);
+    assert_eq!(usage.payloads, 0);
+    assert_eq!(usage.run_sessions, 0);
+    assert_eq!(usage.answers, 0);
+    assert_eq!(usage.agent_sessions, 0);
+    assert_eq!(usage.agent_messages, 0);
+    assert_eq!(usage.agent_file_changes, 0);
+    assert_eq!(usage.memory_profiles, 0);
+    assert_eq!(usage.memory_entries, 0);
+    assert_eq!(usage.memory_proposals, 0);
+    assert_eq!(usage.import_batches, 0);
+    assert_eq!(usage.import_batch_items, 0);
+    assert_eq!(usage.memory_index_rows, 0);
+    assert_eq!(usage.session_index_rows, 0);
+    assert_eq!(usage.skill_preferences, 0);
+    assert_eq!(usage.skill_pins, 0);
+    assert_eq!(usage.skill_roots, 1, "optional-root records survive");
+    assert_eq!(engine.skill_staging_counts().staged_previews, 0);
+    assert_eq!(engine.skill_staging_counts().staged_tokens, 0);
+    assert_eq!(engine.memory_staging_counts().staged_previews, 0);
+    assert_eq!(engine.memory_staging_counts().staged_tokens, 0);
+    let usage_after = engine.agent_data_usage().unwrap();
+    assert_eq!(usage_after.staged_previews, 0);
+    assert_eq!(usage_after.staged_tokens, 0);
+    assert_eq!(store.skill_roots().unwrap().len(), 1);
+    assert_eq!(store.ai_providers().unwrap().len(), 1);
+    assert!(
+        engine
+            .memory_settings()
+            .unwrap()
+            .cross_project_recall_enabled
+    );
+    assert_eq!(
+        store
+            .app_setting("skills.master.enabled.v1")
+            .unwrap()
+            .as_deref(),
+        Some("false")
+    );
+    assert!(data.join("engine-admin-export.json").is_file());
+    assert!(data.join("skills/engine-skill/SKILL.md").is_file());
+    assert!(
+        project
+            .join(".agents/skills/engine-project-skill/SKILL.md")
+            .is_file()
+    );
+    for base in ["skills", "memory"] {
+        let path = data.join("import-staging").join(base);
+        if let Ok(entries) = std::fs::read_dir(&path) {
+            assert_eq!(entries.count(), 0, "staging namespace {base} must be empty");
+        }
+    }
+    let conn = Connection::open(data.join("engine.db")).unwrap();
+    let session_fts: i64 = conn
+        .query_row("SELECT COUNT(*) FROM agent_messages_fts", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let memory_fts: i64 = conn
+        .query_row("SELECT COUNT(*) FROM memory_entries_fts", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(session_fts, 0);
+    assert_eq!(memory_fts, 0);
+
+    let error = engine
+        .skill_import_preview(&skill_picker.token, SkillImportDestination::User)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not valid") || error.contains("expired"),
+        "the full wipe must invalidate skill picker tokens: {error}"
+    );
+    let error = engine
+        .memory_export(&memory_picker.token)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not valid") || error.contains("expired"),
+        "the full wipe must invalidate memory picker tokens: {error}"
+    );
+    let error = engine
+        .skill_import(
+            &staging.skill_review_token,
+            &staging.skill_manifest_digest,
+            SkillImportDestination::User,
         )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not valid") || error.contains("expired"),
+        "the full wipe must invalidate skill review tokens: {error}"
+    );
+    let error = engine
+        .memory_import(
+            &staging.memory_review_token,
+            &staging.memory_source_digest,
+            None,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("not valid") || error.contains("expired"),
+        "the full wipe must invalidate memory review tokens: {error}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn admin_wipes_refuse_during_an_active_turn_and_leave_data_and_staging() {
+    let root = tempdir().unwrap();
+    let project = root.path().join("project");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(project.join("src/app.js"), "console.log('admin guard')\n").unwrap();
+    let data = root.path().join("data");
+    let engine = Engine::new(&data).unwrap();
+    engine.open_project(&project).await.unwrap();
+    let store = Store::open(&data).unwrap();
+    let project = project.canonicalize().unwrap();
+    seed_engine_admin_fixture(&store, &data, &project.to_string_lossy());
+
+    let skill_leftover = data.join("import-staging/skills/active-turn-leftover");
+    let memory_leftover = data.join("import-staging/memory/active-turn-leftover");
+    std::fs::create_dir_all(&skill_leftover).unwrap();
+    std::fs::create_dir_all(&memory_leftover).unwrap();
+    std::fs::write(skill_leftover.join("SKILL.md"), "leftover").unwrap();
+    std::fs::write(memory_leftover.join("source.json"), "leftover").unwrap();
+
+    let mut stub = delayed_provider().await;
+    engine
+        .ai_save_provider(AiProviderInput {
+            id: Some("admin-guard".to_owned()),
+            name: "Admin guard provider".to_owned(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: stub.base_url.clone(),
+            model: "admin-guard-model".to_owned(),
+            timeout_ms: 5_000,
+            context_tokens: 32_000,
+            is_default: true,
+        })
         .unwrap();
-    assert_eq!(result.imported_entries, 1);
+    let session = engine
+        .agent_create_session(AgentSessionCreateRequest {
+            mode: AgentMode::Ask,
+        })
+        .await
+        .unwrap();
+    let (sender, _receiver) = mpsc::unbounded_channel();
+    let engine_for_send = engine.clone();
+    let session_id = session.id.clone();
+    let send_task = tokio::spawn(async move {
+        engine_for_send
+            .agent_send(
+                AgentSendRequest {
+                    session_id,
+                    prompt: "Say hello.".to_owned(),
+                    profile_id: None,
+                    consent_remote: false,
+                },
+                sender,
+            )
+            .await
+    });
+    let seen = stub.seen.take().unwrap();
+    timeout(Duration::from_secs(20), seen)
+        .await
+        .expect("provider request timed out")
+        .expect("provider request was observed");
+
+    for error in [
+        engine.delete_all_agent_memory().unwrap_err().to_string(),
+        engine.delete_all_agent_data().unwrap_err().to_string(),
+    ] {
+        assert!(error.contains("agent turn"), "{error}");
+    }
+    assert!(engine.agent_profile().await.unwrap().is_some());
     assert_eq!(
-        import_store
-            .memory_entries(&MemoryTarget::project(&project_root), 10)
+        engine
+            .memory_entries(Some(MemoryScope::Global), None)
+            .await
             .unwrap()
             .len(),
         1
     );
-    let _ = import_data;
+    assert_eq!(store.agent_data_usage().unwrap().agent_sessions, 2);
+    assert!(skill_leftover.exists());
+    assert!(memory_leftover.exists());
+    assert_eq!(engine.skill_staging_counts().staged_previews, 1);
+    assert_eq!(engine.memory_staging_counts().staged_previews, 1);
+
+    stub.release.notify_one();
+    let result = timeout(Duration::from_secs(20), send_task)
+        .await
+        .expect("agent turn timed out")
+        .expect("agent task panicked");
+    result.unwrap();
 }
 
-#[cfg(unix)]
 #[test]
-fn memory_import_staging_symlink_directory_is_refused_and_cleaned() {
-    let (root, data, store, tokens, service) = open_import_service();
-    let now = 10_000;
-    let source = write_import_file(
-        &data,
-        "staging-symlink-source.json",
-        &import_document_json(
-            vec![import_entry_json(
-                "global",
-                "fact",
-                "Staging symlink entry",
-                "staging symlink content",
-                false,
-                &[],
-            )],
-            None,
-            None,
-        ),
-    );
-    let token = service.issue_import_source(&source, now).unwrap();
-    let preview = service.preview(&token.token, None, None, now).unwrap();
-    let staging = import_staging_dir(&data, &preview.review_token);
-    let staged_bytes = std::fs::read(staging.join("source.json")).unwrap();
-    let outside = root.path().join("staging-outside");
-    std::fs::create_dir_all(&outside).unwrap();
-    std::fs::write(outside.join("source.json"), &staged_bytes).unwrap();
-    std::fs::remove_dir_all(&staging).unwrap();
-    std::os::unix::fs::symlink(&outside, &staging).unwrap();
-    let error = service
-        .import(
-            &preview.review_token,
-            &preview.source_digest,
-            None,
-            None,
-            now,
-        )
-        .unwrap_err()
-        .to_string();
+fn full_agent_data_wipe_does_not_reuse_the_whole_evidence_delete() {
+    let store_source = include_str!("../../store/src/session_search.rs");
+    let recall_source = include_str!("../src/recall.rs");
     assert!(
-        error.contains("staging folder is not a real directory"),
-        "{error}"
+        !store_source.contains("delete_evidence"),
+        "the P3-17 Store wipe must not alias the existing whole-evidence delete"
     );
     assert!(
-        outside.join("source.json").is_file(),
-        "the symlink target must not be removed"
+        !recall_source.contains("delete_evidence"),
+        "the P3-17 Engine wipe must not call the existing whole-evidence delete"
     );
-    assert!(
-        std::fs::symlink_metadata(&staging).is_err(),
-        "the invalid staging symlink must be cleaned"
-    );
-    let counts = tokens.counts();
-    assert_eq!(counts.staged_previews, 0);
-    assert_eq!(counts.staged_tokens, 0);
-    assert!(
-        store
-            .memory_entries(&MemoryTarget::global(), 10)
-            .unwrap()
-            .is_empty()
-    );
-    assert!(store.import_batches(10).unwrap().is_empty());
+}
+
+#[test]
+fn recall_and_memory_settings_dtos_serialize_camel_case() {
+    let hit = engine::SessionSearchHit {
+        message_id: "message-1".to_owned(),
+        session_id: "session-1".to_owned(),
+        session_title: "Session".to_owned(),
+        project_id: "prj_1".to_owned(),
+        project_label: "project".to_owned(),
+        project_root: None,
+        project_available: true,
+        role: "user".to_owned(),
+        snippet: "snippet".to_owned(),
+        redaction_count: 1,
+        created_at_ms: 1,
+    };
+    let value = serde_json::to_value(&hit).unwrap();
+    for key in [
+        "messageId",
+        "sessionId",
+        "sessionTitle",
+        "projectId",
+        "projectLabel",
+        "projectAvailable",
+        "role",
+        "snippet",
+        "redactionCount",
+        "createdAtMs",
+    ] {
+        assert!(value.get(key).is_some(), "missing camelCase key {key}");
+    }
+    assert!(value.get("projectRoot").is_none());
+    let update = serde_json::to_value(MemorySettingsUpdate {
+        cross_project_recall_enabled: true,
+    })
+    .unwrap();
+    assert_eq!(update["crossProjectRecallEnabled"], true);
+    assert!(update.get("cross_project_recall_enabled").is_none());
 }

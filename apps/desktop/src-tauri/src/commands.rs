@@ -1,24 +1,26 @@
 use engine::{
-    AgentApprovalDecision, AgentFileChangeView, AgentMode, AgentProfileRecord, AgentSendRequest,
-    AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView, AgentStreamEvent,
-    AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
-    ApiHttpResponse, ApiOpenApiImport, ApiOriginGrant, ApiPrepareInput, ApiPreparedView,
-    ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, Engine,
-    FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
-    ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord,
-    MemoryEntryView, MemoryExportResult, MemoryImportBatchView, MemoryImportOptions,
-    MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview,
-    MemoryPatch, MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope,
+    AgentApprovalDecision, AgentDataUsage, AgentDeleteCounts, AgentFileChangeView, AgentMode,
+    AgentProfileRecord, AgentSendRequest, AgentSessionCreateRequest, AgentSessionDetail,
+    AgentSessionView, AgentStreamEvent, AiExplainRequest, AiPreview, AiPreviewRequest,
+    AiProviderInput, AiProviderView, AiStreamEvent, ApiHttpResponse, ApiOpenApiImport,
+    ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView,
+    ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, Engine, FileWriteRequest, IndexReport,
+    IndexStatus, LanguageServerStatus, LanguageServerUpdate, ManualStart, MemoryClear,
+    MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
+    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
+    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
+    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
     PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
-    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SkillCreateRequest, SkillCreateScope,
-    SkillDeleteRequest, SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination,
-    SkillImportPreview, SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest,
-    SkillTrustCurrentEntry, SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview,
-    SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
-    TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord,
-    TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode,
-    VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
-    VoiceTranscript, WebSettings, WebStatus,
+    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
+    SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
+    SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
+    SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
+    SkillsOverview, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
+    TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult,
+    TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent,
+    TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio, VoiceCaptureInfo,
+    VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings,
+    WebStatus,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -1643,6 +1645,72 @@ pub async fn memory_import_undo(
 }
 
 #[tauri::command]
+pub async fn session_search(
+    engine: State<'_, Engine>,
+    query: String,
+    project_id: Option<String>,
+    current_only: Option<bool>,
+    limit: Option<u32>,
+) -> Result<SessionSearchResponse, String> {
+    engine
+        .session_search(
+            &query,
+            project_id.as_deref(),
+            current_only.unwrap_or(false),
+            limit,
+        )
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn session_read(
+    engine: State<'_, Engine>,
+    session_id: String,
+    offset: Option<u32>,
+    limit: Option<u32>,
+) -> Result<SessionRead, String> {
+    engine
+        .session_read(&session_id, offset, limit)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn memory_settings(engine: State<'_, Engine>) -> Result<MemorySettings, String> {
+    engine.memory_settings().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn set_memory_settings(
+    engine: State<'_, Engine>,
+    settings: MemorySettingsUpdate,
+) -> Result<MemorySettings, String> {
+    engine
+        .set_memory_settings(settings)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn agent_data_usage(engine: State<'_, Engine>) -> Result<AgentDataUsage, String> {
+    engine.agent_data_usage().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn delete_all_agent_memory(engine: State<'_, Engine>) -> Result<AgentDeleteCounts, String> {
+    engine
+        .delete_all_agent_memory()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn delete_all_agent_data(engine: State<'_, Engine>) -> Result<AgentDeleteCounts, String> {
+    engine
+        .delete_all_agent_data()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn agent_send(
     engine: State<'_, Engine>,
     request: AgentSendRequest,
@@ -3112,5 +3180,67 @@ mod skill_command_registration_tests {
                 "missing Tauri command registration: {registration}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod recall_admin_command_tests {
+    fn function_source<'a>(source: &'a str, signature: &str) -> &'a str {
+        let start = source
+            .find(signature)
+            .unwrap_or_else(|| panic!("missing function signature: {signature}"));
+        let rest = &source[start..];
+        let end = rest.find("\n}\n").unwrap_or(rest.len());
+        &rest[..end]
+    }
+
+    #[test]
+    fn recall_and_admin_commands_are_registered_and_use_no_webview_paths() {
+        let registration = include_str!("lib.rs");
+        for command in [
+            "session_search",
+            "session_read",
+            "memory_settings",
+            "set_memory_settings",
+            "agent_data_usage",
+            "delete_all_agent_memory",
+            "delete_all_agent_data",
+        ] {
+            let entry = format!("commands::{command},");
+            assert!(
+                registration.contains(&entry),
+                "missing Tauri command registration: {entry}"
+            );
+        }
+        assert!(!registration.contains("commands::delete_agent_data"));
+
+        let source = include_str!("commands.rs");
+        let history_search = function_source(source, "pub async fn session_search(");
+        assert!(history_search.contains("engine\n        .session_search("));
+        assert!(!history_search.contains("session_search_agent"));
+        assert!(!history_search.contains("path: String"));
+        assert!(!history_search.contains("project_root"));
+        let history_read = function_source(source, "pub async fn session_read(");
+        assert!(history_read.contains("engine\n        .session_read("));
+        assert!(!history_read.contains("path: String"));
+        assert!(!history_read.contains("project_root"));
+        let memory_settings = function_source(source, "pub fn memory_settings(");
+        assert!(memory_settings.contains("engine.memory_settings()"));
+        let set_memory_settings = function_source(source, "pub fn set_memory_settings(");
+        assert!(set_memory_settings.contains("settings: MemorySettingsUpdate"));
+        assert!(set_memory_settings.contains("engine\n        .set_memory_settings(settings)"));
+        let usage = function_source(source, "pub fn agent_data_usage(");
+        assert!(usage.contains("engine\n        .agent_data_usage()"));
+
+        let memory_wipe = function_source(source, "pub fn delete_all_agent_memory(");
+        assert!(memory_wipe.contains("engine\n        .delete_all_agent_memory()"));
+        assert!(!memory_wipe.contains("delete_all_evidence"));
+        let full_wipe = function_source(source, "pub fn delete_all_agent_data(");
+        assert!(full_wipe.contains("engine\n        .delete_all_agent_data()"));
+        assert!(
+            !full_wipe.contains("delete_evidence"),
+            "the full agent-data wipe must not reuse the whole-evidence delete"
+        );
+        assert!(!full_wipe.contains("delete_all_agent_memory"));
     }
 }

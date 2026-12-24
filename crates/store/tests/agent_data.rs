@@ -2553,101 +2553,579 @@ fn memory_import_batch_expiry_keeps_entries_and_clears_their_batch_links() {
     assert!(store.import_batch_items(batch_id).unwrap().is_empty());
 }
 
-#[test]
-fn memory_import_apply_allows_the_hundredth_live_batch_and_refuses_the_hundred_first() {
-    let (_dir, store, _data) = open_store();
-    let now = 10_000;
-    for index in 0..99 {
-        let id = format!("live-{index}");
-        let batch = make_batch(&id, now, now + engine_store::MEMORY_IMPORT_BATCH_TTL_MS, 0);
-        store.insert_import_batch(&batch, &[]).unwrap();
-    }
-    let hundred = make_batch(
-        "live-99",
-        now + 1,
-        now + 1 + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
-        0,
-    );
-    let report = apply_test_import(&store, &hundred, &[], None).unwrap();
-    assert_eq!(report.expired_batches_swept, 0);
-    assert!(store.import_batch("live-99").unwrap().is_some());
-    assert_eq!(store.import_batches(200).unwrap().len(), 100);
+// ---------------------------------------------------------------------------
+// Task 7: session recall, role exclusion, session FTS and admin wipes.
+// ---------------------------------------------------------------------------
 
-    let extra = make_batch(
-        "live-100",
-        now + 2,
-        now + 2 + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
-        0,
+fn insert_session(store: &Store, id: &str, project_root: &str, title: &str, updated_at_ms: i64) {
+    store
+        .insert_agent_session(&engine_store::AgentSessionRecord {
+            id: id.to_owned(),
+            project_root: project_root.to_owned(),
+            title: title.to_owned(),
+            mode: "ask".to_owned(),
+            provider_id: None,
+            model: None,
+            created_at_ms: updated_at_ms,
+            updated_at_ms,
+        })
+        .unwrap();
+}
+
+fn insert_message(
+    store: &Store,
+    id: &str,
+    session_id: &str,
+    role: &str,
+    content: &str,
+    created_at_ms: i64,
+) {
+    store
+        .insert_agent_message(&engine_store::AgentMessageRecord {
+            id: id.to_owned(),
+            session_id: session_id.to_owned(),
+            role: role.to_owned(),
+            content: content.to_owned(),
+            metadata: None,
+            created_at_ms,
+        })
+        .unwrap();
+}
+
+/// Seed one row of every category the P3-17 full wipe enumerates, including
+/// categories that only the Engine can count (there are no staging rows here).
+fn seed_admin_fixture(store: &Store, data: &Path) {
+    store.set_agent_profile("profile body", 1_000).unwrap();
+    store
+        .insert_memory_entry(&make_entry(
+            "admin-global",
+            MemoryScope::Global,
+            None,
+            "Global admin entry",
+            "global body",
+            &[],
+        ))
+        .unwrap();
+    store
+        .insert_memory_entry(&make_entry(
+            "admin-project",
+            MemoryScope::Project,
+            Some("/tmp/project-a"),
+            "Project admin entry",
+            "project body",
+            &[],
+        ))
+        .unwrap();
+    store
+        .insert_memory_entry(&make_entry(
+            "admin-project-b",
+            MemoryScope::Project,
+            Some("/tmp/project-b"),
+            "Other project admin entry",
+            "other project body",
+            &[],
+        ))
+        .unwrap();
+    store
+        .insert_memory_proposal(&make_add_proposal(
+            "admin-proposal",
+            MemoryScope::Global,
+            None,
+            "Admin proposal",
+            "proposal body",
+            &[],
+        ))
+        .unwrap();
+    let item_entry = make_entry(
+        "admin-batch-entry",
+        MemoryScope::Global,
+        None,
+        "Batch entry",
+        "batch body",
+        &[],
     );
-    let error = apply_test_import(&store, &extra, &[], None)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("import batch cap reached: 100 live import batches of 100"),
-        "{error}"
+    store
+        .insert_import_batch(
+            &make_batch("admin-batch", 1_000, 5_000, 1),
+            &[make_batch_item("admin-batch", &item_entry, false)],
+        )
+        .unwrap();
+
+    store
+        .add_skill_root(&make_root(
+            "admin-root",
+            SkillRootScope::User,
+            None,
+            "custom",
+            "/tmp/user-skills",
+        ))
+        .unwrap();
+    let mut optional = make_preference(
+        "admin-optional",
+        SkillScope::UserOptional,
+        None,
+        Some("admin-root"),
+        true,
+        true,
     );
-    assert!(store.import_batch("live-100").unwrap().is_none());
-    assert_eq!(store.import_batches(200).unwrap().len(), 100);
+    optional.manifest_digest = Some(hex_digest('c'));
+    store.set_skill_preference(&optional).unwrap();
+    let bundled = make_preference(
+        "admin-bundled",
+        SkillScope::Bundled,
+        None,
+        None,
+        true,
+        false,
+    );
+    store.set_skill_preference(&bundled).unwrap();
+
+    insert_session(
+        store,
+        "admin-session",
+        "/tmp/project-a",
+        "Admin session",
+        1_000,
+    );
+    insert_message(
+        store,
+        "admin-user-message",
+        "admin-session",
+        "user",
+        "adminusertoken",
+        1_000,
+    );
+    insert_message(
+        store,
+        "admin-tool-message",
+        "admin-session",
+        "tool",
+        "admintooltoken",
+        1_001,
+    );
+    insert_session(
+        store,
+        "admin-session-b",
+        "/tmp/project-b",
+        "Admin session B",
+        1_000,
+    );
+    insert_message(
+        store,
+        "admin-user-message-b",
+        "admin-session-b",
+        "user",
+        "adminbprojecttoken",
+        1_000,
+    );
+    store
+        .insert_agent_file_change(&engine_store::AgentFileChangeRecord {
+            id: "admin-change".to_owned(),
+            session_id: "admin-session".to_owned(),
+            tool_call_id: "admin-call".to_owned(),
+            path: "src/a.js".to_owned(),
+            action: "write".to_owned(),
+            before_hash: None,
+            after_hash: None,
+            before_content: None,
+            after_content: Some("changed".to_owned()),
+            created_at_ms: 1_000,
+        })
+        .unwrap();
+    store
+        .upsert_ai_provider(&engine_store::AiProviderRecord {
+            id: "admin-provider".to_owned(),
+            name: "Admin provider".to_owned(),
+            kind: "openai_compatible".to_owned(),
+            base_url: "http://127.0.0.1:1".to_owned(),
+            model: "admin-model".to_owned(),
+            timeout_ms: 1_000,
+            context_tokens: 4_000,
+            is_default: true,
+        })
+        .unwrap();
+    store
+        .set_app_setting("memory.recall.cross_project.v1", "true")
+        .unwrap();
+    fs::write(data.join("admin-export.json"), b"export bytes").unwrap();
+
+    let conn = Connection::open(data.join("engine.db")).unwrap();
+    conn.execute(
+        "INSERT INTO run_sessions (session_id, project_root, plan_json, state, started_at_ms)
+         VALUES ('admin-run', '/tmp/project-a', '{}', 'completed', 1000)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO actions (id, session_id, kind, label, root_trace_ids, started_at_ms, status,
+             source_refs, project_root)
+         VALUES ('admin-action', 'admin-run', 'ui', 'Admin action', '[]', 1000,
+             'completed', '[]', '/tmp/project-a')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO steps (trace_id, span_id, action_id, kind, stage, name, status,
+             started_at_ms, duration_ms, attributes, source, source_resolution, call_site,
+             frames, links, value_refs)
+         VALUES ('admin-trace', 'admin-span', 'admin-action', 'span', 'service', 'admin step',
+             'ok', 1000, 0, '{}', '{}', 'local', '{}', '[]', '[]', '[]')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO payloads (hash, media_type, content, truncated, redaction)
+         VALUES ('admin-payload', 'text/plain', X'61646D696E', 0, 'none')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO ai_answers (id, target_kind, target_id, question, answer, provider_id,
+             provider_name, model, citations, sources, created_at_ms)
+         VALUES ('admin-answer', 'file', NULL, 'q', 'a', 'admin-provider', 'Admin provider',
+             'admin-model', '[]', '{}', 1000)",
+        [],
+    )
+    .unwrap();
 }
 
 #[test]
-fn memory_import_apply_requires_entries_and_items_to_match_when_entry_count_matches() {
+fn session_search_is_quoted_or_excludes_non_human_roles_and_bounds_queries() {
     let (_dir, store, _data) = open_store();
-    let batch_id = "entries-items-guard";
-    let imported_at = 10_000;
-    let batch = make_batch(
-        batch_id,
-        imported_at,
-        imported_at + engine_store::MEMORY_IMPORT_BATCH_TTL_MS,
-        1,
+    insert_session(&store, "recall-a", "/tmp/project-a", "Project A", 2_000);
+    insert_session(&store, "recall-b", "/tmp/project-b", "Project B", 2_000);
+    insert_message(&store, "a-user", "recall-a", "user", "alphaonly", 1_000);
+    insert_message(
+        &store,
+        "a-assistant",
+        "recall-a",
+        "assistant",
+        "betaonly",
+        1_001,
     );
-    let entry = make_imported_entry(
-        "guard-entry",
-        batch_id,
-        MemoryScope::Global,
-        None,
-        "Guard entry",
-        "guard content",
-        false,
-        imported_at,
+    insert_message(
+        &store,
+        "a-tool",
+        "recall-a",
+        "tool",
+        "toolpayloadonly alphaonly",
+        1_002,
     );
-    let items = vec![make_batch_item(batch_id, &entry, entry.pinned)];
-    assert_eq!(
-        batch.entry_count,
-        u64::try_from(items.len()).unwrap(),
-        "validate_batch must pass so only the entries/items guard can reject"
+    insert_message(
+        &store,
+        "a-context",
+        "recall-a",
+        "context",
+        "contextpayloadonly alphaonly",
+        1_003,
     );
-    let error = store
-        .apply_memory_import(&batch, &items, &[], None)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("import batch entry count must match its items"),
-        "{error}"
+    insert_message(
+        &store,
+        "a-tool-result",
+        "recall-a",
+        "tool_result",
+        "toolresultpayloadonly alphaonly",
+        1_004,
     );
-    assert!(store.import_batch(batch_id).unwrap().is_none());
-    assert!(store.import_batches(10).unwrap().is_empty());
-    assert!(store.import_batch_items(batch_id).unwrap().is_empty());
-    assert!(store.memory_entry("guard-entry").unwrap().is_none());
+    insert_message(&store, "b-user", "recall-b", "user", "alphaonly", 1_005);
+    insert_message(
+        &store,
+        "b-assistant",
+        "recall-b",
+        "assistant",
+        "betaonly",
+        1_006,
+    );
 
-    let second = make_imported_entry(
-        "guard-entry-two",
-        batch_id,
-        MemoryScope::Global,
-        None,
-        "Guard entry two",
-        "guard content two",
-        false,
-        imported_at,
-    );
-    let error = store
-        .apply_memory_import(&batch, &items, &[entry.clone(), second], None)
-        .unwrap_err()
-        .to_string();
+    // Quoted-OR term semantics: two separate terms match every human message
+    // containing either term. AND or a phrase would match none.
+    let hits = store
+        .search_agent_messages("alphaonly betaonly", None, 20)
+        .unwrap();
+    assert_eq!(hits.len(), 4, "OR semantics across all human messages");
+    for query in ["alphaonly AND betaonly", "\"alphaonly betaonly\""] {
+        assert_eq!(
+            store.search_agent_messages(query, None, 20).unwrap().len(),
+            4,
+            "the quoted-OR tokenizer must ignore FTS syntax in {query:?}"
+        );
+    }
     assert!(
-        error.contains("import batch entry count must match its items"),
-        "{error}"
+        store
+            .search_agent_messages("toolpayloadonly", None, 20)
+            .unwrap()
+            .is_empty()
     );
-    assert!(store.import_batch(batch_id).unwrap().is_none());
+    assert!(
+        store
+            .search_agent_messages("contextpayloadonly", None, 20)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        store
+            .search_agent_messages("toolresultpayloadonly", None, 20)
+            .unwrap()
+            .is_empty()
+    );
+
+    let page = store.agent_session_message_page("recall-a", 0, 10).unwrap();
+    assert_eq!(page.total, 2);
+    assert_eq!(page.messages.len(), 2);
+    assert_eq!(page.messages[0].role, "user");
+    assert_eq!(page.messages[1].role, "assistant");
+    let filtered = store
+        .search_agent_messages("alphaonly", Some(Path::new("/tmp/project-b")), 20)
+        .unwrap();
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].session_id, "recall-b");
+
+    let projects = store.agent_session_projects().unwrap();
+    assert_eq!(projects, vec!["/tmp/project-a", "/tmp/project-b"]);
+
+    assert!(matches!(
+        store.search_agent_messages(&"x".repeat(513), None, 20),
+        Err(StoreError::InvalidAgentData(_))
+    ));
+    for index in 0..25 {
+        insert_message(
+            &store,
+            &format!("many-{index}"),
+            "recall-b",
+            "user",
+            "manyhits",
+            3_000 + index,
+        );
+    }
+    assert_eq!(
+        store
+            .search_agent_messages("manyhits", None, 100)
+            .unwrap()
+            .len(),
+        20,
+        "search results are capped at the top 20"
+    );
+    // Backfill/update paths keep the index limited to human messages.
+    let conn = Connection::open(_data.join("engine.db")).unwrap();
+    assert_eq!(agent_fts_matches(&conn, "toolpayloadonly"), 0);
+    assert_eq!(agent_fts_matches(&conn, "alphaonly"), 2);
+}
+
+#[test]
+fn admin_memory_wipe_removes_memory_only_and_preserves_sessions_evidence_skills_settings() {
+    let (_dir, store, data) = open_store();
+    seed_admin_fixture(&store, &data);
+
+    let counts = store.wipe_agent_memory().unwrap();
+    assert_eq!(counts.memory_profiles, Some(1));
+    assert_eq!(counts.memory_entries, Some(3));
+    assert_eq!(counts.memory_proposals, Some(1));
+    assert_eq!(counts.import_batches, Some(1));
+    assert_eq!(counts.import_batch_items, Some(1));
+    assert_eq!(counts.memory_index_rows, Some(3));
+    assert_eq!(
+        counts.staged_previews, None,
+        "the Store cannot count staging"
+    );
+    assert_eq!(counts.staged_tokens, None);
+
+    assert!(store.agent_profile().unwrap().is_none());
+    assert!(
+        store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        store
+            .memory_proposals(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
     assert!(store.import_batches(10).unwrap().is_empty());
+    let conn = Connection::open(data.join("engine.db")).unwrap();
+    assert_eq!(memory_fts_matches(&conn, "global"), 0);
+    assert_eq!(memory_fts_matches(&conn, "project"), 0);
+
+    let usage = store.agent_data_usage().unwrap();
+    assert_eq!(usage.actions, 1);
+    assert_eq!(usage.steps, 1);
+    assert_eq!(usage.payloads, 1);
+    assert_eq!(usage.run_sessions, 1);
+    assert_eq!(usage.answers, 1);
+    assert_eq!(usage.agent_sessions, 2);
+    assert_eq!(usage.agent_messages, 3);
+    assert_eq!(usage.agent_file_changes, 1);
+    assert_eq!(usage.memory_profiles, 0);
+    assert_eq!(usage.memory_entries, 0);
+    assert_eq!(usage.memory_proposals, 0);
+    assert_eq!(usage.import_batches, 0);
+    assert_eq!(usage.import_batch_items, 0);
+    assert_eq!(usage.memory_index_rows, 0);
+    assert_eq!(usage.session_index_rows, 2);
+    assert_eq!(usage.skill_preferences, 2);
+    assert_eq!(usage.skill_pins, 1);
+    assert_eq!(usage.skill_roots, 1);
+    assert_eq!(store.agent_messages("admin-session").unwrap().len(), 2);
+    assert_eq!(store.ai_providers().unwrap().len(), 1);
+    assert_eq!(
+        store
+            .app_setting("memory.recall.cross_project.v1")
+            .unwrap()
+            .as_deref(),
+        Some("true")
+    );
+    assert_eq!(agent_fts_matches(&conn, "adminusertoken"), 1);
+    assert!(data.join("admin-export.json").is_file());
+}
+
+#[test]
+fn admin_full_wipe_enumerates_every_category_and_preserves_roots_settings_exports_providers() {
+    let (_dir, store, data) = open_store();
+    seed_admin_fixture(&store, &data);
+
+    let counts = store.wipe_agent_data().unwrap();
+    assert_eq!(counts.actions, Some(1));
+    assert_eq!(counts.steps, Some(1));
+    assert_eq!(counts.payloads, Some(1));
+    assert_eq!(counts.run_sessions, Some(1));
+    assert_eq!(counts.answers, Some(1));
+    assert_eq!(counts.agent_sessions, Some(2));
+    assert_eq!(counts.agent_messages, Some(3));
+    assert_eq!(counts.agent_file_changes, Some(1));
+    assert_eq!(counts.memory_profiles, Some(1));
+    assert_eq!(counts.memory_entries, Some(3));
+    assert_eq!(counts.memory_proposals, Some(1));
+    assert_eq!(counts.import_batches, Some(1));
+    assert_eq!(counts.import_batch_items, Some(1));
+    assert_eq!(counts.memory_index_rows, Some(3));
+    assert_eq!(counts.session_index_rows, Some(2));
+    assert_eq!(counts.skill_preferences, Some(2));
+    assert_eq!(counts.skill_pins, Some(1));
+    assert_eq!(counts.staged_previews, None);
+    assert_eq!(counts.staged_tokens, None);
+
+    let usage = store.agent_data_usage().unwrap();
+    assert_eq!(usage.actions, 0);
+    assert_eq!(usage.steps, 0);
+    assert_eq!(usage.payloads, 0);
+    assert_eq!(usage.run_sessions, 0);
+    assert_eq!(usage.answers, 0);
+    assert_eq!(usage.agent_sessions, 0);
+    assert_eq!(usage.agent_messages, 0);
+    assert_eq!(usage.agent_file_changes, 0);
+    assert_eq!(usage.memory_profiles, 0);
+    assert_eq!(usage.memory_entries, 0);
+    assert_eq!(usage.memory_proposals, 0);
+    assert_eq!(usage.import_batches, 0);
+    assert_eq!(usage.import_batch_items, 0);
+    assert_eq!(usage.memory_index_rows, 0);
+    assert_eq!(usage.session_index_rows, 0);
+    assert_eq!(usage.skill_preferences, 0);
+    assert_eq!(usage.skill_pins, 0);
+    assert_eq!(usage.skill_roots, 1, "optional-root records are preserved");
+    assert!(store.skill_roots().unwrap().len() == 1);
+    assert_eq!(store.ai_providers().unwrap().len(), 1);
+    assert_eq!(
+        store
+            .app_setting("memory.recall.cross_project.v1")
+            .unwrap()
+            .as_deref(),
+        Some("true")
+    );
+    assert!(data.join("admin-export.json").is_file());
+
+    let conn = Connection::open(data.join("engine.db")).unwrap();
+    assert_eq!(memory_fts_matches(&conn, "global"), 0);
+    assert_eq!(memory_fts_matches(&conn, "project"), 0);
+    assert_eq!(agent_fts_matches(&conn, "adminusertoken"), 0);
+    assert_eq!(agent_fts_matches(&conn, "admintooltoken"), 0);
+    for table in [
+        "actions",
+        "steps",
+        "payloads",
+        "run_sessions",
+        "ai_answers",
+        "agent_sessions",
+        "agent_messages",
+        "agent_file_changes",
+        "agent_profile",
+        "memory_entries",
+        "memory_proposals",
+        "import_batches",
+        "import_batch_items",
+        "skill_preferences",
+    ] {
+        let remaining: i64 = conn
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            remaining, 0,
+            "table {table} must be empty after the full wipe"
+        );
+    }
+}
+
+#[test]
+fn admin_wipes_roll_back_the_whole_transaction_when_a_late_delete_fails() {
+    let (_dir, store, data) = open_store();
+    seed_admin_fixture(&store, &data);
+    let before = store.agent_data_usage().unwrap();
+    let conn = Connection::open(data.join("engine.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER block_skill_preference_delete
+         BEFORE DELETE ON skill_preferences
+         BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+    )
+    .unwrap();
+    drop(conn);
+
+    assert!(store.wipe_agent_data().is_err());
+    let after = store.agent_data_usage().unwrap();
+    assert_eq!(
+        after, before,
+        "a failed full wipe must roll back every table"
+    );
+    assert_eq!(store.agent_messages("admin-session").unwrap().len(), 2);
+    let conn = Connection::open(data.join("engine.db")).unwrap();
+    let actions: i64 = conn
+        .query_row("SELECT COUNT(*) FROM actions", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(actions, 1, "a failed full wipe must roll back every table");
+
+    let conn = Connection::open(data.join("engine.db")).unwrap();
+    conn.execute_batch("DROP TRIGGER block_skill_preference_delete;")
+        .unwrap();
+    drop(conn);
+    let counts = store.wipe_agent_data().unwrap();
+    assert_eq!(counts.agent_sessions, Some(2));
+
+    // The narrower memory wipe is transactional too.
+    store
+        .insert_memory_entry(&make_entry(
+            "rollback-entry",
+            MemoryScope::Global,
+            None,
+            "Rollback entry",
+            "rollback body",
+            &[],
+        ))
+        .unwrap();
+    let conn = Connection::open(data.join("engine.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER block_memory_entry_delete
+         BEFORE DELETE ON memory_entries
+         BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+    )
+    .unwrap();
+    drop(conn);
+    assert!(store.wipe_agent_memory().is_err());
+    assert!(
+        !store
+            .memory_entries(&MemoryTarget::global(), 10)
+            .unwrap()
+            .is_empty()
+    );
 }

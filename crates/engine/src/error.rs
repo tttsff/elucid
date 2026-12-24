@@ -1,4 +1,5 @@
 use crate::memory::MemoryError;
+use crate::recall::RecallError;
 use crate::selection::SelectionError;
 use crate::skills::SkillsError;
 use crate::testing::TestServiceError;
@@ -92,6 +93,8 @@ pub enum EngineError {
     Agent(String),
     #[error("memory: {0}")]
     Memory(#[from] MemoryError),
+    #[error("session recall: {0}")]
+    Recall(#[from] RecallError),
     #[error("skills: {0}")]
     Skills(#[from] SkillsError),
     #[error("skill path selection: {0}")]

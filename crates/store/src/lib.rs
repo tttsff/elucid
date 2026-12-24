@@ -22,23 +22,28 @@ use thiserror::Error;
 mod agent_memory;
 mod run;
 mod search;
+mod session_search;
 mod skills_store;
 pub use agent_memory::{
-    AGENT_PROFILE_MAX_CHARS, AgentDataUsage, AgentDeleteCounts, AgentMessageSearchHit,
-    AgentProfileRecord, AgentSweepReport, MEMORY_ARCHIVE_GLOBAL_BYTES,
-    MEMORY_ARCHIVE_GLOBAL_ENTRIES, MEMORY_ARCHIVE_PROJECT_BYTES, MEMORY_ARCHIVE_PROJECT_ENTRIES,
-    MEMORY_ARCHIVE_TOTAL_BYTES, MEMORY_ARCHIVE_TOTAL_ENTRIES, MEMORY_CONTENT_MAX_CHARS,
-    MEMORY_IMPORT_BATCH_TTL_MS, MEMORY_IMPORT_LIVE_BATCH_MAX, MEMORY_PENDING_MAX,
-    MEMORY_PINNED_GLOBAL_MAX_CHARS, MEMORY_PINNED_PROJECT_MAX_CHARS, MEMORY_SEARCH_LIMIT_MAX,
-    MEMORY_SEARCH_QUERY_MAX_CHARS, MEMORY_TAG_MAX_CHARS, MEMORY_TAGS_MAX, MEMORY_TITLE_MAX_CHARS,
-    MemoryArchiveUsage, MemoryCategory, MemoryEntryRecord, MemoryImportApplyReport,
-    MemoryImportBatchItemRecord, MemoryImportBatchRecord, MemoryImportBatchStatus,
-    MemoryImportUndoConflict, MemoryImportUndoConflictKind, MemoryImportUndoOutcome, MemoryOrigin,
-    MemoryProposalAction, MemoryProposalRecord, MemoryScope, MemoryScopeUsage, MemoryTarget,
-    MemoryTargetClearReport, memory_content_hash, profile_content_hash,
+    AGENT_PROFILE_MAX_CHARS, AgentDataUsage, AgentDeleteCounts, AgentProfileRecord,
+    AgentSweepReport, MEMORY_ARCHIVE_GLOBAL_BYTES, MEMORY_ARCHIVE_GLOBAL_ENTRIES,
+    MEMORY_ARCHIVE_PROJECT_BYTES, MEMORY_ARCHIVE_PROJECT_ENTRIES, MEMORY_ARCHIVE_TOTAL_BYTES,
+    MEMORY_ARCHIVE_TOTAL_ENTRIES, MEMORY_CONTENT_MAX_CHARS, MEMORY_IMPORT_BATCH_TTL_MS,
+    MEMORY_IMPORT_LIVE_BATCH_MAX, MEMORY_PENDING_MAX, MEMORY_PINNED_GLOBAL_MAX_CHARS,
+    MEMORY_PINNED_PROJECT_MAX_CHARS, MEMORY_SEARCH_LIMIT_MAX, MEMORY_SEARCH_QUERY_MAX_CHARS,
+    MEMORY_TAG_MAX_CHARS, MEMORY_TAGS_MAX, MEMORY_TITLE_MAX_CHARS, MemoryArchiveUsage,
+    MemoryCategory, MemoryEntryRecord, MemoryImportApplyReport, MemoryImportBatchItemRecord,
+    MemoryImportBatchRecord, MemoryImportBatchStatus, MemoryImportUndoConflict,
+    MemoryImportUndoConflictKind, MemoryImportUndoOutcome, MemoryOrigin, MemoryProposalAction,
+    MemoryProposalRecord, MemoryScope, MemoryScopeUsage, MemoryTarget, MemoryTargetClearReport,
+    memory_content_hash, profile_content_hash,
 };
 pub use run::RunSessionRecord;
 pub use search::{LexicalHit, SearchCoverage};
+pub use session_search::{
+    AgentMessageSearchHit, AgentSessionMessagePage, AgentSessionMessageRecord,
+    SESSION_MESSAGE_PAGE_MAX,
+};
 pub use skills_store::{
     SkillPreferenceRecord, SkillRootRecord, SkillRootRemoval, SkillRootScope, SkillScope,
 };

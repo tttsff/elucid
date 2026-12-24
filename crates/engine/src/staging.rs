@@ -306,6 +306,48 @@ impl SkillTokenRegistry {
         remove_dir_if_present(&record.staging_dir);
     }
 
+    /// Clear every live skill review token and remove every entry in the
+    /// Task 4-owned `<app data>/import-staging/skills` namespace. The base
+    /// folder itself is kept; a symlinked or non-directory namespace is never
+    /// followed. This is the Task 7 P3-17 full-wipe hook. It also makes any
+    /// outstanding import/export review token unusable. Picker tokens live in
+    /// `PathSelectionService` and are cleared separately by the Engine.
+    pub fn wipe_all(&self) -> Result<u64, StagingError> {
+        {
+            let mut tokens = self
+                .tokens
+                .lock()
+                .map_err(|_| StagingError::Invalid("token store is unavailable".to_owned()))?;
+            tokens.clear();
+        }
+        let base = self.staging_base();
+        let metadata = match fs::symlink_metadata(&base) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(error.into()),
+        };
+        if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
+            return Ok(0);
+        }
+        let mut removed = 0u64;
+        for entry in fs::read_dir(&base)? {
+            let entry = entry?;
+            let path = entry.path();
+            let metadata = match fs::symlink_metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            if metadata.file_type().is_dir() && !metadata.file_type().is_symlink() {
+                fs::remove_dir_all(&path)?;
+            } else {
+                fs::remove_file(&path)?;
+            }
+            removed = removed.saturating_add(1);
+        }
+        Ok(removed)
+    }
+
     /// Live file-layer staging counts owned by Task 4. `staged_previews` counts
     /// active import preview directories/tokens; `staged_tokens` counts all
     /// live import and export review tokens.
