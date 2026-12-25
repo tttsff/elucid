@@ -4,6 +4,7 @@ import type {
   AgentApprovalDecision,
   AgentFileChangeView,
   AgentMode,
+  AgentProfileRecord,
   AgentSendRequest,
   AgentSessionDetail,
   AgentSessionView,
@@ -34,6 +35,26 @@ import type {
   LanguageServerStatus,
   LanguageServerUpdate,
   ManualStart,
+  MemoryClear,
+  MemoryClearReport,
+  MemoryDeleteReport,
+  MemoryEntryRecord,
+  MemoryEntryView,
+  MemoryExportResult,
+  MemoryImportBatchView,
+  MemoryImportOptions,
+  MemoryImportPreview,
+  MemoryImportResult,
+  MemoryImportUndoOutcome,
+  MemoryInput,
+  MemoryOverview,
+  MemoryPatch,
+  MemoryProposalRecord,
+  MemoryReviewDecision,
+  MemoryReviewOutcome,
+  MemoryScope,
+  MemorySettings,
+  MemorySettingsUpdate,
   ProjectSummary,
   PruneReport,
   RetentionPolicy,
@@ -41,6 +62,10 @@ import type {
   RunPlanView,
   SavedFile,
   SavedFolder,
+  SessionRead,
+  SessionReadRequest,
+  SessionSearchRequest,
+  SessionSearchResponse,
   StartupStatus,
   TerminalCommand,
   TerminalEvent,
@@ -728,4 +753,159 @@ export function pickSkillRoot(
   scope: SkillRootScope,
 ): Promise<PathSelectionToken | null> {
   return invoke<PathSelectionToken | null>('pick_skill_root', { scope })
+}
+
+// Phase 3 memory commands. The manager only ever sends native picker tokens
+// (never a webview path); Task 5/6 DTOs are camelCase and returned unchanged.
+export function agentProfile(): Promise<AgentProfileRecord | null> {
+  return invoke<AgentProfileRecord | null>('agent_profile')
+}
+
+export function setAgentProfile(
+  content: string,
+): Promise<AgentProfileRecord | null> {
+  return invoke<AgentProfileRecord | null>('set_agent_profile', { content })
+}
+
+export function memoryEntries(
+  scope?: MemoryScope | null,
+  limit?: number | null,
+): Promise<MemoryEntryView[]> {
+  return invoke<MemoryEntryView[]>('memory_entries', {
+    scope: scope ?? null,
+    limit: limit ?? null,
+  })
+}
+
+export function memorySearch(
+  query: string,
+  scope?: MemoryScope | null,
+  limit?: number | null,
+): Promise<MemoryEntryView[]> {
+  return invoke<MemoryEntryView[]>('memory_search', {
+    query,
+    scope: scope ?? null,
+    limit: limit ?? null,
+  })
+}
+
+export function memoryOverview(): Promise<MemoryOverview> {
+  return invoke<MemoryOverview>('memory_overview')
+}
+
+export function memoryCreate(input: MemoryInput): Promise<MemoryEntryRecord> {
+  return invoke<MemoryEntryRecord>('memory_create', { input })
+}
+
+export function memoryUpdate(patch: MemoryPatch): Promise<MemoryEntryRecord> {
+  return invoke<MemoryEntryRecord>('memory_update', { patch })
+}
+
+export function memoryDelete(id: string): Promise<MemoryDeleteReport> {
+  return invoke<MemoryDeleteReport>('memory_delete', { id })
+}
+
+export function memorySetPinned(
+  id: string,
+  pinned: boolean,
+): Promise<MemoryEntryView> {
+  return invoke<MemoryEntryView>('memory_set_pinned', { id, pinned })
+}
+
+export function memoryProposals(
+  limit?: number | null,
+): Promise<MemoryProposalRecord[]> {
+  return invoke<MemoryProposalRecord[]>('memory_proposals', {
+    limit: limit ?? null,
+  })
+}
+
+export function memoryReview(
+  decision: MemoryReviewDecision,
+): Promise<MemoryReviewOutcome> {
+  return invoke<MemoryReviewOutcome>('memory_review', { decision })
+}
+
+export function memoryClear(clear: MemoryClear): Promise<MemoryClearReport> {
+  return invoke<MemoryClearReport>('memory_clear', { clear })
+}
+
+export function memoryExport(
+  destinationToken: string,
+): Promise<MemoryExportResult> {
+  return invoke<MemoryExportResult>('memory_export', { destinationToken })
+}
+
+export function memoryImportPreview(
+  sourceToken: string,
+  options?: MemoryImportOptions | null,
+): Promise<MemoryImportPreview> {
+  return invoke<MemoryImportPreview>('memory_import_preview', {
+    sourceToken,
+    options: options ?? null,
+  })
+}
+
+export function memoryImport(
+  reviewToken: string,
+  expectedDigest: string,
+  options?: MemoryImportOptions | null,
+): Promise<MemoryImportResult> {
+  return invoke<MemoryImportResult>('memory_import', {
+    reviewToken,
+    expectedDigest,
+    options: options ?? null,
+  })
+}
+
+export function memoryImportBatches(): Promise<MemoryImportBatchView[]> {
+  return invoke<MemoryImportBatchView[]>('memory_import_batches')
+}
+
+export function memoryImportUndo(
+  batchId: string,
+): Promise<MemoryImportUndoOutcome> {
+  return invoke<MemoryImportUndoOutcome>('memory_import_undo', { batchId })
+}
+
+export function pickMemoryImportSource(): Promise<PathSelectionToken | null> {
+  return invoke<PathSelectionToken | null>('pick_memory_import_source')
+}
+
+export function pickMemoryExportDestination(): Promise<PathSelectionToken | null> {
+  return invoke<PathSelectionToken | null>('pick_memory_export_destination')
+}
+
+// Phase 3 Task 7 History and memory-settings commands. History searches all
+// retained projects and is not gated by the agent cross-project recall
+// setting; the setting is saved through the nested `settings` command shape.
+export function sessionSearch(
+  request: SessionSearchRequest,
+): Promise<SessionSearchResponse> {
+  return invoke<SessionSearchResponse>('session_search', {
+    query: request.query,
+    projectId: request.projectId ?? null,
+    currentOnly: request.currentOnly ?? false,
+    limit: request.limit ?? null,
+  })
+}
+
+export function sessionRead(
+  request: SessionReadRequest,
+): Promise<SessionRead> {
+  return invoke<SessionRead>('session_read', {
+    sessionId: request.sessionId,
+    offset: request.offset ?? null,
+    limit: request.limit ?? null,
+  })
+}
+
+export function memorySettings(): Promise<MemorySettings> {
+  return invoke<MemorySettings>('memory_settings')
+}
+
+export function setMemorySettings(
+  settings: MemorySettingsUpdate,
+): Promise<MemorySettings> {
+  return invoke<MemorySettings>('set_memory_settings', { settings })
 }

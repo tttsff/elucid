@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from 'react'
 import { useDialogFocusReturn } from '../focusReturn'
+import { MemoryManager } from './MemoryManager'
+import { SessionHistory } from './SessionHistory'
 import { SkillsManager } from './SkillsManager'
 
 export type SkillsMemoryTab = 'skills' | 'memory' | 'history'
@@ -20,6 +22,18 @@ export type SkillsMemoryDialogProps = {
   initialTab?: SkillsMemoryTab
   memoryTab?: ReactNode
   historyTab?: ReactNode
+  /**
+   * App-owned source-session navigation for memory entries (Task 11). The
+   * default MemoryManager receives this while the Memory tab is the built-in
+   * body; a custom `memoryTab` owns its own props instead.
+   */
+  onOpenSourceSession?: (sessionId: string) => void
+  /**
+   * App-owned History navigation seam (Task 11). The default SessionHistory
+   * passes the hit's sessionId/projectRoot without performing a project switch
+   * itself.
+   */
+  onOpenSession?: (sessionId: string, projectRoot: string | null) => void
 }
 
 const TABS: Array<{ id: SkillsMemoryTab; label: string }> = [
@@ -46,15 +60,6 @@ function TabIcon({ tab }: { tab: SkillsMemoryTab }) {
   return <History size={13} aria-hidden="true" />
 }
 
-function TabPlaceholder({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="skills-memory-placeholder">
-      <h2>{title}</h2>
-      <p>{children}</p>
-    </div>
-  )
-}
-
 export function SkillsMemoryDialog({
   open,
   onOpenChange,
@@ -63,6 +68,8 @@ export function SkillsMemoryDialog({
   initialTab = 'skills',
   memoryTab,
   historyTab,
+  onOpenSourceSession,
+  onOpenSession,
 }: SkillsMemoryDialogProps) {
   const { popupRef, finalFocus } = useDialogFocusReturn()
   const [activeTab, setActiveTab] = useState<SkillsMemoryTab>(initialTab)
@@ -70,6 +77,8 @@ export function SkillsMemoryDialog({
     () => new Set([initialTab]),
   )
   const [skillsDirty, setSkillsDirty] = useState(false)
+  const [memoryDirty, setMemoryDirty] = useState(false)
+  const [historyDirty, setHistoryDirty] = useState(false)
   const [trackedOpen, setTrackedOpen] = useState(open)
   const tabRefs = useRef<Partial<Record<SkillsMemoryTab, HTMLButtonElement | null>>>(
     {},
@@ -83,6 +92,8 @@ export function SkillsMemoryDialog({
       setActiveTab(initialTab)
       setVisitedTabs(new Set([initialTab]))
       setSkillsDirty(false)
+      setMemoryDirty(false)
+      setHistoryDirty(false)
     }
   }
 
@@ -91,8 +102,8 @@ export function SkillsMemoryDialog({
     dirtyCallback.current = onDirtyChange
   })
   useEffect(() => {
-    dirtyCallback.current?.(skillsDirty)
-  }, [skillsDirty])
+    dirtyCallback.current?.(skillsDirty || memoryDirty || historyDirty)
+  }, [skillsDirty, memoryDirty, historyDirty])
   useEffect(
     () => () => {
       dirtyCallback.current?.(false)
@@ -209,17 +220,18 @@ export function SkillsMemoryDialog({
                       />
                     ) : tab.id === 'memory' ? (
                       memoryTab ?? (
-                        <TabPlaceholder title="Memory">
-                          Memory management is not connected in this build. The Memory
-                          tab will provide profile, entries, review and import controls.
-                        </TabPlaceholder>
+                        <MemoryManager
+                          projectRoot={projectRoot}
+                          onDirtyChange={setMemoryDirty}
+                          onOpenSourceSession={onOpenSourceSession}
+                        />
                       )
                     ) : (
                       historyTab ?? (
-                        <TabPlaceholder title="History">
-                          History is not connected in this build. The History tab will
-                          provide redacted session search and project navigation.
-                        </TabPlaceholder>
+                        <SessionHistory
+                          onOpenSession={onOpenSession}
+                          onDirtyChange={setHistoryDirty}
+                        />
                       )
                     )
                   ) : null}

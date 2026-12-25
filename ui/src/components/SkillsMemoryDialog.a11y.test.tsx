@@ -5,13 +5,27 @@ import axe from 'axe-core'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  agentProfile,
+  memoryEntries,
+  memoryImportBatches,
+  memoryOverview,
+  memoryProposals,
+  memorySearch,
+  memorySettings,
+  sessionSearch,
+  setMemorySettings,
   pickSkillRoot,
   skillReload,
   skillsOverview,
   skillsSetMaster,
   skillRootsUpdate,
 } from '../api'
-import type { SkillCandidate, SkillRootRecord, SkillsOverview } from '../types'
+import type {
+  MemoryOverview,
+  SkillCandidate,
+  SkillRootRecord,
+  SkillsOverview,
+} from '../types'
 import { SkillsMemoryDialog } from './SkillsMemoryDialog'
 
 vi.mock('../api', () => ({
@@ -34,6 +48,29 @@ vi.mock('../api', () => ({
   pickSkillImportSource: vi.fn(),
   pickSkillExportDestination: vi.fn(),
   pickSkillRoot: vi.fn(),
+  agentProfile: vi.fn(),
+  setAgentProfile: vi.fn(),
+  memoryEntries: vi.fn(),
+  memorySearch: vi.fn(),
+  memoryOverview: vi.fn(),
+  memoryCreate: vi.fn(),
+  memoryUpdate: vi.fn(),
+  memoryDelete: vi.fn(),
+  memorySetPinned: vi.fn(),
+  memoryProposals: vi.fn(),
+  memoryReview: vi.fn(),
+  memoryClear: vi.fn(),
+  memoryExport: vi.fn(),
+  memoryImportPreview: vi.fn(),
+  memoryImport: vi.fn(),
+  memoryImportBatches: vi.fn(),
+  memoryImportUndo: vi.fn(),
+  pickMemoryImportSource: vi.fn(),
+  pickMemoryExportDestination: vi.fn(),
+  memorySettings: vi.fn(),
+  setMemorySettings: vi.fn(),
+  sessionSearch: vi.fn(),
+  sessionRead: vi.fn(),
 }))
 
 const mockOverview = vi.mocked(skillsOverview)
@@ -41,6 +78,15 @@ const mockSetMaster = vi.mocked(skillsSetMaster)
 const mockReload = vi.mocked(skillReload)
 const mockRootsUpdate = vi.mocked(skillRootsUpdate)
 const mockPickRoot = vi.mocked(pickSkillRoot)
+const mockAgentProfile = vi.mocked(agentProfile)
+const mockMemoryEntries = vi.mocked(memoryEntries)
+const mockMemorySearch = vi.mocked(memorySearch)
+const mockMemoryOverview = vi.mocked(memoryOverview)
+const mockMemoryProposals = vi.mocked(memoryProposals)
+const mockMemoryImportBatches = vi.mocked(memoryImportBatches)
+const mockMemorySettings = vi.mocked(memorySettings)
+const mockSetMemorySettings = vi.mocked(setMemorySettings)
+const mockSessionSearch = vi.mocked(sessionSearch)
 
 const PROJECT_ROOT = '/projects/demo'
 
@@ -305,8 +351,10 @@ function contrastRatio(foreground: Rgba, background: Rgba): number {
 }
 
 // The Skills dialog emits normal-size text, so WCAG AA requires 4.5:1 for
-// every pair. The dialog emits no placeholder text; disabled button text is
-// included through the dialog-scoped disabled opacity.
+// every pair. The initial Skills-tab state emits no placeholder text; disabled
+// button text is included through the dialog-scoped disabled opacity. Memory,
+// History and settings reuse these same dialog tokens with no new colour
+// values.
 function skillsDialogContrastPairs(theme: ThemeName) {
   const tokens = tokensFor(theme)
   const tokenColor = (name: string): Rgba =>
@@ -334,7 +382,10 @@ function skillsDialogContrastPairs(theme: ThemeName) {
   const panel = surface('.skills-section', dialog)
   const raised = surface('.skills-candidate', panel)
   const code = surface('.skills-skillmd', panel)
+  const historyMessage = surface('.session-history-message', panel)
   const textarea = surface('.ai-field textarea', panel)
+  const fieldInput = surface('.ai-field input', panel)
+  const fieldSelect = surface('.ai-field select', panel)
   const primaryPanel = surface('.ai-primary-button', panel)
   const warningPanel = surface('.ai-warning', panel)
   const warningDialog = surface('.ai-warning', dialog)
@@ -366,16 +417,6 @@ function skillsDialogContrastPairs(theme: ThemeName) {
     {
       label: 'manager heading',
       selector: '.skills-manager-heading',
-      background: dialog,
-    },
-    {
-      label: 'placeholder text',
-      selector: '.skills-memory-placeholder',
-      background: dialog,
-    },
-    {
-      label: 'placeholder heading',
-      selector: '.skills-memory-placeholder h2',
       background: dialog,
     },
     { label: 'operation log', selector: '.skills-log-list', background: dialog },
@@ -413,6 +454,17 @@ function skillsDialogContrastPairs(theme: ThemeName) {
       background: raised,
     },
     { label: 'checkbox/radio label', selector: '.ai-check', background: panel },
+    { label: 'field label on panel', selector: '.ai-field', background: panel },
+    {
+      label: 'field input text on panel',
+      selector: '.ai-field input',
+      background: fieldInput,
+    },
+    {
+      label: 'field select text on panel',
+      selector: '.ai-field select',
+      background: fieldSelect,
+    },
     {
       label: 'fieldset legend',
       selector: '.skills-destination legend',
@@ -437,6 +489,21 @@ function skillsDialogContrastPairs(theme: ThemeName) {
       label: 'meta value on candidate',
       selector: '.skills-meta dd',
       background: raised,
+    },
+    {
+      label: 'memory content preview on candidate',
+      selector: '.memory-content-preview',
+      background: raised,
+    },
+    {
+      label: 'session history snippet on candidate',
+      selector: '.session-history-snippet',
+      background: raised,
+    },
+    {
+      label: 'session history message text',
+      selector: '.session-history-message',
+      background: historyMessage,
     },
     {
       label: 'candidate heading',
@@ -814,12 +881,66 @@ function FocusHarness() {
   )
 }
 
+function emptyMemoryOverview(): MemoryOverview {
+  return {
+    profileChars: 0,
+    profileLimitChars: 4000,
+    pending: 0,
+    pendingLimit: 50,
+    global: {
+      entries: 0,
+      entriesLimit: 2000,
+      textBytes: 0,
+      textBytesLimit: 8 * 1024 * 1024,
+      pinned: 0,
+      pinnedChars: 0,
+      pinnedCharsLimit: 4000,
+      pending: 0,
+    },
+    project: {
+      entries: 0,
+      entriesLimit: 1000,
+      textBytes: 0,
+      textBytesLimit: 4 * 1024 * 1024,
+      pinned: 0,
+      pinnedChars: 0,
+      pinnedCharsLimit: 3000,
+      pending: 0,
+    },
+  }
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   mockOverview.mockResolvedValue(overview())
   mockSetMaster.mockResolvedValue(overview())
   mockReload.mockResolvedValue(overview())
   mockRootsUpdate.mockResolvedValue(overview())
+  mockAgentProfile.mockResolvedValue(null)
+  mockMemoryOverview.mockResolvedValue(emptyMemoryOverview())
+  mockMemoryEntries.mockResolvedValue([])
+  mockMemorySearch.mockResolvedValue([])
+  mockMemoryProposals.mockResolvedValue([])
+  mockMemoryImportBatches.mockResolvedValue([])
+  mockMemorySettings.mockResolvedValue({
+    crossProjectRecallEnabled: false,
+    crossProjectRecallDefault: false,
+    crossProjectRecallSettingKey: 'memory.recall.cross_project.v1',
+    crossProjectRecallRequiresExplicitAllProjects: true,
+    crossProjectRecallWarning:
+      'Agent cross-project session recall is off by default. User History is not gated by this setting.',
+    historySearchGated: false,
+  })
+  mockSetMemorySettings.mockResolvedValue({
+    crossProjectRecallEnabled: false,
+    crossProjectRecallDefault: false,
+    crossProjectRecallSettingKey: 'memory.recall.cross_project.v1',
+    crossProjectRecallRequiresExplicitAllProjects: true,
+    crossProjectRecallWarning:
+      'Agent cross-project session recall is off by default. User History is not gated by this setting.',
+    historySearchGated: false,
+  })
+  mockSessionSearch.mockResolvedValue({ hits: [], redactionCount: 0 })
 })
 
 afterEach(() => {
@@ -948,6 +1069,132 @@ describe('SkillsMemoryDialog accessibility', () => {
       await expectNoRemainingAxeViolations()
     },
   )
+
+  it('has no axe violations on the populated Memory tab outside color contrast', async () => {
+    const user = userEvent.setup()
+    const timestamp = 1_700_000_000_000
+    mockAgentProfile.mockResolvedValue({
+      content: 'Prefers concise answers.',
+      contentHash: 'a'.repeat(64),
+      updatedAtMs: timestamp,
+    })
+    mockMemoryOverview.mockResolvedValue({
+      ...emptyMemoryOverview(),
+      profileChars: 24,
+      pending: 1,
+      global: {
+        entries: 1,
+        entriesLimit: 2000,
+        textBytes: 64,
+        textBytesLimit: 8 * 1024 * 1024,
+        pinned: 1,
+        pinnedChars: 23,
+        pinnedCharsLimit: 4000,
+        pending: 1,
+      },
+    })
+    mockMemoryEntries.mockResolvedValue([
+      {
+        id: 'memory-1',
+        scope: 'global',
+        projectRoot: null,
+        category: 'preference',
+        title: 'Preferred answer style',
+        content: 'Prefer concise answers.',
+        tags: ['style'],
+        pinned: true,
+        origin: 'user',
+        sourceSessionId: 'session-1',
+        sourceLabel: 'Earlier session',
+        contentHash: 'b'.repeat(64),
+        importBatchId: null,
+        createdAtMs: timestamp,
+        updatedAtMs: timestamp,
+        lastUsedAtMs: timestamp,
+        sourceSessionAvailable: true,
+        redacted: false,
+      },
+    ])
+    mockMemoryProposals.mockResolvedValue([
+      {
+        id: 'proposal-1',
+        action: 'add',
+        targetId: null,
+        baseHash: null,
+        scope: 'global',
+        projectRoot: null,
+        category: 'preference',
+        title: 'Proposed preference',
+        content: 'Proposed content.',
+        tags: ['proposal'],
+        pinned: false,
+        origin: 'agent',
+        sourceSessionId: 'session-1',
+        sourceLabel: 'Agent session',
+        createdAtMs: timestamp,
+        expiresAtMs: timestamp + 30 * 24 * 60 * 60 * 1000,
+      },
+    ])
+    mockMemoryImportBatches.mockResolvedValue([
+      {
+        id: 'batch-1',
+        sourceFormat: 'elucid.agent-memory',
+        sourceVersion: 1,
+        sourceDigest: 'c'.repeat(64),
+        sourceLabel: 'memory.json',
+        targetMapping: {
+          projectMapping: 'global',
+          globalEntries: 1,
+          projectEntries: 0,
+          sourceProject: null,
+        },
+        sourceProject: null,
+        importedAtMs: timestamp,
+        expiresAtMs: timestamp + 90 * 24 * 60 * 60 * 1000,
+        status: 'applied',
+        profileReplaced: false,
+        profileRestoreAvailable: false,
+        profilePreviousPresent: false,
+        pinsApplied: false,
+        entryCount: 1,
+      },
+    ])
+    render(
+      <SkillsMemoryDialog
+        open
+        onOpenChange={() => undefined}
+        projectRoot={PROJECT_ROOT}
+      />,
+    )
+    await screen.findByRole('checkbox', { name: 'Agent skills' })
+    await user.click(screen.getByRole('tab', { name: 'Memory' }))
+    const profile = await screen.findByRole('textbox', {
+      name: 'Global profile',
+    })
+    await waitFor(() => expect(profile).not.toBeDisabled())
+    await screen.findByRole('article', {
+      name: /Preferred answer style/,
+    })
+    await expectNoRemainingAxeViolations()
+  })
+
+  it('has no axe violations on the built-in History tab outside color contrast', async () => {
+    const user = userEvent.setup()
+    render(
+      <SkillsMemoryDialog
+        open
+        onOpenChange={() => undefined}
+        projectRoot={PROJECT_ROOT}
+      />,
+    )
+    await screen.findByRole('checkbox', { name: 'Agent skills' })
+    await user.click(screen.getByRole('tab', { name: 'History' }))
+    await screen.findByRole('heading', { name: 'Session history' })
+    await screen.findByRole('checkbox', {
+      name: 'Enable agent cross-project recall',
+    })
+    await expectNoRemainingAxeViolations()
+  })
 
   // jsdom cannot paint, so axe's color-contrast rule is disabled above. This
   // parses the actual theme custom-property blocks in src/styles.css, resolves

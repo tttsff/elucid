@@ -72,6 +72,29 @@ import {
   pickSkillImportSource,
   pickSkillExportDestination,
   pickSkillRoot,
+  agentProfile,
+  setAgentProfile,
+  memoryEntries,
+  memorySearch,
+  memoryOverview,
+  memoryCreate,
+  memoryUpdate,
+  memoryDelete,
+  memorySetPinned,
+  memoryProposals,
+  memoryReview,
+  memoryClear,
+  memoryExport,
+  memoryImportPreview,
+  memoryImport,
+  memoryImportBatches,
+  memoryImportUndo,
+  pickMemoryImportSource,
+  pickMemoryExportDestination,
+  sessionSearch,
+  sessionRead,
+  memorySettings,
+  setMemorySettings,
 } from './api'
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -586,6 +609,205 @@ describe('skills API', () => {
     expect(mockedInvoke).toHaveBeenCalledWith('pick_skill_export_destination')
     expect(mockedInvoke).toHaveBeenCalledWith('pick_skill_root', {
       scope: 'user',
+    })
+  })
+
+  it('uses the Task 5/6 memory command names and camelCase arguments', async () => {
+    await agentProfile()
+    await setAgentProfile('profile text')
+    await memoryEntries()
+    await memoryEntries('global', 5)
+    await memorySearch('needle', 'project', 20)
+    await memoryOverview()
+    await memoryCreate({
+      scope: 'project',
+      category: 'lesson',
+      title: 'Title',
+      content: 'Content',
+      tags: ['tag-a'],
+      pinned: true,
+    })
+    await memoryUpdate({
+      id: 'entry-1',
+      expectedContentHash: 'hash-1',
+      category: 'fact',
+      title: 'Updated',
+      content: 'Updated content',
+      tags: [],
+      pinned: false,
+    })
+    await memoryDelete('entry-1')
+    await memorySetPinned('entry-1', true)
+    await memoryProposals(10)
+    await memoryReview({
+      proposalId: 'proposal-1',
+      action: 'approve',
+      category: 'decision',
+      title: 'Edited title',
+      content: 'Edited content',
+      tags: ['tag-b'],
+      pinned: false,
+    })
+    await memoryClear('global')
+    await memoryExport('destination-token')
+    await memoryImportPreview('source-token')
+    await memoryImportPreview('source-token', {
+      projectMapping: 'global',
+      replaceProfile: true,
+      preservePins: false,
+    })
+    await memoryImport('review-token', 'source-digest', {
+      projectMapping: 'currentProject',
+      replaceProfile: false,
+      preservePins: true,
+    })
+    await memoryImportBatches()
+    await memoryImportUndo('batch-1')
+    await pickMemoryImportSource()
+    await pickMemoryExportDestination()
+
+    expect(mockedInvoke).toHaveBeenCalledWith('agent_profile')
+    expect(mockedInvoke).toHaveBeenCalledWith('set_agent_profile', {
+      content: 'profile text',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_entries', {
+      scope: null,
+      limit: null,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_entries', {
+      scope: 'global',
+      limit: 5,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_search', {
+      query: 'needle',
+      scope: 'project',
+      limit: 20,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_overview')
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_create', {
+      input: {
+        scope: 'project',
+        category: 'lesson',
+        title: 'Title',
+        content: 'Content',
+        tags: ['tag-a'],
+        pinned: true,
+      },
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_update', {
+      patch: {
+        id: 'entry-1',
+        expectedContentHash: 'hash-1',
+        category: 'fact',
+        title: 'Updated',
+        content: 'Updated content',
+        tags: [],
+        pinned: false,
+      },
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_delete', {
+      id: 'entry-1',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_set_pinned', {
+      id: 'entry-1',
+      pinned: true,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_proposals', {
+      limit: 10,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_review', {
+      decision: {
+        proposalId: 'proposal-1',
+        action: 'approve',
+        category: 'decision',
+        title: 'Edited title',
+        content: 'Edited content',
+        tags: ['tag-b'],
+        pinned: false,
+      },
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_clear', {
+      clear: 'global',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_export', {
+      destinationToken: 'destination-token',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_import_preview', {
+      sourceToken: 'source-token',
+      options: null,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_import_preview', {
+      sourceToken: 'source-token',
+      options: {
+        projectMapping: 'global',
+        replaceProfile: true,
+        preservePins: false,
+      },
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_import', {
+      reviewToken: 'review-token',
+      expectedDigest: 'source-digest',
+      options: {
+        projectMapping: 'currentProject',
+        replaceProfile: false,
+        preservePins: true,
+      },
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_import_batches')
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_import_undo', {
+      batchId: 'batch-1',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('pick_memory_import_source')
+    expect(mockedInvoke).toHaveBeenCalledWith(
+      'pick_memory_export_destination',
+    )
+  })
+
+  it('uses the Task 7 History and memory-settings command names and camelCase arguments', async () => {
+    await sessionSearch({ query: 'needle' })
+    await sessionSearch({
+      query: 'needle',
+      projectId: 'prj_abc',
+      currentOnly: false,
+      limit: 5,
+    })
+    await sessionSearch({ query: 'needle', currentOnly: true })
+    await sessionRead({ sessionId: 'session-1' })
+    await sessionRead({ sessionId: 'session-1', offset: 20, limit: 10 })
+    await memorySettings()
+    await setMemorySettings({ crossProjectRecallEnabled: true })
+
+    expect(mockedInvoke).toHaveBeenCalledWith('session_search', {
+      query: 'needle',
+      projectId: null,
+      currentOnly: false,
+      limit: null,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('session_search', {
+      query: 'needle',
+      projectId: 'prj_abc',
+      currentOnly: false,
+      limit: 5,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('session_search', {
+      query: 'needle',
+      projectId: null,
+      currentOnly: true,
+      limit: null,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('session_read', {
+      sessionId: 'session-1',
+      offset: null,
+      limit: null,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('session_read', {
+      sessionId: 'session-1',
+      offset: 20,
+      limit: 10,
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('memory_settings')
+    expect(mockedInvoke).toHaveBeenCalledWith('set_memory_settings', {
+      settings: { crossProjectRecallEnabled: true },
     })
   })
 })

@@ -12261,24 +12261,6 @@
   display: none;
 }
 
-.skills-memory-placeholder {
-  padding: 18px 0;
-  color: var(--muted-foreground);
-}
-
-.skills-memory-placeholder h2 {
-  margin: 0 0 6px;
-  color: var(--ink-primary);
-  font-size: 0.84rem;
-}
-
-.skills-memory-placeholder p {
-  max-width: 70ch;
-  margin: 0;
-  font-size: 0.72rem;
-  line-height: 1.55;
-}
-
 .skills-manager {
   display: flex;
   flex-direction: column;
@@ -12592,6 +12574,116 @@
   opacity: 1;
 }
 
+/* Memory manager */
+.memory-manager {
+  min-width: 0;
+}
+
+.memory-manager code,
+.memory-manager p,
+.memory-manager .skills-error-summary,
+.memory-manager .skills-announcer {
+  overflow-wrap: anywhere;
+}
+.memory-manager h4[tabindex="-1"]:focus-visible,
+.session-history h4[tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Session history */
+.session-history h4,
+.session-history p {
+  overflow-wrap: anywhere;
+}
+
+.session-history-snippet {
+  margin: 0;
+  color: var(--ink-body);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.session-history-message {
+  max-height: 380px;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-profile-textarea {
+  min-height: 160px;
+  white-space: pre-wrap;
+}
+
+.memory-search {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.memory-search .ai-field {
+  margin-bottom: 0;
+}
+
+.memory-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  min-width: 0;
+}
+
+.memory-filters .ai-field {
+  margin-bottom: 0;
+}
+
+.memory-content-preview {
+  margin: 0;
+  color: var(--ink-body);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  line-height: 1.45;
+}
+
+.memory-diff li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.memory-diff-text {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
 .skills-skillmd {
   max-height: 380px;
   margin: 0;
@@ -12854,6 +12946,10 @@
   }
 
   .skills-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .memory-filters {
     grid-template-columns: minmax(0, 1fr);
   }
 }

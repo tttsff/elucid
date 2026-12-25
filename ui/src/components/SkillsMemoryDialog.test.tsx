@@ -26,6 +26,16 @@ import {
   skillTrustCurrent,
   skillUpdate,
   skillReveal,
+  agentProfile,
+  memoryEntries,
+  memoryImportBatches,
+  memoryOverview,
+  memoryProposals,
+  memorySearch,
+  memorySettings,
+  sessionRead,
+  sessionSearch,
+  setMemorySettings,
 } from '../api'
 import type {
   SkillCandidate,
@@ -36,6 +46,9 @@ import type {
   SkillRootRecord,
   SkillRootSuggestion,
   SkillsOverview,
+  MemoryOverview,
+  MemoryEntryView,
+  SessionSearchResponse,
 } from '../types'
 import {
   SkillsMemoryDialog,
@@ -62,6 +75,29 @@ vi.mock('../api', () => ({
   pickSkillImportSource: vi.fn(),
   pickSkillExportDestination: vi.fn(),
   pickSkillRoot: vi.fn(),
+  agentProfile: vi.fn(),
+  memoryEntries: vi.fn(),
+  memorySearch: vi.fn(),
+  memoryOverview: vi.fn(),
+  memoryCreate: vi.fn(),
+  memoryUpdate: vi.fn(),
+  memoryDelete: vi.fn(),
+  memorySetPinned: vi.fn(),
+  memoryProposals: vi.fn(),
+  memoryReview: vi.fn(),
+  memoryClear: vi.fn(),
+  memoryExport: vi.fn(),
+  memoryImportPreview: vi.fn(),
+  memoryImport: vi.fn(),
+  memoryImportBatches: vi.fn(),
+  memoryImportUndo: vi.fn(),
+  pickMemoryImportSource: vi.fn(),
+  pickMemoryExportDestination: vi.fn(),
+  setAgentProfile: vi.fn(),
+  memorySettings: vi.fn(),
+  setMemorySettings: vi.fn(),
+  sessionSearch: vi.fn(),
+  sessionRead: vi.fn(),
 }))
 
 const mockOverview = vi.mocked(skillsOverview)
@@ -82,6 +118,16 @@ const mockReveal = vi.mocked(skillReveal)
 const mockPickImport = vi.mocked(pickSkillImportSource)
 const mockPickExport = vi.mocked(pickSkillExportDestination)
 const mockPickRoot = vi.mocked(pickSkillRoot)
+const mockAgentProfile = vi.mocked(agentProfile)
+const mockMemoryEntries = vi.mocked(memoryEntries)
+const mockMemorySearch = vi.mocked(memorySearch)
+const mockMemoryOverview = vi.mocked(memoryOverview)
+const mockMemoryProposals = vi.mocked(memoryProposals)
+const mockMemoryImportBatches = vi.mocked(memoryImportBatches)
+const mockMemorySettings = vi.mocked(memorySettings)
+const mockSetMemorySettings = vi.mocked(setMemorySettings)
+const mockSessionSearch = vi.mocked(sessionSearch)
+const mockSessionRead = vi.mocked(sessionRead)
 
 const DIGEST_ALPHA = 'a'.repeat(64)
 const DIGEST_BETA = 'b'.repeat(64)
@@ -218,6 +264,100 @@ function suggestion(
     path: '.claude/skills',
     available: true,
     added: false,
+    ...overrides,
+  }
+}
+
+function baseMemoryOverview(
+  overrides: Partial<MemoryOverview> = {},
+): MemoryOverview {
+  return {
+    profileChars: 0,
+    profileLimitChars: 4000,
+    pending: 0,
+    pendingLimit: 50,
+    global: {
+      entries: 0,
+      entriesLimit: 2000,
+      textBytes: 0,
+      textBytesLimit: 8 * 1024 * 1024,
+      pinned: 0,
+      pinnedChars: 0,
+      pinnedCharsLimit: 4000,
+      pending: 0,
+    },
+    project: {
+      entries: 0,
+      entriesLimit: 1000,
+      textBytes: 0,
+      textBytesLimit: 4 * 1024 * 1024,
+      pinned: 0,
+      pinnedChars: 0,
+      pinnedCharsLimit: 3000,
+      pending: 0,
+    },
+    ...overrides,
+  }
+}
+
+function baseMemorySettings() {
+  return {
+    crossProjectRecallEnabled: false,
+    crossProjectRecallDefault: false,
+    crossProjectRecallSettingKey: 'memory.recall.cross_project.v1',
+    crossProjectRecallRequiresExplicitAllProjects: true,
+    crossProjectRecallWarning:
+      'Agent cross-project session recall is off by default. When enabled, excerpts from other projects may be sent to the selected remote model and through enabled web/search tools. User History is not gated by this setting.',
+    historySearchGated: false,
+  }
+}
+
+function memoryEntryView(
+  overrides: Partial<MemoryEntryView> = {},
+): MemoryEntryView {
+  return {
+    id: 'memory-1',
+    scope: 'global',
+    projectRoot: null,
+    category: 'preference',
+    title: 'Memory entry',
+    content: 'Memory content',
+    tags: [],
+    pinned: false,
+    origin: 'user',
+    sourceSessionId: 'session-1',
+    sourceLabel: 'Earlier session',
+    contentHash: 'd'.repeat(64),
+    importBatchId: null,
+    createdAtMs: 1_700_000_000_000,
+    updatedAtMs: 1_700_000_000_000,
+    lastUsedAtMs: null,
+    sourceSessionAvailable: true,
+    redacted: false,
+    ...overrides,
+  }
+}
+
+function sessionSearchResponse(
+  overrides: Partial<SessionSearchResponse> = {},
+): SessionSearchResponse {
+  return {
+    hits: [
+      {
+        messageId: 'message-1',
+        sessionId: 'session-1',
+        sessionTitle: 'History session',
+        projectId: 'prj_demo',
+        projectLabel: 'demo',
+        projectRoot: PROJECT_ROOT,
+        projectAvailable: true,
+        role: 'user',
+        snippet: 'A redacted history snippet.',
+        redactionCount: 1,
+        createdAtMs: 1_700_000_000_000,
+      },
+    ],
+    redactionCount: 1,
     ...overrides,
   }
 }
@@ -435,10 +575,47 @@ beforeEach(() => {
   mockCreate.mockResolvedValue(baseOverview())
   mockUpdate.mockResolvedValue(baseOverview())
   mockImport.mockResolvedValue(baseOverview())
+  mockAgentProfile.mockResolvedValue(null)
+  mockMemoryOverview.mockResolvedValue(baseMemoryOverview())
+  mockMemoryEntries.mockResolvedValue([])
+  mockMemorySearch.mockResolvedValue([])
+  mockMemoryProposals.mockResolvedValue([])
+  mockMemoryImportBatches.mockResolvedValue([])
+  mockMemorySettings.mockResolvedValue(baseMemorySettings())
+  mockSessionSearch.mockResolvedValue(sessionSearchResponse())
+  mockSessionRead.mockResolvedValue({
+    sessionId: 'session-1',
+    sessionTitle: 'History session',
+    projectId: 'prj_demo',
+    projectLabel: 'demo',
+    projectRoot: PROJECT_ROOT,
+    projectAvailable: true,
+    sessionCreatedAtMs: 1_700_000_000_000,
+    sessionUpdatedAtMs: 1_700_000_000_000,
+    offset: 0,
+    limit: 20,
+    total: 1,
+    hasMore: false,
+    redactionCount: 1,
+    messages: [
+      {
+        messageId: 'message-1',
+        role: 'user',
+        content: 'History message content.',
+        truncated: false,
+        redactionCount: 1,
+        createdAtMs: 1_700_000_000_000,
+      },
+    ],
+  })
+  mockSetMemorySettings.mockImplementation(async (update) => ({
+    ...baseMemorySettings(),
+    crossProjectRecallEnabled: update.crossProjectRecallEnabled,
+  }))
 })
 
 describe('SkillsMemoryDialog Skills manager', () => {
-  it('shows the accessible tablist and mounts the Memory and History placeholders on demand', async () => {
+  it('shows the accessible tablist and mounts the Memory manager and Session history bodies on demand', async () => {
     const user = userEvent.setup()
     await showManager()
     expect(screen.getByRole('tab', { name: 'Skills' })).toHaveAttribute(
@@ -450,11 +627,12 @@ describe('SkillsMemoryDialog Skills manager', () => {
       'false',
     )
     expect(screen.getByRole('tab', { name: 'History' })).toBeInTheDocument()
-    expect(screen.queryByText(/Memory management/)).toBeNull()
-    expect(screen.queryByText(/History is not connected/)).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Memory manager' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Session history' })).toBeNull()
     await user.click(screen.getByRole('tab', { name: 'Memory' }))
     expect(screen.getByRole('tabpanel', { name: 'Memory' })).toBeInTheDocument()
-    expect(screen.getByText(/Memory management/)).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Memory manager' })
+    expect(screen.getByRole('region', { name: 'Memory manager' })).toBeInTheDocument()
     expect(screen.queryByRole('tabpanel', { name: 'History' })).toBeNull()
     expect(screen.getByRole('tab', { name: 'Memory' })).toHaveAttribute(
       'aria-selected',
@@ -463,13 +641,133 @@ describe('SkillsMemoryDialog Skills manager', () => {
 
     await user.click(screen.getByRole('tab', { name: 'History' }))
     expect(screen.getByRole('tabpanel', { name: 'History' })).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Session history' })
     expect(
-      screen.getByText(/History is not connected in this build/),
+      screen.getByRole('region', { name: 'History search' }),
     ).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'History' })).toHaveAttribute(
       'aria-selected',
       'true',
     )
+  })
+
+  it('uses the built-in MemoryManager as the Memory tab body and forwards its dirty state', async () => {
+    const user = userEvent.setup()
+    const onDirtyChange = vi.fn()
+    await showManager(baseOverview(), { onDirtyChange })
+    await user.click(screen.getByRole('tab', { name: 'Memory' }))
+    const profile = await screen.findByRole('textbox', {
+      name: 'Global profile',
+    })
+    await waitFor(() => expect(profile).not.toBeDisabled())
+    await user.type(profile, 'Prefers short answers')
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true))
+    await user.clear(profile)
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+  })
+
+  it('keeps a custom memoryTab prop as the Task 11 seam instead of mounting the default manager', async () => {
+    const user = userEvent.setup()
+    await showManager(baseOverview(), {
+      memoryTab: <div>Custom App-owned memory panel</div>,
+    })
+    await user.click(screen.getByRole('tab', { name: 'Memory' }))
+    expect(screen.getByText('Custom App-owned memory panel')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Memory manager' })).toBeNull()
+    expect(mockMemoryOverview).not.toHaveBeenCalled()
+  })
+
+  it('mounts the built-in History body and forwards onOpenSession with session id and project root', async () => {
+    const user = userEvent.setup()
+    const onOpenSession = vi.fn()
+    mockSessionSearch.mockResolvedValue(sessionSearchResponse())
+    await showManager(baseOverview(), { onOpenSession })
+    await user.click(screen.getByRole('tab', { name: 'History' }))
+    await screen.findByRole('heading', { name: 'Session history' })
+    await user.type(
+      screen.getByLabelText('Search retained sessions'),
+      'needle',
+    )
+    await user.click(screen.getByRole('button', { name: 'Search history' }))
+    const article = await screen.findByRole('article', {
+      name: 'History session in demo',
+    })
+    await user.click(
+      within(article).getByRole('button', { name: 'Open session' }),
+    )
+    expect(onOpenSession).toHaveBeenCalledWith('session-1', PROJECT_ROOT)
+  })
+
+  it('forwards onOpenSourceSession to the built-in Memory manager', async () => {
+    const user = userEvent.setup()
+    const onOpenSourceSession = vi.fn()
+    mockMemoryEntries.mockResolvedValue([memoryEntryView()])
+    await showManager(baseOverview(), { onOpenSourceSession })
+    await user.click(screen.getByRole('tab', { name: 'Memory' }))
+    const article = await screen.findByRole('article', {
+      name: 'Memory entry (Global)',
+    })
+    await user.click(
+      within(article).getByRole('button', { name: 'Open source session' }),
+    )
+    expect(onOpenSourceSession).toHaveBeenCalledWith('session-1')
+  })
+
+  it('keeps a custom historyTab prop as the Task 11 seam instead of mounting the default History', async () => {
+    const user = userEvent.setup()
+    await showManager(baseOverview(), {
+      historyTab: <div>Custom App-owned history panel</div>,
+    })
+    await user.click(screen.getByRole('tab', { name: 'History' }))
+    expect(screen.getByText('Custom App-owned history panel')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Session history' })).toBeNull()
+    expect(mockMemorySettings).not.toHaveBeenCalled()
+  })
+
+  it('reports History settings dirtiness through the dialog dirty callback', async () => {
+    const user = userEvent.setup()
+    const onDirtyChange = vi.fn()
+    await showManager(baseOverview(), { onDirtyChange })
+    await user.click(screen.getByRole('tab', { name: 'History' }))
+    const checkbox = await screen.findByRole('checkbox', {
+      name: 'Enable agent cross-project recall',
+    })
+    await user.click(checkbox)
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true))
+    await user.click(screen.getByRole('button', { name: 'Revert setting' }))
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+  })
+
+  it('combines Skills and Memory dirty state with OR', async () => {
+    const user = userEvent.setup()
+    const onDirtyChange = vi.fn()
+    await showManager(baseOverview(), { onDirtyChange })
+    await user.click(screen.getByRole('button', { name: 'New SKILL.md' }))
+    const skillEditor = screen.getByLabelText('SKILL.md content')
+    await user.type(skillEditor, '\n# unsaved')
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true))
+
+    await user.click(screen.getByRole('tab', { name: 'Memory' }))
+    const profile = await screen.findByRole('textbox', {
+      name: 'Global profile',
+    })
+    await waitFor(() => expect(profile).not.toBeDisabled())
+    await user.type(profile, 'draft')
+    await user.click(
+      screen.getByRole('button', { name: 'Revert profile changes' }),
+    )
+    expect(profile).toHaveValue('')
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true))
+
+    await user.click(screen.getByRole('tab', { name: 'Skills' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    const discard = screen.getByRole('group', {
+      name: 'Discard unsaved SKILL.md changes',
+    })
+    await user.click(
+      within(discard).getByRole('button', { name: 'Discard changes' }),
+    )
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
   })
 
   it('renders every candidate field, scope, licence, risk and lazily expanded resource tree', async () => {

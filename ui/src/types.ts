@@ -1816,11 +1816,414 @@ export type SkillTrustCurrentEntry = {
   manifestDigest: string
 }
 
-export type PathSelectionPurpose = 'skill_import' | 'skill_export' | 'skill_root'
+export type PathSelectionPurpose =
+  | 'skill_import'
+  | 'skill_export'
+  | 'skill_root'
+  | 'memory_import'
+  | 'memory_export'
 
 export type PathSelectionToken = {
   token: string
   label: string
   purpose: PathSelectionPurpose
   expiresAtMs: number
+}
+
+// Phase 3 memory commands. These mirror the engine-store/engine serde camelCase
+// DTOs from Task 5 (profile, entries, proposals, review, clear) and Task 6
+// (export, import preview/apply, batches, undo). Task 7 History/settings/usage
+// DTOs are intentionally absent until their backend contract is available.
+export type MemoryScope = 'global' | 'project'
+
+export type MemoryCategory = 'preference' | 'fact' | 'lesson' | 'decision'
+
+export type MemoryOrigin = 'user' | 'agent' | 'import'
+
+export type MemoryProposalAction = 'add' | 'update' | 'remove'
+
+export type MemoryReviewAction = 'approve' | 'reject'
+
+export type MemoryClear = 'profile' | 'global' | 'project'
+
+export type MemoryImportProjectMapping = 'currentProject' | 'global'
+
+export type MemoryImportBatchStatus = 'applied' | 'undone'
+
+export type MemoryImportUndoConflictKind =
+  | 'changed'
+  | 'deleted'
+  | 'pinChanged'
+  | 'profile'
+
+export type AgentProfileRecord = {
+  content: string
+  contentHash: string
+  updatedAtMs: number
+}
+
+export type MemoryEntryRecord = {
+  id: string
+  scope: MemoryScope
+  projectRoot: string | null
+  category: MemoryCategory
+  title: string
+  content: string
+  tags: string[]
+  pinned: boolean
+  origin: MemoryOrigin
+  sourceSessionId: string | null
+  sourceLabel: string | null
+  contentHash: string
+  importBatchId: string | null
+  createdAtMs: number
+  updatedAtMs: number
+  lastUsedAtMs: number | null
+}
+
+export type MemoryEntryView = MemoryEntryRecord & {
+  sourceSessionAvailable: boolean | null
+  redacted: boolean
+}
+
+export type MemoryProposalRecord = {
+  id: string
+  action: MemoryProposalAction
+  targetId: string | null
+  baseHash: string | null
+  scope: MemoryScope
+  projectRoot: string | null
+  category: MemoryCategory | null
+  title: string | null
+  content: string | null
+  tags: string[]
+  pinned: boolean | null
+  origin: MemoryOrigin
+  sourceSessionId: string | null
+  sourceLabel: string | null
+  createdAtMs: number
+  expiresAtMs: number
+}
+
+export type MemoryScopeOverview = {
+  entries: number
+  entriesLimit: number
+  textBytes: number
+  textBytesLimit: number
+  pinned: number
+  pinnedChars: number
+  pinnedCharsLimit: number
+  pending: number
+}
+
+export type MemoryOverview = {
+  profileChars: number
+  profileLimitChars: number
+  pending: number
+  pendingLimit: number
+  global: MemoryScopeOverview
+  project: MemoryScopeOverview | null
+}
+
+export type MemoryReviewOutcome = {
+  proposalId: string
+  decision: MemoryReviewAction
+  proposalAction: MemoryProposalAction
+  entryId: string | null
+}
+
+export type MemoryDeleteReport = {
+  id: string
+  removed: boolean
+  proposalsRemoved: number
+}
+
+export type MemoryClearReport = {
+  scope: MemoryClear
+  entries: number
+  proposals: number
+  importBatchItems: number
+  importBatches: number
+  profileCleared: boolean
+}
+
+export type MemoryInput = {
+  scope: MemoryScope
+  category: MemoryCategory
+  title: string
+  content: string
+  tags?: string[]
+  pinned?: boolean
+}
+
+export type MemoryPatch = {
+  id: string
+  expectedContentHash?: string | null
+  category?: MemoryCategory | null
+  title?: string | null
+  content?: string | null
+  tags?: string[] | null
+  pinned?: boolean | null
+}
+
+export type MemoryReviewDecision = {
+  proposalId: string
+  action: MemoryReviewAction
+  category?: MemoryCategory | null
+  title?: string | null
+  content?: string | null
+  tags?: string[] | null
+  pinned?: boolean | null
+}
+
+export type MemoryProjectRef = {
+  label: string
+  root: string
+}
+
+export type MemoryImportOptions = {
+  projectMapping: MemoryImportProjectMapping
+  replaceProfile: boolean
+  preservePins: boolean
+}
+
+export type MemoryImportTargetMapping = {
+  projectMapping: MemoryImportProjectMapping
+  globalEntries: number
+  projectEntries: number
+  sourceProject: MemoryProjectRef | null
+}
+
+export type MemoryProfileDiffLineKind = 'same' | 'added' | 'removed'
+
+export type MemoryProfileDiffLine = {
+  kind: MemoryProfileDiffLineKind
+  text: string
+}
+
+export type MemoryProfileDiff = {
+  changed: boolean
+  currentChars: number
+  importedChars: number
+  lines: MemoryProfileDiffLine[]
+}
+
+export type MemoryImportScopeEffect = {
+  entriesBefore: number
+  entriesAfter: number
+  entriesLimit: number
+  textBytesBefore: number
+  textBytesAfter: number
+  textBytesLimit: number
+  pinnedCharsBefore: number
+  pinnedCharsAfter: number
+  pinnedCharsLimit: number
+}
+
+export type MemoryImportEffects = {
+  sourceEntries: number
+  importEntries: number
+  duplicateEntries: number
+  pinnedSource: number
+  pinnedImport: number
+  global: MemoryImportScopeEffect
+  project: MemoryImportScopeEffect | null
+  appEntriesBefore: number
+  appEntriesAfter: number
+  appEntriesLimit: number
+  appTextBytesBefore: number
+  appTextBytesAfter: number
+  appTextBytesLimit: number
+  liveBatches: number
+  liveBatchLimit: number
+  profileReplacement: boolean
+  profileCharsBefore: number
+  profileCharsAfter: number
+}
+
+export type MemoryImportEntryPreview = {
+  index: number
+  scope: MemoryScope
+  target: MemoryScope
+  category: MemoryCategory
+  title: string
+  tags: string[]
+  sourcePinned: boolean
+  pinnedApplied: boolean
+  contentHash: string
+  duplicate: boolean
+  duplicateOf: number | null
+}
+
+export type MemoryImportPreview = {
+  reviewToken: string
+  expiresAtMs: number
+  format: string
+  version: number
+  exportedAtMs: number
+  sourceLabel: string
+  sourceDigest: string
+  sourceBytes: number
+  sourceProject: MemoryProjectRef | null
+  currentProject: MemoryProjectRef | null
+  options: MemoryImportOptions
+  entries: MemoryImportEntryPreview[]
+  entryCount: number
+  duplicateCount: number
+  importCount: number
+  pinnedSourceCount: number
+  pinnedImportCount: number
+  profilePresent: boolean
+  profileReplacement: boolean
+  profileDiff: MemoryProfileDiff | null
+  effects: MemoryImportEffects
+  canImport: boolean
+  blockingReasons: string[]
+  warnings: string[]
+}
+
+export type MemoryImportResult = {
+  batchId: string
+  sourceDigest: string
+  sourceLabel: string
+  importedEntries: number
+  skippedDuplicates: number
+  pinnedEntries: number
+  profileReplaced: boolean
+  profilePreviouslyPresent: boolean
+  pinsApplied: boolean
+  expiresAtMs: number
+  targetMapping: MemoryImportTargetMapping
+  entryIds: string[]
+  warnings: string[]
+}
+
+export type MemoryImportBatchView = {
+  id: string
+  sourceFormat: string
+  sourceVersion: number
+  sourceDigest: string
+  sourceLabel: string | null
+  // The engine stores the target mapping as a JSON value. Read it defensively
+  // instead of trusting a fixed object shape.
+  targetMapping: unknown
+  sourceProject: MemoryProjectRef | null
+  importedAtMs: number
+  expiresAtMs: number
+  status: MemoryImportBatchStatus
+  profileReplaced: boolean
+  profileRestoreAvailable: boolean
+  profilePreviousPresent: boolean
+  pinsApplied: boolean
+  entryCount: number
+}
+
+export type MemoryImportUndoConflict = {
+  kind: MemoryImportUndoConflictKind
+  entryId: string | null
+  title: string | null
+}
+
+export type MemoryImportUndoOutcome = {
+  batchId: string
+  entriesRemoved: number
+  entriesChanged: number
+  entriesDeleted: number
+  entriesPinChanged: number
+  profileRestored: boolean
+  profileCleared: boolean
+  profileConflict: boolean
+  profileSnapshotDropped: boolean
+  itemsRemoved: number
+  itemsRemaining: number
+  batchDeleted: boolean
+  conflicts: MemoryImportUndoConflict[]
+}
+
+export type MemoryExportResult = {
+  format: string
+  version: number
+  destinationLabel: string
+  exportedAtMs: number
+  entries: number
+  pinnedEntries: number
+  profileIncluded: boolean
+  bytes: number
+  sha256: string
+  warnings: string[]
+}
+
+// Phase 3 Task 7 user History and memory settings. History searches/reads
+// retained user/assistant messages across projects and is never gated by the
+// agent cross-project setting. projectRoot is a navigation locator returned
+// only by the user History path; it is not an input that authorizes data.
+export type SessionSearchHit = {
+  messageId: string
+  sessionId: string
+  sessionTitle: string
+  projectId: string
+  projectLabel: string
+  projectRoot?: string
+  projectAvailable: boolean
+  role: string
+  snippet: string
+  redactionCount: number
+  createdAtMs: number
+}
+
+export type SessionSearchResponse = {
+  hits: SessionSearchHit[]
+  redactionCount: number
+}
+
+export type SessionReadMessage = {
+  messageId: string
+  role: string
+  content: string
+  truncated: boolean
+  redactionCount: number
+  createdAtMs: number
+}
+
+export type SessionRead = {
+  sessionId: string
+  sessionTitle: string
+  projectId: string
+  projectLabel: string
+  projectRoot?: string
+  projectAvailable: boolean
+  sessionCreatedAtMs: number
+  sessionUpdatedAtMs: number
+  offset: number
+  limit: number
+  total: number
+  hasMore: boolean
+  redactionCount: number
+  messages: SessionReadMessage[]
+}
+
+export type MemorySettings = {
+  crossProjectRecallEnabled: boolean
+  crossProjectRecallDefault: boolean
+  crossProjectRecallSettingKey: string
+  crossProjectRecallRequiresExplicitAllProjects: boolean
+  crossProjectRecallWarning: string
+  historySearchGated: boolean
+}
+
+export type MemorySettingsUpdate = {
+  crossProjectRecallEnabled: boolean
+}
+
+export type SessionSearchRequest = {
+  query: string
+  projectId?: string | null
+  currentOnly?: boolean | null
+  limit?: number | null
+}
+
+export type SessionReadRequest = {
+  sessionId: string
+  offset?: number | null
+  limit?: number | null
 }
