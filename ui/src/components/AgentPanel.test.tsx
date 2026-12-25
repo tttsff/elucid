@@ -16,6 +16,7 @@ import {
   restoreAgentFileChange,
   restoreAgentSessionChanges,
   sendAgentMessage,
+  skillsOverview,
   setAgentMode,
   startVoiceRecording,
   stopVoiceRecording,
@@ -30,6 +31,7 @@ import type {
   AgentSessionView,
   AgentStreamEvent,
   AiProvider,
+  SkillsOverview,
   VoiceStatus,
 } from '../types'
 import { AgentPanel } from './AgentPanel'
@@ -46,6 +48,24 @@ vi.mock('../api', () => ({
   restoreAgentFileChange: vi.fn(),
   restoreAgentSessionChanges: vi.fn(),
   sendAgentMessage: vi.fn(),
+  skillsOverview: vi.fn().mockResolvedValue({
+    master: true,
+    projectRoot: null,
+    roots: [],
+    rootSuggestions: [],
+    candidates: [],
+    modelCatalog: [],
+    userChoices: [],
+    warnings: [],
+    operationLog: [],
+    limits: {
+      maxCatalogSkills: 64,
+      maxCatalogCharacters: 12_000,
+      maxBodyCharacters: 12_000,
+      maxEnvelopeCharacters: 20_000,
+      maxResourceEntries: 200,
+    },
+  }),
   setAgentMode: vi.fn(),
   setWebSettings: vi.fn(),
   getVoiceStatus: vi.fn().mockResolvedValue({
@@ -95,6 +115,28 @@ const mockGetVoiceStatus = vi.mocked(getVoiceStatus)
 const mockStartVoiceRecording = vi.mocked(startVoiceRecording)
 const mockStopVoiceRecording = vi.mocked(stopVoiceRecording)
 const mockCancelVoiceRecording = vi.mocked(cancelVoiceRecording)
+const mockSkillsOverview = vi.mocked(skillsOverview)
+
+function emptySkillsOverview(): SkillsOverview {
+  return {
+    master: true,
+    projectRoot: null,
+    roots: [],
+    rootSuggestions: [],
+    candidates: [],
+    modelCatalog: [],
+    userChoices: [],
+    warnings: [],
+    operationLog: [],
+    limits: {
+      maxCatalogSkills: 64,
+      maxCatalogCharacters: 12_000,
+      maxBodyCharacters: 12_000,
+      maxEnvelopeCharacters: 20_000,
+      maxResourceEntries: 200,
+    },
+  }
+}
 
 const localProvider: AiProvider = {
   id: 'local-provider',
@@ -461,6 +503,7 @@ function exactCommand(program: string, args: string[]): string {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockSkillsOverview.mockResolvedValue(emptySkillsOverview())
   mockGetVoiceStatus.mockResolvedValue(voiceStatus())
   mockCancelVoiceRecording.mockResolvedValue(undefined)
   mockGetWebStatus.mockResolvedValue({
@@ -2037,4 +2080,31 @@ describe('AgentPanel', () => {
     await screen.findByRole('button', { name: 'Approve future_tool' })
     await expectNoAxeViolations()
   })
+
+  it('sends selected skill activations with the composer payload', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    mockSkillsOverview.mockResolvedValue({
+      ...emptySkillsOverview(),
+      userChoices: [
+        { key: 'sk_test', name: 'Test skill', scope: 'user_native' },
+      ],
+    })
+    renderPanel()
+    const textarea = await waitForReady()
+    const picker = await screen.findByLabelText('Skills')
+    await user.selectOptions(picker, 'sk_test')
+    await user.type(textarea, 'Use the selected skill')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() =>
+      expect(mockSendAgentMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skillActivations: ['sk_test'],
+          contextItems: [],
+        }),
+        expect.any(Function),
+      ),
+    )
+  })
+
 })

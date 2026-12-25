@@ -2,6 +2,8 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  deleteAllAgentData,
+  deleteAllAgentMemory,
   deleteAllEvidence,
   getDiagnostics,
   getEvidenceUsage,
@@ -18,6 +20,30 @@ vi.mock('../api', () => ({
   pruneEvidence: vi.fn(),
   deleteAllEvidence: vi.fn(),
   getDiagnostics: vi.fn(),
+  agentDataUsage: vi.fn().mockResolvedValue({
+      actions: 0,
+      steps: 0,
+      payloads: 0,
+      runSessions: 0,
+      answers: 0,
+      agentSessions: 0,
+      agentMessages: 0,
+      agentFileChanges: 0,
+      memoryProfiles: 0,
+      memoryEntries: 0,
+      memoryProposals: 0,
+      importBatches: 0,
+      importBatchItems: 0,
+      memoryIndexRows: 0,
+      sessionIndexRows: 0,
+      skillPreferences: 0,
+      skillPins: 0,
+      skillRoots: 0,
+      stagedPreviews: 0,
+      stagedTokens: 0,
+    }),
+  deleteAllAgentMemory: vi.fn().mockResolvedValue({}),
+  deleteAllAgentData: vi.fn().mockResolvedValue({}),
 }))
 
 const mockPolicy = vi.mocked(getRetentionPolicy)
@@ -26,6 +52,8 @@ const mockUsage = vi.mocked(getEvidenceUsage)
 const mockPrune = vi.mocked(pruneEvidence)
 const mockDelete = vi.mocked(deleteAllEvidence)
 const mockDiagnostics = vi.mocked(getDiagnostics)
+const mockDeleteAgentData = vi.mocked(deleteAllAgentData)
+const mockDeleteAgentMemory = vi.mocked(deleteAllAgentMemory)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -104,4 +132,17 @@ describe('DataDialog', () => {
     expect(screen.getByText(/Excludes API keys|excludes API keys/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Export JSON/ })).toBeInTheDocument()
   })
+
+  it('enumerates and confirms the full agent-data wipe separately', async () => {
+    render(<DataDialog open onOpenChange={() => undefined} />)
+    expect(await screen.findByText('Agent data')).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Delete all agent data' }))
+    expect(screen.getByText(/broader than Delete all evidence/)).toBeInTheDocument()
+    expect(screen.getByText(/Skill files and roots/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Confirm full agent-data wipe/ }))
+    await waitFor(() => expect(mockDeleteAgentData).toHaveBeenCalled())
+    expect(mockDeleteAgentMemory).not.toHaveBeenCalled()
+  })
+
 })

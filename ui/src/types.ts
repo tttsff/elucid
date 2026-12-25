@@ -902,11 +902,26 @@ export type AgentSessionDetail = {
   fileChanges: AgentFileChangeView[]
 }
 
+export type AgentContextItem = {
+  contextId: string
+  source: string
+  label: string
+  descriptor: Record<string, unknown>
+  providerText: string
+  providerDigest: string
+  retainedText: string
+  retainedDigest: string
+  truncated: boolean
+  omitted: boolean
+}
+
 export type AgentSendRequest = {
   sessionId: string
   prompt: string
   profileId?: string | null
   consentRemote?: boolean
+  skillActivations?: string[]
+  contextItems?: AgentContextItem[]
 }
 
 export type AgentApprovalDecision = 'approve' | 'deny'
@@ -965,6 +980,9 @@ export type AgentApprovalDetails =
       program: string
       args: string[]
       cwd: string
+      resolvedProgram?: string
+      skillRoot?: boolean
+      skillRootPath?: string | null
     }
   | {
       kind: 'webAction'
@@ -2227,3 +2245,48 @@ export type SessionReadRequest = {
   offset?: number | null
   limit?: number | null
 }
+
+export type AgentDataUsage = {
+  actions: number
+  steps: number
+  payloads: number
+  runSessions: number
+  answers: number
+  agentSessions: number
+  agentMessages: number
+  agentFileChanges: number
+  memoryProfiles: number
+  memoryEntries: number
+  memoryProposals: number
+  importBatches: number
+  importBatchItems: number
+  memoryIndexRows: number
+  sessionIndexRows: number
+  skillPreferences: number
+  skillPins: number
+  skillRoots: number
+  stagedPreviews: number
+  stagedTokens: number
+}
+
+export type AgentDeleteCounts = Partial<{
+  actions: number
+  steps: number
+  payloads: number
+  runSessions: number
+  answers: number
+  agentSessions: number
+  agentMessages: number
+  agentFileChanges: number
+  memoryProfiles: number
+  memoryEntries: number
+  memoryProposals: number
+  importBatches: number
+  importBatchItems: number
+  memoryIndexRows: number
+  sessionIndexRows: number
+  skillPreferences: number
+  skillPins: number
+  stagedPreviews: number
+  stagedTokens: number
+}>

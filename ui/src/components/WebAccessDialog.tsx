@@ -149,7 +149,9 @@ export function WebAccessDialog({
                   Page text, search snippets and scripts can contain prompt injection.
                   Reading and searching run automatically once enabled; clicking,
                   filling, selecting and key presses always wait for your approval.
-                  Private network addresses and file URLs remain blocked.
+                  Private network addresses and file URLs remain blocked. Skills,
+                  memory and recalled sessions may also be sent to a remote model
+                  under the existing per-message consent.
                 </p>
               </div>
             </div>

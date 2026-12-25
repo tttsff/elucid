@@ -11,6 +11,28 @@ import type { AiPreview, AiProvider } from './types'
 
 vi.mock('./api', () => ({
   deleteAllEvidence: vi.fn(),
+  agentDataUsage: vi.fn().mockResolvedValue({
+    actions: 0,
+    steps: 0,
+    payloads: 0,
+    runSessions: 0,
+    answers: 0,
+    agentSessions: 0,
+    agentMessages: 0,
+    agentFileChanges: 0,
+    memoryProfiles: 0,
+    memoryEntries: 0,
+    memoryProposals: 0,
+    importBatches: 0,
+    importBatchItems: 0,
+    memoryIndexRows: 0,
+    sessionIndexRows: 0,
+    skillPreferences: 0,
+    skillPins: 0,
+    skillRoots: 0,
+    stagedPreviews: 0,
+    stagedTokens: 0,
+  }),
   getDiagnostics: vi.fn().mockResolvedValue({ appVersion: '0.1.0' }),
   getEvidenceUsage: vi.fn().mockResolvedValue({
     actions: 1,

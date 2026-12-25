@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useDialogFocusReturn } from '../focusReturn'
+import { memoryOverview } from '../api'
 import { MemoryManager } from './MemoryManager'
 import { SessionHistory } from './SessionHistory'
 import { SkillsManager } from './SkillsManager'
@@ -79,6 +80,7 @@ export function SkillsMemoryDialog({
   const [skillsDirty, setSkillsDirty] = useState(false)
   const [memoryDirty, setMemoryDirty] = useState(false)
   const [historyDirty, setHistoryDirty] = useState(false)
+  const [pendingBadge, setPendingBadge] = useState(0)
   const [trackedOpen, setTrackedOpen] = useState(open)
   const tabRefs = useRef<Partial<Record<SkillsMemoryTab, HTMLButtonElement | null>>>(
     {},
@@ -88,6 +90,7 @@ export function SkillsMemoryDialog({
   // never carries over the previous draft or an old lazy panel selection.
   if (trackedOpen !== open) {
     setTrackedOpen(open)
+    if (!open) setPendingBadge(0)
     if (open) {
       setActiveTab(initialTab)
       setVisitedTabs(new Set([initialTab]))
@@ -96,6 +99,24 @@ export function SkillsMemoryDialog({
       setHistoryDirty(false)
     }
   }
+
+  useEffect(() => {
+    if (!open || memoryTab) return
+    let active = true
+    void memoryOverview()
+      .then((overview) => {
+        if (!active) return
+        setPendingBadge(
+          overview.global.pending + (projectRoot ? (overview.project?.pending ?? 0) : 0),
+        )
+      })
+      .catch(() => {
+        if (active) setPendingBadge(0)
+      })
+    return () => {
+      active = false
+    }
+  }, [open, projectRoot, memoryTab])
 
   const dirtyCallback = useRef(onDirtyChange)
   useEffect(() => {
@@ -160,6 +181,11 @@ export function SkillsMemoryDialog({
                 content, not permissions; nothing here runs a script. Memory and History
                 live in the other tabs.
               </Dialog.Description>
+              <p className="skills-memory-egress-warning">
+                Skills, memory and recalled sessions are untrusted context and may
+                be sent to the selected remote model. Existing web/search tools may
+                also send data outside this machine.
+              </p>
             </div>
             <Dialog.Close
               className="palette-close"
@@ -194,6 +220,11 @@ export function SkillsMemoryDialog({
                 >
                   <TabIcon tab={tab.id} />
                   {tab.label}
+                  {tab.id === 'memory' && pendingBadge > 0 ? (
+                    <span className="skills-tab-badge" aria-hidden="true" title={`${pendingBadge} pending memory proposals`}>
+                      {pendingBadge}
+                    </span>
+                  ) : null}
                 </button>
               )
             })}

@@ -35,6 +35,7 @@ import {
   getVoiceStatus,
   getWebStatus,
   sendAgentMessage,
+  skillsOverview,
   setAgentMode,
   startVoiceRecording,
   stopVoiceRecording,
@@ -48,6 +49,7 @@ import type {
   AgentTestCommandDetails,
   AgentTestProviderDetails,
   AgentTestRootDetails,
+  AgentContextItem,
   AgentMessageView,
   AgentMode,
   AgentSessionView,
@@ -58,12 +60,16 @@ import type {
   VoiceStatus,
   VoiceTranscript,
   WebStatus,
+  SkillsOverview,
 } from '../types'
 import { Button } from './ui/button'
 import { stopActiveSpeech } from '../voice'
 import { SpeakButton } from './SpeakButton'
 import { VoiceSettingsDialog } from './VoiceSettingsDialog'
 import { WebAccessDialog } from './WebAccessDialog'
+import { SkillPicker } from './SkillPicker'
+import { AgentTurnEvidence } from './AgentTurnEvidence'
+import { contextExtensions } from '../agent/contextExtensions'
 
 export type AgentPanelProps = {
   projectRoot: string | null
@@ -71,6 +77,10 @@ export type AgentPanelProps = {
   providerRevision: number
   onOpenAiSettings: () => void
   onWorkspaceFilesChanged?: () => void
+  onOpenMemory?: () => void
+  skillsRevision?: number
+  initialSessionId?: string
+  onInitialSessionHandled?: () => void
 }
 
 type ApprovalRequest = Extract<
@@ -573,6 +583,16 @@ function ApprovalDetails({ details }: { details: AgentApprovalDetails }) {
           {raw.program}{' '}
           {raw.args.map((argument) => JSON.stringify(argument)).join(' ')}
         </pre>
+        {raw.resolvedProgram ? (
+          <p>
+            Resolved program: <code>{raw.resolvedProgram}</code>
+          </p>
+        ) : null}
+        {raw.skillRoot ? (
+          <p>
+            Skill root: <code>{raw.skillRootPath ?? 'inside a skill directory'}</code>
+          </p>
+        ) : null}
       </div>
     )
   }
@@ -833,6 +853,10 @@ export function AgentPanel({
   providerRevision,
   onOpenAiSettings,
   onWorkspaceFilesChanged,
+  onOpenMemory,
+  skillsRevision = 0,
+  initialSessionId,
+  onInitialSessionHandled,
 }: AgentPanelProps) {
   const [sessions, setSessions] = useState<AgentSessionView[]>([])
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
@@ -852,6 +876,10 @@ export function AgentPanel({
   const [running, setRunning] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [prompt, setPrompt] = useState('')
+  const [skills, setSkills] = useState<SkillsOverview | null>(null)
+  const [skillsError, setSkillsError] = useState<string | null>(null)
+  const [skillActivations, setSkillActivations] = useState<string[]>([])
+  const [contextItems, setContextItems] = useState<AgentContextItem[]>([])
   const [streamingText, setStreamingText] = useState('')
   const [pendingApproval, setPendingApproval] = useState<ApprovalRequest | null>(
     null,
@@ -891,6 +919,34 @@ export function AgentPanel({
   const composerRef = useRef<HTMLTextAreaElement | null>(null)
   const stopRef = useRef<HTMLButtonElement | null>(null)
   const previousRunningRef = useRef(false)
+  const initialSessionHandledRef = useRef(false)
+  const selectSessionRef = useRef<(id: string) => void>(() => undefined)
+
+  useEffect(() => {
+    if (!active || !projectRoot) return
+    let cancelled = false
+    void skillsOverview()
+      .then((next) => {
+        if (cancelled) return
+        setSkillsError(null)
+        if (!next.master) setSkillActivations([])
+        setSkills(next)
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) setSkillsError(errorMessage(reason))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [active, projectRoot, skillsRevision])
+
+  const staleSkillKeys =
+    skills?.master === true
+      ? skillActivations.filter(
+          (key) => !skills.userChoices.some((choice) => choice.key === key),
+        )
+      : []
+  const staleSkillSelection = staleSkillKeys.length > 0
 
   const selectedProvider =
     providers.find((provider) => provider.isDefault) ?? providers[0] ?? null
@@ -1094,8 +1150,9 @@ export function AgentPanel({
     approve?.focus()
   }, [active, pendingApproval, messages.length])
 
-  const { resultsByCallId, assistantCallIds } = useMemo(() => {
+  const { resultsByCallId, assistantCallIds, evidenceByCallId } = useMemo(() => {
     const results = new Map<string, ToolResult>()
+    const evidence = new Map<string, AgentMessageView>()
     const callIds = new Set<string>()
     for (const message of messages) {
       if (message.role === 'assistant') {
@@ -1103,11 +1160,33 @@ export function AgentPanel({
         if (call) callIds.add(call.id)
       } else if (message.role === 'tool') {
         const callId = toolCallIdOf(message)
-        if (callId) results.set(callId, toolResultOf(message))
+        if (callId) {
+          results.set(callId, toolResultOf(message))
+          evidence.set(callId, message)
+        }
       }
     }
-    return { resultsByCallId: results, assistantCallIds: callIds }
+    return { resultsByCallId: results, assistantCallIds: callIds, evidenceByCallId: evidence }
   }, [messages])
+
+  useEffect(() => {
+    selectSessionRef.current = selectSession
+  })
+
+  useEffect(() => {
+    initialSessionHandledRef.current = false
+  }, [initialSessionId])
+
+  useEffect(() => {
+    if (!initialSessionId || !sessionsLoaded || initialSessionHandledRef.current) {
+      return
+    }
+    const target = sessions.find((item) => item.id === initialSessionId)
+    if (!target) return
+    initialSessionHandledRef.current = true
+    selectSessionRef.current(target.id)
+    onInitialSessionHandled?.()
+  }, [initialSessionId, sessionsLoaded, sessions, onInitialSessionHandled])
 
   async function startSession() {
     if (!projectRoot || creating || running) return
@@ -1130,6 +1209,8 @@ export function AgentPanel({
       setPendingApproval(null)
       setStreamingText('')
       setPrompt('')
+      setSkillActivations([])
+      setContextItems([])
       setDeleteConfirm(false)
       setRestoreAllConfirm(false)
       setSessionsLoaded(true)
@@ -1152,6 +1233,8 @@ export function AgentPanel({
     setFileChanges([])
     setPendingApproval(null)
     setStreamingText('')
+    setSkillActivations([])
+    setContextItems([])
     setError(null)
     setNotice(null)
     setDeleteConfirm(false)
@@ -1319,6 +1402,8 @@ export function AgentPanel({
           prompt: value,
           profileId: selectedProvider.id,
           consentRemote: providerRemote ? consentRemote : false,
+          skillActivations,
+          contextItems,
         },
         (event: AgentStreamEvent) => {
           if (event.type === 'delta') {
@@ -1332,7 +1417,11 @@ export function AgentPanel({
               next[index] = message
               return next
             })
-            if (message.role === 'user') setPrompt('')
+            if (message.role === 'user') {
+              setPrompt('')
+              setSkillActivations([])
+              setContextItems([])
+            }
             if (message.role === 'assistant' || message.role === 'tool') {
               setStreamingText('')
             }
@@ -1528,7 +1617,8 @@ export function AgentPanel({
     prompt.trim().length === 0 ||
     (providerRemote && !consentRemote) ||
     voiceBusy ||
-    activeVoiceTranscript !== null
+    activeVoiceTranscript !== null ||
+    staleSkillSelection
 
   return (
     <section
@@ -1780,6 +1870,11 @@ export function AgentPanel({
         </div>
       ) : null}
 
+      {staleSkillSelection ? (
+        <div className="agent-banner is-warning" role="alert">
+          Skill selection is stale: {staleSkillKeys.join(', ')}. Refresh the picker.
+        </div>
+      ) : null}
       {error ? (
         <div className="agent-error" role="alert">
           <CircleAlert size={14} aria-hidden="true" />
@@ -1842,9 +1937,13 @@ export function AgentPanel({
             {messages.map((message) => {
               if (message.role === 'user') {
                 return (
-                  <MessageBubble key={message.id} role="user">
-                    {message.content}
-                  </MessageBubble>
+                  <div key={message.id} className="agent-user-message">
+                    <MessageBubble role="user">{message.content}</MessageBubble>
+                    <AgentTurnEvidence
+                      message={message}
+                      onOpenMemory={onOpenMemory}
+                    />
+                  </div>
                 )
               }
               if (message.role === 'assistant') {
@@ -1880,6 +1979,22 @@ export function AgentPanel({
                         onDecision={(decision) => void decideApproval(decision)}
                       />
                     ) : null}
+                    {call && evidenceByCallId.get(call.id) ? (
+                      <AgentTurnEvidence
+                        message={evidenceByCallId.get(call.id)!}
+                        onOpenMemory={onOpenMemory}
+                      />
+                    ) : null}
+                  </div>
+                )
+              }
+              if (message.role === 'context') {
+                return (
+                  <div key={message.id} className="agent-step">
+                    <AgentTurnEvidence
+                      message={message}
+                      onOpenMemory={onOpenMemory}
+                    />
                   </div>
                 )
               }
@@ -1907,6 +2022,10 @@ export function AgentPanel({
                       approval={null}
                       approvalBusy={false}
                       onDecision={() => undefined}
+                    />
+                    <AgentTurnEvidence
+                      message={message}
+                      onOpenMemory={onOpenMemory}
                     />
                   </div>
                 )
@@ -2058,6 +2177,75 @@ export function AgentPanel({
           Message the agent
         </label>
         <div className="agent-composer-box">
+          <div className="agent-context-host">
+            <SkillPicker
+              choices={skills?.userChoices ?? []}
+              selected={skillActivations}
+              onChange={setSkillActivations}
+              disabled={composerDisabled}
+              master={skills?.master ?? false}
+            />
+            {contextExtensions.map((extension) => (
+              <div className="agent-context-extension" key={extension.id}>
+                {extension.renderControls({
+                  items: contextItems,
+                  addItems: (items) =>
+                    setContextItems((current) => [...current, ...items]),
+                  removeItem: (contextId) =>
+                    setContextItems((current) =>
+                      current.filter((item) => item.contextId !== contextId),
+                    ),
+                  disabled: composerDisabled,
+                  budget: {
+                    usedScalars: contextItems.reduce(
+                      (total, item) =>
+                        total + Array.from(item.retainedText).length,
+                      0,
+                    ),
+                    limitScalars: 16_000,
+                  },
+                })}
+              </div>
+            ))}
+            {contextExtensions.flatMap((extension) => {
+              const extensionProps = {
+                items: contextItems,
+                addItems: (items: AgentContextItem[]) =>
+                  setContextItems((current) => [...current, ...items]),
+                removeItem: (contextId: string) =>
+                  setContextItems((current) =>
+                    current.filter((item) => item.contextId !== contextId),
+                  ),
+                disabled: composerDisabled,
+                budget: {
+                  usedScalars: contextItems.reduce(
+                    (total, item) => total + Array.from(item.retainedText).length,
+                    0,
+                  ),
+                  limitScalars: 16_000,
+                },
+              }
+              return contextItems
+                .filter((item) => item.source === extension.id)
+                .map((item) => (
+                  <span className="agent-context-chip" key={item.contextId}>
+                    {extension.renderChip?.(extensionProps) ?? item.label}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${item.label}`}
+                      disabled={composerDisabled}
+                      onClick={() => extensionProps.removeItem(item.contextId)}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))
+            })}
+            <div className="agent-context-budget" aria-live="polite">
+              {contextItems.length} context item{contextItems.length === 1 ? '' : 's'}
+              {skillsError ? ` · Skills unavailable: ${skillsError}` : ''}
+            </div>
+          </div>
           <textarea
             ref={composerRef}
             id="agent-prompt"

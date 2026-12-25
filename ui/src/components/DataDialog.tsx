@@ -2,6 +2,9 @@ import { Dialog } from '@base-ui/react/dialog'
 import { Database, Download, RefreshCw, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import {
+  agentDataUsage,
+  deleteAllAgentData,
+  deleteAllAgentMemory,
   deleteAllEvidence,
   getDiagnostics,
   getEvidenceUsage,
@@ -10,6 +13,8 @@ import {
   setRetentionPolicy,
 } from '../api'
 import type {
+  AgentDataUsage,
+  AgentDeleteCounts,
   Diagnostics,
   EvidenceUsage,
   PruneReport,
@@ -35,6 +40,29 @@ function bytes(value: number): string {
   return `${current.toFixed(current >= 10 ? 1 : 2)} ${units[unit]}`
 }
 
+const AGENT_USAGE_ROWS: Array<[keyof AgentDataUsage, string]> = [
+  ['actions', 'Actions'],
+  ['steps', 'Steps'],
+  ['payloads', 'Payloads'],
+  ['runSessions', 'Run sessions'],
+  ['answers', 'AI answers'],
+  ['agentSessions', 'Agent sessions'],
+  ['agentMessages', 'Agent messages'],
+  ['agentFileChanges', 'Agent file changes'],
+  ['memoryProfiles', 'Memory profiles'],
+  ['memoryEntries', 'Memory entries'],
+  ['memoryProposals', 'Memory proposals'],
+  ['importBatches', 'Import batches'],
+  ['importBatchItems', 'Import batch items'],
+  ['memoryIndexRows', 'Memory index rows'],
+  ['sessionIndexRows', 'Session index rows'],
+  ['skillPreferences', 'Skill preferences'],
+  ['skillPins', 'Skill pins'],
+  ['skillRoots', 'Skill roots'],
+  ['stagedPreviews', 'Staged previews'],
+  ['stagedTokens', 'Staged tokens'],
+]
+
 function errorText(error: unknown): string {
   if (typeof error === 'string') return error
   if (error instanceof Error) return error.message
@@ -48,6 +76,10 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
   const [maxGiB, setMaxGiB] = useState('2')
   const [usage, setUsage] = useState<EvidenceUsage | null>(null)
   const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null)
+  const [agentUsage, setAgentUsage] = useState<AgentDataUsage | null>(null)
+  const [agentWipe, setAgentWipe] = useState<'memory' | 'data' | null>(null)
+  const [agentDeleteReport, setAgentDeleteReport] =
+    useState<AgentDeleteCounts | null>(null)
   const [report, setReport] = useState<PruneReport | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -55,16 +87,19 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
 
   async function reload() {
     try {
-      const [nextPolicy, nextUsage, nextDiagnostics] = await Promise.all([
-        getRetentionPolicy(),
-        getEvidenceUsage(),
-        getDiagnostics(),
-      ])
+      const [nextPolicy, nextUsage, nextDiagnostics, nextAgentUsage] =
+        await Promise.all([
+          getRetentionPolicy(),
+          getEvidenceUsage(),
+          getDiagnostics(),
+          agentDataUsage(),
+        ])
       setPolicy(nextPolicy)
       setDays(String(nextPolicy.days))
       setMaxGiB(String(Number((nextPolicy.maxBytes / 1024 ** 3).toFixed(2))))
       setUsage(nextUsage)
       setDiagnostics(nextDiagnostics)
+      setAgentUsage(nextAgentUsage)
       setError(null)
     } catch (failure) {
       setError(errorText(failure))
@@ -74,14 +109,20 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
   useEffect(() => {
     if (!open) return
     let active = true
-    Promise.all([getRetentionPolicy(), getEvidenceUsage(), getDiagnostics()])
-      .then(([nextPolicy, nextUsage, nextDiagnostics]) => {
+    Promise.all([
+      getRetentionPolicy(),
+      getEvidenceUsage(),
+      getDiagnostics(),
+      agentDataUsage(),
+    ])
+      .then(([nextPolicy, nextUsage, nextDiagnostics, nextAgentUsage]) => {
         if (!active) return
         setPolicy(nextPolicy)
         setDays(String(nextPolicy.days))
         setMaxGiB(String(Number((nextPolicy.maxBytes / 1024 ** 3).toFixed(2))))
         setUsage(nextUsage)
         setDiagnostics(nextDiagnostics)
+        setAgentUsage(nextAgentUsage)
         setError(null)
       })
       .catch((failure) => {
@@ -140,6 +181,22 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
       await deleteAllEvidence(true)
       setConfirmDelete(false)
       setReport(null)
+      await reload()
+    } catch (failure) {
+      setError(errorText(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function wipeAgentData(kind: 'memory' | 'data') {
+    setBusy(true)
+    setError(null)
+    try {
+      const counts =
+        kind === 'memory' ? await deleteAllAgentMemory() : await deleteAllAgentData()
+      setAgentDeleteReport(counts)
+      setAgentWipe(null)
       await reload()
     } catch (failure) {
       setError(errorText(failure))
@@ -308,6 +365,88 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
                   </div>
                 </section>
               </div>
+            ) : null}
+            {agentUsage ? (
+              <section className="data-card agent-data-card">
+                <h3>Agent data</h3>
+                <p className="ai-muted">
+                  Counts only; no other-project memory or session content is shown here.
+                </p>
+                <dl className="data-usage">
+                  {AGENT_USAGE_ROWS.map(([key, label]) => (
+                    <div key={key}>
+                      <dt>{label}</dt>
+                      <dd>{agentUsage[key]}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div className="ai-row">
+                  <button
+                    type="button"
+                    className="ai-small-button is-danger"
+                    disabled={busy}
+                    onClick={() => setAgentWipe('memory')}
+                  >
+                    Delete all agent memory
+                  </button>
+                  <button
+                    type="button"
+                    className="ai-small-button is-danger"
+                    disabled={busy}
+                    onClick={() => setAgentWipe('data')}
+                  >
+                    Delete all agent data
+                  </button>
+                </div>
+                {agentWipe ? (
+                  <div className="agent-wipe-confirm" role="alertdialog" aria-label={`Confirm ${agentWipe === 'memory' ? 'agent memory' : 'agent data'} deletion`}>
+                    <h4>
+                      {agentWipe === 'memory'
+                        ? 'Delete all agent memory?'
+                        : 'Delete all agent data?'}
+                    </h4>
+                    <p>
+                      {agentWipe === 'memory'
+                        ? 'This removes profiles, entries, proposals and import batches in every project. Sessions, evidence and skill preferences remain.'
+                        : 'This is broader than Delete all evidence and Delete all agent memory. It removes every category listed below, including agent sessions, memory, skill preferences/pins and staged previews/tokens.'}
+                    </p>
+                    <ul>
+                      {AGENT_USAGE_ROWS.map(([key, label]) => (
+                        <li key={key}>
+                          {label}: {agentUsage[key]}
+                        </li>
+                      ))}
+                    </ul>
+                    <p>
+                      Skill files and roots, optional-root records, app settings,
+                      exports/backups and provider/web copies are preserved.
+                    </p>
+                    <div className="ai-row">
+                      <button
+                        type="button"
+                        className="ai-small-button is-danger"
+                        disabled={busy}
+                        onClick={() => void wipeAgentData(agentWipe)}
+                      >
+                        Confirm {agentWipe === 'memory' ? 'memory' : 'full agent-data'} wipe
+                      </button>
+                      <button
+                        type="button"
+                        className="ai-small-button"
+                        disabled={busy}
+                        onClick={() => setAgentWipe(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+                {agentDeleteReport ? (
+                  <pre className="ai-preview-context" aria-label="Agent deletion counts">
+                    {JSON.stringify(agentDeleteReport, null, 2)}
+                  </pre>
+                ) : null}
+              </section>
             ) : null}
             {report ? (
               <p className="ai-success" role="status">

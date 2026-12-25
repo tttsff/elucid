@@ -11,6 +11,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
 import {
   Braces,
+  Brain,
   Command as CommandIcon,
   Contrast,
   Database,
@@ -45,6 +46,7 @@ import { PreviewFocusDialog } from './components/PreviewFocusDialog'
 import { LaunchSettingsDialog } from './components/LaunchSettingsDialog'
 import { selectLaunch, type LaunchMode } from './launch'
 import { SessionPanel } from './components/SessionPanel'
+import type { SkillsMemoryTab } from './components/SkillsMemoryDialog'
 import { TerminalPane } from './components/TerminalPane'
 import type { TerminalCommandRequest } from './components/TerminalWorkspace'
 import { SearchOverlay } from './components/SearchOverlay'
@@ -104,6 +106,12 @@ const DataDialog = lazy(() =>
 const DesignDialog = lazy(() =>
   import('./components/DesignDialog').then((module) => ({
     default: module.DesignDialog,
+  })),
+)
+
+const SkillsMemoryDialog = lazy(() =>
+  import('./components/SkillsMemoryDialog').then((module) => ({
+    default: module.SkillsMemoryDialog,
   })),
 )
 
@@ -250,6 +258,15 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [screenCommands, setScreenCommands] = useState<AppCommand[]>([])
   const [dataOpen, setDataOpen] = useState(false)
+  const [skillsMemoryOpen, setSkillsMemoryOpen] = useState(false)
+  const [skillsMemoryTab, setSkillsMemoryTab] =
+    useState<SkillsMemoryTab>('skills')
+  const skillsMemoryDirtyRef = useRef(false)
+  const [skillsRevision, setSkillsRevision] = useState(0)
+  const [pendingOpenSession, setPendingOpenSession] = useState<{
+    sessionId: string
+    projectRoot: string | null
+  } | null>(null)
   const [designOpen, setDesignOpen] = useState(false)
   const [keymapOpen, setKeymapOpen] = useState(false)
   const [keymap, setKeymap] = useState<Keymap>(() => loadKeymap())
@@ -325,6 +342,9 @@ export default function App() {
     void getCurrentWindow()
       .onCloseRequested((event) => {
         const parts = unsavedPromptParts(editorDirtyRef.current, apiDirtyRef.current)
+        if (skillsMemoryDirtyRef.current) {
+          parts.push('The Skills & memory dialog has unsaved changes')
+        }
         if (parts.length === 0) return
         if (
           !window.confirm(
@@ -746,6 +766,64 @@ export default function App() {
     }
   }, [locationPath, selectedStepId, structureLocation])
 
+  function discardSkillsMemoryIfNeeded(): boolean {
+    if (!skillsMemoryDirtyRef.current) return true
+    if (
+      !window.confirm(
+        'The Skills & memory dialog has unsaved changes. Discard them and continue?',
+      )
+    ) {
+      return false
+    }
+    skillsMemoryDirtyRef.current = false
+    setSkillsMemoryOpen(false)
+    setSkillsRevision((current) => current + 1)
+    return true
+  }
+
+  function openSkillsMemory(tab: SkillsMemoryTab) {
+    if (
+      skillsMemoryOpen &&
+      skillsMemoryDirtyRef.current &&
+      tab !== skillsMemoryTab &&
+      !window.confirm(
+        'The Skills & memory dialog has unsaved changes. Discard them and switch tabs?',
+      )
+    ) {
+      return
+    }
+    if (skillsMemoryOpen && skillsMemoryDirtyRef.current && tab !== skillsMemoryTab) {
+      skillsMemoryDirtyRef.current = false
+      setSkillsRevision((current) => current + 1)
+    }
+    setSkillsMemoryTab(tab)
+    setSkillsMemoryOpen(true)
+    setPaletteOpen(false)
+  }
+
+  function handleSkillsMemoryOpenChange(open: boolean) {
+    if (!open && !discardSkillsMemoryIfNeeded()) return
+    setSkillsMemoryOpen(open)
+    if (!open) {
+      skillsMemoryDirtyRef.current = false
+      setSkillsRevision((current) => current + 1)
+    }
+  }
+
+  async function requestOpenSession(
+    sessionId: string,
+    root: string | null,
+  ) {
+    if (!discardSkillsMemoryIfNeeded()) return
+    setSkillsMemoryOpen(false)
+    setPendingOpenSession({ sessionId, projectRoot: root })
+    if (root && root !== projectRoot) {
+      await openProjectAt(root)
+    }
+    setCodeTab('agent')
+    if (collapsedPanes.code) expandPane('code')
+  }
+
   async function handleChooseProjectFolder() {
     if (operationRef.current || session) return
     setCommandError(null)
@@ -793,6 +871,7 @@ export default function App() {
 
   async function openProjectAt(path: string) {
     if (operationRef.current || session) return
+    if (!discardSkillsMemoryIfNeeded()) return
     const unsaved = unsavedPromptParts(editorDirtyRef.current, apiDirtyRef.current)
     if (unsaved.length > 0) {
       if (
@@ -1378,6 +1457,12 @@ export default function App() {
       disabled: summary === null,
     },
     {
+      id: 'skills.memory.open',
+      label: 'Open skills & memory',
+      shortcut: '',
+      run: () => openSkillsMemory('skills'),
+    },
+    {
       id: 'data.open',
       label: 'Open data and diagnostics',
       shortcut: keymap['data.open'] ?? '',
@@ -1872,6 +1957,15 @@ export default function App() {
             <button
               type="button"
               className="topbar-action"
+              onClick={() => openSkillsMemory('skills')}
+              aria-label="Open skills and memory"
+              title="Skills, memory and History"
+            >
+              <Brain size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="topbar-action"
               onClick={() => setDataOpen(true)}
               aria-label="Open data and diagnostics"
               title="Data, retention and diagnostics"
@@ -2110,6 +2204,14 @@ export default function App() {
                       active={codeTab === 'agent' && !collapsedPanes.code}
                       providerRevision={agentProviderRevision}
                       onWorkspaceFilesChanged={handleWorkspaceFilesChanged}
+                      onOpenMemory={() => openSkillsMemory('memory')}
+                      skillsRevision={skillsRevision}
+                      initialSessionId={
+                        pendingOpenSession?.projectRoot === projectRoot
+                          ? pendingOpenSession.sessionId
+                          : undefined
+                      }
+                      onInitialSessionHandled={() => setPendingOpenSession(null)}
                       onOpenAiSettings={() => {
                         setAiTarget(null)
                         setAiOpen(true)
@@ -2245,6 +2347,26 @@ export default function App() {
       {dataOpen ? (
         <Suspense fallback={null}>
           <DataDialog open onOpenChange={setDataOpen} />
+        </Suspense>
+      ) : null}
+      {skillsMemoryOpen ? (
+        <Suspense fallback={null}>
+          <SkillsMemoryDialog
+            key={`${projectRoot ?? 'no-project'}:${skillsRevision}`}
+            open
+            onOpenChange={handleSkillsMemoryOpenChange}
+            projectRoot={projectRoot}
+            initialTab={skillsMemoryTab}
+            onDirtyChange={(dirty) => {
+              skillsMemoryDirtyRef.current = dirty
+            }}
+            onOpenSourceSession={(sessionId) =>
+              void requestOpenSession(sessionId, projectRoot)
+            }
+            onOpenSession={(sessionId, root) =>
+              void requestOpenSession(sessionId, root)
+            }
+          />
         </Suspense>
       ) : null}
       {designOpen ? (

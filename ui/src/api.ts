@@ -2,6 +2,8 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import type {
   Action,
   AgentApprovalDecision,
+  AgentDataUsage,
+  AgentDeleteCounts,
   AgentFileChangeView,
   AgentMode,
   AgentProfileRecord,
@@ -908,4 +910,16 @@ export function setMemorySettings(
   settings: MemorySettingsUpdate,
 ): Promise<MemorySettings> {
   return invoke<MemorySettings>('set_memory_settings', { settings })
+}
+
+export function agentDataUsage(): Promise<AgentDataUsage> {
+  return invoke<AgentDataUsage>('agent_data_usage')
+}
+
+export function deleteAllAgentMemory(): Promise<AgentDeleteCounts> {
+  return invoke<AgentDeleteCounts>('delete_all_agent_memory')
+}
+
+export function deleteAllAgentData(): Promise<AgentDeleteCounts> {
+  return invoke<AgentDeleteCounts>('delete_all_agent_data')
 }

@@ -250,6 +250,7 @@ describe('full App accessibility', () => {
     expect(names.slice(0, 2)).toEqual(['Search project', 'AI explanations and settings'])
     expect(names[2]).toMatch(/^Cycle theme \(current: /)
     expect(names.slice(3)).toEqual([
+      'Open skills and memory',
       'Open data and diagnostics',
       'Open command palette',
       'Index',
