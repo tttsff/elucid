@@ -5748,3 +5748,25 @@ fn sweeps_and_counts_do_not_follow_a_symlinked_skill_staging_base() {
     assert_eq!(fs::read(&base).unwrap(), b"not a directory");
     assert!(old_preview.join("tree/file.txt").is_file());
 }
+
+#[test]
+fn package_has_no_bundled_skill_content_and_p3_4_gate_is_recorded() {
+    // P3-4 decision: no bundled skill content or licence is approved. This
+    // assertion must remain true; adding content requires a new explicit
+    // user approval and a plan change, not a silent resource-map edit.
+    let desktop = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src-tauri");
+    assert!(
+        !desktop.join("skills").exists(),
+        "the package must not contain a bundled skills directory"
+    );
+    let config: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(desktop.join("tauri.conf.json")).unwrap())
+            .unwrap();
+    let resources = config["bundle"]["resources"].as_object().unwrap();
+    assert!(!resources.keys().any(|key| key.contains("skills")));
+    assert!(
+        !resources
+            .values()
+            .any(|value| value.as_str().is_some_and(|entry| entry.contains("skills")))
+    );
+}
