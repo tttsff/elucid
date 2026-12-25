@@ -1611,6 +1611,16 @@ impl Store {
         target: &MemoryTarget,
         limit: usize,
     ) -> Result<Vec<MemoryEntryRecord>, StoreError> {
+        self.search_memory_with_category(query, target, None, limit)
+    }
+
+    pub fn search_memory_with_category(
+        &self,
+        query: &str,
+        target: &MemoryTarget,
+        category: Option<MemoryCategory>,
+        limit: usize,
+    ) -> Result<Vec<MemoryEntryRecord>, StoreError> {
         target.validate()?;
         let limit = search_limit(limit);
         if limit == 0 {
@@ -1626,8 +1636,9 @@ impl Store {
              WHERE memory_entries_fts MATCH ?1
                AND m.scope = ?2
                AND ((?3 IS NULL AND m.project_root IS NULL) OR m.project_root = ?3)
+               AND (?4 IS NULL OR m.category = ?4)
              ORDER BY bm25(memory_entries_fts), m.updated_at_ms DESC, m.id ASC
-             LIMIT ?4"
+             LIMIT ?5"
         );
         let conn = self.lock()?;
         let mut statement = conn.prepare(&sql)?;
@@ -1635,6 +1646,7 @@ impl Store {
             &match_query,
             target.scope().as_str(),
             target.project_root(),
+            category.map(|category| category.as_str()),
             limit_i64(limit)?,
         ])?;
         let mut entries = Vec::new();

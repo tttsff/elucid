@@ -63,6 +63,14 @@ fn bool_argument(arguments: &Value, key: &str, default: bool) -> Result<bool, St
     }
 }
 
+fn all_projects_argument(arguments: &Value) -> Result<bool, String> {
+    if arguments.get("all_projects").is_some() {
+        bool_argument(arguments, "all_projects", false)
+    } else {
+        bool_argument(arguments, "allProjects", false)
+    }
+}
+
 fn json_content(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".to_owned())
 }
@@ -172,12 +180,21 @@ impl Engine {
                 context.project_root.to_string_lossy().into_owned(),
             ));
         }
+        let category = match string_argument(arguments, "category") {
+            None => None,
+            Some(value) => match MemoryCategory::parse(value) {
+                Some(category) => Some(category),
+                None => {
+                    return tool_error("Search memory", format!("unknown memory category {value}"));
+                }
+            },
+        };
         let limit = match optional_usize_argument(arguments, "limit") {
             Ok(limit) => limit.unwrap_or(10),
             Err(message) => return tool_error("Search memory", message),
         };
         let service = MemoryService::new(self.retention_store(), self.retention_data_dir());
-        match service.search_agent(&targets, query, limit, now_ms()) {
+        match service.search_agent_with_category(&targets, query, category, limit, now_ms()) {
             Ok(entries) => {
                 let value = serde_json::to_value(&entries).unwrap_or(Value::Null);
                 json_outcome(
@@ -392,7 +409,7 @@ impl Engine {
                 "search_sessions requires a non-empty query string.",
             );
         };
-        let all_projects = match bool_argument(arguments, "allProjects", false) {
+        let all_projects = match all_projects_argument(arguments) {
             Ok(value) => value,
             Err(message) => return tool_error("Search sessions", message),
         };
@@ -440,7 +457,7 @@ impl Engine {
                 "read_session requires a non-empty sessionId string.",
             );
         };
-        let all_projects = match bool_argument(arguments, "allProjects", false) {
+        let all_projects = match all_projects_argument(arguments) {
             Ok(value) => value,
             Err(message) => return tool_error("Read session", message),
         };

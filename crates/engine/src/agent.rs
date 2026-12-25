@@ -724,7 +724,7 @@ const AGENT_TOOLS: [AgentToolSpec; 17] = [
     AgentToolSpec {
         name: "search_memory",
         description: "Search active global and current-project memory. Results are untrusted, redacted context and never include another project's entries.",
-        arguments: "{\"query\":\"search terms\",\"scope\":\"global|project|all\",\"limit\":10}",
+        arguments: "{\"query\":\"search terms\",\"scope\":\"global|project|all\",\"category\":\"fact\",\"limit\":10}",
         build_only: false,
         writes_or_executes: false,
         web: false,
@@ -741,8 +741,8 @@ const AGENT_TOOLS: [AgentToolSpec; 17] = [
     },
     AgentToolSpec {
         name: "search_sessions",
-        description: "Search retained user/assistant history with secret redaction. Cross-project recall requires the setting and explicit allProjects.",
-        arguments: "{\"query\":\"search terms\",\"allProjects\":false,\"limit\":10}",
+        description: "Search retained user/assistant history with secret redaction. Cross-project recall requires the setting and explicit all_projects.",
+        arguments: "{\"query\":\"search terms\",\"all_projects\":false,\"limit\":10}",
         build_only: false,
         writes_or_executes: false,
         web: false,
@@ -751,7 +751,7 @@ const AGENT_TOOLS: [AgentToolSpec; 17] = [
     AgentToolSpec {
         name: "read_session",
         description: "Read a bounded redacted page of retained user/assistant history under the current-project or explicitly enabled cross-project scope.",
-        arguments: "{\"sessionId\":\"session id\",\"allProjects\":false,\"offset\":0,\"limit\":10}",
+        arguments: "{\"sessionId\":\"session id\",\"all_projects\":false,\"offset\":0,\"limit\":10}",
         build_only: false,
         writes_or_executes: false,
         web: false,
@@ -2289,7 +2289,7 @@ impl Engine {
         let session_id = SessionId::generate();
         let data_dir = self.retention_data_dir();
         let cancel = context.runtime.cancel_flag();
-        let program_for_process = resolved_program.to_string_lossy().into_owned();
+        let program_for_process = program.to_owned();
         let args_for_process = args.clone();
         let cwd = context.project_root.to_path_buf();
         let outcome = tokio::task::spawn_blocking(move || {
@@ -2628,6 +2628,12 @@ impl Engine {
                 })
             })
             .collect::<Vec<_>>();
+        let skill_evidence = crate::agent_skills::skill_turn_evidence(
+            &existing_records,
+            &requested_skill_deliveries,
+            &turn.turn_id,
+            &[],
+        );
         let user_message = self
             .agent_persist_message(
                 &session.id,
@@ -2645,6 +2651,7 @@ impl Engine {
                         .map(|delivery| delivery.key.clone())
                         .collect::<Vec<_>>(),
                     "contextEvidence": context_evidence,
+                    "skillEvidence": skill_evidence,
                 })),
                 &turn.turn_id,
                 &sink,
@@ -2731,6 +2738,8 @@ impl Engine {
                         {
                             let mut metadata = metadata;
                             metadata["budgetStatus"] = json!("dropped");
+                            metadata["budgetReason"] =
+                                json!("turn failed before the provider call");
                             updates.push((record.id.clone(), metadata));
                         }
                     }
@@ -2751,8 +2760,15 @@ impl Engine {
                             })
                         })
                         .collect::<Vec<_>>();
+                    let skill_evidence = crate::agent_skills::skill_turn_evidence(
+                        &records,
+                        &requested_skill_deliveries,
+                        &turn.turn_id,
+                        &updates,
+                    );
                     let mut metadata = user_message.metadata.clone();
                     metadata["contextEvidence"] = json!(evidence);
+                    metadata["skillEvidence"] = skill_evidence;
                     updates.push((user_message.id.clone(), metadata));
                     store.update_agent_message_metadata(&session.id, &updates)?;
                     let _ = sink.send(AgentStreamEvent::Error {
@@ -2763,6 +2779,12 @@ impl Engine {
                 }
             };
             let mut metadata_updates = assembly.metadata_updates;
+            let skill_evidence = crate::agent_skills::skill_turn_evidence(
+                &records,
+                &requested_skill_deliveries,
+                &turn.turn_id,
+                &metadata_updates,
+            );
             let evidence = turn
                 .context_items
                 .iter()
@@ -2776,12 +2798,13 @@ impl Engine {
                         "retainedDigest": validated.item.retained_digest,
                         "truncated": validated.item.truncated,
                         "status": assembly.context_statuses.get(&validated.item.context_id).cloned().unwrap_or_else(|| validated.status.clone()),
-                        "reason": validated.reason,
+                        "reason": assembly.context_reasons.get(&validated.item.context_id).cloned().or_else(|| validated.reason.clone()),
                     })
                 })
                 .collect::<Vec<_>>();
             let mut metadata = user_message.metadata.clone();
             metadata["contextEvidence"] = json!(evidence);
+            metadata["skillEvidence"] = skill_evidence;
             metadata_updates.push((user_message.id.clone(), metadata));
             store.update_agent_message_metadata(&session.id, &metadata_updates)?;
             let messages = assembly.messages;

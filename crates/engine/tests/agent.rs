@@ -3199,6 +3199,29 @@ async fn write_memory_enforces_the_five_proposal_per_turn_cap() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn agent_master_off_hides_skill_catalog_and_tool() {
+    let (_root, engine, stub, session_id) = setup(AgentMode::Ask, vec!["Done.".to_owned()]).await;
+    let key = create_user_skill(&engine, "master-off-skill", "MASTER-OFF-BODY").await;
+    engine.skills_set_master(false).await.unwrap();
+
+    let (_events, result) = drive_turn(&engine, &session_id, "Use skills", None).await;
+    result.unwrap();
+
+    let requests = stub.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 1);
+    let system = request_messages(&requests[..1]).remove(0);
+    assert!(!system.contains(&key), "master-off leaked the skill key");
+    assert!(
+        !system.contains("- skill:"),
+        "master-off advertised the skill tool"
+    );
+    let overview = engine.skills_overview().await.unwrap();
+    assert!(!overview.master);
+    assert!(overview.model_catalog.is_empty());
+    assert!(overview.user_choices.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn agent_skill_tool_returns_the_exact_body_without_approval_or_script_execution() {
     let (_root, engine, stub, session_id) = setup(AgentMode::Ask, Vec::new()).await;
     let key = create_user_skill(&engine, "exact-skill", "EXACT-BODY-😀").await;
@@ -3243,6 +3266,24 @@ async fn agent_skill_tool_returns_the_exact_body_without_approval_or_script_exec
     assert!(system.contains(&key));
     assert!(system.contains("skill"));
     assert!(system.contains("never executes scripts"));
+    let user = detail
+        .messages
+        .iter()
+        .find(|message| message.role == "user" && message.content == "Use the skill")
+        .unwrap();
+    let activations = user.metadata["skillEvidence"]["activations"]
+        .as_array()
+        .unwrap();
+    let activation = activations
+        .iter()
+        .find(|entry| entry["actor"] == "model")
+        .unwrap();
+    assert_eq!(activation["key"], key);
+    assert_eq!(activation["status"], "active");
+    assert!(activation["bodyDigest"].as_str().is_some());
+    assert!(activation["manifestDigest"].as_str().is_some());
+    assert!(activation["resourceReads"].is_array());
+    assert!(activation["specSnapshot"].as_str().is_some());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -3275,6 +3316,17 @@ async fn agent_user_skill_activation_dedupes_and_rejects_stale_keys() {
     let requests = stub.requests.lock().unwrap().clone();
     let second_provider = request_messages(&requests[1..]).remove(0);
     assert_eq!(second_provider.matches("USER-SKILL-BODY").count(), 1);
+    let second_user = detail
+        .messages
+        .iter()
+        .find(|message| message.role == "user" && message.content == "Second prompt")
+        .unwrap();
+    let evidence = second_user.metadata["skillEvidence"]["activations"]
+        .as_array()
+        .unwrap();
+    assert!(evidence.iter().any(|entry| {
+        entry["actor"] == "user" && entry["deduplicated"] == true && entry["status"] == "active"
+    }));
 
     let mut stale = send_request(&session_id, "Stale selection");
     stale.skill_activations = vec!["sk_stale".to_owned()];
@@ -3386,7 +3438,7 @@ async fn agent_session_recall_is_default_off_and_redacts_current_project_results
         tool_answer(
             "Cross project.",
             "search_sessions",
-            json!({"query": "recall", "allProjects": true}),
+            json!({"query": "recall", "all_projects": true}),
         ),
         tool_answer(
             "Current project.",
@@ -3493,6 +3545,51 @@ async fn agent_skill_resource_pages_are_exact_and_have_no_generic_truncation() {
     assert_eq!(
         pages[1].metadata["skillBlock"]["resourceRead"]["nextOffset"],
         Value::Null
+    );
+    let user = detail
+        .messages
+        .iter()
+        .find(|message| message.role == "user" && message.content == "Read the resource")
+        .unwrap();
+    let activations = user.metadata["skillEvidence"]["activations"]
+        .as_array()
+        .unwrap();
+    let resource_reads = activations
+        .iter()
+        .flat_map(|entry| entry["resourceReads"].as_array().unwrap().iter())
+        .collect::<Vec<_>>();
+    assert_eq!(resource_reads.len(), 2);
+    assert!(resource_reads.iter().all(|read| {
+        read["path"] == "references/info.txt"
+            && read["digest"].as_str().is_some()
+            && read["offset"].is_number()
+    }));
+
+    stub.answers
+        .lock()
+        .unwrap()
+        .push_back("Second done.".to_owned());
+    let mut second = send_request(&session_id, "Activate full body");
+    second.skill_activations = vec![key.clone()];
+    let (_events, result) = drive_request(&engine, second, None).await;
+    result.unwrap();
+    let requests = stub.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 4);
+    let second_provider = request_messages(&requests[3..]).remove(0);
+    assert!(
+        second_provider.contains("BODY"),
+        "resource-only history must not suppress the requested complete body"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    assert_eq!(
+        detail
+            .messages
+            .iter()
+            .filter(|message| {
+                message.role == "context" && message.metadata["skillBlock"]["actor"] == "user"
+            })
+            .count(),
+        1
     );
 }
 
@@ -4635,4 +4732,90 @@ async fn run_tests_rejects_a_missing_project_command_directory_before_approval()
     assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
     let data = root.path().join("data");
     assert_eq!(database_count(&data, "actions"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_model_skill_reactivation_does_not_duplicate_full_body() {
+    let (_root, engine, stub, session_id) = setup(AgentMode::Ask, Vec::new()).await;
+    let key = create_user_skill(&engine, "dedupe-skill", "DEDUP-BODY").await;
+    stub.answers
+        .lock()
+        .unwrap()
+        .push_back(tool_answer("Load once.", "skill", json!({"id": key})));
+    stub.answers
+        .lock()
+        .unwrap()
+        .push_back(tool_answer("Load again.", "skill", json!({"id": key})));
+    stub.answers.lock().unwrap().push_back("Done.".to_owned());
+
+    let (_events, result) = drive_turn(&engine, &session_id, "Use the skill twice", None).await;
+    result.unwrap();
+
+    let requests = stub.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 3);
+    let final_provider_messages = request_messages(&requests[2..]).remove(0);
+    assert_eq!(
+        final_provider_messages.matches("DEDUP-BODY").count(),
+        1,
+        "the same active full-body block must not be sent twice"
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let skill_results = detail
+        .messages
+        .iter()
+        .filter(|message| message.metadata["toolName"].as_str() == Some("skill"))
+        .collect::<Vec<_>>();
+    assert_eq!(skill_results.len(), 2);
+    assert!(
+        !skill_results[1].content.contains("DEDUP-BODY"),
+        "a duplicate activation should reference the existing block, not reload its body"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_memory_search_filters_category_before_limit() {
+    let answers = vec![
+        tool_answer(
+            "Search facts.",
+            "search_memory",
+            json!({"query": "shared", "category": "fact", "limit": 1}),
+        ),
+        "Done.".to_owned(),
+    ];
+    let (_root, engine, _stub, session_id) = setup(AgentMode::Ask, answers).await;
+    for (category, title, content) in [
+        (MemoryCategory::Fact, "Shared fact", "FACT-MATCH shared"),
+        (
+            MemoryCategory::Lesson,
+            "Shared lesson",
+            "LESSON-MATCH-NEWER shared shared shared shared shared",
+        ),
+    ] {
+        engine
+            .memory_create(MemoryInput {
+                scope: MemoryScope::Global,
+                category,
+                title: title.to_owned(),
+                content: content.to_owned(),
+                tags: Vec::new(),
+                pinned: false,
+            })
+            .await
+            .unwrap();
+    }
+
+    let (_events, result) = drive_turn(&engine, &session_id, "Search memory", None).await;
+    result.unwrap();
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let search = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("search_memory"))
+        .unwrap();
+    assert!(search.content.contains("FACT-MATCH"), "{}", search.content);
+    assert!(
+        !search.content.contains("LESSON-MATCH-NEWER"),
+        "category was ignored: {}",
+        search.content
+    );
 }

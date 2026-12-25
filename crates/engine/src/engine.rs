@@ -467,7 +467,7 @@ impl Engine {
                 memory_tokens,
                 path_selection,
                 bundled_skills_root: StdMutex::new(None),
-                skills_home: StdMutex::new(std::env::var_os("HOME").map(PathBuf::from)),
+                skills_home: StdMutex::new(crate::skills::home_dir()),
                 #[cfg(test)]
                 commit_gate: StdMutex::new(None),
                 #[cfg(test)]

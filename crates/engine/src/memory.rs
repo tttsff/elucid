@@ -435,6 +435,16 @@ impl MemoryService {
         query: &str,
         limit: usize,
     ) -> Result<(Vec<MemoryTarget>, Vec<MemoryEntryRecord>), MemoryError> {
+        self.search_records_with_category(targets, query, None, limit)
+    }
+
+    fn search_records_with_category(
+        &self,
+        targets: &[MemoryTarget],
+        query: &str,
+        category: Option<MemoryCategory>,
+        limit: usize,
+    ) -> Result<(Vec<MemoryTarget>, Vec<MemoryEntryRecord>), MemoryError> {
         let targets = normalize_targets(targets)?;
         let limit = limit.min(MEMORY_SEARCH_LIMIT_MAX);
         if limit == 0 {
@@ -442,7 +452,10 @@ impl MemoryService {
         }
         let mut entries = Vec::new();
         for target in &targets {
-            entries.extend(self.store.search_memory(query, target, limit)?);
+            entries.extend(
+                self.store
+                    .search_memory_with_category(query, target, category, limit)?,
+            );
         }
         if targets.len() > 1 {
             entries.sort_by(|left, right| {
@@ -491,7 +504,19 @@ impl MemoryService {
         limit: usize,
         used_at_ms: i64,
     ) -> Result<Vec<MemoryEntryView>, MemoryError> {
-        let (_targets, entries) = self.search_records(targets, query, limit)?;
+        self.search_agent_with_category(targets, query, None, limit, used_at_ms)
+    }
+
+    pub fn search_agent_with_category(
+        &self,
+        targets: &[MemoryTarget],
+        query: &str,
+        category: Option<MemoryCategory>,
+        limit: usize,
+        used_at_ms: i64,
+    ) -> Result<Vec<MemoryEntryView>, MemoryError> {
+        let (_targets, entries) =
+            self.search_records_with_category(targets, query, category, limit)?;
         let ids = entries
             .iter()
             .map(|entry| entry.id.clone())

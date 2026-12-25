@@ -1360,11 +1360,17 @@ fn apply_preference_state(
     }
 }
 
-fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+fn home_dir_from(
+    home: Option<std::ffi::OsString>,
+    user_profile: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    home.map(PathBuf::from)
+        .or_else(|| user_profile.map(PathBuf::from))
         .filter(|path| path.is_absolute())
+}
+
+pub(crate) fn home_dir() -> Option<PathBuf> {
+    home_dir_from(std::env::var_os("HOME"), std::env::var_os("USERPROFILE"))
 }
 
 fn is_safe_project_relative(path: &str) -> bool {
@@ -2964,23 +2970,32 @@ impl SkillsService {
         } else {
             self.build_snapshot(project_root, now)?
         };
-        let catalog_skills = snapshot
-            .candidates
-            .iter()
-            .filter(|candidate| {
-                candidate.winner
-                    && candidate.enabled
-                    && candidate.trusted
-                    && candidate.enableable()
-                    && candidate.scanned.invocation.model_invocable
-            })
-            .map(|candidate| CatalogSkill {
-                key: candidate.scanned.key.clone(),
-                name: candidate.scanned.display_name.clone(),
-                description: candidate.scanned.description.clone(),
-            })
-            .collect::<Vec<_>>();
-        let catalog = build_model_catalog(&catalog_skills);
+        let catalog = if snapshot.master {
+            let catalog_skills = snapshot
+                .candidates
+                .iter()
+                .filter(|candidate| {
+                    candidate.winner
+                        && candidate.enabled
+                        && candidate.trusted
+                        && candidate.enableable()
+                        && candidate.scanned.invocation.model_invocable
+                })
+                .map(|candidate| CatalogSkill {
+                    key: candidate.scanned.key.clone(),
+                    name: candidate.scanned.display_name.clone(),
+                    description: candidate.scanned.description.clone(),
+                })
+                .collect::<Vec<_>>();
+            build_model_catalog(&catalog_skills)
+        } else {
+            ModelCatalog {
+                entries: Vec::new(),
+                omitted: Vec::new(),
+                text: String::new(),
+                scalar_count: 0,
+            }
+        };
         let overview = self.overview_from_snapshot(snapshot);
         Ok(AgentSkillsSnapshot { overview, catalog })
     }
@@ -6183,5 +6198,35 @@ impl Engine {
         Ok(self
             .skills_service()
             .reveal(root.as_deref(), key, now_ms())?)
+    }
+}
+
+#[cfg(test)]
+mod home_dir_tests {
+    use super::home_dir_from;
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    #[test]
+    fn home_dir_uses_userprofile_fallback_and_rejects_relative_paths() {
+        let absolute = PathBuf::from("/absolute/home");
+        assert_eq!(
+            home_dir_from(None, Some(OsString::from(&absolute))),
+            Some(absolute.clone())
+        );
+        assert_eq!(
+            home_dir_from(
+                Some(OsString::from("relative/home")),
+                Some(OsString::from(&absolute)),
+            ),
+            None
+        );
+        assert_eq!(
+            home_dir_from(
+                Some(OsString::from("relative/home")),
+                Some(OsString::from("relative/profile")),
+            ),
+            None
+        );
     }
 }

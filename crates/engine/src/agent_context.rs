@@ -271,6 +271,7 @@ pub(crate) struct AssemblyOutcome {
     pub messages: Vec<ChatMessage>,
     pub metadata_updates: Vec<(String, Value)>,
     pub context_statuses: BTreeMap<String, String>,
+    pub context_reasons: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -411,6 +412,14 @@ fn skill_block_is_current_activation(turn: &AgentTurnContext, metadata: &Value) 
     let Some(block) = metadata.get("skillBlock") else {
         return false;
     };
+    let active = match block.get("contextStatus").and_then(Value::as_str) {
+        Some("active") => true,
+        Some(_) => false,
+        None => metadata.get("contextStatus").and_then(Value::as_str) == Some("active"),
+    };
+    if !active || block.get("resourceRead").is_some() {
+        return false;
+    }
     let key = block.get("key").and_then(Value::as_str).unwrap_or_default();
     let body_digest = block
         .get("bodyDigest")
@@ -447,6 +456,7 @@ fn dropped_attachment_metadata(record: &AgentMessageRecord) -> Value {
         metadata = json!({});
     }
     metadata["budgetStatus"] = json!("dropped");
+    metadata["budgetReason"] = json!("provider budget exceeded");
     metadata
 }
 
@@ -709,13 +719,15 @@ pub(crate) fn assemble_agent_provider_messages(
     let mut used = mandatory_cost
         + ordinary.iter().map(|unit| unit.cost).sum::<usize>()
         + prior_skills.iter().map(|unit| unit.cost).sum::<usize>();
+    let mut context_reasons = BTreeMap::new();
     let mut context_statuses = turn
         .context_items
         .iter()
         .map(|validated| (validated.item.context_id.clone(), validated.status.clone()))
         .collect::<BTreeMap<_, _>>();
     for context_id in dropped_attachments {
-        context_statuses.insert(context_id, "dropped".to_owned());
+        context_statuses.insert(context_id.clone(), "dropped".to_owned());
+        context_reasons.insert(context_id, "provider budget exceeded".to_owned());
     }
 
     while used > capacity && !ordinary.is_empty() {
@@ -733,7 +745,8 @@ pub(crate) fn assemble_agent_provider_messages(
                 records[record_index].id.clone(),
                 dropped_attachment_metadata(&records[record_index]),
             );
-            context_statuses.insert(context_id, "dropped".to_owned());
+            context_statuses.insert(context_id.clone(), "dropped".to_owned());
+            context_reasons.insert(context_id, "provider budget exceeded".to_owned());
         }
     }
     while used > capacity && !prior_skills.is_empty() {
@@ -791,6 +804,7 @@ pub(crate) fn assemble_agent_provider_messages(
         messages,
         metadata_updates: updates.into_iter().collect(),
         context_statuses,
+        context_reasons,
     })
 }
 
@@ -1224,11 +1238,11 @@ mod tests {
             outcome.context_statuses.get("att").map(String::as_str),
             Some("dropped")
         );
-        assert!(
-            outcome.metadata_updates.iter().any(|(id, metadata)| {
-                id == "attachment" && metadata["budgetStatus"] == "dropped"
-            })
-        );
+        assert!(outcome.metadata_updates.iter().any(|(id, metadata)| {
+            id == "attachment"
+                && metadata["budgetStatus"] == "dropped"
+                && metadata["budgetReason"] == "provider budget exceeded"
+        }));
     }
 
     #[test]
@@ -1311,5 +1325,38 @@ mod tests {
         let error =
             assemble_agent_provider_messages(&records, &turn, &profile(150), 0, true).unwrap_err();
         assert!(error.to_string().contains("mandatory agent context"));
+    }
+    #[test]
+    fn dropped_skill_block_is_not_reused_as_current_activation() {
+        let mut turn = turn("p");
+        turn.current_skill_activations
+            .push(AgentSkillActivationRef {
+                key: "sk_test".to_owned(),
+                body_digest: "body".to_owned(),
+                manifest_digest: "manifest".to_owned(),
+            });
+        let mut old_metadata = skill_metadata();
+        old_metadata["turnId"] = json!("old");
+        old_metadata["contextStatus"] = json!("dropped");
+        old_metadata["skillBlock"]["contextStatus"] = json!("dropped");
+        old_metadata["skillBlock"]["inactiveReason"] = json!("provider budget exceeded");
+        let mut new_metadata = skill_metadata();
+        new_metadata["turnId"] = json!("turn");
+        let records = vec![
+            record("prompt", "user", "p", json!({"turnId": "turn"})),
+            record("old", "context", "OLD-DROPPED-BODY", old_metadata),
+            record("new", "context", "NEW-ACTIVE-BODY", new_metadata),
+        ];
+
+        let outcome =
+            assemble_agent_provider_messages(&records, &turn, &profile(32_000), 0, true).unwrap();
+        let rendered = outcome
+            .messages
+            .iter()
+            .map(|message| message.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(!rendered.contains("OLD-DROPPED-BODY"));
+        assert!(rendered.contains("NEW-ACTIVE-BODY"));
     }
 }
