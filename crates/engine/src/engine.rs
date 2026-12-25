@@ -186,6 +186,7 @@ struct EngineInner {
     memory_tokens: Arc<crate::memory_import::MemoryTokenRegistry>,
     path_selection: Arc<crate::selection::PathSelectionService>,
     bundled_skills_root: StdMutex<Option<PathBuf>>,
+    skills_home: StdMutex<Option<PathBuf>>,
     #[cfg(test)]
     commit_gate: StdMutex<Option<Arc<CommitGate>>>,
     #[cfg(test)]
@@ -466,6 +467,7 @@ impl Engine {
                 memory_tokens,
                 path_selection,
                 bundled_skills_root: StdMutex::new(None),
+                skills_home: StdMutex::new(std::env::var_os("HOME").map(PathBuf::from)),
                 #[cfg(test)]
                 commit_gate: StdMutex::new(None),
                 #[cfg(test)]
@@ -504,6 +506,21 @@ impl Engine {
         if let Ok(mut slot) = self.inner.bundled_skills_root.lock() {
             *slot = root;
         }
+    }
+
+    #[doc(hidden)]
+    pub fn set_skills_home_for_tests(&self, home: Option<PathBuf>) {
+        if let Ok(mut slot) = self.inner.skills_home.lock() {
+            *slot = home;
+        }
+    }
+
+    pub(crate) fn skills_home(&self) -> Option<PathBuf> {
+        self.inner
+            .skills_home
+            .lock()
+            .ok()
+            .and_then(|home| home.clone())
     }
 
     pub(crate) fn retention_data_dir(&self) -> PathBuf {

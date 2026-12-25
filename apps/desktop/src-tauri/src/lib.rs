@@ -99,6 +99,7 @@ pub fn run() -> tauri::Result<()> {
             commands::pick_memory_import_source,
             commands::pick_memory_export_destination,
             commands::agent_send,
+            commands::agent_preview_context,
             commands::agent_approve,
             commands::agent_restore_file_change,
             commands::agent_restore_session_changes,

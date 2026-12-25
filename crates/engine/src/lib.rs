@@ -1,4 +1,7 @@
 mod agent;
+mod agent_context;
+mod agent_memory;
+mod agent_skills;
 mod ai;
 mod api;
 mod engine;
@@ -25,6 +28,9 @@ mod web;
 pub use agent::{
     AgentApprovalDecision, AgentFileChangeView, AgentMessageView, AgentMode, AgentSendRequest,
     AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView, AgentStreamEvent,
+};
+pub use agent_context::{
+    AgentContextItem, AgentContextPreview, AgentContextPreviewItem, AgentContextPreviewLimits,
 };
 pub use ai::{
     AiAnswerView, AiExplainRequest, AiKeyStatus, AiPreview, AiPreviewRequest, AiProviderInput,

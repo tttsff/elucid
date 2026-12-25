@@ -1,26 +1,26 @@
 use engine::{
-    AgentApprovalDecision, AgentDataUsage, AgentDeleteCounts, AgentFileChangeView, AgentMode,
-    AgentProfileRecord, AgentSendRequest, AgentSessionCreateRequest, AgentSessionDetail,
-    AgentSessionView, AgentStreamEvent, AiExplainRequest, AiPreview, AiPreviewRequest,
-    AiProviderInput, AiProviderView, AiStreamEvent, ApiHttpResponse, ApiOpenApiImport,
-    ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView,
-    ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, Engine, FileWriteRequest, IndexReport,
-    IndexStatus, LanguageServerStatus, LanguageServerUpdate, ManualStart, MemoryClear,
-    MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
-    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
-    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
-    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
-    PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
-    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
-    SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
-    SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
-    SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
-    SkillsOverview, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
-    TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult,
-    TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent,
-    TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio, VoiceCaptureInfo,
-    VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings,
-    WebStatus,
+    AgentApprovalDecision, AgentContextItem, AgentContextPreview, AgentDataUsage,
+    AgentDeleteCounts, AgentFileChangeView, AgentMode, AgentProfileRecord, AgentSendRequest,
+    AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView, AgentStreamEvent,
+    AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
+    ApiHttpResponse, ApiOpenApiImport, ApiOriginGrant, ApiPrepareInput, ApiPreparedView,
+    ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, Engine,
+    FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
+    ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord,
+    MemoryEntryView, MemoryExportResult, MemoryImportBatchView, MemoryImportOptions,
+    MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview,
+    MemoryPatch, MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope,
+    MemorySettings, MemorySettingsUpdate, PathSelectionToken, Payload, ProjectSummary,
+    RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus,
+    SessionInfo, SessionRead, SessionSearchResponse, SkillCreateRequest, SkillCreateScope,
+    SkillDeleteRequest, SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination,
+    SkillImportPreview, SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest,
+    SkillTrustCurrentEntry, SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview,
+    SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
+    TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord,
+    TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode,
+    VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
+    VoiceTranscript, WebSettings, WebStatus,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -1730,6 +1730,19 @@ pub async fn agent_send(
         .map_err(|error| error.to_string());
     let _ = forward.await;
     result
+}
+
+#[tauri::command]
+pub async fn agent_preview_context(
+    engine: State<'_, Engine>,
+    session_id: String,
+    profile_id: Option<String>,
+    context_items: Vec<AgentContextItem>,
+) -> Result<AgentContextPreview, String> {
+    engine
+        .agent_preview_context(&session_id, profile_id.as_deref(), context_items)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

@@ -23,13 +23,14 @@ use crate::staging::{
 };
 use engine_secrets::scan_text;
 use engine_skills::{
-    BaseDirectory, CatalogSkill, DEFAULT_EXCLUDED_NAMES, FindingKind, Invocation, MAX_BODY_SCALARS,
-    MAX_CATALOG_SCALARS, MAX_CATALOG_SKILLS, MAX_DELIVERY_SCALARS, MAX_RESOURCE_SUMMARY_ENTRIES,
-    MAX_TREE_BYTES, MAX_TREE_DEPTH, MAX_TREE_FILES, ManifestFile, ResourceKind, ScanOptions,
+    ActivationEnvelope, BaseDirectory, CatalogSkill, DEFAULT_EXCLUDED_NAMES, DeliveryEnvelope,
+    FindingKind, Invocation, MAX_BODY_SCALARS, MAX_CATALOG_SCALARS, MAX_CATALOG_SKILLS,
+    MAX_DELIVERY_SCALARS, MAX_RESOURCE_SUMMARY_ENTRIES, MAX_TREE_BYTES, MAX_TREE_DEPTH,
+    MAX_TREE_FILES, ManifestFile, ModelCatalog, ResourceKind, ResourcePage, ScanOptions,
     SkillFileName, SkillInspection, SkillKeyInput, SkillTree, TreeError, TreeErrorKind,
-    build_activation_envelope, build_model_catalog, inspect_skill_file, inspect_skill_in,
-    is_skill_key, read_verified_file, scan_skill_tree, sha256_hex, skill_key,
-    skill_key_matches_identity, skill_keys_with_reserved,
+    build_activation_envelope, build_model_catalog, build_resource_envelope, inspect_skill,
+    inspect_skill_file, inspect_skill_in, is_skill_key, read_verified_file, resource_page,
+    scan_skill_tree, sha256_hex, skill_key, skill_key_matches_identity, skill_keys_with_reserved,
 };
 use engine_store::{
     SkillPreferenceRecord, SkillRootRecord as StoreSkillRootRecord,
@@ -375,6 +376,34 @@ pub struct SkillsOverview {
     pub warnings: Vec<String>,
     pub operation_log: Vec<SkillOperationLogEntry>,
     pub limits: SkillLimits,
+}
+
+pub(crate) struct AgentSkillsSnapshot {
+    pub overview: SkillsOverview,
+    pub catalog: ModelCatalog,
+}
+
+#[derive(Clone)]
+pub(crate) struct AgentSkillDelivery {
+    pub key: String,
+    pub name: String,
+    pub manifest_digest: String,
+    pub body_digest: String,
+    pub base_directory: String,
+    pub envelope: ActivationEnvelope,
+}
+
+pub(crate) struct AgentSkillResourceDelivery {
+    pub key: String,
+    pub name: String,
+    pub manifest_digest: String,
+    pub body_digest: String,
+    pub base_directory: String,
+    pub resource_path: String,
+    pub page: ResourcePage,
+    pub envelope: DeliveryEnvelope,
+    pub digest: String,
+    pub size: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -2474,6 +2503,7 @@ impl SkillsService {
         &self,
         candidate_identities: &[SkillKeyInput],
         now: i64,
+        write: bool,
     ) -> Result<HashMap<SkillKeyInput, String>, SkillsError> {
         let preferences = self.store.skill_preferences()?;
         let store_roots = self.store.skill_roots()?;
@@ -2526,7 +2556,7 @@ impl SkillsService {
                 assigned.insert(identity.clone(), stored.clone());
             }
         }
-        if !updates.is_empty() {
+        if write && !updates.is_empty() {
             self.store.reassign_skill_preference_keys(&updates, now)?;
         }
         Ok(assigned)
@@ -2583,18 +2613,37 @@ impl SkillsService {
         project_root: Option<&str>,
         now: i64,
     ) -> Result<Snapshot, SkillsError> {
+        self.build_snapshot_mode(project_root, now, true)
+    }
+
+    fn build_snapshot_read_only(
+        &self,
+        project_root: Option<&str>,
+        now: i64,
+    ) -> Result<Snapshot, SkillsError> {
+        self.build_snapshot_mode(project_root, now, false)
+    }
+
+    fn build_snapshot_mode(
+        &self,
+        project_root: Option<&str>,
+        now: i64,
+        write: bool,
+    ) -> Result<Snapshot, SkillsError> {
         let project_root = Self::canonical_project_root(project_root);
         let master = self.master_enabled()?;
         let exclusions = SkillExclusions::for_project(&self.store, project_root.as_deref())?;
         let store_roots = self.store.skill_roots()?;
         let mut roots = self.build_roots(project_root.as_deref(), &store_roots);
         let scanned = self.scan_candidates(&mut roots, project_root.as_deref(), &exclusions)?;
-        self.cleanup_stale_preferences(&roots)?;
+        if write {
+            self.cleanup_stale_preferences(&roots)?;
+        }
         let identities: Vec<SkillKeyInput> = scanned
             .iter()
             .map(|skill| skill.key_input.clone())
             .collect();
-        let assigned = self.reconcile_keys(&identities, now)?;
+        let assigned = self.reconcile_keys(&identities, now, write)?;
         let preferences = self.store.skill_preferences()?;
         let mut candidates = Vec::with_capacity(scanned.len());
         for mut skill in scanned {
@@ -2896,6 +2945,183 @@ impl SkillsService {
         let _ = self.selection.sweep(now);
         let snapshot = self.build_snapshot(project_root, now)?;
         Ok(self.overview_from_snapshot(snapshot))
+    }
+
+    /// Immutable per-turn skill snapshot. Read-only previews use the same
+    /// discovery and key allocation logic without reconciling preferences.
+    pub(crate) fn agent_snapshot(
+        &self,
+        project_root: Option<&str>,
+        now: i64,
+        read_only: bool,
+    ) -> Result<AgentSkillsSnapshot, SkillsError> {
+        if !read_only {
+            let _ = self.tokens.sweep(now);
+            let _ = self.selection.sweep(now);
+        }
+        let snapshot = if read_only {
+            self.build_snapshot_read_only(project_root, now)?
+        } else {
+            self.build_snapshot(project_root, now)?
+        };
+        let catalog_skills = snapshot
+            .candidates
+            .iter()
+            .filter(|candidate| {
+                candidate.winner
+                    && candidate.enabled
+                    && candidate.trusted
+                    && candidate.enableable()
+                    && candidate.scanned.invocation.model_invocable
+            })
+            .map(|candidate| CatalogSkill {
+                key: candidate.scanned.key.clone(),
+                name: candidate.scanned.display_name.clone(),
+                description: candidate.scanned.description.clone(),
+            })
+            .collect::<Vec<_>>();
+        let catalog = build_model_catalog(&catalog_skills);
+        let overview = self.overview_from_snapshot(snapshot);
+        Ok(AgentSkillsSnapshot { overview, catalog })
+    }
+
+    fn agent_candidate(
+        &self,
+        project_root: Option<&str>,
+        key: &str,
+        now: i64,
+    ) -> Result<Candidate, SkillsError> {
+        let (candidate, _) = self.snapshot_for_key(project_root, key, now)?;
+        if !candidate.winner || !candidate.enabled || !candidate.trusted || !candidate.enableable()
+        {
+            return Err(SkillsError::Invalid(
+                "the skill is disabled, changed, removed, or no longer active; review it again"
+                    .to_owned(),
+            ));
+        }
+        Ok(candidate)
+    }
+
+    /// Revalidate a fresh manifest and read the exact bytes once for delivery.
+    pub(crate) fn activate_for_agent(
+        &self,
+        project_root: Option<&str>,
+        key: &str,
+        now: i64,
+    ) -> Result<AgentSkillDelivery, SkillsError> {
+        let candidate = self.agent_candidate(project_root, key, now)?;
+        let scanned = &candidate.scanned;
+        let tree = scanned
+            .tree
+            .as_ref()
+            .ok_or_else(|| SkillsError::Invalid("the skill tree is not available".to_owned()))?;
+        let verified = tree.read_skill_file().map_err(|error| {
+            SkillsError::Invalid(format!(
+                "the skill file changed or could not be read: {error}"
+            ))
+        })?;
+        let inspection = inspect_skill(&verified.bytes);
+        let body_digest = sha256_hex(inspection.body.as_bytes());
+        if scanned.body_digest.as_deref() != Some(body_digest.as_str()) {
+            return Err(SkillsError::Conflict(
+                "the skill body changed since the turn snapshot; review the skill again".to_owned(),
+            ));
+        }
+        let manifest_digest = tree.manifest.manifest_digest.clone();
+        let base_kind = scanned.base_kind.clone().ok_or_else(|| {
+            SkillsError::Invalid("the skill base directory is not available".to_owned())
+        })?;
+        let resources = tree.resource_summary_entries();
+        let envelope = build_activation_envelope(engine_skills::ActivationEnvelopeInput {
+            skill_key: key,
+            skill_name: &scanned.display_name,
+            base_directory: &base_kind,
+            body: &inspection.body,
+            resources: &resources,
+        })
+        .map_err(|error| SkillsError::Invalid(format!("skill delivery failed closed: {error}")))?;
+        Ok(AgentSkillDelivery {
+            key: key.to_owned(),
+            name: scanned.display_name.clone(),
+            manifest_digest,
+            body_digest,
+            base_directory: scanned.base_directory.clone(),
+            envelope,
+        })
+    }
+
+    /// Read and verify one manifest text resource, returning an exact scalar
+    /// page and a complete fail-closed envelope.
+    pub(crate) fn read_agent_resource(
+        &self,
+        project_root: Option<&str>,
+        key: &str,
+        resource: &str,
+        offset: usize,
+        now: i64,
+    ) -> Result<AgentSkillResourceDelivery, SkillsError> {
+        let candidate = self.agent_candidate(project_root, key, now)?;
+        let scanned = &candidate.scanned;
+        let tree = scanned
+            .tree
+            .as_ref()
+            .ok_or_else(|| SkillsError::Invalid("the skill tree is not available".to_owned()))?;
+        let manifest_file = tree.find(resource).ok_or_else(|| {
+            SkillsError::Invalid("the resource is not in the verified skill manifest".to_owned())
+        })?;
+        if manifest_file.kind != ResourceKind::Text {
+            return Err(SkillsError::Invalid(
+                "binary and too-large resources are list-only; no text was returned".to_owned(),
+            ));
+        }
+        let text = tree.read_resource(resource).map_err(|error| {
+            SkillsError::Invalid(format!(
+                "the skill resource changed or could not be read: {error}"
+            ))
+        })?;
+        let page = resource_page(&text.text, offset)
+            .map_err(|error| SkillsError::Invalid(format!("invalid resource page: {error}")))?;
+        let base_kind = scanned.base_kind.clone().ok_or_else(|| {
+            SkillsError::Invalid("the skill base directory is not available".to_owned())
+        })?;
+        let envelope = build_resource_envelope(engine_skills::ResourceEnvelopeInput {
+            skill_key: key,
+            skill_name: &scanned.display_name,
+            base_directory: &base_kind,
+            resource_path: resource,
+            page: &page,
+        })
+        .map_err(|error| {
+            SkillsError::Invalid(format!("skill resource delivery failed closed: {error}"))
+        })?;
+        Ok(AgentSkillResourceDelivery {
+            key: key.to_owned(),
+            name: scanned.display_name.clone(),
+            manifest_digest: tree.manifest.manifest_digest.clone(),
+            body_digest: scanned.body_digest.clone().unwrap_or_default(),
+            base_directory: scanned.base_directory.clone(),
+            resource_path: resource.to_owned(),
+            page,
+            envelope,
+            digest: text.sha256,
+            size: text.size,
+        })
+    }
+
+    pub(crate) fn skill_root_paths(
+        &self,
+        project_root: Option<&str>,
+        now: i64,
+    ) -> Result<Vec<std::path::PathBuf>, SkillsError> {
+        let snapshot = self.build_snapshot(project_root, now)?;
+        let mut paths = snapshot
+            .candidates
+            .iter()
+            .map(|candidate| candidate.scanned.base_path.clone())
+            .collect::<Vec<_>>();
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
     }
 
     pub fn reload(
@@ -3446,7 +3672,7 @@ impl SkillsService {
                 }
                 // Allocate/extend keys before adding the root so a preference
                 // conflict leaves the root unadded (atomic conflict rollback).
-                if let Err(error) = self.reconcile_keys(&extra_identities, now) {
+                if let Err(error) = self.reconcile_keys(&extra_identities, now, true) {
                     self.record_operation(
                         "root_add",
                         SkillOperationOutcome::Refused,
@@ -5683,12 +5909,14 @@ impl SkillsService {
 
 impl Engine {
     fn skills_service(&self) -> SkillsService {
-        SkillsService::with_shared(
+        let home = self.skills_home();
+        SkillsService::with_shared_home(
             self.retention_store(),
             self.retention_data_dir(),
             self.bundled_skills_root(),
             self.skill_tokens(),
             self.path_selection_service(),
+            home,
         )
     }
 
@@ -5696,6 +5924,55 @@ impl Engine {
         self.active_project_root()
             .await
             .map(|root| root.to_string_lossy().into_owned())
+    }
+
+    pub(crate) async fn agent_skills_snapshot(
+        &self,
+        root: &std::path::Path,
+        read_only: bool,
+    ) -> Result<AgentSkillsSnapshot, EngineError> {
+        let root = root.to_string_lossy().into_owned();
+        Ok(self
+            .skills_service()
+            .agent_snapshot(Some(&root), now_ms(), read_only)?)
+    }
+
+    pub(crate) fn agent_skill_root_paths(
+        &self,
+        root: &std::path::Path,
+    ) -> Result<Vec<PathBuf>, EngineError> {
+        let root = root.to_string_lossy().into_owned();
+        Ok(self
+            .skills_service()
+            .skill_root_paths(Some(&root), now_ms())?)
+    }
+
+    pub(crate) fn activate_agent_skill(
+        &self,
+        root: &std::path::Path,
+        key: &str,
+    ) -> Result<AgentSkillDelivery, EngineError> {
+        let root = root.to_string_lossy().into_owned();
+        Ok(self
+            .skills_service()
+            .activate_for_agent(Some(&root), key, now_ms())?)
+    }
+
+    pub(crate) fn read_agent_skill_resource(
+        &self,
+        root: &std::path::Path,
+        key: &str,
+        resource: &str,
+        offset: usize,
+    ) -> Result<AgentSkillResourceDelivery, EngineError> {
+        let root = root.to_string_lossy().into_owned();
+        Ok(self.skills_service().read_agent_resource(
+            Some(&root),
+            key,
+            resource,
+            offset,
+            now_ms(),
+        )?)
     }
 
     pub fn issue_skill_import_selection(

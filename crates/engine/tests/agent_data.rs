@@ -1988,6 +1988,8 @@ async fn memory_engine_blocks_destructive_calls_during_an_active_turn() {
                     prompt: "Say hello.".to_owned(),
                     profile_id: None,
                     consent_remote: false,
+                    skill_activations: Vec::new(),
+                    context_items: Vec::new(),
                 },
                 sender,
             )
@@ -3957,6 +3959,8 @@ async fn memory_import_and_undo_respect_the_active_turn_guard() {
                     prompt: "Say hello.".to_owned(),
                     profile_id: None,
                     consent_remote: false,
+                    skill_activations: Vec::new(),
+                    context_items: Vec::new(),
                 },
                 sender,
             )
@@ -5850,6 +5854,8 @@ async fn admin_wipes_refuse_during_an_active_turn_and_leave_data_and_staging() {
                     prompt: "Say hello.".to_owned(),
                     profile_id: None,
                     consent_remote: false,
+                    skill_activations: Vec::new(),
+                    context_items: Vec::new(),
                 },
                 sender,
             )

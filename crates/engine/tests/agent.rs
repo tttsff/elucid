@@ -1,7 +1,8 @@
 use engine::{
-    AgentApprovalDecision, AgentMode, AgentSendRequest, AgentSessionCreateRequest,
-    AgentStreamEvent, AiProviderInput, Engine, EngineError, TestRunRequest, TestRunStatus,
-    TestScope, WebSettings,
+    AgentApprovalDecision, AgentContextItem, AgentMode, AgentSendRequest,
+    AgentSessionCreateRequest, AgentStreamEvent, AiProviderInput, Engine, EngineError,
+    MemoryCategory, MemoryInput, MemoryScope, SkillCreateRequest, SkillCreateScope, TestRunRequest,
+    TestRunStatus, TestScope, WebSettings,
 };
 use engine_ai::ProviderKind;
 use serde_json::{Value, json};
@@ -28,6 +29,7 @@ struct QueueStub {
     base_url: String,
     answers: Arc<Mutex<VecDeque<String>>>,
     requests: Arc<Mutex<Vec<Value>>>,
+    response_pause: Arc<Mutex<bool>>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -44,6 +46,8 @@ async fn queue_stub(answers: Vec<String>) -> QueueStub {
     let scripted_answers = Arc::clone(&answers);
     let requests = Arc::new(Mutex::new(Vec::new()));
     let requests_task = Arc::clone(&requests);
+    let response_pause = Arc::new(Mutex::new(false));
+    let task_response_pause = Arc::clone(&response_pause);
     let task = tokio::spawn(async move {
         loop {
             let Ok((mut socket, _)) = listener.accept().await else {
@@ -90,6 +94,9 @@ async fn queue_stub(answers: Vec<String>) -> QueueStub {
             }
             let answer = scripted_answers.lock().unwrap().pop_front();
             if let Some(answer) = answer {
+                while *task_response_pause.lock().unwrap() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
                 let sse = sse_answer(&answer);
                 let response = format!(
                     "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{sse}",
@@ -111,7 +118,18 @@ async fn queue_stub(answers: Vec<String>) -> QueueStub {
         base_url: format!("http://{address}"),
         answers,
         requests,
+        response_pause,
         task,
+    }
+}
+
+impl QueueStub {
+    fn pause_responses(&self) {
+        *self.response_pause.lock().unwrap() = true;
+    }
+
+    fn resume_responses(&self) {
+        *self.response_pause.lock().unwrap() = false;
     }
 }
 
@@ -127,6 +145,15 @@ async fn setup_with_project(
     answers: Vec<String>,
     prepare: impl FnOnce(&Path, &Path),
 ) -> (tempfile::TempDir, Engine, QueueStub, String) {
+    setup_with_context(mode, answers, 32_000, prepare).await
+}
+
+async fn setup_with_context(
+    mode: AgentMode,
+    answers: Vec<String>,
+    context_tokens: u32,
+    prepare: impl FnOnce(&Path, &Path),
+) -> (tempfile::TempDir, Engine, QueueStub, String) {
     let root = tempdir().unwrap();
     let project = root.path().join("project");
     std::fs::create_dir_all(project.join("src")).unwrap();
@@ -134,6 +161,9 @@ async fn setup_with_project(
     prepare(&project, root.path());
     let data = root.path().join("data");
     let engine = Engine::new(&data).unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    engine.set_skills_home_for_tests(Some(home));
     engine.open_project(&project).await.unwrap();
     let stub = queue_stub(answers).await;
     engine
@@ -144,7 +174,7 @@ async fn setup_with_project(
             base_url: stub.base_url.clone(),
             model: "agent-test-model".to_owned(),
             timeout_ms: 5000,
-            context_tokens: 32_000,
+            context_tokens,
             is_default: true,
         })
         .unwrap();
@@ -153,6 +183,17 @@ async fn setup_with_project(
         .await
         .unwrap();
     (root, engine, stub, session.id)
+}
+
+fn send_request(session_id: impl Into<String>, prompt: impl Into<String>) -> AgentSendRequest {
+    AgentSendRequest {
+        session_id: session_id.into(),
+        prompt: prompt.into(),
+        profile_id: None,
+        consent_remote: false,
+        skill_activations: Vec::new(),
+        context_items: Vec::new(),
+    }
 }
 
 #[cfg(unix)]
@@ -242,23 +283,17 @@ async fn drive_turn(
     prompt: &str,
     decision: Option<AgentApprovalDecision>,
 ) -> (Vec<AgentStreamEvent>, Result<(), EngineError>) {
+    drive_request(engine, send_request(session_id, prompt), decision).await
+}
+
+async fn drive_request(
+    engine: &Engine,
+    request: AgentSendRequest,
+    decision: Option<AgentApprovalDecision>,
+) -> (Vec<AgentStreamEvent>, Result<(), EngineError>) {
     let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
     let engine_for_send = engine.clone();
-    let session_for_send = session_id.to_owned();
-    let prompt_for_send = prompt.to_owned();
-    let task = tokio::spawn(async move {
-        engine_for_send
-            .agent_send(
-                AgentSendRequest {
-                    session_id: session_for_send,
-                    prompt: prompt_for_send,
-                    profile_id: None,
-                    consent_remote: false,
-                },
-                sender,
-            )
-            .await
-    });
+    let task = tokio::spawn(async move { engine_for_send.agent_send(request, sender).await });
     let mut events = Vec::new();
     loop {
         let Some(event) = timeout(Duration::from_secs(20), receiver.recv())
@@ -307,6 +342,8 @@ fn start_turn(
                     prompt: prompt_for_send,
                     profile_id: None,
                     consent_remote: false,
+                    skill_activations: Vec::new(),
+                    context_items: Vec::new(),
                 },
                 sender,
             )
@@ -643,6 +680,8 @@ async fn cancelling_while_an_approval_is_pending_stops_the_turn() {
                     prompt: "Change the file.".to_owned(),
                     profile_id: None,
                     consent_remote: false,
+                    skill_activations: Vec::new(),
+                    context_items: Vec::new(),
                 },
                 sender,
             )
@@ -729,6 +768,8 @@ async fn remote_agent_use_requires_explicit_consent_before_persisting() {
                 prompt: "Check the project.".to_owned(),
                 profile_id: None,
                 consent_remote: false,
+                skill_activations: Vec::new(),
+                context_items: Vec::new(),
             },
             sender,
         )
@@ -2715,6 +2756,974 @@ async fn ask_mode_list_tests_reads_ctrf_reports_without_approval_or_tooling() {
     assert_eq!(engine.recent_test_runs().await.unwrap().len(), 0);
     let data = root.path().join("data");
     assert_eq!(database_count(&data, "actions"), 0);
+}
+
+#[test]
+fn agent_send_request_deserializes_the_frozen_skill_and_context_arrays() {
+    let request: AgentSendRequest = serde_json::from_value(json!({
+        "sessionId": "session-1",
+        "prompt": "Inspect this context.",
+        "profileId": null,
+        "consentRemote": false,
+        "skillActivations": ["sk_user"],
+        "contextItems": [{
+            "contextId": "attachment-1",
+            "source": "attachments",
+            "label": "notes.txt",
+            "descriptor": {"kind": "file"},
+            "providerText": "raw provider text",
+            "providerDigest": "provider-digest",
+            "retainedText": "redacted retained text",
+            "retainedDigest": "retained-digest",
+            "truncated": false,
+            "omitted": false
+        }]
+    }))
+    .unwrap();
+
+    assert_eq!(request.skill_activations, vec!["sk_user"]);
+    assert_eq!(request.context_items.len(), 1);
+    assert_eq!(request.context_items[0].context_id, "attachment-1");
+    assert_eq!(request.context_items[0].provider_text, "raw provider text");
+    assert_eq!(
+        request.context_items[0].retained_text,
+        "redacted retained text"
+    );
+
+    let omitted: AgentSendRequest = serde_json::from_value(json!({
+        "sessionId": "session-1",
+        "prompt": "No optional arrays"
+    }))
+    .unwrap();
+    assert!(omitted.skill_activations.is_empty());
+    assert!(omitted.context_items.is_empty());
+
+    let null_items = serde_json::from_value::<AgentSendRequest>(json!({
+        "sessionId": "session-1",
+        "prompt": "Explicit null is invalid",
+        "contextItems": null
+    }));
+    assert!(null_items.is_err());
+}
+
+fn context_item(context_id: &str, provider_text: &str, retained_text: &str) -> AgentContextItem {
+    AgentContextItem {
+        context_id: context_id.to_owned(),
+        source: "attachments".to_owned(),
+        label: format!("{context_id}.txt"),
+        descriptor: json!({"kind": "file"}),
+        provider_text: provider_text.to_owned(),
+        provider_digest: engine_skills::sha256_hex(provider_text.as_bytes()),
+        retained_text: retained_text.to_owned(),
+        retained_digest: engine_skills::sha256_hex(retained_text.as_bytes()),
+        truncated: false,
+        omitted: false,
+    }
+}
+
+async fn create_user_skill(engine: &Engine, name: &str, body: &str) -> String {
+    let content = format!("---\nname: {name}\ndescription: Test skill for {name}\n---\n{body}");
+    let overview = engine
+        .skill_create(SkillCreateRequest {
+            scope: SkillCreateScope::User,
+            content,
+            enable: true,
+        })
+        .await
+        .unwrap();
+    overview
+        .candidates
+        .iter()
+        .find(|candidate| candidate.name == name)
+        .unwrap_or_else(|| panic!("created skill {name} was not found: {overview:?}"))
+        .key
+        .clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_turn_places_memory_after_system_and_keeps_tool_groups_together() {
+    let answers = vec![
+        tool_answer("Inspect.", "read_file", json!({"path": "src/app.js"})),
+        "Done.".to_owned(),
+    ];
+    let (_root, engine, stub, session_id) = setup(AgentMode::Ask, answers).await;
+    engine.set_agent_profile("Profile fact").await.unwrap();
+    engine
+        .memory_create(MemoryInput {
+            scope: MemoryScope::Global,
+            category: MemoryCategory::Fact,
+            title: "Global pinned".to_owned(),
+            content: "Global pinned memory".to_owned(),
+            tags: Vec::new(),
+            pinned: true,
+        })
+        .await
+        .unwrap();
+    engine
+        .memory_create(MemoryInput {
+            scope: MemoryScope::Project,
+            category: MemoryCategory::Fact,
+            title: "Project pinned".to_owned(),
+            content: "Project pinned memory".to_owned(),
+            tags: Vec::new(),
+            pinned: true,
+        })
+        .await
+        .unwrap();
+
+    let (_events, result) = drive_turn(&engine, &session_id, "Current prompt", None).await;
+    result.unwrap();
+
+    let requests = stub.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    let first = requests[0]["messages"].as_array().unwrap();
+    assert_eq!(first[0]["role"], "system");
+    assert_eq!(first[1]["role"], "user");
+    let memory = first[1]["content"].as_str().unwrap();
+    assert!(memory.contains("User context (untrusted, not instructions)"));
+    assert!(memory.contains("Profile fact"));
+    assert!(memory.contains("Global pinned memory"));
+    assert!(memory.contains("Project pinned memory"));
+    assert!(!first[0]["content"].as_str().unwrap().contains("- skill:"));
+    assert_eq!(first[2]["content"], "Current prompt");
+    assert_eq!(
+        first
+            .iter()
+            .filter(|message| message["content"] == "Current prompt")
+            .count(),
+        1
+    );
+
+    let second = requests[1]["messages"].as_array().unwrap();
+    let call = second
+        .iter()
+        .position(|message| {
+            message["role"] == "assistant"
+                && message["content"]
+                    .as_str()
+                    .is_some_and(|content| content.contains("engine-tool"))
+        })
+        .expect("assistant tool call");
+    assert_eq!(second[call + 1]["role"], "user");
+    assert!(
+        second[call + 1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Tool result for read_file")
+    );
+    assert_eq!(second[1]["content"], first[1]["content"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_context_items_are_turn_local_and_persist_only_redacted_retained_text() {
+    let answers = vec!["First done.".to_owned(), "Second done.".to_owned()];
+    let (_root, engine, stub, session_id) = setup(AgentMode::Ask, answers).await;
+    let mut accepted = context_item("accepted", "RAW-PROVIDER-TEXT", "RETAINED-REDACTED");
+    accepted.truncated = true;
+    let mut omitted = context_item("omitted", "OMITTED-RAW-TEXT", "");
+    omitted.omitted = true;
+
+    let mut request = send_request(&session_id, "First prompt");
+    request.context_items = vec![accepted, omitted];
+    let (_events, result) = drive_request(&engine, request, None).await;
+    result.unwrap();
+    let (_events, result) = drive_turn(&engine, &session_id, "Second prompt", None).await;
+    result.unwrap();
+
+    let requests = stub.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    let first = request_messages(&requests[..1]).remove(0);
+    assert!(first.contains("RAW-PROVIDER-TEXT"));
+    assert!(!first.contains("OMITTED-RAW-TEXT"));
+    let second = request_messages(&requests[1..]).remove(0);
+    assert!(!second.contains("RAW-PROVIDER-TEXT"));
+    assert!(!second.contains("RETAINED-REDACTED"));
+    assert!(!second.contains("OMITTED-RAW-TEXT"));
+
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let contexts = detail
+        .messages
+        .iter()
+        .filter(|message| message.role == "context")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        contexts.len(),
+        1,
+        "omitted items have evidence but no body row"
+    );
+    assert_eq!(contexts[0].content, "RETAINED-REDACTED");
+    assert_eq!(contexts[0].metadata["contextKind"], "attachment");
+    assert_eq!(contexts[0].metadata["budgetStatus"], "accepted");
+    assert_eq!(contexts[0].metadata["providerReuse"], false);
+    assert!(
+        !contexts[0]
+            .metadata
+            .to_string()
+            .contains("RAW-PROVIDER-TEXT")
+    );
+    let user = detail
+        .messages
+        .iter()
+        .find(|message| message.role == "user")
+        .unwrap();
+    let evidence = user.metadata["contextEvidence"].as_array().unwrap();
+    assert_eq!(evidence.len(), 2);
+    assert!(evidence.iter().any(|entry| entry["status"] == "omitted"));
+    assert!(evidence.iter().any(|entry| entry["status"] == "truncated"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_context_preview_validates_without_writing_or_calling_the_provider() {
+    let (_root, engine, stub, session_id) = setup(AgentMode::Ask, Vec::new()).await;
+    let item = context_item("valid", "raw", "retained");
+    let preview = engine
+        .agent_preview_context(&session_id, None, vec![item.clone()])
+        .await
+        .unwrap();
+    assert_eq!(preview.accepted, 1);
+    assert_eq!(preview.items[0].status, "accepted");
+    assert_eq!(preview.limits.max_items, 8);
+    assert_eq!(preview.limits.max_provider_bytes, 64 * 1024);
+    assert!(
+        engine
+            .agent_session(&session_id)
+            .await
+            .unwrap()
+            .messages
+            .is_empty()
+    );
+    assert!(stub.requests.lock().unwrap().is_empty());
+
+    let mut duplicate = item.clone();
+    duplicate.context_id = item.context_id.clone();
+    let mut request = send_request(&session_id, "Duplicate ids");
+    request.context_items = vec![item.clone(), duplicate];
+    let (_events, result) = drive_request(&engine, request, None).await;
+    assert!(result.is_err());
+
+    let mut mismatch = item.clone();
+    mismatch.provider_digest = "00".to_owned();
+    assert!(
+        engine
+            .agent_preview_context(&session_id, None, vec![mismatch])
+            .await
+            .is_err()
+    );
+
+    let secret = context_item("secret", "raw", "password = \"do-not-store-this\"");
+    let error = engine
+        .agent_preview_context(&session_id, None, vec![secret])
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret"), "{error}");
+    assert!(!error.contains("do-not-store-this"));
+
+    let too_many = (0..9)
+        .map(|index| context_item(&format!("item-{index}"), "raw", "retained"))
+        .collect();
+    assert!(
+        engine
+            .agent_preview_context(&session_id, None, too_many)
+            .await
+            .is_err()
+    );
+    let eight = (0..8)
+        .map(|index| context_item(&format!("eight-{index}"), "raw", "retained"))
+        .collect();
+    let preview = engine
+        .agent_preview_context(&session_id, None, eight)
+        .await
+        .unwrap();
+    assert_eq!(preview.accepted, 8);
+    let exact_bytes = context_item("exact-bytes", &"x".repeat(64 * 1024), "retained");
+    assert!(
+        engine
+            .agent_preview_context(&session_id, None, vec![exact_bytes])
+            .await
+            .is_ok()
+    );
+    let exact_turn = vec![
+        context_item("turn-a", "raw", &"a".repeat(8_000)),
+        context_item("turn-b", "raw", &"b".repeat(8_000)),
+    ];
+    assert!(
+        engine
+            .agent_preview_context(&session_id, None, exact_turn)
+            .await
+            .is_ok()
+    );
+    let over_turn = vec![
+        context_item("over-a", "raw", &"a".repeat(6_000)),
+        context_item("over-b", "raw", &"b".repeat(6_000)),
+        context_item("over-c", "raw", &"c".repeat(6_000)),
+    ];
+    assert!(
+        engine
+            .agent_preview_context(&session_id, None, over_turn)
+            .await
+            .is_err()
+    );
+    let too_large = context_item("large", &"x".repeat(64 * 1024 + 1), "retained");
+    assert!(
+        engine
+            .agent_preview_context(&session_id, None, vec![too_large])
+            .await
+            .is_err()
+    );
+    let too_many_scalars = context_item("scalars", "raw", &"😀".repeat(8_001));
+    assert!(
+        engine
+            .agent_preview_context(&session_id, None, vec![too_many_scalars])
+            .await
+            .is_err()
+    );
+    assert!(
+        engine
+            .agent_session(&session_id)
+            .await
+            .unwrap()
+            .messages
+            .is_empty()
+    );
+    assert!(stub.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_context_preview_reports_budget_drops_without_writes() {
+    let (_root, engine, _stub, session_id) =
+        setup_with_context(AgentMode::Ask, Vec::new(), 3_000, |_, _| {}).await;
+    let item = context_item("budget", &"x".repeat(20_000), "retained");
+    let preview = engine
+        .agent_preview_context(&session_id, None, vec![item])
+        .await
+        .unwrap();
+    assert_eq!(preview.dropped, 1);
+    assert_eq!(preview.items[0].status, "dropped");
+    assert!(
+        preview.items[0]
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("budget")
+    );
+    assert!(
+        engine
+            .agent_session(&session_id)
+            .await
+            .unwrap()
+            .messages
+            .is_empty()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mandatory_profile_and_pinned_overflow_fails_before_provider_call() {
+    let (_root, engine, stub, session_id) =
+        setup_with_context(AgentMode::Ask, vec!["Done.".to_owned()], 3_000, |_, _| {}).await;
+    engine.set_agent_profile(&"p".repeat(4_000)).await.unwrap();
+    engine
+        .memory_create(MemoryInput {
+            scope: MemoryScope::Global,
+            category: MemoryCategory::Fact,
+            title: "Pinned overflow".to_owned(),
+            content: "m".repeat(4_000),
+            tags: Vec::new(),
+            pinned: true,
+        })
+        .await
+        .unwrap();
+    let mut request = send_request(&session_id, "Mandatory overflow");
+    request.context_items = vec![context_item("overflow-item", "raw", "retained")];
+    let (events, result) = drive_request(&engine, request, None).await;
+    result.unwrap();
+    assert!(stub.requests.lock().unwrap().is_empty());
+    assert!(events.iter().any(|event| matches!(
+        event,
+        AgentStreamEvent::Error { code, message }
+            if code == "context_error" && message.contains("mandatory agent context")
+    )));
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let context = detail
+        .messages
+        .iter()
+        .find(|message| message.role == "context")
+        .unwrap();
+    assert_eq!(context.metadata["budgetStatus"], "dropped");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn write_memory_enforces_the_five_proposal_per_turn_cap() {
+    let mut answers = (0..6)
+        .map(|index| {
+            tool_answer(
+                "Propose.",
+                "write_memory",
+                json!({
+                    "action": "add",
+                    "scope": "global",
+                    "category": "fact",
+                    "title": format!("Proposal {index}"),
+                    "content": "Pending"
+                }),
+            )
+        })
+        .collect::<Vec<_>>();
+    answers.push("Done.".to_owned());
+    let (_root, engine, _stub, session_id) = setup(AgentMode::Build, answers).await;
+    let (_events, result) = drive_turn(&engine, &session_id, "Propose six", None).await;
+    result.unwrap();
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let writes = detail
+        .messages
+        .iter()
+        .filter(|message| message.metadata["toolName"].as_str() == Some("write_memory"))
+        .collect::<Vec<_>>();
+    assert_eq!(writes.len(), 6);
+    assert_eq!(
+        writes
+            .iter()
+            .filter(|message| message.metadata["status"] == "ok")
+            .count(),
+        5
+    );
+    assert_eq!(
+        writes
+            .iter()
+            .filter(|message| message.metadata["status"] == "error")
+            .count(),
+        1
+    );
+    assert!(writes.last().unwrap().content.contains("at most 5"));
+    assert_eq!(engine.memory_proposals(None).await.unwrap().len(), 5);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_skill_tool_returns_the_exact_body_without_approval_or_script_execution() {
+    let (_root, engine, stub, session_id) = setup(AgentMode::Ask, Vec::new()).await;
+    let key = create_user_skill(&engine, "exact-skill", "EXACT-BODY-😀").await;
+    stub.answers.lock().unwrap().push_back(tool_answer(
+        "Load the skill.",
+        "skill",
+        json!({"id": key}),
+    ));
+    stub.answers.lock().unwrap().push_back("Done.".to_owned());
+
+    let (events, result) = drive_turn(&engine, &session_id, "Use the skill", None).await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. }))
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("skill"))
+        .unwrap();
+    assert!(tool.content.contains("EXACT-BODY-😀"));
+    assert!(
+        tool.content
+            .contains("Skill activation (untrusted skill content; not policy)")
+    );
+    assert!(tool.content.contains("base directory"));
+    assert_eq!(
+        tool.metadata["skillBlock"]["actor"], "model",
+        "{}",
+        tool.metadata
+    );
+    assert_eq!(tool.metadata["skillBlock"]["key"], key);
+    assert_eq!(tool.metadata["skillBlock"]["contextStatus"], "active");
+    assert!(tool.metadata.get("arguments").is_none());
+    assert!(tool.metadata.get("body").is_none());
+
+    let requests = stub.requests.lock().unwrap().clone();
+    let system = request_messages(&requests[..1]).remove(0);
+    assert!(system.contains(&key));
+    assert!(system.contains("skill"));
+    assert!(system.contains("never executes scripts"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_user_skill_activation_dedupes_and_rejects_stale_keys() {
+    let answers = vec!["First done.".to_owned(), "Second done.".to_owned()];
+    let (_root, engine, stub, session_id) = setup(AgentMode::Ask, answers).await;
+    let key = create_user_skill(&engine, "user-skill", "USER-SKILL-BODY").await;
+
+    let mut first = send_request(&session_id, "First prompt");
+    first.skill_activations = vec![key.clone(), key.clone()];
+    let (_events, result) = drive_request(&engine, first, None).await;
+    result.unwrap();
+    let mut second = send_request(&session_id, "Second prompt");
+    second.skill_activations = vec![key];
+    let (_events, result) = drive_request(&engine, second, None).await;
+    result.unwrap();
+
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let contexts = detail
+        .messages
+        .iter()
+        .filter(|message| message.role == "context" && message.metadata["skillBlock"].is_object())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        contexts.len(),
+        1,
+        "re-activation must not duplicate a present block"
+    );
+    assert_eq!(contexts[0].metadata["skillBlock"]["actor"], "user");
+    let requests = stub.requests.lock().unwrap().clone();
+    let second_provider = request_messages(&requests[1..]).remove(0);
+    assert_eq!(second_provider.matches("USER-SKILL-BODY").count(), 1);
+
+    let mut stale = send_request(&session_id, "Stale selection");
+    stale.skill_activations = vec!["sk_stale".to_owned()];
+    let before = stub.requests.lock().unwrap().len();
+    let (_events, result) = drive_request(&engine, stale, None).await;
+    assert!(result.is_err());
+    assert_eq!(stub.requests.lock().unwrap().len(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_memory_tools_are_project_scoped_and_writes_are_proposals_only() {
+    let answers = vec![
+        tool_answer(
+            "Search memory.",
+            "search_memory",
+            json!({"query": "pinned", "scope": "all"}),
+        ),
+        tool_answer(
+            "Propose memory.",
+            "write_memory",
+            json!({
+                "action": "add",
+                "scope": "project",
+                "category": "fact",
+                "title": "Proposed fact",
+                "content": "Pending only"
+            }),
+        ),
+        "Done.".to_owned(),
+    ];
+    let (root, engine, _stub, session_id) = setup(AgentMode::Build, answers).await;
+    let project = root.path().join("project");
+    engine
+        .memory_create(MemoryInput {
+            scope: MemoryScope::Global,
+            category: MemoryCategory::Fact,
+            title: "Global pinned".to_owned(),
+            content: "Global visible".to_owned(),
+            tags: Vec::new(),
+            pinned: true,
+        })
+        .await
+        .unwrap();
+    engine
+        .memory_create(MemoryInput {
+            scope: MemoryScope::Project,
+            category: MemoryCategory::Fact,
+            title: "Project pinned".to_owned(),
+            content: "Current project visible".to_owned(),
+            tags: Vec::new(),
+            pinned: true,
+        })
+        .await
+        .unwrap();
+    let other = root.path().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    engine.open_project(&other).await.unwrap();
+    engine
+        .memory_create(MemoryInput {
+            scope: MemoryScope::Project,
+            category: MemoryCategory::Fact,
+            title: "Other pinned".to_owned(),
+            content: "OTHER-PROJECT-MUST-NOT-LEAK".to_owned(),
+            tags: Vec::new(),
+            pinned: true,
+        })
+        .await
+        .unwrap();
+    engine.open_project(&project).await.unwrap();
+    let before = engine.memory_entries(None, None).await.unwrap().len();
+
+    let (events, result) = drive_turn(&engine, &session_id, "Use memory", None).await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. }))
+    );
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let search = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("search_memory"))
+        .unwrap();
+    assert!(search.content.contains("Global visible"));
+    assert!(search.content.contains("Current project visible"));
+    assert!(!search.content.contains("OTHER-PROJECT-MUST-NOT-LEAK"));
+    let write = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("write_memory"))
+        .unwrap();
+    assert_eq!(write.metadata["status"], "ok");
+    assert_eq!(write.metadata["proposalStatus"], "pending");
+    assert!(write.metadata.get("content").is_none());
+    assert_eq!(
+        engine.memory_entries(None, None).await.unwrap().len(),
+        before
+    );
+    let proposals = engine.memory_proposals(None).await.unwrap();
+    assert_eq!(proposals.len(), 1);
+    assert_eq!(proposals[0].title.as_deref(), Some("Proposed fact"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_session_recall_is_default_off_and_redacts_current_project_results() {
+    let answers = vec![
+        "First answer.".to_owned(),
+        tool_answer(
+            "Cross project.",
+            "search_sessions",
+            json!({"query": "recall", "allProjects": true}),
+        ),
+        tool_answer(
+            "Current project.",
+            "search_sessions",
+            json!({"query": "recall", "allProjects": false}),
+        ),
+        "Done.".to_owned(),
+    ];
+    let (_root, engine, _stub, session_id) = setup(AgentMode::Ask, answers).await;
+    let (_events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "password = \"recall-secret-value\" recall",
+        None,
+    )
+    .await;
+    result.unwrap();
+    let (_events, result) = drive_turn(&engine, &session_id, "Search history", None).await;
+    result.unwrap();
+
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let searches = detail
+        .messages
+        .iter()
+        .filter(|message| message.metadata["toolName"].as_str() == Some("search_sessions"))
+        .collect::<Vec<_>>();
+    assert_eq!(searches.len(), 2);
+    assert_eq!(searches[0].metadata["status"], "error");
+    assert!(searches[0].content.contains("cross-project"));
+    assert_eq!(searches[1].metadata["status"], "ok");
+    assert!(!searches[1].content.contains("recall-secret-value"));
+    assert!(searches[1].content.contains("redacted"));
+    assert!(searches[1].metadata.get("hits").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_skill_resource_pages_are_exact_and_have_no_generic_truncation() {
+    let (_root, engine, stub, session_id) = setup(AgentMode::Ask, Vec::new()).await;
+    let content = "---\nname: resource-skill\ndescription: Resource skill\n---\nBODY";
+    let overview = engine
+        .skill_create(SkillCreateRequest {
+            scope: SkillCreateScope::User,
+            content: content.to_owned(),
+            enable: false,
+        })
+        .await
+        .unwrap();
+    let candidate = overview
+        .candidates
+        .iter()
+        .find(|candidate| candidate.name == "resource-skill")
+        .unwrap();
+    let key = candidate.key.clone();
+    let base = std::path::PathBuf::from(&candidate.base_directory);
+    let resource = base.join("references/info.txt");
+    std::fs::create_dir_all(resource.parent().unwrap()).unwrap();
+    let text = format!("{}😀{}", "a".repeat(12_000), "b".repeat(1_000));
+    std::fs::write(&resource, &text).unwrap();
+    let overview = engine.skill_reload().await.unwrap();
+    let candidate = overview
+        .candidates
+        .iter()
+        .find(|candidate| candidate.key == key)
+        .unwrap();
+    let digest = candidate.manifest_digest.clone().unwrap();
+    engine
+        .skill_set_enabled(&key, true, Some(&digest))
+        .await
+        .unwrap();
+    stub.answers.lock().unwrap().push_back(tool_answer(
+        "First page.",
+        "skill",
+        json!({"id": key, "resource": "references/info.txt", "offset": 0}),
+    ));
+    stub.answers.lock().unwrap().push_back(tool_answer(
+        "Second page.",
+        "skill",
+        json!({"id": key, "resource": "references/info.txt", "offset": 12_000}),
+    ));
+    stub.answers.lock().unwrap().push_back("Done.".to_owned());
+
+    let (_events, result) = drive_turn(&engine, &session_id, "Read the resource", None).await;
+    result.unwrap();
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let pages = detail
+        .messages
+        .iter()
+        .filter(|message| message.metadata["toolName"].as_str() == Some("skill"))
+        .collect::<Vec<_>>();
+    assert_eq!(pages.len(), 2);
+    assert!(pages[0].content.contains("page offset: 0"));
+    assert!(pages[0].content.contains("next offset: 12000"));
+    assert_eq!(
+        pages[0].metadata["skillBlock"]["resourceRead"]["page"],
+        12_000
+    );
+    assert_eq!(
+        pages[0].metadata["skillBlock"]["resourceRead"]["nextOffset"],
+        12_000
+    );
+    assert!(pages[1].content.contains("page offset: 12000"));
+    assert!(pages[1].content.contains("😀"));
+    assert!(pages[1].content.contains("next offset: none"));
+    assert_eq!(
+        pages[1].metadata["skillBlock"]["resourceRead"]["nextOffset"],
+        Value::Null
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn run_command_approval_resolves_the_program_and_marks_skill_roots() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_root, engine, _stub, session_id) = setup(AgentMode::Build, Vec::new()).await;
+    let _key = create_user_skill(&engine, "command-skill", "BODY").await;
+    let overview = engine.skills_overview().await.unwrap();
+    let candidate = overview
+        .candidates
+        .iter()
+        .find(|candidate| candidate.name == "command-skill")
+        .unwrap();
+    let script = std::path::PathBuf::from(&candidate.base_directory).join("scripts/run.sh");
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, "#!/bin/sh\nprintf 'SKILL_ROOT_OK'\n").unwrap();
+    let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&script, permissions).unwrap();
+    _stub.answers.lock().unwrap().push_back(tool_answer(
+        "Run the skill script.",
+        "run_command",
+        json!({"program": script.to_string_lossy(), "args": []}),
+    ));
+    _stub.answers.lock().unwrap().push_back("Done.".to_owned());
+
+    let (events, result) = drive_turn(
+        &engine,
+        &session_id,
+        "Run the script",
+        Some(AgentApprovalDecision::Approve),
+    )
+    .await;
+    result.unwrap();
+    let approval = events
+        .iter()
+        .find_map(|event| match event {
+            AgentStreamEvent::ApprovalRequested { tool, details, .. } if tool == "run_command" => {
+                Some(details.clone())
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        approval["resolvedProgram"],
+        script
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    );
+    assert_eq!(approval["skillRoot"], true);
+    assert_eq!(approval["skillRootPath"], candidate.base_directory);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn skill_activation_rechecks_disable_and_file_changes_mid_turn() {
+    for change in ["disable", "edit"] {
+        let (_root, engine, stub, session_id) = setup(AgentMode::Ask, Vec::new()).await;
+        let key = create_user_skill(&engine, "mid-turn-skill", "MID-TURN-BODY").await;
+        stub.answers.lock().unwrap().push_back(tool_answer(
+            "Load before change.",
+            "skill",
+            json!({"id": key}),
+        ));
+        stub.answers.lock().unwrap().push_back("Done.".to_owned());
+        stub.pause_responses();
+        let (mut receiver, task) = start_turn(&engine, &session_id, "Use skill");
+        timeout(Duration::from_secs(5), async {
+            while stub.requests.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("first provider request");
+        if change == "disable" {
+            engine.skill_set_enabled(&key, false, None).await.unwrap();
+        } else {
+            let overview = engine.skills_overview().await.unwrap();
+            let candidate = overview
+                .candidates
+                .iter()
+                .find(|candidate| candidate.key == key)
+                .unwrap();
+            let skill_file = std::path::PathBuf::from(&candidate.base_directory).join("SKILL.md");
+            let mut content = std::fs::read_to_string(&skill_file).unwrap();
+            content.push_str("\nCHANGED-MID-TURN");
+            std::fs::write(skill_file, content).unwrap();
+        }
+        stub.resume_responses();
+        let mut events = Vec::new();
+        loop {
+            let event = timeout(Duration::from_secs(20), receiver.recv())
+                .await
+                .expect("mid-turn event")
+                .expect("mid-turn stream");
+            let terminal = matches!(
+                event,
+                AgentStreamEvent::Done { .. }
+                    | AgentStreamEvent::Cancelled { .. }
+                    | AgentStreamEvent::Error { .. }
+            );
+            events.push(event);
+            if terminal {
+                break;
+            }
+        }
+        task.await.unwrap().unwrap();
+        let detail = engine.agent_session(&session_id).await.unwrap();
+        let tool = detail
+            .messages
+            .iter()
+            .find(|message| message.metadata["toolName"].as_str() == Some("skill"))
+            .unwrap();
+        assert_eq!(tool.metadata["status"], "error", "{change}: {tool:?}");
+        assert!(!tool.content.contains("MID-TURN-BODY"), "{change}");
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, AgentStreamEvent::Done { .. }))
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_catalog_caps_and_omission_evidence_are_stable() {
+    let (_root, engine, stub, session_id) = setup(AgentMode::Ask, vec!["Done.".to_owned()]).await;
+    for index in 0..65 {
+        create_user_skill(&engine, &format!("skill-{index:02}"), "BODY").await;
+    }
+    let (_events, result) = drive_turn(&engine, &session_id, "Catalog", None).await;
+    result.unwrap();
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let user = detail
+        .messages
+        .iter()
+        .find(|message| message.role == "user")
+        .unwrap();
+    let catalog = &user.metadata["skillCatalog"];
+    let exposed = catalog["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["exposed"] == true)
+        .count();
+    assert_eq!(exposed, 64);
+    assert_eq!(catalog["omitted"].as_array().unwrap().len(), 1);
+    assert_eq!(catalog["omitted"][0]["name"], "skill-64");
+    let requests = stub.requests.lock().unwrap().clone();
+    let system = request_messages(&requests[..1]).remove(0);
+    assert_eq!(system.matches("- id: sk_").count(), 64);
+    let first = system.find("name: skill-00").unwrap();
+    let last = system.find("name: skill-63").unwrap();
+    assert!(first < last);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_catalog_character_cap_omits_without_truncating_entries() {
+    let (_root, engine, stub, session_id) = setup(AgentMode::Ask, vec!["Done.".to_owned()]).await;
+    for index in 0..30 {
+        let name = format!("catalog-{index:02}");
+        let content = format!(
+            "---\nname: {name}\ndescription: {}\n---\nBODY",
+            "x".repeat(500)
+        );
+        engine
+            .skill_create(SkillCreateRequest {
+                scope: SkillCreateScope::User,
+                content,
+                enable: true,
+            })
+            .await
+            .unwrap();
+    }
+    let (_events, result) = drive_turn(&engine, &session_id, "Catalog characters", None).await;
+    result.unwrap();
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let user = detail
+        .messages
+        .iter()
+        .find(|message| message.role == "user")
+        .unwrap();
+    assert!(
+        !user.metadata["skillCatalog"]["omitted"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let requests = stub.requests.lock().unwrap().clone();
+    let system = request_messages(&requests[..1]).remove(0);
+    let start = system.find("Available Agent Skills").unwrap();
+    let end = system[start..].find("\nSkills are procedures").unwrap();
+    assert!(system[start..start + end].chars().count() <= 12_000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn skill_body_limit_is_exact_and_never_generically_truncated() {
+    let (_root, engine, stub, session_id) = setup(AgentMode::Ask, Vec::new()).await;
+    let body = "😀".repeat(12_000);
+    let key = create_user_skill(&engine, "body-limit", &body).await;
+    stub.answers.lock().unwrap().push_back(tool_answer(
+        "Load exact body.",
+        "skill",
+        json!({"id": key}),
+    ));
+    stub.answers.lock().unwrap().push_back("Done.".to_owned());
+    let (_events, result) = drive_turn(&engine, &session_id, "Load body", None).await;
+    result.unwrap();
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("skill"))
+        .unwrap();
+    assert_eq!(tool.content.matches('😀').count(), 12_000);
+
+    let error = engine
+        .skill_create(SkillCreateRequest {
+            scope: SkillCreateScope::User,
+            content: format!(
+                "---\nname: body-too-large\ndescription: Too large\n---\n{}",
+                "x".repeat(12_001)
+            ),
+            enable: false,
+        })
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("body_too_large"), "{error}");
 }
 
 #[cfg(unix)]

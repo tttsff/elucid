@@ -127,6 +127,38 @@ fn display_redact_entry(entry: &MemoryEntryRecord) -> (MemoryEntryRecord, bool) 
     (display, redacted)
 }
 
+fn agent_redact_entry(entry: &MemoryEntryRecord) -> Result<(MemoryEntryRecord, bool), MemoryError> {
+    let mut display = entry.clone();
+    let mut redacted = false;
+    let mut redact = |text: &str, path: &str| -> Result<String, MemoryError> {
+        match engine_secrets::redact_text(text) {
+            Ok(copy) => {
+                if copy.count > 0 {
+                    redacted = true;
+                }
+                Ok(copy.text)
+            }
+            Err(error) => Err(MemoryError::Scanner(format!(
+                "secret scanner failed while redacting {path}: {error}"
+            ))),
+        }
+    };
+    display.title = redact(&entry.title, "memory.title")?;
+    display.content = redact(&entry.content, "memory.content")?;
+    display.tags = entry
+        .tags
+        .iter()
+        .enumerate()
+        .map(|(index, tag)| redact(tag, &format!("memory.tags[{index}]")))
+        .collect::<Result<Vec<_>, _>>()?;
+    display.source_label = entry
+        .source_label
+        .as_deref()
+        .map(|label| redact(label, "memory.sourceLabel"))
+        .transpose()?;
+    Ok((display, redacted))
+}
+
 fn target_of_entry(entry: &MemoryEntryRecord) -> MemoryTarget {
     match entry.scope {
         MemoryScope::Global => MemoryTarget::global(),
@@ -464,13 +496,13 @@ impl MemoryService {
             .iter()
             .map(|entry| entry.id.clone())
             .collect::<Vec<_>>();
-        if !ids.is_empty() {
-            self.store.mark_memory_entries_last_used(&ids, used_at_ms)?;
-        }
         let mut views = Vec::with_capacity(entries.len());
         for entry in entries {
-            let (display, redacted) = display_redact_entry(&entry);
+            let (display, redacted) = agent_redact_entry(&entry)?;
             views.push(self.entry_view(display, redacted)?);
+        }
+        if !ids.is_empty() {
+            self.store.mark_memory_entries_last_used(&ids, used_at_ms)?;
         }
         Ok(views)
     }
@@ -481,6 +513,22 @@ impl MemoryService {
         &self,
         project_root: Option<&str>,
         used_at_ms: i64,
+    ) -> Result<Vec<MemoryEntryRecord>, MemoryError> {
+        self.pinned_for_injection_mode(project_root, used_at_ms, true)
+    }
+
+    pub fn pinned_for_injection_read_only(
+        &self,
+        project_root: Option<&str>,
+    ) -> Result<Vec<MemoryEntryRecord>, MemoryError> {
+        self.pinned_for_injection_mode(project_root, 0, false)
+    }
+
+    fn pinned_for_injection_mode(
+        &self,
+        project_root: Option<&str>,
+        used_at_ms: i64,
+        update_last_used: bool,
     ) -> Result<Vec<MemoryEntryRecord>, MemoryError> {
         let targets = allowed_targets(project_root)?;
         let mut pinned = Vec::new();
@@ -502,7 +550,7 @@ impl MemoryService {
             .iter()
             .map(|entry| entry.id.clone())
             .collect::<Vec<_>>();
-        if !ids.is_empty() {
+        if update_last_used && !ids.is_empty() {
             self.store.mark_memory_entries_last_used(&ids, used_at_ms)?;
         }
         Ok(pinned)

@@ -2,6 +2,7 @@ use super::{Store, StoreError, sha256_hex};
 use engine_search::fts_query;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 
 pub const AGENT_PROFILE_MAX_CHARS: usize = 4_000;
@@ -2518,6 +2519,29 @@ impl Store {
         tx.execute("DELETE FROM agent_profile", [])?;
         tx.commit()?;
         Ok(counts)
+    }
+
+    /// Apply provider-assembly metadata changes (including skill/context drops)
+    /// in one transaction. The metadata contains evidence only, never raw
+    /// phase-5 provider text.
+    pub fn update_agent_message_metadata(
+        &self,
+        session_id: &str,
+        updates: &[(String, Value)],
+    ) -> Result<(), StoreError> {
+        if updates.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        for (message_id, metadata) in updates {
+            tx.execute(
+                "UPDATE agent_messages SET metadata = ?1 WHERE id = ?2 AND session_id = ?3",
+                params![metadata.to_string(), message_id, session_id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 }
 
