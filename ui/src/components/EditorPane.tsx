@@ -1027,6 +1027,11 @@ export function EditorPane({
     activeTab?.loadError,
     lspRevision,
   ])
+  const activeLspDiagnostics = useMemo(
+    () =>
+      activeTab ? editorLspClient.diagnosticsFor(activeTab.path) : [],
+    [activeTab?.path, lspRevision],
+  )
   const editorFocusRequest =
     editorFocusRequestRef.current &&
     activeTab?.path === editorFocusRequestRef.current.path
@@ -2948,6 +2953,7 @@ export function EditorPane({
                     onSave={() => void saveActiveTab()}
                     onFocusRequestHandled={clearEditorFocusRequest}
                     testDecorations={activeTestDecorations}
+                    diagnostics={activeLspDiagnostics}
                     onRunTest={(itemId, profileId) => {
                       void testWorkspace.runItem(itemId, profileId)
                     }}

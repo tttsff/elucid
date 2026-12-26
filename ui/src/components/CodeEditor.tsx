@@ -10,9 +10,12 @@ import { createPortal } from 'react-dom'
 import { basicSetup } from 'codemirror'
 import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
+import { forceLinting, linter } from '@codemirror/lint'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { shikiLanguageFor } from '../syntax'
+import type { LspDiagnostic } from '../lspClient'
+import { toCodeMirrorDiagnostics } from '../lspDiagnostics'
 import type { Theme } from '../theme'
 import {
   captureTestMarkerFocus,
@@ -45,6 +48,7 @@ export type CodeEditorProps = {
   reveal?: CodeEditorReveal | null
   onOpenTest?: (itemId: string) => void
   onRevealHandled?: () => void
+  diagnostics?: LspDiagnostic[]
 }
 
 const EMPTY_TEST_DECORATIONS: TestEditorDecoration[] = []
@@ -499,6 +503,7 @@ export function CodeEditor({
   reveal = null,
   onOpenTest,
   onRevealHandled,
+  diagnostics = [],
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -514,6 +519,8 @@ export function CodeEditor({
   const testMenuRef = useRef<TestMenuRequest | null>(null)
   const languageCompartment = useMemo(() => new Compartment(), [])
   const testDecorationsCompartment = useMemo(() => new Compartment(), [])
+  const lintCompartment = useMemo(() => new Compartment(), [])
+  const diagnosticsRef = useRef(diagnostics)
   const decorationCallbacks = useMemo<TestDecorationCallbacks>(
     () => ({
       runTest: (itemId, profileId) => onRunTestRef.current?.(itemId, profileId),
@@ -522,6 +529,10 @@ export function CodeEditor({
     }),
     [],
   )
+
+  useEffect(() => {
+    diagnosticsRef.current = diagnostics
+  }, [diagnostics])
 
   useEffect(() => {
     onChangeRef.current = onChange
@@ -562,6 +573,13 @@ export function CodeEditor({
         syntaxHighlighting(highlightStyle),
         languageCompartment.of([]),
         testDecorationsCompartment.of([]),
+        lintCompartment.of(
+          linter(
+            (view) =>
+              toCodeMirrorDiagnostics(view.state.doc, diagnosticsRef.current),
+            { delay: 100 },
+          ),
+        ),
         EditorView.contentAttributes.of({
           'aria-label': ariaLabel,
           spellcheck: 'false',
@@ -608,6 +626,22 @@ export function CodeEditor({
     // Language/theme and test-decoration updates happen through compartments.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    diagnosticsRef.current = diagnostics
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: lintCompartment.reconfigure(
+        linter(
+          (current) =>
+            toCodeMirrorDiagnostics(current.state.doc, diagnosticsRef.current),
+          { delay: 100 },
+        ),
+      ),
+    })
+    forceLinting(view)
+  }, [diagnostics, lintCompartment])
 
   useEffect(() => {
     const view = viewRef.current
