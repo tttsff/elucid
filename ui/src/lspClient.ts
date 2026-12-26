@@ -154,6 +154,10 @@ export class EditorLspClient {
   private completionSequence = 0
   private completions = new Map<number, CompletionState>()
   private requestSequence = 0
+  private capabilities = new Map<string, unknown>()
+  private documentChangeHandler:
+    | ((serverId: string, path: string, text: string) => void | Promise<void>)
+    | undefined
   private pendingRequests = new Map<
     number,
     {
@@ -222,6 +226,26 @@ export class EditorLspClient {
     }
   }
 
+  sendCommand(serverId: string, command: EditorLspCommand): Promise<void> {
+    return sendEditorLspCommand(serverId, command)
+  }
+
+  setDocumentChangeHandler(
+    handler:
+      | ((serverId: string, path: string, text: string) => void | Promise<void>)
+      | undefined,
+  ): void {
+    this.documentChangeHandler = handler
+  }
+
+  supportsDidSave(serverId: string): boolean {
+    const capabilities = this.capabilities.get(serverId) as
+      | { textDocumentSync?: { save?: unknown } | number }
+      | undefined
+    const sync = capabilities?.textDocumentSync
+    return Boolean(sync && typeof sync === 'object' && sync.save)
+  }
+
   async openDocument(
     serverId: string,
     path: string,
@@ -257,6 +281,12 @@ export class EditorLspClient {
     const change = changeBetween(document.text, text)
     if (!change) return false
     const version = document.version + 1
+    if (this.documentChangeHandler) {
+      await this.documentChangeHandler(serverId, path, text)
+      document.version = version
+      document.text = text
+      return true
+    }
     const command: EditorLspCommand = {
       change: { path, version, changes: [change] },
     }
@@ -551,6 +581,10 @@ export class EditorLspClient {
     const kind = eventKind(envelope.event)
     if (kind === 'ready') {
       this.ready.add(envelope.serverId)
+      const ready = eventValue(envelope.event, kind) as
+        | { capabilities?: unknown }
+        | undefined
+      this.capabilities.set(envelope.serverId, ready?.capabilities)
     } else if (kind === 'error' || kind === 'closed') {
       this.ready.delete(envelope.serverId)
       this.documents.delete(envelope.serverId)

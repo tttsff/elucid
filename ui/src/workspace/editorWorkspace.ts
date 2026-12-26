@@ -58,7 +58,25 @@ export type WorkspaceReveal = {
 
 export type WorkspaceLockOptions = { owner: string; reason: string }
 
-type Listener = () => void
+export type WorkspaceEvent = {
+  type: 'open' | 'close' | 'active' | 'content' | 'save' | 'state'
+  document: WorkspaceDocument
+  previousContent?: string
+  previousVersion?: number
+}
+
+type Listener = (event: WorkspaceEvent) => void
+
+function snapshot(document: WorkspaceDocument): WorkspaceDocument {
+  return {
+    ...document,
+    selections: document.selections.map((selection) => ({
+      anchor: { ...selection.anchor },
+      head: { ...selection.head },
+    })),
+    scroll: { ...document.scroll },
+  }
+}
 
 function position(line: number, column = 1): WorkspacePosition {
   return { line: Math.max(1, Math.floor(line)), column: Math.max(1, Math.floor(column)) }
@@ -118,14 +136,14 @@ export class EditorWorkspaceService {
     this.documents.set(handle, document)
     this.handles.set(path, handle)
     if (input.activate !== false) this.activeHandle = handle
-    this.emit()
+    this.emit('open', document)
     return document
   }
 
   activateDocument(handle: string): WorkspaceDocument {
     const document = this.requireDocument(handle)
     this.activeHandle = handle
-    this.emit()
+    this.emit('active', document)
     return document
   }
 
@@ -137,7 +155,7 @@ export class EditorWorkspaceService {
     this.documents.delete(handle)
     this.handles.delete(document.path)
     if (this.activeHandle === handle) this.activeHandle = null
-    this.emit()
+    this.emit('close', document)
   }
 
   getDocument(handleOrPath: string): WorkspaceDocument | undefined {
@@ -156,10 +174,12 @@ export class EditorWorkspaceService {
   updateContent(handleOrPath: string, content: string): WorkspaceDocument {
     const document = this.requireDocument(handleOrPath)
     if (document.readOnly || content === document.content) return document
+    const previousContent = document.content
+    const previousVersion = document.version
     document.content = content
     document.version += 1
     document.dirty = content !== document.savedContent
-    this.emit()
+    this.emit('content', document, previousContent, previousVersion)
     return document
   }
 
@@ -172,6 +192,8 @@ export class EditorWorkspaceService {
     },
   ): Promise<WorkspaceDocument> {
     const document = this.requireDocument(handleOrPath)
+    const previousContent = document.content
+    const previousVersion = document.version
     document.content = input.content
     document.savedContent = input.content
     document.fileHash = input.fileHash
@@ -179,7 +201,12 @@ export class EditorWorkspaceService {
     document.lineEnding = input.lineEnding ?? document.lineEnding
     document.dirty = false
     document.loading = false
-    this.emit()
+    this.emit(
+      document.content !== previousContent ? 'content' : 'state',
+      document,
+      previousContent,
+      previousVersion,
+    )
     return document
   }
 
@@ -298,6 +325,7 @@ export class EditorWorkspaceService {
         current.fileHash = result.fileHash
         current.savedContentHash = result.fileHash
         current.dirty = current.content !== content
+        this.emit('save', current)
         return {
           content,
           fileHash: result.fileHash,
@@ -335,7 +363,20 @@ export class EditorWorkspaceService {
     return document
   }
 
-  private emit() {
-    for (const listener of this.listeners) listener()
+  private emit(
+    type: WorkspaceEvent['type'] = 'state',
+    document?: WorkspaceDocument,
+    previousContent?: string,
+    previousVersion?: number,
+  ) {
+    const target = document ?? (this.activeHandle ? this.documents.get(this.activeHandle) : undefined)
+    if (!target) return
+    const event: WorkspaceEvent = {
+      type,
+      document: snapshot(target),
+      previousContent,
+      previousVersion,
+    }
+    for (const listener of this.listeners) listener(event)
   }
 }

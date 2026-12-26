@@ -71,6 +71,7 @@ import {
 } from '../workspace/sidebarViews'
 import { testDecorationLane } from '../editor/lanes/testLane'
 import { EditorWorkspaceService } from '../workspace/editorWorkspace'
+import { LspWorkspaceController } from '../lsp/controller'
 import type { TestEditorDecoration } from './testDecorations'
 import {
   loadEditorSettings,
@@ -806,6 +807,10 @@ export function EditorPane({
     [providedWorkspaceService],
   )
   const writeLocksRef = useRef(workspaceService.locks)
+  const lspController = useMemo(
+    () => new LspWorkspaceController(workspaceService, editorLspClient),
+    [workspaceService],
+  )
   const [lockReason, setLockReason] = useState<string | null>(null)
   useEffect(
     () => () => {
@@ -1033,48 +1038,17 @@ export function EditorPane({
   const activeTab = tabs.find((tab) => tab.path === activePath) ?? null
 
   useEffect(() => {
+    lspController.start()
+    return () => lspController.dispose()
+  }, [lspController])
+
+  useEffect(() => {
     if (!projectRoot) return
     editorLspClient.setProjectRoot(projectRoot)
     return editorLspClient.subscribe(() => setLspRevision((value) => value + 1))
   }, [projectRoot])
 
-  useEffect(() => {
-    if (
-      !projectRoot ||
-      !activeTab ||
-      activeTab.loading ||
-      activeTab.loadError
-    ) {
-      return
-    }
-    for (const serverId of editorLspClient.readyServers()) {
-      void editorLspClient
-        .openDocument(
-          serverId,
-          activeTab.path,
-          activeTab.language,
-          activeTab.content,
-        )
-        .then((opened) =>
-          opened
-            ? editorLspClient.changeDocument(
-                serverId,
-                activeTab.path,
-                activeTab.content,
-              )
-            : undefined,
-        )
-        .catch(() => undefined)
-    }
-  }, [
-    projectRoot,
-    activeTab?.path,
-    activeTab?.content,
-    activeTab?.language,
-    activeTab?.loading,
-    activeTab?.loadError,
-    lspRevision,
-  ])
+
   const activeCompletion = useMemo(
     () =>
       activeTab ? editorLspClient.latestCompletion(activeTab.path) : undefined,
@@ -1327,9 +1301,6 @@ export function EditorPane({
       const next = tabs.filter((tab) => tab.path !== path)
       writeLocksRef.current.lose(path)
       workspaceService.closeDocument(path)
-      for (const serverId of editorLspClient.readyServers()) {
-        void editorLspClient.closeDocument(serverId, path).catch(() => undefined)
-      }
       setTabs(next)
       if (activePath === path) {
         const replacement = next[Math.min(index, Math.max(0, next.length - 1))]
@@ -1490,11 +1461,6 @@ export function EditorPane({
         ),
       )
       markTestsStale(activeTab.path)
-      for (const serverId of editorLspClient.readyServers()) {
-        void editorLspClient
-          .saveDocument(serverId, activeTab.path)
-          .catch(() => undefined)
-      }
     } catch (error: unknown) {
       setTabs((previous) =>
         previous.map((tab) =>
