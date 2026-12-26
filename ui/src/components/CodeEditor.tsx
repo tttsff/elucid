@@ -53,6 +53,14 @@ export type CodeEditorProps = {
     line: number
     character: number
   }) => void
+  onDefinitionRequest?: (position: {
+    line: number
+    character: number
+  }) => void
+  onReferencesRequest?: (position: {
+    line: number
+    character: number
+  }) => void
 }
 
 const EMPTY_TEST_DECORATIONS: TestEditorDecoration[] = []
@@ -509,6 +517,8 @@ export function CodeEditor({
   onRevealHandled,
   diagnostics = [],
   onCompletionRequest,
+  onDefinitionRequest,
+  onReferencesRequest,
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -527,6 +537,8 @@ export function CodeEditor({
   const lintCompartment = useMemo(() => new Compartment(), [])
   const diagnosticsRef = useRef(diagnostics)
   const onCompletionRequestRef = useRef(onCompletionRequest)
+  const onDefinitionRequestRef = useRef(onDefinitionRequest)
+  const onReferencesRequestRef = useRef(onReferencesRequest)
   const decorationCallbacks = useMemo<TestDecorationCallbacks>(
     () => ({
       runTest: (itemId, profileId) => onRunTestRef.current?.(itemId, profileId),
@@ -539,6 +551,14 @@ export function CodeEditor({
   useEffect(() => {
     onCompletionRequestRef.current = onCompletionRequest
   }, [onCompletionRequest])
+
+  useEffect(() => {
+    onDefinitionRequestRef.current = onDefinitionRequest
+  }, [onDefinitionRequest])
+
+  useEffect(() => {
+    onReferencesRequestRef.current = onReferencesRequest
+  }, [onReferencesRequest])
 
   useEffect(() => {
     diagnosticsRef.current = diagnostics
@@ -616,6 +636,30 @@ export function CodeEditor({
                 const head = view.state.selection.main.head
                 const line = view.state.doc.lineAt(head)
                 onCompletionRequestRef.current?.({
+                  line: line.number - 1,
+                  character: head - line.from,
+                })
+                return true
+              },
+            },
+            {
+              key: 'F12',
+              run: (view) => {
+                const head = view.state.selection.main.head
+                const line = view.state.doc.lineAt(head)
+                onDefinitionRequestRef.current?.({
+                  line: line.number - 1,
+                  character: head - line.from,
+                })
+                return true
+              },
+            },
+            {
+              key: 'Shift-F12',
+              run: (view) => {
+                const head = view.state.selection.main.head
+                const line = view.state.doc.lineAt(head)
+                onReferencesRequestRef.current?.({
                   line: line.number - 1,
                   character: head - line.from,
                 })

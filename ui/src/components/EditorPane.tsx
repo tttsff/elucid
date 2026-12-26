@@ -73,6 +73,7 @@ import {
 import { testDecorationLane } from '../editor/lanes/testLane'
 import { EditorWorkspaceService } from '../workspace/editorWorkspace'
 import { LspWorkspaceController } from '../lsp/controller'
+import { normalizeNavigationLocations } from '../lsp/navigation'
 import type { TestEditorDecoration } from './testDecorations'
 import {
   loadEditorSettings,
@@ -1080,6 +1081,42 @@ export function EditorPane({
         }
         const text = await editorLspClient.applyCompletion(token)
         updateContent(activeTab.path, text)
+      } catch (error) {
+        setFileActionError(errorMessage(error))
+      }
+    },
+    [activeTab],
+  )
+
+  const requestNavigation = useCallback(
+    async (
+      method: 'textDocument/definition' | 'textDocument/references',
+      position: { line: number; character: number },
+    ) => {
+      if (!activeTab) return
+      const serverId = editorLspClient.readyServers()[0]
+      if (!serverId) return
+      try {
+        const response = await editorLspClient.requestLsp<unknown>(
+          serverId,
+          method,
+          {
+            textDocument: { uri: editorLspClient.uriForPath(activeTab.path) },
+            position,
+          },
+        )
+        const location = normalizeNavigationLocations(response)[0]
+        if (!location) return
+        const path = editorLspClient.pathForUri(location.uri)
+        if (!path) return
+        revealTokenRef.current += 1
+        setRevealRequest({
+          path,
+          line: location.line + 1,
+          column: location.character + 1,
+          token: revealTokenRef.current,
+        })
+        if (path !== activeTab.path) void openFile(path, null)
       } catch (error) {
         setFileActionError(errorMessage(error))
       }
@@ -3303,6 +3340,12 @@ export function EditorPane({
                     testDecorations={activeTestDecorations}
                     diagnostics={activeLspDiagnostics}
                     onCompletionRequest={requestCompletion}
+                    onDefinitionRequest={(position) =>
+                      void requestNavigation('textDocument/definition', position)
+                    }
+                    onReferencesRequest={(position) =>
+                      void requestNavigation('textDocument/references', position)
+                    }
                     onRunTest={(itemId, profileId) => {
                       void testWorkspace.runItem(itemId, profileId)
                     }}

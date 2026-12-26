@@ -253,6 +253,14 @@ export class EditorLspClient {
     this.documentChangeHandler = handler
   }
 
+  uriForPath(path: string): string {
+    return pathToUri(this.root, path)
+  }
+
+  pathForUri(uri: string): string | null {
+    return pathFromUri(this.root, uri)
+  }
+
   rememberDocument(
     serverId: string,
     document: { path: string; version: number; content: string },
