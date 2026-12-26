@@ -5,9 +5,9 @@ use engine::{
     AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
     ApiHttpResponse, ApiOpenApiImport, ApiOriginGrant, ApiPrepareInput, ApiPreparedView,
     ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities,
-    EditorSessionCommand, EditorSessionEvent, Engine, FileWriteRequest, IndexReport, IndexStatus,
-    LanguageServerStatus, LanguageServerUpdate, ManualStart, MemoryClear, MemoryClearReport,
-    MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
+    EditorLspEventEnvelope, EditorSessionCommand, Engine, FileWriteRequest, IndexReport,
+    IndexStatus, LanguageServerStatus, LanguageServerUpdate, ManualStart, MemoryClear,
+    MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
     MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
     MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
     MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
@@ -399,7 +399,7 @@ pub async fn editor_lsp_stop(engine: State<'_, Engine>, server_id: String) -> Re
 #[tauri::command]
 pub async fn editor_lsp_subscribe(
     engine: State<'_, Engine>,
-    channel: Channel<EditorSessionEvent>,
+    channel: Channel<EditorLspEventEnvelope>,
 ) -> Result<(), String> {
     let mut events = engine.editor_lsp_subscribe();
     tokio::spawn(async move {

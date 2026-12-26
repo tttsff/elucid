@@ -30,6 +30,8 @@ import type {
   AiProviderInput,
   AiStreamEvent,
   Diagnostics,
+  EditorLspCommand,
+  EditorLspEventEnvelope,
   EvidenceUsage,
   FileWriteRequest,
   IndexReport,
@@ -267,6 +269,29 @@ export function setLanguageServer(
   update: LanguageServerUpdate,
 ): Promise<LanguageServerStatus[]> {
   return invoke<LanguageServerStatus[]>('set_language_server', { update })
+}
+
+export function startEditorLsp(serverId: string): Promise<void> {
+  return invoke<void>('editor_lsp_start', { serverId })
+}
+
+export function sendEditorLspCommand(
+  serverId: string,
+  command: EditorLspCommand,
+): Promise<void> {
+  return invoke<void>('editor_lsp_command', { serverId, command })
+}
+
+export function stopEditorLsp(serverId: string): Promise<void> {
+  return invoke<void>('editor_lsp_stop', { serverId })
+}
+
+export async function subscribeEditorLsp(
+  onEvent: (event: EditorLspEventEnvelope) => void,
+): Promise<void> {
+  const channel = new Channel<EditorLspEventEnvelope>()
+  channel.onmessage = onEvent
+  await invoke<void>('editor_lsp_subscribe', { channel })
 }
 
 export function getStructureOverview(): Promise<StructureOverview> {

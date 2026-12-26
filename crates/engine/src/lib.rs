@@ -43,7 +43,7 @@ pub use api::{
     ApiSecretStatus, ApiSpecView, ApiVariable, ApiWorkspace, ApiWorkspaceSaveInput,
     ApiWorkspaceView,
 };
-pub use editor_lsp::EditorLspService;
+pub use editor_lsp::{EditorLspEventEnvelope, EditorLspService};
 #[cfg(test)]
 pub(crate) use engine::CommitGate;
 pub use engine::{

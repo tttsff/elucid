@@ -22,6 +22,9 @@ vi.mock('../api', () => ({
   rebuildIndex: vi.fn(),
   setIncludeExcluded: vi.fn(),
   setLanguageServer: vi.fn(),
+  startEditorLsp: vi.fn(),
+  stopEditorLsp: vi.fn(),
+  subscribeEditorLsp: vi.fn().mockResolvedValue(undefined),
 }))
 
 const mockReport = vi.mocked(getIndexReport)

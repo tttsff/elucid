@@ -44,6 +44,10 @@ import {
   rebuildIndex,
   setIncludeExcluded,
   setLanguageServer,
+  startEditorLsp,
+  sendEditorLspCommand,
+  stopEditorLsp,
+  subscribeEditorLsp,
   getWebStatus,
   setWebSettings,
   cancelVoiceRecording,
@@ -808,6 +812,41 @@ describe('skills API', () => {
     expect(mockedInvoke).toHaveBeenCalledWith('memory_settings')
     expect(mockedInvoke).toHaveBeenCalledWith('set_memory_settings', {
       settings: { crossProjectRecallEnabled: true },
+    })
+  })
+
+  it('uses editor LSP command names and camelCase arguments', async () => {
+    await startEditorLsp('typescript')
+    await sendEditorLspCommand('typescript', {
+      open: {
+        path: 'src/app.ts',
+        languageId: 'typescript',
+        version: 1,
+        text: 'export const value = 1\n',
+      },
+    })
+    await stopEditorLsp('typescript')
+    await subscribeEditorLsp(() => {})
+
+    expect(mockedInvoke).toHaveBeenCalledWith('editor_lsp_start', {
+      serverId: 'typescript',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('editor_lsp_command', {
+      serverId: 'typescript',
+      command: {
+        open: {
+          path: 'src/app.ts',
+          languageId: 'typescript',
+          version: 1,
+          text: 'export const value = 1\n',
+        },
+      },
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('editor_lsp_stop', {
+      serverId: 'typescript',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('editor_lsp_subscribe', {
+      channel: expect.anything(),
     })
   })
 })

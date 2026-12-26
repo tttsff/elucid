@@ -8,6 +8,9 @@ import { LanguageServersPanel } from './LanguageServersPanel'
 vi.mock('../api', () => ({
   getLanguageServers: vi.fn(),
   setLanguageServer: vi.fn(),
+  startEditorLsp: vi.fn(),
+  stopEditorLsp: vi.fn(),
+  subscribeEditorLsp: vi.fn().mockResolvedValue(undefined),
 }))
 
 const mockGetLanguageServers = vi.mocked(getLanguageServers)

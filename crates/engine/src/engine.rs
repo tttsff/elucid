@@ -861,7 +861,7 @@ impl Engine {
 
     pub fn editor_lsp_subscribe(
         &self,
-    ) -> tokio::sync::broadcast::Receiver<engine_languages::lsp::editor::EditorSessionEvent> {
+    ) -> tokio::sync::broadcast::Receiver<crate::editor_lsp::EditorLspEventEnvelope> {
         self.inner.editor_lsp.subscribe()
     }
 

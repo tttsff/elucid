@@ -534,6 +534,40 @@ export type LanguageServerUpdate = {
   command: string | null
 }
 
+export type EditorLspCommand =
+  | {
+      open: {
+        path: string
+        languageId: string
+        version: number
+        text: string
+      }
+    }
+  | {
+      change: {
+        path: string
+        version: number
+        changes: Array<{
+          range?: {
+            start: { line: number; character: number }
+            end: { line: number; character: number }
+          }
+          text: string
+        }>
+      }
+    }
+  | { close: { path: string } }
+  | { save: { path: string } }
+  | { notify: { method: string; params: unknown } }
+  | { request: { requestId: number; method: string; params: unknown } }
+  | { cancel: { requestId: number } }
+  | 'shutdown'
+
+export type EditorLspEventEnvelope = {
+  serverId: string
+  event: unknown
+}
+
 export type IndexReport = {
   root: string
   indexedAtMs: number | null

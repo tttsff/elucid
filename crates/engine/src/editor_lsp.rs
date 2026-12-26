@@ -2,6 +2,7 @@ use engine_languages::lsp::editor::{
     EditorSession, EditorSessionCommand, EditorSessionEvent, EditorSessionStart,
     client_capabilities,
 };
+use serde::Serialize;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -11,11 +12,18 @@ use url::Url;
 
 const EVENT_CAPACITY: usize = 256;
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorLspEventEnvelope {
+    pub server_id: String,
+    pub event: EditorSessionEvent,
+}
+
 /// Owns the editor pool for one open project. The index pool remains separate.
 pub struct EditorLspService {
     root: StdMutex<Option<PathBuf>>,
     sessions: StdMutex<BTreeMap<String, EditorSession>>,
-    events: broadcast::Sender<EditorSessionEvent>,
+    events: broadcast::Sender<EditorLspEventEnvelope>,
 }
 
 impl EditorLspService {
@@ -39,7 +47,7 @@ impl EditorLspService {
         *self.root.lock().unwrap_or_else(|p| p.into_inner()) = Some(root);
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<EditorSessionEvent> {
+    pub fn subscribe(&self) -> broadcast::Receiver<EditorLspEventEnvelope> {
         self.events.subscribe()
     }
 
@@ -78,9 +86,16 @@ impl EditorLspService {
             })
             .map_err(|error| error.to_string())?;
         let events = self.events.clone();
+        let event_server_id = server_id.clone();
         std::thread::spawn(move || {
             while let Ok(event) = receiver.recv() {
-                if events.send(event).is_err() {
+                if events
+                    .send(EditorLspEventEnvelope {
+                        server_id: event_server_id.clone(),
+                        event,
+                    })
+                    .is_err()
+                {
                     // No subscribers is normal; the session remains alive.
                 }
             }
@@ -161,7 +176,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(matches!(event, EditorSessionEvent::Ready { .. }));
+        assert!(matches!(event.event, EditorSessionEvent::Ready { .. }));
         service
             .send(
                 "typescript",

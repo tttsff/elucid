@@ -1,7 +1,13 @@
 import { CircleAlert, LoaderCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { getLanguageServers, setLanguageServer } from '../api'
+import {
+  getLanguageServers,
+  setLanguageServer,
+  startEditorLsp,
+  stopEditorLsp,
+  subscribeEditorLsp,
+} from '../api'
 import type { LanguageServerState, LanguageServerStatus } from '../types'
 
 export type LanguageServersPanelProps = {
@@ -34,10 +40,16 @@ function ServerRow({
   server,
   busy,
   onApply,
+  editorState,
+  onStart,
+  onStop,
 }: {
   server: LanguageServerStatus
   busy: boolean
+  editorState?: string
   onApply: (id: string, enabled: boolean, command: string) => Promise<void>
+  onStart: (id: string) => Promise<void>
+  onStop: (id: string) => Promise<void>
 }) {
   const [enabled, setEnabled] = useState(server.enabled)
   const [command, setCommand] = useState(server.configuredCommand ?? '')
@@ -122,6 +134,31 @@ function ServerRow({
           {busy ? 'Applying…' : 'Apply'}
         </Button>
       </div>
+      <div className="language-server-editor-controls">
+        <span aria-live="polite">
+          Editor: {editorState ?? 'stopped'}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          aria-label={`Start editor for ${server.name}`}
+          disabled={busy || editorState === 'starting' || editorState === 'ready'}
+          onClick={() => void onStart(server.id)}
+        >
+          Start editor
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          aria-label={`Stop editor for ${server.name}`}
+          disabled={busy}
+          onClick={() => void onStop(server.id)}
+        >
+          Stop editor
+        </Button>
+      </div>
       <p className="language-server-default">
         Default: <code>{server.defaultCommand}</code>
       </p>
@@ -137,6 +174,7 @@ export function LanguageServersPanel({
   const [actionError, setActionError] = useState<string | null>(null)
   const [busyServerId, setBusyServerId] = useState<string | null>(null)
   const [refreshToken, setRefreshToken] = useState(0)
+  const [editorStates, setEditorStates] = useState<Record<string, string>>({})
   const requestKey = `${revision}:${refreshToken}`
   const servers = loaded?.servers ?? []
   const loading = active && loaded?.key !== requestKey
@@ -163,6 +201,61 @@ export function LanguageServersPanel({
       current = false
     }
   }, [active, requestKey])
+
+  useEffect(() => {
+    if (!active) return
+    let current = true
+    void subscribeEditorLsp((event) => {
+      if (!current) return
+      const kind =
+        typeof event.event === 'string'
+          ? event.event
+          : Object.keys(event.event ?? {})[0]
+      const state =
+        kind === 'ready'
+          ? 'ready'
+          : kind === 'error'
+            ? 'error'
+            : kind === 'closed'
+              ? 'stopped'
+              : null
+      if (state) {
+        setEditorStates((previous) => ({
+          ...previous,
+          [event.serverId]: state,
+        }))
+      }
+    }).catch((error) => setActionError(errorMessage(error)))
+    return () => {
+      current = false
+    }
+  }, [active])
+
+  async function start(serverId: string) {
+    setActionError(null)
+    setBusyServerId(serverId)
+    try {
+      await startEditorLsp(serverId)
+      setEditorStates((previous) => ({ ...previous, [serverId]: 'starting' }))
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      setBusyServerId(null)
+    }
+  }
+
+  async function stop(serverId: string) {
+    setActionError(null)
+    setBusyServerId(serverId)
+    try {
+      await stopEditorLsp(serverId)
+      setEditorStates((previous) => ({ ...previous, [serverId]: 'stopped' }))
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      setBusyServerId(null)
+    }
+  }
 
   async function apply(serverId: string, enabled: boolean, command: string) {
     setActionError(null)
@@ -238,6 +331,9 @@ export function LanguageServersPanel({
               server={server}
               busy={busyServerId === server.id}
               onApply={apply}
+              editorState={editorStates[server.id]}
+              onStart={start}
+              onStop={stop}
             />
           ))}
         </div>
