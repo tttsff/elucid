@@ -8,6 +8,7 @@ use super::facts::{
     SymbolSource, edge_kind_allows_node, hover_documentation, is_unresolved, node_kind,
     symbol_node, symbol_query_position, word_at_lsp,
 };
+use super::language::LspLanguageId;
 use super::position::{lsp_position_to_ucm, ucm_position_to_lsp};
 use super::settings::LspServerSetting;
 use super::status::{LanguageServerState, LanguageServerStatus, detect_language_servers};
@@ -211,7 +212,10 @@ impl LspManager {
             let server_files = deduped
                 .iter()
                 .copied()
-                .filter(|file| descriptor.languages.contains(&file.language))
+                .filter(|file| {
+                    LspLanguageId::for_source(file.relative_path, file.language)
+                        .is_some_and(|id| descriptor.languages.contains(&id.as_str()))
+                })
                 .collect::<Vec<_>>();
             if server_files.is_empty() {
                 continue;
@@ -386,7 +390,8 @@ impl LspManager {
     ) -> Result<Option<ProviderOutput>, String> {
         let mut targets = BTreeMap::new();
         for file in files {
-            let Some(language_id) = lsp_language_id(file.language) else {
+            let Some(language_id) = LspLanguageId::for_source(file.relative_path, file.language)
+            else {
                 continue;
             };
             let Ok(uri) = file_uri(&self.root, file.relative_path) else {
@@ -396,7 +401,7 @@ impl LspManager {
                 .entry(uri.as_str().to_owned())
                 .or_insert_with(|| Target {
                     uri,
-                    language_id: language_id.to_owned(),
+                    language_id: language_id.as_str().to_owned(),
                     file: *file,
                 });
         }
@@ -869,19 +874,6 @@ fn provider_capabilities(capabilities: LspCapabilities) -> ProviderCapabilities 
         calls: capabilities.call_hierarchy || definitions,
         types: capabilities.type_definition,
         docs: capabilities.hover,
-    }
-}
-
-fn lsp_language_id(language: &str) -> Option<&'static str> {
-    match language {
-        "typescript" => Some("typescript"),
-        "tsx" => Some("typescriptreact"),
-        "javascript" => Some("javascript"),
-        "python" => Some("python"),
-        "java" => Some("java"),
-        "rust" => Some("rust"),
-        "go" => Some("go"),
-        _ => None,
     }
 }
 

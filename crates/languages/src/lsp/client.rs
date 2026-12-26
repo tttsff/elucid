@@ -998,13 +998,11 @@ fn process_group_exists(_: u32) -> bool {
 }
 
 fn server_request_result(method: &str, workspace_folders: &Value) -> Result<Value, (i64, String)> {
-    match method {
-        "window/workDoneProgress/create"
-        | "client/registerCapability"
-        | "client/unregisterCapability" => Ok(Value::Null),
-        "workspace/workspaceFolders" => Ok(workspace_folders.clone()),
-        _ => Err((-32601, format!("Elucid refuses LSP request {method}"))),
-    }
+    super::rpc::server_request_result(
+        method,
+        workspace_folders,
+        super::rpc::ServerRequestPolicy::ReadOnly,
+    )
 }
 
 fn root_uri(root: &Path) -> Result<lsp_types::Uri, LspError> {

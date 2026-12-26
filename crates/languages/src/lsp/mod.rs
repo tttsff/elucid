@@ -2,9 +2,11 @@ mod catalog;
 mod client;
 mod command;
 mod facts;
+pub mod language;
 mod manager;
 mod position;
 mod protocol;
+pub mod rpc;
 mod settings;
 mod status;
 mod uri;
@@ -12,6 +14,7 @@ mod uri;
 pub use catalog::{LspServerDescriptor, catalog, descriptor};
 pub use client::{LspError, LspLimits, LspTimeouts};
 pub use command::{LspCommandError, parse_command_line, resolve_program};
+pub use language::LspLanguageId;
 pub use manager::{LspContribution, LspManager, LspSourceFile};
 pub use position::{
     PositionError, UcmPosition, UcmRange, lsp_position_to_ucm, lsp_range_to_ucm,

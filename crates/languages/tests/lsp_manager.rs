@@ -264,7 +264,8 @@ fn wanted_languages_include_only_enabled_catalog_entries() {
     let manager = manager(&root, settings, LspTimeouts::default());
     let languages = manager.wanted_languages();
     assert!(languages.contains("typescript"));
-    assert!(languages.contains("tsx"));
+    assert!(languages.contains("typescriptreact"));
+    assert!(languages.contains("javascriptreact"));
     assert!(languages.contains("javascript"));
     assert!(!languages.contains("python"));
 }
@@ -290,7 +291,12 @@ fn full_scan_produces_matched_nodes_provider_metadata_and_ready_status() {
     assert_eq!(contribution.provider.origin, UcmOrigin::Lsp);
     assert_eq!(
         contribution.provider.languages,
-        ["typescript", "tsx", "javascript"]
+        [
+            "typescript",
+            "typescriptreact",
+            "javascript",
+            "javascriptreact"
+        ]
     );
     assert!(contribution.provider.capabilities.structure);
     assert!(contribution.provider.capabilities.symbols);

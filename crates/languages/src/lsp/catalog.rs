@@ -14,7 +14,12 @@ const CATALOG: &[LspServerDescriptor] = &[
     LspServerDescriptor {
         id: "typescript",
         name: "TypeScript language server",
-        languages: &["typescript", "tsx", "javascript"],
+        languages: &[
+            "typescript",
+            "typescriptreact",
+            "javascript",
+            "javascriptreact",
+        ],
         default_command: "typescript-language-server --stdio",
     },
     LspServerDescriptor {
@@ -70,7 +75,15 @@ mod tests {
             .find(|entry| entry.id == "typescript")
             .expect("typescript descriptor");
         assert_eq!(typescript.name, "TypeScript language server");
-        assert_eq!(typescript.languages, ["typescript", "tsx", "javascript"]);
+        assert_eq!(
+            typescript.languages,
+            [
+                "typescript",
+                "typescriptreact",
+                "javascript",
+                "javascriptreact"
+            ]
+        );
         assert_eq!(
             typescript.default_command,
             "typescript-language-server --stdio"
