@@ -106,3 +106,11 @@ activation remains session-only. Test commands execute through the command
 registry and 2B test decorations through the decoration lane registry.
 All **802** UI tests and the production build pass. The full phase-5-style
 workspace/write-lock contract remains for Task 5 and final Task 6 acceptance.
+
+Task 5 / phase-5-style: `EditorWorkspaceService` and `WorkspaceProvider` are
+implemented and mounted in App. The registry owns open documents, versions,
+cursor/selection/scroll, reveal clamping, token locks and serialized saves with
+SHA-256 disk hashes. EditorPane synchronizes open/change/close/save through the
+same service; App supplies one service instance and cleans it on project switch.
+All **807** UI tests and the production build pass. Full read-only/multi-tab
+registry extraction and the complete phase-5 write-guard contract remain.
