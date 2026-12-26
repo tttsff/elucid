@@ -1,0 +1,87 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { EditorWorkspaceService } from './editorWorkspace'
+
+describe('EditorWorkspaceService', () => {
+  beforeEach(() => window.localStorage.clear())
+
+  it('opens once, versions transactions and resets on close', () => {
+    const service = new EditorWorkspaceService()
+    const document = service.openDocument({ path: 'src/a.ts' })
+    expect(service.openDocument({ path: 'src/a.ts' }).handle).toBe(document.handle)
+    service.updateContent(document.handle, 'a')
+    service.updateContent(document.handle, 'ab')
+    expect(service.getDocument(document.handle)?.version).toBe(3)
+    expect(service.getDocument(document.handle)?.dirty).toBe(true)
+    service.closeDocument(document.handle)
+    expect(service.getDocument(document.handle)).toBeUndefined()
+    expect(service.openDocument({ path: 'src/a.ts' }).version).toBe(1)
+  })
+
+  it('clamps reveal and preserves cursor state', () => {
+    const service = new EditorWorkspaceService()
+    const document = service.openDocument({ path: 'src/a.ts' })
+    service.setSavedContent(document.handle, {
+      content: 'a😀b\nsecond',
+      fileHash: 'hash',
+    })
+    expect(service.reveal({ handle: document.handle, line: 99, column: 99 })).toEqual({
+      line: 2,
+      column: 7,
+    })
+    service.setCursor(document.handle, { line: 1, column: 3 })
+    expect(service.getDocument(document.handle)?.cursor).toEqual({ line: 1, column: 3 })
+  })
+
+  it('serializes saves and releases only the owner token', async () => {
+    const service = new EditorWorkspaceService()
+    const document = service.openDocument({ path: 'src/a.ts' })
+    await service.setSavedContent(document.handle, {
+      content: 'a',
+      fileHash: 'old',
+    })
+    service.updateContent(document.handle, 'ab')
+    const result = await service.saveDocument(document.handle, async ({ content, expectedHash }) => {
+      expect(content).toBe('ab')
+      expect(expectedHash).toBe('old')
+      return { fileHash: 'new' }
+    })
+    expect(result.fileHash).toBe('new')
+    expect(service.getDocument(document.handle)?.dirty).toBe(false)
+    expect(service.locks.reason(document.path)).toBeNull()
+  })
+
+  it('hashes saved disk content and guards overlapping saves', async () => {
+    const service = new EditorWorkspaceService()
+    const document = service.openDocument({ path: 'src/a.ts' })
+    await service.setSavedContent(document.handle, { content: '', fileHash: '' })
+    await expect(service.savedContentHash(document.handle)).resolves.toBe(
+      'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    )
+    service.updateContent(document.handle, 'a')
+    let release: (() => void) | undefined
+    const writer = vi.fn(() => new Promise<{ fileHash: string }>((resolve) => {
+      release = () => resolve({ fileHash: 'new' })
+    }))
+    const first = service.saveDocument(document.handle, writer)
+    await expect(service.saveDocument(document.handle, writer)).rejects.toThrow(
+      /already in flight/,
+    )
+    release?.()
+    await first
+    expect(service.locks.reason(document.path)).toBeNull()
+  })
+
+  it('aborts a save when the document closes during the write', async () => {
+    const service = new EditorWorkspaceService()
+    const document = service.openDocument({ path: 'src/a.ts' })
+    await service.setSavedContent(document.handle, { content: 'a', fileHash: 'old' })
+    service.updateContent(document.handle, 'ab')
+    await expect(
+      service.saveDocument(document.handle, async () => {
+        service.closeDocument(document.handle)
+        return { fileHash: 'new' }
+      }),
+    ).rejects.toThrow(/closed during save/)
+    expect(service.getDocument(document.handle)).toBeUndefined()
+  })
+})

@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useMemo,
   type CSSProperties,
 } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -38,6 +39,8 @@ import {
   type EditorTestSummary,
   type TestCommandRequest,
 } from './components/EditorPane'
+import { WorkspaceProvider } from './workspace/WorkspaceProvider'
+import { EditorWorkspaceService } from './workspace/editorWorkspace'
 import { IndexDialog } from './components/IndexDialog'
 import { KeymapDialog } from './components/KeymapDialog'
 import { PreviewPane } from './components/PreviewPane'
@@ -207,6 +210,7 @@ const EMPTY_TEST_ACTIVITY: EditorTestSummary = {
 }
 
 export default function App() {
+  const workspaceService = useMemo(() => new EditorWorkspaceService(), [])
   const [projectPath, setProjectPath] = useState('')
   const [program, setProgram] = useState('')
   const [args, setArgs] = useState('')
@@ -2174,8 +2178,10 @@ export default function App() {
                   />
                 }
                 editor={
-                  <EditorPane
+                  <WorkspaceProvider service={workspaceService}>
+                    <EditorPane
                     key={summary?.root ?? 'no-project'}
+                    workspaceService={workspaceService}
                     projectRoot={summary?.root ?? null}
                     indexRevision={indexStatus?.indexedAtMs ?? null}
                     fileRevision={workspaceFileRevision}
@@ -2188,7 +2194,8 @@ export default function App() {
                     onTerminalSessionsChange={handleTerminalSessionsChange}
                     testCommand={testCommand}
                     onTestActivityChange={handleTestActivityChange}
-                  />
+                    />
+                  </WorkspaceProvider>
                 }
                 agent={
                   <Suspense

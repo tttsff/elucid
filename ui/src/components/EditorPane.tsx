@@ -60,7 +60,7 @@ import { editorLspClient } from '../lspClient'
 import { ProblemsPanel, type ProblemItem } from './ProblemsPanel'
 import { SymbolQuickOpen } from './SymbolQuickOpen'
 import { EditorSettingsDialog } from './EditorSettingsDialog'
-import { DocumentWriteLocks, type DocumentLock } from '../documentOperations'
+import type { DocumentLock } from '../documentOperations'
 import { CommandRegistry } from '../workspace/commands'
 import { DecorationLaneRegistry } from '../workspace/decorationLanes'
 import {
@@ -70,6 +70,7 @@ import {
   SidebarStorageOwner,
 } from '../workspace/sidebarViews'
 import { testDecorationLane } from '../editor/lanes/testLane'
+import { EditorWorkspaceService } from '../workspace/editorWorkspace'
 import type { TestEditorDecoration } from './testDecorations'
 import {
   loadEditorSettings,
@@ -396,6 +397,7 @@ export type EditorPaneProps = {
   testClient?: TestClient
   testCommand?: TestCommandRequest | null
   onTestActivityChange?: (summary: EditorTestSummary) => void
+  workspaceService?: EditorWorkspaceService
 }
 
 type EditorTab = {
@@ -751,6 +753,7 @@ export function EditorPane({
   testClient,
   testCommand = null,
   onTestActivityChange,
+  workspaceService: providedWorkspaceService,
 }: EditorPaneProps) {
   const [report, setReport] = useState<IndexReport | null>(null)
   const [filesError, setFilesError] = useState<string | null>(null)
@@ -798,8 +801,21 @@ export function EditorPane({
     registry.register(testDecorationLane)
     return registry
   }, [])
-  const writeLocksRef = useRef(new DocumentWriteLocks())
+  const workspaceService = useMemo(
+    () => providedWorkspaceService ?? new EditorWorkspaceService(),
+    [providedWorkspaceService],
+  )
+  const writeLocksRef = useRef(workspaceService.locks)
   const [lockReason, setLockReason] = useState<string | null>(null)
+  useEffect(
+    () => () => {
+      for (const document of workspaceService.getOpenTextDocuments()) {
+        workspaceService.closeDocument(document.handle)
+      }
+    },
+    [workspaceService],
+  )
+
   const revealTokenRef = useRef(0)
   const problemCursorRef = useRef(0)
   const editorFocusTokenRef = useRef(0)
@@ -1148,7 +1164,11 @@ export function EditorPane({
       parentDirectories(path).forEach((directory) => next.add(directory))
       return next
     })
-    if (tabs.some((tab) => tab.path === path)) return
+    if (tabs.some((tab) => tab.path === path)) {
+      workspaceService.activateDocument(path)
+      return
+    }
+    workspaceService.openDocument({ path, languageId: language ?? undefined })
     setTabs((previous) => [
       ...previous,
       {
@@ -1168,6 +1188,11 @@ export function EditorPane({
     try {
       const source = await readFile(path)
       const normalized = toLf(source.content)
+      await workspaceService.setSavedContent(path, {
+        content: normalized,
+        fileHash: source.fileHash,
+        lineEnding: detectLineEnding(source.content),
+      })
       setTabs((previous) =>
         previous.map((tab) =>
           tab.path === path
@@ -1301,6 +1326,7 @@ export function EditorPane({
       if (index < 0) return
       const next = tabs.filter((tab) => tab.path !== path)
       writeLocksRef.current.lose(path)
+      workspaceService.closeDocument(path)
       for (const serverId of editorLspClient.readyServers()) {
         void editorLspClient.closeDocument(serverId, path).catch(() => undefined)
       }
@@ -1343,6 +1369,7 @@ export function EditorPane({
   }
 
   function updateContent(path: string, content: string) {
+    workspaceService.updateContent(path, content)
     setTabs((previous) =>
       previous.map((tab) => (tab.path === path ? { ...tab, content } : tab)),
     )
@@ -1429,19 +1456,6 @@ export function EditorPane({
     if (editorSettings.formatOnSave) {
       content = (await formatActiveTab()) ?? content
     }
-    let lock: DocumentLock
-    try {
-      lock = writeLocksRef.current.acquire(activeTab.path, 'save')
-    } catch (error) {
-      setTabs((previous) =>
-        previous.map((tab) =>
-          tab.path === activeTab.path
-            ? { ...tab, saveError: errorMessage(error) }
-            : tab,
-        ),
-      )
-      return
-    }
     setTabs((previous) =>
       previous.map((tab) =>
         tab.path === activeTab.path
@@ -1450,18 +1464,24 @@ export function EditorPane({
       ),
     )
     try {
-      const saved = await writeFile({
-        path: activeTab.path,
-        content: fromLf(content, activeTab.lineEnding),
-        expectedHash: activeTab.fileHash,
-        create: false,
-      })
+      const saved = await workspaceService.saveDocument(
+        activeTab.path,
+        async ({ content: serviceContent, expectedHash }) => {
+          const result = await writeFile({
+            path: activeTab.path,
+            content: fromLf(serviceContent, activeTab.lineEnding),
+            expectedHash,
+            create: false,
+          })
+          return { fileHash: result.fileHash }
+        },
+      )
       setTabs((previous) =>
         previous.map((tab) =>
           tab.path === activeTab.path
             ? {
                 ...tab,
-                savedContent: content,
+                savedContent: saved.content,
                 fileHash: saved.fileHash,
                 saving: false,
                 diskChanged: false,
@@ -1483,8 +1503,6 @@ export function EditorPane({
             : tab,
         ),
       )
-    } finally {
-      writeLocksRef.current.release(lock.token)
     }
   }
 
@@ -1509,6 +1527,11 @@ export function EditorPane({
     try {
       const source = await readFile(path)
       const normalized = toLf(source.content)
+      await workspaceService.setSavedContent(path, {
+        content: normalized,
+        fileHash: source.fileHash,
+        lineEnding: detectLineEnding(source.content),
+      })
       setTabs((previous) =>
         previous.map((tab) =>
           tab.path === path

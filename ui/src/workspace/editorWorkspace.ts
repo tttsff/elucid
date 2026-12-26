@@ -1,0 +1,341 @@
+import {
+  DocumentWriteLocks,
+  type DocumentLock,
+} from '../documentOperations'
+import { normalizeRelativePath, sha256Hex, bytesFromText } from './io'
+
+export type WorkspaceLineEnding = '\n' | '\r\n' | '\r'
+
+export type WorkspacePosition = { line: number; column: number }
+export type WorkspaceSelection = {
+  anchor: WorkspacePosition
+  head: WorkspacePosition
+}
+export type WorkspaceScroll = {
+  topLine: number
+  topLineOffsetPx: number
+  leftPx: number
+}
+
+export type WorkspaceDocument = {
+  handle: string
+  path: string
+  languageId?: string
+  lineEnding: WorkspaceLineEnding
+  content: string
+  savedContent: string
+  savedContentHash: string
+  fileHash: string
+  version: number
+  dirty: boolean
+  loading: boolean
+  saving: boolean
+  readOnly: boolean
+  cursor: WorkspacePosition
+  selections: WorkspaceSelection[]
+  scroll: WorkspaceScroll
+}
+
+export type WorkspaceDocumentInput = {
+  path: string
+  languageId?: string
+  lineEnding?: WorkspaceLineEnding
+  readOnly?: boolean
+  activate?: boolean
+  focus?: boolean
+}
+
+export type WorkspaceReveal = {
+  handle?: string
+  path?: string
+  line: number
+  column?: number
+  endLine?: number
+  endColumn?: number
+  focus?: boolean
+  token?: number
+}
+
+export type WorkspaceLockOptions = { owner: string; reason: string }
+
+type Listener = () => void
+
+function position(line: number, column = 1): WorkspacePosition {
+  return { line: Math.max(1, Math.floor(line)), column: Math.max(1, Math.floor(column)) }
+}
+
+function clampPosition(text: string, target: WorkspacePosition): WorkspacePosition {
+  const lines = text.split('\n')
+  const line = Math.min(Math.max(1, target.line), lines.length)
+  const column = Math.min(
+    Math.max(1, target.column),
+    lines[line - 1].length + 1,
+  )
+  return { line, column }
+}
+
+export class EditorWorkspaceService {
+  readonly locks: DocumentWriteLocks
+  private documents = new Map<string, WorkspaceDocument>()
+  private handles = new Map<string, string>()
+  private activeHandle: string | null = null
+  private listeners = new Set<Listener>()
+  private sequence = 0
+  private revealSequence = 0
+  private mutationTail: Promise<unknown> = Promise.resolve()
+
+  constructor(locks = new DocumentWriteLocks()) {
+    this.locks = locks
+  }
+
+  openDocument(input: WorkspaceDocumentInput): WorkspaceDocument {
+    const path = normalizeRelativePath(input.path)
+    if (!path) throw new Error(`invalid project-relative path: ${input.path}`)
+    const existingHandle = this.handles.get(path)
+    if (existingHandle) {
+      if (input.activate !== false) this.activateDocument(existingHandle)
+      return this.documents.get(existingHandle)!
+    }
+    const handle = `document-${++this.sequence}`
+    const document: WorkspaceDocument = {
+      handle,
+      path,
+      languageId: input.languageId,
+      lineEnding: input.lineEnding ?? '\n',
+      content: '',
+      savedContent: '',
+      savedContentHash: '',
+      fileHash: '',
+      version: 1,
+      dirty: false,
+      loading: true,
+      saving: false,
+      readOnly: input.readOnly ?? false,
+      cursor: position(1),
+      selections: [{ anchor: position(1), head: position(1) }],
+      scroll: { topLine: 1, topLineOffsetPx: 0, leftPx: 0 },
+    }
+    this.documents.set(handle, document)
+    this.handles.set(path, handle)
+    if (input.activate !== false) this.activeHandle = handle
+    this.emit()
+    return document
+  }
+
+  activateDocument(handle: string): WorkspaceDocument {
+    const document = this.requireDocument(handle)
+    this.activeHandle = handle
+    this.emit()
+    return document
+  }
+
+  closeDocument(handleOrPath: string): void {
+    const handle = this.handles.get(handleOrPath) ?? handleOrPath
+    const document = this.documents.get(handle)
+    if (!document) return
+    this.locks.lose(document.path)
+    this.documents.delete(handle)
+    this.handles.delete(document.path)
+    if (this.activeHandle === handle) this.activeHandle = null
+    this.emit()
+  }
+
+  getDocument(handleOrPath: string): WorkspaceDocument | undefined {
+    const handle = this.handles.get(handleOrPath) ?? handleOrPath
+    return this.documents.get(handle)
+  }
+
+  getActiveDocument(): WorkspaceDocument | undefined {
+    return this.activeHandle ? this.documents.get(this.activeHandle) : undefined
+  }
+
+  getOpenTextDocuments(): WorkspaceDocument[] {
+    return [...this.documents.values()]
+  }
+
+  updateContent(handleOrPath: string, content: string): WorkspaceDocument {
+    const document = this.requireDocument(handleOrPath)
+    if (document.readOnly || content === document.content) return document
+    document.content = content
+    document.version += 1
+    document.dirty = content !== document.savedContent
+    this.emit()
+    return document
+  }
+
+  async setSavedContent(
+    handleOrPath: string,
+    input: {
+      content: string
+      fileHash: string
+      lineEnding?: WorkspaceLineEnding
+    },
+  ): Promise<WorkspaceDocument> {
+    const document = this.requireDocument(handleOrPath)
+    document.content = input.content
+    document.savedContent = input.content
+    document.fileHash = input.fileHash
+    document.savedContentHash = input.fileHash
+    document.lineEnding = input.lineEnding ?? document.lineEnding
+    document.dirty = false
+    document.loading = false
+    this.emit()
+    return document
+  }
+
+  setCursor(handleOrPath: string, cursor: WorkspacePosition): void {
+    const document = this.requireDocument(handleOrPath)
+    document.cursor = clampPosition(document.content, cursor)
+    this.emit()
+  }
+
+  setSelection(
+    handleOrPath: string,
+    selections: WorkspaceSelection[],
+  ): void {
+    const document = this.requireDocument(handleOrPath)
+    document.selections = selections.map((selection) => ({
+      anchor: clampPosition(document.content, selection.anchor),
+      head: clampPosition(document.content, selection.head),
+    }))
+    this.emit()
+  }
+
+  setScroll(handleOrPath: string, scroll: WorkspaceScroll): void {
+    const document = this.requireDocument(handleOrPath)
+    document.scroll = { ...scroll }
+    this.emit()
+  }
+
+  getCursor(handleOrPath: string): WorkspacePosition {
+    return { ...this.requireDocument(handleOrPath).cursor }
+  }
+
+  getSelection(handleOrPath: string): WorkspaceSelection[] {
+    return this.requireDocument(handleOrPath).selections.map((selection) => ({
+      anchor: { ...selection.anchor },
+      head: { ...selection.head },
+    }))
+  }
+
+  getScroll(handleOrPath: string): WorkspaceScroll {
+    return { ...this.requireDocument(handleOrPath).scroll }
+  }
+
+  reveal(input: WorkspaceReveal): WorkspacePosition {
+    const handle = input.handle ?? this.handles.get(input.path ?? '')
+    if (!handle) throw new Error('document is not open')
+    const document = this.documents.get(handle)!
+    this.activeHandle = handle
+    const target = clampPosition(document.content, position(input.line, input.column))
+    const end = input.endLine || input.endColumn
+      ? clampPosition(
+          document.content,
+          position(input.endLine ?? target.line, input.endColumn ?? target.column),
+        )
+      : target
+    document.cursor = target
+    document.selections = [{ anchor: target, head: end }]
+    this.revealSequence += 1
+    this.emit()
+    return target
+  }
+
+  async acquireDocumentWriteLock(
+    handleOrPath: string,
+    options: WorkspaceLockOptions,
+  ): Promise<DocumentLock> {
+    const document = this.requireDocument(handleOrPath)
+    return this.locks.acquire(document.path, `${options.owner}: ${options.reason}`)
+  }
+
+  releaseDocumentWriteLock(token: string): boolean {
+    return this.locks.release(token)
+  }
+
+  effectiveWritable(handleOrPath: string): boolean {
+    const document = this.requireDocument(handleOrPath)
+    return !document.readOnly && this.locks.effectiveWritable(document.path, true)
+  }
+
+  async saveDocument(
+    handleOrPath: string,
+    writer: (input: {
+      content: string
+      expectedHash: string
+    }) => Promise<{ fileHash: string }>,
+  ): Promise<{ content: string; fileHash: string; savedContentHash: string }> {
+    const document = this.requireDocument(handleOrPath)
+    if (document.saving) throw new Error('document save is already in flight')
+    if (document.readOnly) throw new Error('document is read-only')
+    document.saving = true
+    this.emit()
+    const run = this.mutationTail.then(async () => {
+      const current = this.requireDocument(handleOrPath)
+      const lock = await this.acquireDocumentWriteLock(handleOrPath, {
+        owner: 'editor',
+        reason: 'save',
+      })
+      current.saving = true
+      const version = current.version
+      const content = current.content
+      this.emit()
+      try {
+        if (!this.documents.has(current.handle) || this.locks.reason(current.path) === null) {
+          throw new Error('document write lock was lost')
+        }
+        const result = await writer({
+          content,
+          expectedHash: current.fileHash,
+        })
+        if (!this.documents.has(current.handle) || current.version !== version) {
+          throw new Error('document changed or closed during save')
+        }
+        if (this.locks.reason(current.path) === null) {
+          throw new Error('document write lock was lost')
+        }
+        current.savedContent = content
+        current.fileHash = result.fileHash
+        current.savedContentHash = result.fileHash
+        current.dirty = current.content !== content
+        return {
+          content,
+          fileHash: result.fileHash,
+          savedContentHash: result.fileHash,
+        }
+      } finally {
+        current.saving = false
+        this.locks.release(lock.token)
+        this.emit()
+      }
+    })
+    this.mutationTail = run.catch(() => {
+      document.saving = false
+      this.emit()
+      return undefined
+    })
+    return run
+  }
+
+  async savedContentHash(handleOrPath: string): Promise<string> {
+    const document = this.requireDocument(handleOrPath)
+    return sha256Hex(bytesFromText(document.savedContent)
+    )
+  }
+
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  private requireDocument(handleOrPath: string): WorkspaceDocument {
+    const handle = this.handles.get(handleOrPath) ?? handleOrPath
+    const document = this.documents.get(handle)
+    if (!document) throw new Error(`document is not open: ${handleOrPath}`)
+    return document
+  }
+
+  private emit() {
+    for (const listener of this.listeners) listener()
+  }
+}
