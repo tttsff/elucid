@@ -76,3 +76,22 @@ Still not complete / not claimed:
 - Live TypeScript diagnostics and completion passed with user-installed
   `typescript-language-server` 6.1.0 and TypeScript 5.9.3; see
   `2026-12-26-live-typescript.md`.
+
+## Dependency and editor-update pass — 2026-12-26 later
+
+- Updated Rust lockfile dependencies and UI dependencies, including patch/minor
+  updates and the tested major updates for Geist fonts 6.0.0, `@types/node`
+  26.6.12 and RapiDoc 16.0.2. `npm outdated` reports no remaining direct UI
+  updates; UI build and all **799** UI tests pass.
+- Added editor settings (completion, format-on-save, auto-save), LSP keymap
+  entries, token-owned document write locks and lock-reason UI.
+- Live TypeScript verification is recorded separately in
+  `2026-12-26-live-typescript.md` and passes with language-server 6.1.0 and
+  TypeScript 5.9.3.
+- The full Rust workspace test is being run with reduced parallelism because
+  three agent-data tests are timing-sensitive under parallel load; their
+  isolated `--test-threads=1` run passes.
+
+Remaining phase-4 work is primarily Task 6 extension registries/migration,
+full Task 1/3/4 hardening matrices, remaining Task 10–12 edge cases, and Task
+14 package/regression acceptance.
