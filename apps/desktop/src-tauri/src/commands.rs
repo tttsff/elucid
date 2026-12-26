@@ -5,8 +5,8 @@ use engine::{
     AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
     ApiHttpResponse, ApiOpenApiImport, ApiOriginGrant, ApiPrepareInput, ApiPreparedView,
     ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities,
-    EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorSessionCommand, Engine,
-    FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
+    EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent,
+    Engine, FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
     LspTrustDecision, ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport,
     MemoryEntryRecord, MemoryEntryView, MemoryExportResult, MemoryImportBatchView,
     MemoryImportOptions, MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome,
@@ -431,7 +431,15 @@ pub async fn editor_lsp_subscribe(
                         break;
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    let _ = channel.send(EditorLspEventEnvelope {
+                        server_id: "engine".to_owned(),
+                        event: EditorSessionEvent::Error(
+                            "editor event stream overflowed; snapshot required".to_owned(),
+                        ),
+                    });
+                    continue;
+                }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
         }

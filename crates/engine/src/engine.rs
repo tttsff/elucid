@@ -941,9 +941,7 @@ impl Engine {
             .diagnostics_snapshot(server_id.as_deref())
     }
 
-    pub fn editor_lsp_subscribe(
-        &self,
-    ) -> tokio::sync::broadcast::Receiver<crate::editor_lsp::EditorLspEventEnvelope> {
+    pub fn editor_lsp_subscribe(&self) -> crate::editor_lsp::EditorLspSubscription {
         self.inner.editor_lsp.subscribe()
     }
 

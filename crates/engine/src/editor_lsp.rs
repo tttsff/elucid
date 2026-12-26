@@ -4,7 +4,7 @@ use engine_languages::lsp::editor::{
 };
 use serde::Serialize;
 use serde_json::json;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
@@ -22,6 +22,20 @@ const DIAGNOSTICS_SNAPSHOT: usize = 5_000;
 pub struct EditorLspEventEnvelope {
     pub server_id: String,
     pub event: EditorSessionEvent,
+}
+
+pub struct EditorLspSubscription {
+    receiver: broadcast::Receiver<EditorLspEventEnvelope>,
+    initial: VecDeque<EditorLspEventEnvelope>,
+}
+
+impl EditorLspSubscription {
+    pub async fn recv(&mut self) -> Result<EditorLspEventEnvelope, broadcast::error::RecvError> {
+        if let Some(event) = self.initial.pop_front() {
+            return Ok(event);
+        }
+        self.receiver.recv().await
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -57,6 +71,9 @@ struct ServiceInner {
     generations: StdMutex<BTreeMap<String, u64>>,
     reopen: StdMutex<BTreeSet<String>>,
     ever_ready: StdMutex<BTreeSet<String>>,
+    ready_now: StdMutex<BTreeSet<String>>,
+    server_info: StdMutex<BTreeMap<String, serde_json::Value>>,
+    capabilities: StdMutex<BTreeMap<String, serde_json::Value>>,
     restart: StdMutex<BTreeMap<String, RestartState>>,
     diagnostics: StdMutex<BTreeMap<String, BTreeMap<String, (Vec<serde_json::Value>, bool)>>>,
     diagnostics_overflow: StdMutex<BTreeSet<String>>,
@@ -82,6 +99,9 @@ impl EditorLspService {
                 generations: StdMutex::new(BTreeMap::new()),
                 reopen: StdMutex::new(BTreeSet::new()),
                 ever_ready: StdMutex::new(BTreeSet::new()),
+                ready_now: StdMutex::new(BTreeSet::new()),
+                server_info: StdMutex::new(BTreeMap::new()),
+                capabilities: StdMutex::new(BTreeMap::new()),
                 restart: StdMutex::new(BTreeMap::new()),
                 diagnostics: StdMutex::new(BTreeMap::new()),
                 diagnostics_overflow: StdMutex::new(BTreeSet::new()),
@@ -94,8 +114,54 @@ impl EditorLspService {
         *self.inner.root.lock().unwrap_or_else(|p| p.into_inner()) = Some(root);
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<EditorLspEventEnvelope> {
-        self.inner.events.subscribe()
+    pub fn subscribe(&self) -> EditorLspSubscription {
+        let receiver = self.inner.events.subscribe();
+        let mut initial = VecDeque::new();
+        for server_id in self
+            .inner
+            .ready_now
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+        {
+            let server_info = self
+                .inner
+                .server_info
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get(server_id)
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
+            let capabilities = self
+                .inner
+                .capabilities
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get(server_id)
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({}));
+            initial.push_back(EditorLspEventEnvelope {
+                server_id: server_id.clone(),
+                event: EditorSessionEvent::Ready {
+                    server_info,
+                    capabilities,
+                },
+            });
+        }
+        for snapshot in self.diagnostics_snapshot(None) {
+            initial.push_back(EditorLspEventEnvelope {
+                server_id: snapshot.server_id,
+                event: EditorSessionEvent::Notification(serde_json::json!({
+                    "method": "textDocument/publishDiagnostics",
+                    "params": {
+                        "uri": snapshot.uri,
+                        "diagnostics": snapshot.diagnostics,
+                        "truncated": snapshot.truncated
+                    }
+                })),
+            });
+        }
+        EditorLspSubscription { receiver, initial }
     }
 
     pub fn start(&self, server_id: String, command: Vec<String>) -> Result<(), String> {
@@ -195,7 +261,7 @@ impl EditorLspService {
             while let Ok(event) = receiver.recv() {
                 let kind = event_kind(&event);
                 if kind == Some("ready") {
-                    service.on_ready(&event_server_id, generation);
+                    service.on_ready(&event_server_id, generation, &event);
                 }
                 if kind == Some("notification") {
                     if service.on_notification(&event_server_id, &event) {
@@ -345,10 +411,31 @@ impl EditorLspService {
         }
     }
 
-    fn on_ready(&self, server_id: &str, generation: u64) {
+    fn on_ready(&self, server_id: &str, generation: u64, event: &EditorSessionEvent) {
         if !self.is_current(server_id, generation) {
             return;
         }
+        if let EditorSessionEvent::Ready {
+            server_info,
+            capabilities,
+        } = event
+        {
+            self.inner
+                .server_info
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(server_id.to_owned(), server_info.clone());
+            self.inner
+                .capabilities
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(server_id.to_owned(), capabilities.clone());
+        }
+        self.inner
+            .ready_now
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(server_id.to_owned());
         let now = Instant::now();
         self.inner
             .ever_ready
@@ -405,6 +492,13 @@ impl EditorLspService {
     }
 
     fn maybe_restart(&self, server_id: &str, generation: u64) {
+        if self.is_current(server_id, generation) {
+            self.inner
+                .ready_now
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(server_id);
+        }
         if !self.is_current(server_id, generation)
             || self
                 .inner
@@ -462,6 +556,11 @@ impl EditorLspService {
         state.window_start = now;
         state.ready_since = None;
         drop(restart);
+        self.inner
+            .ready_now
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(server_id);
         self.clear_server_diagnostics(server_id);
         let _ = self.start_inner(server_id.to_owned(), command, true);
     }
@@ -691,6 +790,12 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(matches!(event.event, EditorSessionEvent::Ready { .. }));
+        let mut snapshot = service.subscribe();
+        let first = timeout(Duration::from_secs(1), snapshot.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(first.event, EditorSessionEvent::Ready { .. }));
         service
             .send(
                 "typescript",
@@ -705,7 +810,7 @@ mod tests {
         service.stop("typescript");
     }
 
-    async fn wait_ready(events: &mut broadcast::Receiver<EditorLspEventEnvelope>) {
+    async fn wait_ready(events: &mut EditorLspSubscription) {
         timeout(Duration::from_secs(5), async {
             loop {
                 let envelope = events.recv().await.unwrap();
