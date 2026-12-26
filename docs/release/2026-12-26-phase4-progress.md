@@ -73,5 +73,6 @@ Still not complete / not claimed:
 - Full Task 10 hover/definition/outline/go-to-line coverage, Task 11
   cross-file anchor/write-lock semantics and format-on-save, Task 12 complete
   keymap/settings/multi-cursor behavior, and Task 14 live/package acceptance.
-- Live TypeScript remains blocked until a user-installed
-  `typescript-language-server` is available; Elucid does not install it.
+- Live TypeScript diagnostics and completion passed with user-installed
+  `typescript-language-server` 6.1.0 and TypeScript 5.9.3; see
+  `2026-12-26-live-typescript.md`.

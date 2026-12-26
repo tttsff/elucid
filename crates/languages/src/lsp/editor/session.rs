@@ -7,7 +7,9 @@ use crate::lsp::command::resolve_program;
 use crate::lsp::ledger::ProcessOwnerLedger;
 use crate::lsp::process::{ProcessLifetime, spawn_process};
 use crate::lsp::protocol::{read_message, write_message};
-use crate::lsp::rpc::{MessageClass, ServerRequestPolicy, classify_message, server_request_result};
+use crate::lsp::rpc::{
+    MessageClass, ServerRequestPolicy, classify_message, server_request_result_with_params,
+};
 use crate::lsp::stderr::{capture_stderr, error_detail};
 use process_wrap::std::ChildWrapper;
 use serde_json::{Value, json};
@@ -610,8 +612,9 @@ impl Actor {
             Ok(MessageClass::Request) => {
                 let method = message["method"].as_str().unwrap_or_default();
                 let id = message["id"].clone();
-                let response = match server_request_result(
+                let response = match server_request_result_with_params(
                     method,
+                    message.get("params").unwrap_or(&Value::Null),
                     &self.workspace_folders,
                     ServerRequestPolicy::Editor,
                 ) {
