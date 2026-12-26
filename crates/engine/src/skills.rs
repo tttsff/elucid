@@ -4226,7 +4226,7 @@ impl SkillsService {
         now: i64,
         action: &str,
     ) -> Result<SkillsOverview, SkillsError> {
-        let snapshot = match self.build_snapshot(project_root, now) {
+        let snapshot = match self.build_snapshot_read_only(project_root, now) {
             Ok(snapshot) => snapshot,
             Err(error) => {
                 self.record_operation(
@@ -4326,15 +4326,39 @@ impl SkillsService {
             Some(&candidate.scanned.key),
             now,
         );
-        let result = self.overview(project_root, now);
-        if result.is_err() && applied_key.is_some() {
-            if let Some(previous) = previous_preference {
-                let _ = self.store.apply_skill_preferences(&[previous], &[], now);
-            } else if let Some(key) = applied_key {
-                let _ = self.store.delete_skill_preference(&key);
+        let result = self
+            .build_snapshot_read_only(project_root, now)
+            .map(|snapshot| self.overview_from_snapshot(snapshot));
+        match result {
+            Ok(overview) => Ok(overview),
+            Err(error) => {
+                if applied_key.is_some() {
+                    let rollback_result: Result<(), SkillsError> =
+                        if let Some(previous) = previous_preference {
+                            self.store
+                                .apply_skill_preferences(&[previous], &[], now)
+                                .map_err(|rollback_error| {
+                                    SkillsError::Invalid(rollback_error.to_string())
+                                })
+                        } else if let Some(key) = applied_key {
+                            self.store
+                                .delete_skill_preference(&key)
+                                .map(|_| ())
+                                .map_err(|rollback_error| {
+                                    SkillsError::Invalid(rollback_error.to_string())
+                                })
+                        } else {
+                            Ok(())
+                        };
+                    if let Err(rollback_error) = rollback_result {
+                        return Err(SkillsError::Invalid(format!(
+                            "{error}; preference rollback failed: {rollback_error}"
+                        )));
+                    }
+                }
+                Err(error)
             }
         }
-        result
     }
 
     pub fn update(
@@ -5426,13 +5450,29 @@ impl SkillsService {
             None,
             now,
         );
-        let result = self.overview(project_root, now);
-        if result.is_err() {
-            for path in created {
-                let _ = fs::remove_dir_all(path);
+        let result = self
+            .build_snapshot_read_only(project_root, now)
+            .map(|snapshot| self.overview_from_snapshot(snapshot));
+        match result {
+            Ok(overview) => Ok(overview),
+            Err(error) => {
+                let mut rollback_errors = Vec::new();
+                for path in created {
+                    if let Err(rollback_error) = fs::remove_dir_all(&path)
+                        && rollback_error.kind() != std::io::ErrorKind::NotFound
+                    {
+                        rollback_errors.push(format!("{}: {rollback_error}", path.display()));
+                    }
+                }
+                if !rollback_errors.is_empty() {
+                    return Err(SkillsError::Invalid(format!(
+                        "{error}; folder rollback failed: {}",
+                        rollback_errors.join("; ")
+                    )));
+                }
+                Err(error)
             }
         }
-        result
     }
 }
 
