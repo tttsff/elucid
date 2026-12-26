@@ -9,6 +9,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+use url::Url;
 
 #[derive(Debug, Clone)]
 pub struct EditorSessionStart {
@@ -69,6 +70,12 @@ enum ReaderEvent {
     Message(Value),
     Protocol(String),
     Closed,
+    NotificationSent,
+}
+
+struct Outgoing {
+    message: Value,
+    notification: bool,
 }
 
 struct Pending {
@@ -81,6 +88,9 @@ pub struct EditorSession {
     child: Child,
     process_group: u32,
     command_tx: SyncSender<EditorSessionCommand>,
+    actor_done: Receiver<()>,
+    shutdown_timeout: Duration,
+    terminated: bool,
     reader_thread: Option<JoinHandle<()>>,
     writer_thread: Option<JoinHandle<()>>,
     actor_thread: Option<JoinHandle<()>>,
@@ -106,6 +116,7 @@ impl EditorSession {
                 start.root.display()
             )
         })?;
+        let workspace_folders = workspace_folders(&root);
         let program = &start.command[0];
         let mut process = Command::new(program);
         process
@@ -131,7 +142,6 @@ impl EditorSession {
             terminate_child(&mut child, process_group);
             "editor language server stdout is unavailable".to_owned()
         })?;
-        // Drain stderr so a noisy server cannot block on a full pipe.
         if let Some(stderr) = child.stderr.take() {
             thread::spawn(move || {
                 let mut buffer = [0_u8; 8192];
@@ -144,6 +154,7 @@ impl EditorSession {
         let (event_tx, event_rx) = sync_channel(start.limits.event_queue);
         let (outgoing_tx, outgoing_rx) = sync_channel(start.limits.io_queue);
         let (reader_tx, reader_rx) = sync_channel(start.limits.io_queue);
+        let (actor_done_tx, actor_done_rx) = sync_channel(1);
         let reader_thread = spawn_reader(stdout, reader_tx.clone(), start.limits.max_message_bytes);
         let writer_thread = spawn_writer(stdin, outgoing_rx, reader_tx.clone());
         let actor_thread = spawn_actor(
@@ -151,14 +162,21 @@ impl EditorSession {
             reader_rx,
             outgoing_tx,
             event_tx,
-            start.limits,
-            start.timeouts,
+            actor_done_tx,
+            ActorConfig {
+                workspace_folders,
+                limits: start.limits,
+                timeouts: start.timeouts,
+            },
         );
         Ok((
             Self {
                 child,
                 process_group,
                 command_tx,
+                actor_done: actor_done_rx,
+                shutdown_timeout: start.timeouts.shutdown,
+                terminated: false,
                 reader_thread: Some(reader_thread),
                 writer_thread: Some(writer_thread),
                 actor_thread: Some(actor_thread),
@@ -178,10 +196,17 @@ impl EditorSession {
 
     pub fn shutdown(mut self) {
         let _ = self.send(EditorSessionCommand::Shutdown);
+        let _ = self
+            .actor_done
+            .recv_timeout(self.shutdown_timeout + Duration::from_millis(250));
         self.terminate();
     }
 
     fn terminate(&mut self) {
+        if self.terminated {
+            return;
+        }
+        self.terminated = true;
         terminate_child(&mut self.child, self.process_group);
         if let Some(handle) = self.reader_thread.take() {
             let _ = handle.join();
@@ -199,6 +224,18 @@ impl Drop for EditorSession {
     fn drop(&mut self) {
         self.terminate();
     }
+}
+
+fn workspace_folders(root: &PathBuf) -> Value {
+    let Ok(uri) = Url::from_directory_path(root) else {
+        return json!([]);
+    };
+    let name = root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("workspace");
+    json!([{"uri":uri.as_str(),"name":name}])
 }
 
 fn spawn_reader(
@@ -230,34 +267,49 @@ fn spawn_reader(
 
 fn spawn_writer(
     stdin: ChildStdin,
-    receiver: Receiver<Value>,
+    receiver: Receiver<Outgoing>,
     events: SyncSender<ReaderEvent>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
         let mut writer = stdin;
-        while let Ok(message) = receiver.recv() {
-            if let Err(error) = write_message(&mut writer, &message) {
+        while let Ok(outgoing) = receiver.recv() {
+            if let Err(error) = write_message(&mut writer, &outgoing.message) {
                 let _ = events.send(ReaderEvent::Protocol(error.to_string()));
+                return;
+            }
+            if outgoing.notification && events.send(ReaderEvent::NotificationSent).is_err() {
                 return;
             }
         }
     })
 }
 
+struct ActorConfig {
+    workspace_folders: Value,
+    limits: EditorLimits,
+    timeouts: EditorTimeouts,
+}
+
 fn spawn_actor(
     commands: Receiver<EditorSessionCommand>,
     reader: Receiver<ReaderEvent>,
-    outgoing: SyncSender<Value>,
+    outgoing: SyncSender<Outgoing>,
     events: SyncSender<EditorSessionEvent>,
-    limits: EditorLimits,
-    timeouts: EditorTimeouts,
+    done: SyncSender<()>,
+    config: ActorConfig,
 ) -> JoinHandle<()> {
+    let ActorConfig {
+        workspace_folders,
+        limits,
+        timeouts,
+    } = config;
     thread::spawn(move || {
         let mut actor = Actor {
             commands,
             reader,
             outgoing,
             events,
+            workspace_folders,
             limits,
             timeouts,
             next_id: 1_i64,
@@ -266,18 +318,20 @@ fn spawn_actor(
             closed: false,
         };
         actor.run();
+        let _ = done.send(());
     })
 }
 
 struct Actor {
     commands: Receiver<EditorSessionCommand>,
     reader: Receiver<ReaderEvent>,
-    outgoing: SyncSender<Value>,
+    outgoing: SyncSender<Outgoing>,
     events: SyncSender<EditorSessionEvent>,
+    workspace_folders: Value,
     limits: EditorLimits,
     timeouts: EditorTimeouts,
     next_id: i64,
-    pending: BTreeMap<i64, Pending>,
+    pending: BTreeMap<String, Pending>,
     notifications: usize,
     closed: bool,
 }
@@ -306,20 +360,10 @@ impl Actor {
                 self.send_request(0, "initialize", params, self.timeouts.initialize);
             }
             EditorSessionCommand::Notify { method, params } => {
-                if self.notifications >= self.limits.max_queued_notifications {
-                    self.error("editor session notification queue is full");
-                    return;
-                }
-                self.notifications += 1;
-                if self
-                    .outgoing
-                    .try_send(json!({
-                        "jsonrpc":"2.0", "method":method, "params":params
-                    }))
-                    .is_err()
-                {
-                    self.error("editor session I/O queue is full");
-                }
+                self.send_outgoing(
+                    json!({"jsonrpc":"2.0","method":method,"params":params}),
+                    true,
+                );
             }
             EditorSessionCommand::Request {
                 request_id,
@@ -337,19 +381,23 @@ impl Actor {
                 self.send_request(request_id, &method, params, self.timeouts.request);
             }
             EditorSessionCommand::Cancel { request_id } => {
-                let Some((id, _)) = self
+                let Some(key) = self
                     .pending
                     .iter()
                     .find(|(_, pending)| pending.request_id == request_id)
-                    .map(|(id, pending)| (*id, pending.method.clone()))
+                    .map(|(key, _)| key.clone())
                 else {
                     return;
                 };
-                self.pending.remove(&id);
-                let _ = self.outgoing.try_send(json!({
-                    "jsonrpc":"2.0", "method":"$/cancelRequest", "params":{"id":id}
-                }));
-                let _ = self.events.try_send(EditorSessionEvent::Response {
+                let Some(id) = serde_json::from_str::<Value>(&key).ok() else {
+                    return;
+                };
+                self.pending.remove(&key);
+                self.send_outgoing(
+                    json!({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":id}}),
+                    true,
+                );
+                self.send_event(EditorSessionEvent::Response {
                     request_id,
                     result: None,
                     error: Some(json!({"code":-32800,"message":"cancelled"})),
@@ -357,10 +405,6 @@ impl Actor {
             }
             EditorSessionCommand::Shutdown => {
                 self.send_request(u64::MAX, "shutdown", Value::Null, self.timeouts.shutdown);
-                let _ = self.outgoing.try_send(json!({
-                    "jsonrpc":"2.0", "method":"exit", "params":Value::Null
-                }));
-                self.closed = true;
             }
         }
     }
@@ -372,23 +416,48 @@ impl Actor {
         }
         let id = self.next_id;
         self.next_id += 1;
+        let key = id_key(&json!(id));
         self.pending.insert(
-            id,
+            key.clone(),
             Pending {
                 request_id,
                 method: method.to_owned(),
                 deadline: Instant::now() + timeout,
             },
         );
-        if self
-            .outgoing
-            .try_send(json!({
-                "jsonrpc":"2.0", "id":id, "method":method, "params":params
-            }))
-            .is_err()
-        {
-            self.pending.remove(&id);
-            self.error("editor session I/O queue is full");
+        if !self.send_outgoing(
+            json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+            false,
+        ) {
+            self.pending.remove(&key);
+        }
+    }
+
+    fn send_outgoing(&mut self, message: Value, notification: bool) -> bool {
+        if notification && self.notifications >= self.limits.max_queued_notifications {
+            self.error("editor session notification queue is full");
+            return false;
+        }
+        match self.outgoing.try_send(Outgoing {
+            message,
+            notification,
+        }) {
+            Ok(()) => {
+                if notification {
+                    self.notifications += 1;
+                }
+                true
+            }
+            Err(TrySendError::Full(_)) => {
+                self.error("editor session I/O queue is full");
+                self.closed = true;
+                false
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                self.error("editor session I/O is closed");
+                self.closed = true;
+                false
+            }
         }
     }
 
@@ -399,8 +468,11 @@ impl Actor {
                 self.closed = true;
             }
             ReaderEvent::Closed => {
-                let _ = self.events.try_send(EditorSessionEvent::Closed);
+                self.send_event(EditorSessionEvent::Closed);
                 self.closed = true;
+            }
+            ReaderEvent::NotificationSent => {
+                self.notifications = self.notifications.saturating_sub(1);
             }
             ReaderEvent::Message(message) => self.handle_message(message),
         }
@@ -411,51 +483,57 @@ impl Actor {
             Ok(MessageClass::Request) => {
                 let method = message["method"].as_str().unwrap_or_default();
                 let id = message["id"].clone();
-                let response =
-                    match server_request_result(method, &json!([]), ServerRequestPolicy::Editor) {
-                        Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
-                        Err((code, error)) => json!({
-                            "jsonrpc":"2.0", "id":id,
-                            "error":{"code":code,"message":error}
-                        }),
-                    };
-                if self.outgoing.try_send(response).is_err() {
-                    self.error("editor session I/O queue is full while answering a server request");
-                }
+                let response = match server_request_result(
+                    method,
+                    &self.workspace_folders,
+                    ServerRequestPolicy::Editor,
+                ) {
+                    Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+                    Err((code, error)) => json!({
+                        "jsonrpc":"2.0", "id":id,
+                        "error":{"code":code,"message":error}
+                    }),
+                };
+                self.send_outgoing(response, false);
             }
             Ok(MessageClass::Notification) => {
-                let _ = self
-                    .events
-                    .try_send(EditorSessionEvent::Notification(message));
+                self.send_event(EditorSessionEvent::Notification(message));
             }
             Ok(MessageClass::Response) => {
-                let Some(id) = message["id"].as_i64() else {
-                    return;
-                };
-                let Some(pending) = self.pending.remove(&id) else {
-                    // Late, stale and unknown responses are harmless.
+                let key = id_key(&message["id"]);
+                let Some(pending) = self.pending.remove(&key) else {
                     return;
                 };
                 let result = message.get("result").cloned();
                 let error = message.get("error").cloned();
-                if pending.method == "initialize" {
-                    if let Some(error) = error {
-                        self.error(format!("editor initialize failed: {error}"));
-                        self.closed = true;
-                        return;
+                match pending.method.as_str() {
+                    "initialize" => {
+                        if let Some(error) = error {
+                            self.error(format!("editor initialize failed: {error}"));
+                            self.closed = true;
+                            return;
+                        }
+                        let (server_info, capabilities) =
+                            initialize_capabilities(result.as_ref().unwrap_or(&Value::Null));
+                        self.send_event(EditorSessionEvent::Ready {
+                            server_info,
+                            capabilities,
+                        });
                     }
-                    let (server_info, capabilities) =
-                        initialize_capabilities(result.as_ref().unwrap_or(&Value::Null));
-                    let _ = self.events.try_send(EditorSessionEvent::Ready {
-                        server_info,
-                        capabilities,
-                    });
-                } else {
-                    let _ = self.events.try_send(EditorSessionEvent::Response {
-                        request_id: pending.request_id,
-                        result,
-                        error,
-                    });
+                    "shutdown" => {
+                        self.send_outgoing(
+                            json!({"jsonrpc":"2.0","method":"exit","params":Value::Null}),
+                            true,
+                        );
+                        self.closed = true;
+                    }
+                    _ => {
+                        self.send_event(EditorSessionEvent::Response {
+                            request_id: pending.request_id,
+                            result,
+                            error,
+                        });
+                    }
                 }
             }
             Ok(MessageClass::Batch(items)) => {
@@ -463,7 +541,10 @@ impl Actor {
                     self.handle_message(item);
                 }
             }
-            Err(error) => self.error(error),
+            Err(error) => {
+                self.error(error);
+                self.closed = true;
+            }
         }
     }
 
@@ -473,28 +554,65 @@ impl Actor {
             .pending
             .iter()
             .filter(|(_, pending)| pending.deadline <= now)
-            .map(|(id, pending)| (*id, pending.request_id, pending.method.clone()))
+            .map(|(key, pending)| (key.clone(), pending.request_id, pending.method.clone()))
             .collect::<Vec<_>>();
-        for (id, request_id, method) in expired {
-            self.pending.remove(&id);
-            if method == "initialize" {
-                self.error("editor initialize timed out");
-                self.closed = true;
-            } else {
-                let _ = self.events.try_send(EditorSessionEvent::Response {
-                    request_id,
-                    result: None,
-                    error: Some(json!({"code":-32801,"message":"request timed out"})),
-                });
+        for (key, request_id, method) in expired {
+            self.pending.remove(&key);
+            match method.as_str() {
+                "initialize" => {
+                    self.error("editor initialize timed out");
+                    self.closed = true;
+                }
+                "shutdown" => {
+                    self.send_outgoing(
+                        json!({"jsonrpc":"2.0","method":"exit","params":Value::Null}),
+                        true,
+                    );
+                    self.closed = true;
+                }
+                _ => {
+                    self.send_event(EditorSessionEvent::Response {
+                        request_id,
+                        result: None,
+                        error: Some(json!({"code":-32801,"message":"request timed out"})),
+                    });
+                }
             }
         }
     }
 
-    fn error(&self, message: impl Into<String>) {
-        let _ = self
-            .events
-            .try_send(EditorSessionEvent::Error(message.into()));
+    fn send_event(&mut self, event: EditorSessionEvent) -> bool {
+        // Never wait for a webview consumer here: a stopped consumer must not
+        // prevent shutdown from joining this actor. Overflow is a terminal
+        // session failure, while already queued events remain deliverable.
+        match self.events.try_send(event) {
+            Ok(()) => true,
+            Err(TrySendError::Full(event)) => {
+                self.closed = true;
+                if !matches!(
+                    event,
+                    EditorSessionEvent::Error(_) | EditorSessionEvent::Closed
+                ) {
+                    let _ = self.events.try_send(EditorSessionEvent::Error(
+                        "editor session event queue is full; session closed".to_owned(),
+                    ));
+                }
+                false
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                self.closed = true;
+                false
+            }
+        }
     }
+
+    fn error(&mut self, message: impl Into<String>) {
+        self.send_event(EditorSessionEvent::Error(message.into()));
+    }
+}
+
+fn id_key(id: &Value) -> String {
+    id.to_string()
 }
 
 fn terminate_child(child: &mut Child, process_group: u32) {
@@ -511,6 +629,13 @@ fn terminate_child(child: &mut Child, process_group: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn id_keys_preserve_json_id_type() {
+        assert_eq!(id_key(&json!(1)), "1");
+        assert_eq!(id_key(&json!("1")), "\"1\"");
+        assert_ne!(id_key(&json!(1)), id_key(&json!("1")));
+    }
 
     #[test]
     fn session_start_validates_empty_commands_and_queues() {

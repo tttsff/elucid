@@ -29,6 +29,7 @@ enum Mode {
     NoRead,
     OverlongHeader,
     FloodIdle,
+    FloodEvents,
     FloodRequest,
     Helper,
     HelperChild,
@@ -66,7 +67,7 @@ fn parse_args() -> Result<Option<Config>, String> {
         match argument.as_str() {
             "--help" | "-h" => {
                 println!(
-                    "Usage: engine-lsp-test-server [--mode full|crash|hang|no-references|outside-definition|definitions-only|type-definitions-only|request-edit|no-read|overlong-header|flood-idle|flood-request|helper|helper-child] [--log-methods PATH] [--root-log PATH] [--request-edit-log PATH] [--helper-pid-file PATH]"
+                    "Usage: engine-lsp-test-server [--mode full|crash|hang|no-references|outside-definition|definitions-only|type-definitions-only|request-edit|no-read|overlong-header|flood-idle|flood-events|flood-request|helper|helper-child] [--log-methods PATH] [--root-log PATH] [--request-edit-log PATH] [--helper-pid-file PATH]"
                 );
                 return Ok(None);
             }
@@ -84,6 +85,7 @@ fn parse_args() -> Result<Option<Config>, String> {
                     "no-read" => Mode::NoRead,
                     "overlong-header" => Mode::OverlongHeader,
                     "flood-idle" => Mode::FloodIdle,
+                    "flood-events" => Mode::FloodEvents,
                     "flood-request" => Mode::FloodRequest,
                     "helper" => Mode::Helper,
                     "helper-child" => Mode::HelperChild,
@@ -252,6 +254,19 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
                                     "jsonrpc": "2.0",
                                     "id": 7_000_000_i64 + index,
                                     "result": null,
+                                }),
+                            )?;
+                        }
+                        idle_flood_sent = true;
+                    }
+                    if mode == Mode::FloodEvents && !idle_flood_sent {
+                        for index in 0..2_000 {
+                            write_message(
+                                &mut writer,
+                                &json!({
+                                    "jsonrpc": "2.0",
+                                    "method": "test/event",
+                                    "params": {"index": index},
                                 }),
                             )?;
                         }

@@ -26,6 +26,9 @@ pub fn classify_message(value: &Value) -> Result<MessageClass, String> {
             return Err("JSON-RPC batch must not be empty".to_owned());
         }
         for item in items {
+            if item.is_array() {
+                return Err("nested JSON-RPC batches are not allowed".to_owned());
+            }
             classify_message(item)?;
         }
         return Ok(MessageClass::Batch(items.clone()));
@@ -117,6 +120,7 @@ mod tests {
         ));
         assert!(classify_message(&json!([])).is_err());
         assert!(classify_message(&json!({"jsonrpc":"2.0","id":1})).is_err());
+        assert!(classify_message(&json!([[{"jsonrpc":"2.0","method":"x"}]])).is_err());
     }
 
     #[test]

@@ -1,10 +1,13 @@
 use engine_languages::lsp::editor::{
-    EditorSession, EditorSessionCommand, EditorSessionEvent, EditorSessionStart, EditorTimeouts,
+    EditorLimits, EditorSession, EditorSessionCommand, EditorSessionEvent, EditorSessionStart,
+    EditorTimeouts,
 };
 use engine_languages::lsp::rpc::{MessageClass, classify_message, is_response_for};
 use serde_json::json;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::mpsc::sync_channel;
+use std::thread;
 use std::time::Duration;
 use tempfile::tempdir;
 
@@ -167,4 +170,57 @@ fn editor_session_request_timeout_leaves_the_session_alive() {
         })
         .unwrap();
     session.shutdown();
+}
+
+#[test]
+fn editor_session_event_overflow_does_not_deadlock_shutdown() {
+    let root = tempdir().unwrap();
+    let root_uri = url::Url::from_directory_path(root.path()).unwrap();
+    let server = test_server();
+    let mut start = EditorSessionStart::new(
+        vec![
+            server.to_string_lossy().into_owned(),
+            "--mode".to_owned(),
+            "flood-events".to_owned(),
+        ],
+        root.path(),
+    );
+    start.limits = EditorLimits {
+        event_queue: 1,
+        ..EditorLimits::default()
+    };
+    start.timeouts.shutdown = Duration::from_millis(100);
+    let (session, events) = EditorSession::start(start).unwrap();
+    session
+        .send(EditorSessionCommand::Initialize {
+            params: json!({
+                "processId": null,
+                "rootUri": root_uri.as_str(),
+                "capabilities": {},
+                "workspaceFolders": [{"uri":root_uri.as_str(),"name":"project"}]
+            }),
+        })
+        .unwrap();
+    assert!(matches!(
+        events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        EditorSessionEvent::Ready { .. }
+    ));
+    session
+        .send(EditorSessionCommand::Notify {
+            method: "initialized".to_owned(),
+            params: json!({}),
+        })
+        .unwrap();
+    // Keep `events` alive but do not consume it. The old blocking send_event
+    // left the actor stuck and shutdown could not join it.
+    thread::sleep(Duration::from_millis(200));
+    let (done_tx, done_rx) = sync_channel(1);
+    thread::spawn(move || {
+        session.shutdown();
+        let _ = done_tx.send(());
+    });
+    assert!(
+        done_rx.recv_timeout(Duration::from_secs(2)).is_ok(),
+        "shutdown deadlocked on a full event queue"
+    );
 }
