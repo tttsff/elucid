@@ -58,6 +58,7 @@ import type { TestRunView, TestWatchView } from '../testing/types'
 import type { Theme } from '../theme'
 import { editorLspClient } from '../lspClient'
 import { ProblemsPanel, type ProblemItem } from './ProblemsPanel'
+import { SymbolQuickOpen } from './SymbolQuickOpen'
 import type {
   IndexReport,
   TestCatalog,
@@ -773,6 +774,7 @@ export function EditorPane({
     useState<PendingTestAction | null>(null)
   const [testAnnouncement, setTestAnnouncement] = useState('')
   const [lspRevision, setLspRevision] = useState(0)
+  const [symbolOpen, setSymbolOpen] = useState(false)
   const revealTokenRef = useRef(0)
   const problemCursorRef = useRef(0)
   const editorFocusTokenRef = useRef(0)
@@ -1904,6 +1906,15 @@ export function EditorPane({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.shiftKey &&
+        event.key.toLowerCase() === 'p'
+      ) {
+        event.preventDefault()
+        setSymbolOpen(true)
+        return
+      }
       if (
         event.key !== 'F8' ||
         event.defaultPrevented ||
@@ -3093,6 +3104,23 @@ export function EditorPane({
           </div>
         )}
       </section>
+      {symbolOpen && projectRoot && editorLspClient.readyServers()[0] ? (
+        <SymbolQuickOpen
+          projectRoot={projectRoot}
+          serverId={editorLspClient.readyServers()[0]}
+          onClose={() => setSymbolOpen(false)}
+          onReveal={(path, line, column) => {
+            revealTokenRef.current += 1
+            setRevealRequest({
+              path,
+              line,
+              column,
+              token: revealTokenRef.current,
+            })
+            void openFile(path, null)
+          }}
+        />
+      ) : null}
       <BottomPanel
         layout={{ ...terminalLayout, open: terminalLayout.open && !zen }}
         onLayoutChange={setTerminalLayout}

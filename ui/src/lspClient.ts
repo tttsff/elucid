@@ -139,6 +139,15 @@ export class EditorLspClient {
   private subscribed = false
   private completionSequence = 0
   private completions = new Map<number, CompletionState>()
+  private requestSequence = 0
+  private pendingRequests = new Map<
+    number,
+    {
+      resolve: (value: unknown) => void
+      reject: (reason: unknown) => void
+      timeout: ReturnType<typeof setTimeout>
+    }
+  >()
 
   setProjectRoot(root: string) {
     if (this.root === root) return
@@ -259,6 +268,35 @@ export class EditorLspClient {
     this.documents.get(serverId)?.delete(path)
   }
 
+  requestLsp<T>(
+    serverId: string,
+    method: string,
+    params: unknown,
+  ): Promise<T> {
+    if (!this.ready.has(serverId)) {
+      return Promise.reject(new Error('LSP server is not ready'))
+    }
+    const token = ++this.requestSequence
+    return new Promise<T>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        this.pendingRequests.delete(token)
+        reject(new Error(`LSP request ${method} timed out`))
+      }, 10_000)
+      this.pendingRequests.set(token, {
+        resolve: (value) => resolve(value as T),
+        reject,
+        timeout,
+      })
+      void sendEditorLspCommand(serverId, {
+        request: { requestId: token, method, params },
+      }).catch((error) => {
+        clearTimeout(timeout)
+        this.pendingRequests.delete(token)
+        reject(error)
+      })
+    })
+  }
+
   async requestCompletion(
     serverId: string,
     path: string,
@@ -366,6 +404,19 @@ export class EditorLspClient {
     } else if (kind === 'error' || kind === 'closed') {
       this.ready.delete(envelope.serverId)
       this.documents.delete(envelope.serverId)
+    } else if (kind === 'response') {
+      const response = eventValue(envelope.event, kind) as
+        | { requestId?: number; result?: unknown; error?: unknown }
+        | undefined
+      if (typeof response?.requestId === 'number') {
+        const pending = this.pendingRequests.get(response.requestId)
+        if (pending) {
+          clearTimeout(pending.timeout)
+          this.pendingRequests.delete(response.requestId)
+          if (response.error) pending.reject(response.error)
+          else pending.resolve(response.result)
+        }
+      }
     } else if (kind === 'notification') {
       const notification = eventValue(envelope.event, kind) as
         | { method?: string; params?: unknown }

@@ -120,4 +120,33 @@ describe('EditorLspClient', () => {
     await client.resolveCompletion(token, 0)
     await expect(client.applyCompletion(token)).resolves.toBe('Xab')
   })
+
+  it('resolves generic LSP requests by request id', async () => {
+    let deliver: ((event: EditorLspEventEnvelope) => void) | undefined
+    mockedSubscribe.mockImplementation(async (callback) => {
+      deliver = callback
+    })
+    const client = new EditorLspClient()
+    client.setProjectRoot('/repo')
+    await client.connect()
+    deliver?.({
+      serverId: 'typescript',
+      event: { ready: { serverInfo: null, capabilities: {} } },
+    })
+    const pending = client.requestLsp<unknown[]>(
+      'typescript',
+      'workspace/symbol',
+      { query: 'foo' },
+    )
+    const command = mockedSend.mock.calls.at(-1)?.[1]
+    const requestId = command?.request?.requestId
+    expect(requestId).toBeTypeOf('number')
+    deliver?.({
+      serverId: 'typescript',
+      event: {
+        response: { requestId, result: [{ name: 'foo' }] },
+      },
+    })
+    await expect(pending).resolves.toEqual([{ name: 'foo' }])
+  })
 })
