@@ -95,3 +95,7 @@ Still not complete / not claimed:
 Remaining phase-4 work is primarily Task 6 extension registries/migration,
 full Task 1/3/4 hardening matrices, remaining Task 10–12 edge cases, and Task
 14 package/regression acceptance.
+
+Final verification: `cargo test --workspace -- --test-threads=1` passes, all
+**799** UI tests pass, the UI production build passes, and the live TypeScript
+diagnostics/completion test passes after the dependency updates.
