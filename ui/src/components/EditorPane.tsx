@@ -61,6 +61,16 @@ import { ProblemsPanel, type ProblemItem } from './ProblemsPanel'
 import { SymbolQuickOpen } from './SymbolQuickOpen'
 import { EditorSettingsDialog } from './EditorSettingsDialog'
 import { DocumentWriteLocks, type DocumentLock } from '../documentOperations'
+import { CommandRegistry } from '../workspace/commands'
+import { DecorationLaneRegistry } from '../workspace/decorationLanes'
+import {
+  SIDEBAR_STORAGE_KEY_V1,
+  SIDEBAR_STORAGE_KEY_V2,
+  SidebarRegistry,
+  SidebarStorageOwner,
+} from '../workspace/sidebarViews'
+import { testDecorationLane } from '../editor/lanes/testLane'
+import type { TestEditorDecoration } from './testDecorations'
 import {
   loadEditorSettings,
   resetEditorSettings,
@@ -93,7 +103,6 @@ import {
   type TerminalCommandRequest,
 } from './TerminalWorkspace'
 import {
-  buildTestDecorations,
   testFileTargets,
   testItemsAtLine,
 } from './testDecorations'
@@ -112,34 +121,24 @@ export type EditorOpenRequest = {
 
 const BOTTOM_PANEL_TAB_IDS = ['terminal', 'test-results', 'problems']
 
-export const EDITOR_SIDEBAR_STORAGE_KEY = 'engine.workspace.editorSidebar.v1'
+export const EDITOR_SIDEBAR_STORAGE_KEY = SIDEBAR_STORAGE_KEY_V2
+export const LEGACY_EDITOR_SIDEBAR_STORAGE_KEY = SIDEBAR_STORAGE_KEY_V1
+
+const sidebarStorageOwner = new SidebarStorageOwner()
 
 export type EditorSidebarView = 'explorer' | 'tests'
 
 function loadEditorSidebarView(): EditorSidebarView {
   try {
-    const raw = window.localStorage.getItem(EDITOR_SIDEBAR_STORAGE_KEY)
-    if (!raw) return 'explorer'
-    const parsed = JSON.parse(raw) as unknown
-    if (
-      parsed &&
-      typeof parsed === 'object' &&
-      (parsed as Record<string, unknown>).view === 'tests'
-    ) {
-      return 'tests'
-    }
+    return sidebarStorageOwner.read()
   } catch {
-    // A corrupt or unavailable preference falls back to Explorer.
+    return 'explorer'
   }
-  return 'explorer'
 }
 
 function saveEditorSidebarView(view: EditorSidebarView): void {
   try {
-    window.localStorage.setItem(
-      EDITOR_SIDEBAR_STORAGE_KEY,
-      JSON.stringify({ view }),
-    )
+    sidebarStorageOwner.write(view)
   } catch {
     // The view still applies for this session when storage fails.
   }
@@ -787,6 +786,18 @@ export function EditorPane({
     loadEditorSettings,
   )
   const [editorSettingsOpen, setEditorSettingsOpen] = useState(false)
+  const sidebarRegistry = useMemo(() => {
+    const registry = new SidebarRegistry()
+    registry.register({ id: 'explorer', label: 'Explorer', order: 10 })
+    registry.register({ id: 'tests', label: 'Tests', order: 20 })
+    return registry
+  }, [])
+  const commandRegistry = useMemo(() => new CommandRegistry(), [])
+  const decorationLanes = useMemo(() => {
+    const registry = new DecorationLaneRegistry<TestEditorDecoration>()
+    registry.register(testDecorationLane)
+    return registry
+  }, [])
   const writeLocksRef = useRef(new DocumentWriteLocks())
   const [lockReason, setLockReason] = useState<string | null>(null)
   const revealTokenRef = useRef(0)
@@ -859,6 +870,9 @@ export function EditorPane({
   useEffect(() => {
     if (sidebarView === 'tests') setTestsOpened(true)
   }, [sidebarView])
+  useEffect(() => {
+    sidebarRegistry.activate(sidebarView)
+  }, [sidebarRegistry, sidebarView])
   useEffect(() => {
     if (sidebarView !== 'tests' || !projectRoot) return
     if (testCatalogLoaded || testDiscoveryLoading) return
@@ -1268,7 +1282,7 @@ export function EditorPane({
       return
     }
     event.preventDefault()
-    const views: EditorSidebarView[] = ['explorer', 'tests']
+    const views = sidebarRegistry.availableViews().map((view) => view.id)
     const currentIndex = views.indexOf(sidebarView)
     let nextIndex = currentIndex
     if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % views.length
@@ -2091,13 +2105,14 @@ export function EditorPane({
 
   const activeTestDecorations = useMemo(
     () =>
-      buildTestDecorations({
+      decorationLanes.compose({
         catalog: testWorkspace.catalog,
         owners: testWorkspace.owners,
         file: activeTestFile,
         profilesByRoot: editorProfilesByRoot,
       }),
     [
+      decorationLanes,
       testWorkspace.catalog,
       testWorkspace.owners,
       activeTestFile,
@@ -2300,11 +2315,31 @@ export function EditorPane({
     handleTestCommandRef.current = handleTestCommand
   })
   useEffect(() => {
+    const labels: Record<TestCommandRequest['id'], string> = {
+      show: 'Show Tests',
+      runAll: 'Run all tests',
+      runFile: 'Run tests in the active file',
+      rerunFailed: 'Rerun failed tests',
+      stop: 'Stop test runs and watches',
+      runAtCursor: 'Run test at cursor',
+    }
+    const disposers = (Object.keys(labels) as TestCommandRequest['id'][]).map(
+      (id) =>
+        commandRegistry.register({
+          id: `test.${id}`,
+          label: labels[id],
+          run: () => handleTestCommandRef.current(id),
+        }),
+    )
+    return () => disposers.forEach((dispose) => dispose())
+  }, [commandRegistry])
+
+  useEffect(() => {
     if (!testCommand) return
     if (testCommand.token === handledTestCommandTokenRef.current) return
     handledTestCommandTokenRef.current = testCommand.token
-    handleTestCommandRef.current(testCommand.id)
-  }, [testCommand])
+    void commandRegistry.execute(`test.${testCommand.id}`)
+  }, [commandRegistry, testCommand])
 
   useEffect(() => {
     if (!pendingTestAction) return
