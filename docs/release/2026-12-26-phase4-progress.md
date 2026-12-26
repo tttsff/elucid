@@ -44,3 +44,34 @@ Remaining work (not claimed complete):
   verification.
 - The live TypeScript gate is still blocked until a user-installed
   `typescript-language-server` is available; Elucid must not install it.
+
+## Continued implementation — 2026-12-26 later
+
+Additional completed work:
+
+- Process owner ledger with atomic writes and identity-checked orphan cleanup;
+  bounded/redacted stderr; a lifetime guard for process-wrap parent-death
+  handling; generation-safe one-restart supervisor with document reopen.
+- Diagnostics coalescing/version checks, 500-per-document and 5,000-snapshot
+  bounds, explicit truncation, Tauri snapshots, and subscription-first snapshots
+  with explicit lag overflow errors.
+- Handle-based completion with retained raw items, safe labels, resolve indexes,
+  stale-version rejection, Ctrl-Space picker, and additionalTextEdits apply.
+- Problems view with severity filtering and F8 navigation; Mod+Shift+P symbol
+  quick open; generic promise-based LSP requests; formatting, quick fixes and
+  preflighted rename-symbol edits; project trust approval dialog.
+
+Verification after these changes: `cargo test --workspace` passes; all **795**
+UI tests pass; `npm --prefix ui run build` passes.
+
+Still not complete / not claimed:
+
+- The complete Task 1 peer flood/capability matrix and remaining Task 3/4
+  generation/handle hardening.
+- Task 5/6 workspace text registry, tokenized write locks and extension
+  registries/migration.
+- Full Task 10 hover/definition/outline/go-to-line coverage, Task 11
+  cross-file anchor/write-lock semantics and format-on-save, Task 12 complete
+  keymap/settings/multi-cursor behavior, and Task 14 live/package acceptance.
+- Live TypeScript remains blocked until a user-installed
+  `typescript-language-server` is available; Elucid does not install it.
