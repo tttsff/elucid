@@ -60,6 +60,7 @@ import { editorLspClient } from '../lspClient'
 import { ProblemsPanel, type ProblemItem } from './ProblemsPanel'
 import { SymbolQuickOpen } from './SymbolQuickOpen'
 import { EditorSettingsDialog } from './EditorSettingsDialog'
+import { DocumentWriteLocks, type DocumentLock } from '../documentOperations'
 import {
   loadEditorSettings,
   resetEditorSettings,
@@ -786,6 +787,8 @@ export function EditorPane({
     loadEditorSettings,
   )
   const [editorSettingsOpen, setEditorSettingsOpen] = useState(false)
+  const writeLocksRef = useRef(new DocumentWriteLocks())
+  const [lockReason, setLockReason] = useState<string | null>(null)
   const revealTokenRef = useRef(0)
   const problemCursorRef = useRef(0)
   const editorFocusTokenRef = useRef(0)
@@ -1100,6 +1103,14 @@ export function EditorPane({
     editorSettings.autoSave,
   ])
 
+  useEffect(
+    () =>
+      writeLocksRef.current.subscribe(() => {
+        setLockReason(activeTab ? writeLocksRef.current.reason(activeTab.path) : null)
+      }),
+    [activeTab?.path],
+  )
+
   const editorFocusRequest =
     editorFocusRequestRef.current &&
     activeTab?.path === editorFocusRequestRef.current.path
@@ -1275,6 +1286,7 @@ export function EditorPane({
       const index = tabs.findIndex((tab) => tab.path === path)
       if (index < 0) return
       const next = tabs.filter((tab) => tab.path !== path)
+      writeLocksRef.current.lose(path)
       for (const serverId of editorLspClient.readyServers()) {
         void editorLspClient.closeDocument(serverId, path).catch(() => undefined)
       }
@@ -1290,6 +1302,10 @@ export function EditorPane({
 
   function requestClose(path: string) {
     const tab = tabs.find((candidate) => candidate.path === path)
+    if (tab?.saving) {
+      setPendingClose(path)
+      return
+    }
     if (tab && tab.content !== tab.savedContent) {
       setPendingClose(path)
       return
@@ -1328,7 +1344,9 @@ export function EditorPane({
     if (!newName || newName === currentName) return
     const line = Math.max(0, cursorLine - 1)
     setFileActionError(null)
+    let lock: DocumentLock | undefined
     try {
+      lock = writeLocksRef.current.acquire(activeTab.path, 'rename')
       const updated = await editorLspClient.renameDocument(
         serverId,
         activeTab.path,
@@ -1344,6 +1362,8 @@ export function EditorPane({
       )
     } catch (error) {
       setFileActionError(errorMessage(error))
+    } finally {
+      if (lock) writeLocksRef.current.release(lock.token)
     }
   }
 
@@ -1352,13 +1372,17 @@ export function EditorPane({
     const serverId = editorLspClient.readyServers()[0]
     if (!serverId) return undefined
     setFileActionError(null)
+    let lock: DocumentLock | undefined
     try {
+      lock = writeLocksRef.current.acquire(activeTab.path, 'format')
       const text = await editorLspClient.formatDocument(serverId, activeTab.path)
       updateContent(activeTab.path, text)
       return text
     } catch (error) {
       setFileActionError(errorMessage(error))
       return undefined
+    } finally {
+      if (lock) writeLocksRef.current.release(lock.token)
     }
   }
 
@@ -1390,6 +1414,19 @@ export function EditorPane({
     let content = activeTab.content
     if (editorSettings.formatOnSave) {
       content = (await formatActiveTab()) ?? content
+    }
+    let lock: DocumentLock
+    try {
+      lock = writeLocksRef.current.acquire(activeTab.path, 'save')
+    } catch (error) {
+      setTabs((previous) =>
+        previous.map((tab) =>
+          tab.path === activeTab.path
+            ? { ...tab, saveError: errorMessage(error) }
+            : tab,
+        ),
+      )
+      return
     }
     setTabs((previous) =>
       previous.map((tab) =>
@@ -1432,6 +1469,8 @@ export function EditorPane({
             : tab,
         ),
       )
+    } finally {
+      writeLocksRef.current.release(lock.token)
     }
   }
 
@@ -2974,6 +3013,11 @@ export function EditorPane({
                       ? 'Unsaved changes'
                       : 'Saved'}
               </span>
+              {lockReason ? (
+                <span role="status" className="editor-lock-reason">
+                  Write locked: {lockReason}
+                </span>
+              ) : null}
               <Button
                 type="button"
                 variant="ghost"
