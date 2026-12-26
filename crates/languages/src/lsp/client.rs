@@ -1,4 +1,5 @@
-use super::command::sanitized_path;
+use super::child_env::ChildEnvironment;
+use super::command::resolve_program;
 use super::protocol::{read_message, write_message};
 use lsp_types::{
     CallHierarchyClientCapabilities, CallHierarchyIncomingCall, CallHierarchyIncomingCallsParams,
@@ -241,12 +242,14 @@ impl LspClient {
             ))
         })?;
         let workspace_folders = workspace_folders_json(&root)?;
-        let child_path = sanitized_path(&root, path_env);
-        let mut process = Command::new(program);
+        let resolved_program = resolve_program(program, Some(&root), path_env)
+            .map_err(|error| LspError::Spawn(error.to_string()))?;
+        let environment = ChildEnvironment::build(&root, path_env);
+        let mut process = Command::new(&resolved_program);
+        environment.apply(&mut process);
         process
             .args(&command[1..])
             .current_dir(&root)
-            .env("PATH", &child_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

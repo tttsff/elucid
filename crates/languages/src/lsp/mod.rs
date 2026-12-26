@@ -1,4 +1,5 @@
 mod catalog;
+pub mod child_env;
 mod client;
 mod command;
 pub mod editor;

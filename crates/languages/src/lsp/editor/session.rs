@@ -1,5 +1,7 @@
 use super::capabilities::{initialize_capabilities, validate_server_capabilities};
 use super::limits::{EditorLimits, EditorTimeouts};
+use crate::lsp::child_env::ChildEnvironment;
+use crate::lsp::command::resolve_program;
 use crate::lsp::protocol::{read_message, write_message};
 use crate::lsp::rpc::{MessageClass, ServerRequestPolicy, classify_message, server_request_result};
 use serde_json::{Value, json};
@@ -117,8 +119,15 @@ impl EditorSession {
             )
         })?;
         let workspace_folders = workspace_folders(&root);
-        let program = &start.command[0];
-        let mut process = Command::new(program);
+        let program = resolve_program(
+            &start.command[0],
+            Some(&root),
+            std::env::var_os("PATH").as_deref(),
+        )
+        .map_err(|error| error.to_string())?;
+        let environment = ChildEnvironment::build(&root, std::env::var_os("PATH").as_deref());
+        let mut process = Command::new(&program);
+        environment.apply(&mut process);
         process
             .args(&start.command[1..])
             .current_dir(&root)
@@ -131,7 +140,10 @@ impl EditorSession {
             process.process_group(0);
         }
         let mut child = process.spawn().map_err(|error| {
-            format!("could not start editor language server {program}: {error}")
+            format!(
+                "could not start editor language server {}: {error}",
+                program.display()
+            )
         })?;
         let process_group = child.id();
         let stdin = child.stdin.take().ok_or_else(|| {
