@@ -55,6 +55,18 @@ struct DocumentSnapshot {
 }
 
 #[derive(Debug, Clone)]
+struct CompletionRequest {
+    server_id: String,
+    path: String,
+    version: i64,
+}
+
+struct CompletionResolve {
+    server_id: String,
+    token: u64,
+    index: usize,
+}
+
 struct RestartState {
     count: u32,
     window_start: Instant,
@@ -77,6 +89,9 @@ struct ServiceInner {
     restart: StdMutex<BTreeMap<String, RestartState>>,
     diagnostics: StdMutex<BTreeMap<String, BTreeMap<String, (Vec<serde_json::Value>, bool)>>>,
     diagnostics_overflow: StdMutex<BTreeSet<String>>,
+    completion_requests: StdMutex<BTreeMap<u64, CompletionRequest>>,
+    completion_items: StdMutex<BTreeMap<u64, Vec<serde_json::Value>>>,
+    completion_resolves: StdMutex<BTreeMap<u64, CompletionResolve>>,
 }
 
 /// Owns the editor pool for one open project. The index pool remains separate.
@@ -105,6 +120,9 @@ impl EditorLspService {
                 restart: StdMutex::new(BTreeMap::new()),
                 diagnostics: StdMutex::new(BTreeMap::new()),
                 diagnostics_overflow: StdMutex::new(BTreeSet::new()),
+                completion_requests: StdMutex::new(BTreeMap::new()),
+                completion_items: StdMutex::new(BTreeMap::new()),
+                completion_resolves: StdMutex::new(BTreeMap::new()),
             }),
         }
     }
@@ -263,6 +281,13 @@ impl EditorLspService {
                 if kind == Some("ready") {
                     service.on_ready(&event_server_id, generation, &event);
                 }
+                let event = if kind == Some("response") {
+                    service
+                        .on_response(&event_server_id, &event)
+                        .unwrap_or(event)
+                } else {
+                    event
+                };
                 if kind == Some("notification") {
                     if service.on_notification(&event_server_id, &event) {
                         let _ = service.inner.events.send(EditorLspEventEnvelope {
@@ -286,7 +311,79 @@ impl EditorLspService {
         Ok(())
     }
 
-    pub fn send(&self, server_id: &str, command: EditorSessionCommand) -> Result<(), String> {
+    pub fn send(&self, server_id: &str, mut command: EditorSessionCommand) -> Result<(), String> {
+        let mut completion_request = None;
+        let mut completion_request_id = None;
+        let mut completion_resolve = None;
+        if let EditorSessionCommand::Request {
+            request_id,
+            method,
+            params,
+        } = &mut command
+        {
+            if method == "textDocument/completion" {
+                completion_request_id = Some(*request_id);
+                let uri = params
+                    .pointer("/textDocument/uri")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| "completion requires a document URI".to_owned())?;
+                let root = self
+                    .inner
+                    .root
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .clone();
+                let documents = self
+                    .inner
+                    .documents
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
+                let document = documents.get(server_id).and_then(|documents| {
+                    documents.iter().find(|(path, _)| {
+                        document_uri(root.as_deref(), path).as_deref() == Some(uri)
+                    })
+                });
+                let Some((path, document)) = document else {
+                    return Err("completion document is not open".to_owned());
+                };
+                completion_request = Some(CompletionRequest {
+                    server_id: server_id.to_owned(),
+                    path: path.clone(),
+                    version: document.version,
+                });
+            } else if method == "completionItem/resolve" {
+                if self
+                    .inner
+                    .completion_resolves
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .values()
+                    .any(|resolve| resolve.server_id == server_id)
+                {
+                    return Err("only one completion resolve may be outstanding".to_owned());
+                }
+                let token = *request_id;
+                let index = params
+                    .get("index")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize;
+                let item = self
+                    .inner
+                    .completion_items
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .get(&token)
+                    .and_then(|items| items.get(index))
+                    .cloned()
+                    .ok_or_else(|| "completion item is not retained".to_owned())?;
+                *params = item;
+                completion_resolve = Some(CompletionResolve {
+                    server_id: server_id.to_owned(),
+                    token,
+                    index,
+                });
+            }
+        }
         let open = match &command {
             EditorSessionCommand::Open {
                 path,
@@ -324,6 +421,23 @@ impl EditorLspService {
             .ok_or_else(|| format!("editor language server {server_id} is not running"))?;
         session.send(command)?;
         drop(sessions);
+        if let Some(request) = completion_request {
+            self.inner
+                .completion_requests
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(
+                    completion_request_id.expect("completion request id"),
+                    request,
+                );
+        }
+        if let Some(resolve) = completion_resolve {
+            self.inner
+                .completion_resolves
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(resolve.token, resolve);
+        }
         let mut documents_guard = self
             .inner
             .documents
@@ -350,6 +464,9 @@ impl EditorLspService {
             documents.remove(&path);
         }
         drop(documents_guard);
+        if affected_path.is_some() {
+            self.clear_completions(server_id);
+        }
         if let Some(path) = affected_path {
             self.clear_document_diagnostics(server_id, &path);
         }
@@ -562,7 +679,108 @@ impl EditorLspService {
             .unwrap_or_else(|p| p.into_inner())
             .remove(server_id);
         self.clear_server_diagnostics(server_id);
+        self.clear_completions(server_id);
         let _ = self.start_inner(server_id.to_owned(), command, true);
+    }
+
+    fn on_response(
+        &self,
+        server_id: &str,
+        event: &EditorSessionEvent,
+    ) -> Option<EditorSessionEvent> {
+        let EditorSessionEvent::Response {
+            request_id,
+            result,
+            error,
+        } = event
+        else {
+            return None;
+        };
+        if let Some(resolve) = self
+            .inner
+            .completion_resolves
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(request_id)
+        {
+            if resolve.server_id != server_id {
+                return None;
+            }
+            return Some(EditorSessionEvent::Notification(json!({
+                "method": "elucid/completionResolved",
+                "params": {"token": resolve.token, "index": resolve.index, "item": result, "error": error}
+            })));
+        }
+        let request = self
+            .inner
+            .completion_requests
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(request_id)?;
+        if request.server_id != server_id {
+            return None;
+        }
+        let stale = {
+            let documents = self
+                .inner
+                .documents
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            documents
+                .get(&request.server_id)
+                .and_then(|documents| documents.get(&request.path))
+                .is_none_or(|document| document.version != request.version)
+        };
+        if stale {
+            return Some(EditorSessionEvent::Notification(json!({
+                "method": "elucid/completionReady",
+                "params": {"token": request_id, "items": [], "error": "stale completion version"}
+            })));
+        }
+        let items = result
+            .as_ref()
+            .and_then(|result| {
+                result.as_array().cloned().or_else(|| {
+                    result
+                        .get("items")
+                        .and_then(serde_json::Value::as_array)
+                        .cloned()
+                })
+            })
+            .unwrap_or_default();
+        let views = items.iter().take(500).map(|item| {
+            json!({
+                "label": item.get("label").and_then(serde_json::Value::as_str).unwrap_or("completion"),
+                "kind": item.get("kind").and_then(serde_json::Value::as_u64)
+            })
+        }).collect::<Vec<_>>();
+        self.inner
+            .completion_items
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(*request_id, items);
+        Some(EditorSessionEvent::Notification(json!({
+            "method": "elucid/completionReady",
+            "params": {"token": request_id, "items": views, "error": error}
+        })))
+    }
+
+    fn clear_completions(&self, server_id: &str) {
+        self.inner
+            .completion_requests
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|_, request| request.server_id != server_id);
+        self.inner
+            .completion_resolves
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|_, resolve| resolve.server_id != server_id);
+        self.inner
+            .completion_items
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
     }
 
     fn on_notification(&self, server_id: &str, event: &EditorSessionEvent) -> bool {
@@ -985,5 +1203,84 @@ mod tests {
                 .iter()
                 .any(|snapshot| snapshot.truncated)
         );
+    }
+
+    #[test]
+    fn completion_responses_use_handles_and_retained_items() {
+        let root = tempfile::tempdir().unwrap();
+        let service = EditorLspService::new();
+        service.bind_project(root.path().to_path_buf());
+        let path = "a.ts";
+        service.inner.documents.lock().unwrap().insert(
+            "typescript".to_owned(),
+            BTreeMap::from([(
+                path.to_owned(),
+                DocumentSnapshot {
+                    language_id: "typescript".to_owned(),
+                    version: 1,
+                    text: "a".to_owned(),
+                },
+            )]),
+        );
+        service.inner.completion_requests.lock().unwrap().insert(
+            1,
+            CompletionRequest {
+                server_id: "typescript".to_owned(),
+                path: path.to_owned(),
+                version: 1,
+            },
+        );
+        let ready = service
+            .on_response(
+                "typescript",
+                &EditorSessionEvent::Response {
+                    request_id: 1,
+                    result: Some(json!([{"label":"foo","kind":1,"data":{"secret":true}}])),
+                    error: None,
+                },
+            )
+            .unwrap();
+        let EditorSessionEvent::Notification(message) = ready else {
+            panic!("expected completion notification")
+        };
+        assert_eq!(message["method"], "elucid/completionReady");
+        assert_eq!(message["params"]["items"][0]["label"], "foo");
+        assert!(message["params"]["items"][0].get("data").is_none());
+        assert_eq!(
+            service
+                .inner
+                .completion_items
+                .lock()
+                .unwrap()
+                .get(&1)
+                .unwrap()
+                .len(),
+            1
+        );
+        service.inner.completion_resolves.lock().unwrap().insert(
+            2,
+            CompletionResolve {
+                server_id: "typescript".to_owned(),
+                token: 1,
+                index: 0,
+            },
+        );
+        let resolved = service
+            .on_response(
+                "typescript",
+                &EditorSessionEvent::Response {
+                    request_id: 2,
+                    result: Some(json!({"label":"foo","documentation":"docs"})),
+                    error: None,
+                },
+            )
+            .unwrap();
+        let EditorSessionEvent::Notification(message) = resolved else {
+            panic!("expected resolve notification")
+        };
+        assert_eq!(message["method"], "elucid/completionResolved");
+        assert_eq!(message["params"]["token"], 1);
+        assert_eq!(message["params"]["index"], 0);
+        assert_eq!(message["params"]["item"]["documentation"], "docs");
     }
 }

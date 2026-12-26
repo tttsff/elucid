@@ -49,6 +49,10 @@ export type CodeEditorProps = {
   onOpenTest?: (itemId: string) => void
   onRevealHandled?: () => void
   diagnostics?: LspDiagnostic[]
+  onCompletionRequest?: (position: {
+    line: number
+    character: number
+  }) => void
 }
 
 const EMPTY_TEST_DECORATIONS: TestEditorDecoration[] = []
@@ -504,6 +508,7 @@ export function CodeEditor({
   onOpenTest,
   onRevealHandled,
   diagnostics = [],
+  onCompletionRequest,
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -521,6 +526,7 @@ export function CodeEditor({
   const testDecorationsCompartment = useMemo(() => new Compartment(), [])
   const lintCompartment = useMemo(() => new Compartment(), [])
   const diagnosticsRef = useRef(diagnostics)
+  const onCompletionRequestRef = useRef(onCompletionRequest)
   const decorationCallbacks = useMemo<TestDecorationCallbacks>(
     () => ({
       runTest: (itemId, profileId) => onRunTestRef.current?.(itemId, profileId),
@@ -529,6 +535,10 @@ export function CodeEditor({
     }),
     [],
   )
+
+  useEffect(() => {
+    onCompletionRequestRef.current = onCompletionRequest
+  }, [onCompletionRequest])
 
   useEffect(() => {
     diagnosticsRef.current = diagnostics
@@ -600,6 +610,18 @@ export function CodeEditor({
         }),
         Prec.highest(
           keymap.of([
+            {
+              key: 'Ctrl-Space',
+              run: (view) => {
+                const head = view.state.selection.main.head
+                const line = view.state.doc.lineAt(head)
+                onCompletionRequestRef.current?.({
+                  line: line.number - 1,
+                  character: head - line.from,
+                })
+                return true
+              },
+            },
             {
               key: 'Mod-s',
               preventDefault: true,

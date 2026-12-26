@@ -25,6 +25,17 @@ export type LspDiagnostic = {
 type DocumentState = { version: number; text: string; uri: string }
 type Listener = () => void
 
+export type CompletionItemView = { label: string; kind?: number }
+export type CompletionState = {
+  token: number
+  serverId: string
+  path: string
+  position: { line: number; character: number }
+  items: CompletionItemView[]
+  resolved?: unknown
+  error?: string
+}
+
 function eventKind(event: unknown): string | null {
   if (typeof event === 'string') return event
   if (event && typeof event === 'object') return Object.keys(event)[0] ?? null
@@ -43,6 +54,16 @@ function positionAt(text: string, offset: number) {
     // JavaScript strings already use UTF-16 code units.
     character: offset - lineStart,
   }
+}
+
+function offsetAt(text: string, position: { line: number; character: number }) {
+  const lines = text.split('\n')
+  if (position.line < 0 || position.line >= lines.length) return null
+  const lineStart = lines
+    .slice(0, position.line)
+    .reduce((total, line) => total + line.length + 1, 0)
+  const offset = lineStart + position.character
+  return offset <= text.length ? offset : null
 }
 
 function changeBetween(before: string, after: string) {
@@ -116,6 +137,8 @@ export class EditorLspClient {
   private diagnostics = new Map<string, LspDiagnostic[]>()
   private listeners = new Set<Listener>()
   private subscribed = false
+  private completionSequence = 0
+  private completions = new Map<number, CompletionState>()
 
   setProjectRoot(root: string) {
     if (this.root === root) return
@@ -217,6 +240,11 @@ export class EditorLspClient {
     await sendEditorLspCommand(serverId, command)
     document.version = version
     document.text = text
+    for (const [token, completion] of this.completions) {
+      if (completion.serverId === serverId && completion.path === path) {
+        this.completions.delete(token)
+      }
+    }
     return true
   }
 
@@ -231,6 +259,106 @@ export class EditorLspClient {
     this.documents.get(serverId)?.delete(path)
   }
 
+  async requestCompletion(
+    serverId: string,
+    path: string,
+    position: { line: number; character: number },
+  ): Promise<number> {
+    if (!this.ready.has(serverId)) throw new Error('LSP server is not ready')
+    const token = ++this.completionSequence
+    const uri = pathToUri(this.root, path)
+    await sendEditorLspCommand(serverId, {
+      request: {
+        requestId: token,
+        method: 'textDocument/completion',
+        params: { textDocument: { uri }, position },
+      },
+    })
+    this.completions.set(token, {
+      token,
+      serverId,
+      path,
+      position,
+      items: [],
+    })
+    return token
+  }
+
+  completion(token: number): CompletionState | undefined {
+    return this.completions.get(token)
+  }
+
+  latestCompletion(path: string): CompletionState | undefined {
+    return [...this.completions.values()]
+      .reverse()
+      .find((completion) => completion.path === path)
+  }
+
+  async resolveCompletion(token: number, index: number): Promise<void> {
+    const completion = this.completions.get(token)
+    if (!completion) throw new Error('completion token is unknown')
+    await sendEditorLspCommand(completion.serverId, {
+      request: {
+        requestId: token,
+        method: 'completionItem/resolve',
+        params: { index },
+      },
+    })
+  }
+
+  async applyCompletion(token: number): Promise<string> {
+    const completion = this.completions.get(token)
+    if (!completion?.resolved) throw new Error('completion was not resolved')
+    const document = this.documents.get(completion.serverId)?.get(completion.path)
+    if (!document) throw new Error('completion document is not open')
+    const item = completion.resolved as {
+      label?: string
+      additionalTextEdits?: Array<{
+        range: {
+          start: { line: number; character: number }
+          end: { line: number; character: number }
+        }
+        text: string
+      }>
+    }
+    const label = item.label ?? ''
+    const cursor = offsetAt(document.text, completion.position)
+    if (cursor === null) throw new Error('completion position is invalid')
+    let wordStart = cursor
+    while (
+      wordStart > 0 &&
+      /[A-Za-z0-9_$]/.test(document.text[wordStart - 1] ?? '')
+    ) {
+      wordStart -= 1
+    }
+    const edits = [
+      {
+        range: {
+          start: completion.position,
+          end: completion.position,
+        },
+        text: label,
+        from: wordStart,
+        to: cursor,
+      },
+      ...(item.additionalTextEdits ?? []).map((edit) => ({
+        ...edit,
+        from: offsetAt(document.text, edit.range.start),
+        to: offsetAt(document.text, edit.range.end),
+      })),
+    ]
+    let text = document.text
+    const sorted = edits
+      .map((edit) => ({ ...edit, from: edit.from ?? offsetAt(text, edit.range.start), to: edit.to ?? offsetAt(text, edit.range.end) }))
+      .filter((edit): edit is typeof edit & { from: number; to: number } => edit.from !== null && edit.to !== null)
+      .sort((left, right) => right.from - left.from)
+    for (const edit of sorted) {
+      text = text.slice(0, edit.from) + edit.text + text.slice(edit.to)
+    }
+    await this.changeDocument(completion.serverId, completion.path, text)
+    return text
+  }
+
   private handle(envelope: EditorLspEventEnvelope) {
     const kind = eventKind(envelope.event)
     if (kind === 'ready') {
@@ -242,6 +370,29 @@ export class EditorLspClient {
       const notification = eventValue(envelope.event, kind) as
         | { method?: string; params?: unknown }
         | undefined
+      if (notification?.method === 'elucid/completionReady') {
+        const params = notification.params as
+          | { token?: number; items?: CompletionItemView[]; error?: string }
+          | undefined
+        if (typeof params?.token === 'number') {
+          const completion = this.completions.get(params.token)
+          if (completion) {
+            completion.items = params.items ?? []
+            completion.error = params.error
+          }
+        }
+      } else if (notification?.method === 'elucid/completionResolved') {
+        const params = notification.params as
+          | { token?: number; item?: unknown; error?: string }
+          | undefined
+        if (typeof params?.token === 'number') {
+          const completion = this.completions.get(params.token)
+          if (completion) {
+            completion.resolved = params.item
+            completion.error = params.error
+          }
+        }
+      }
       if (notification?.method === 'textDocument/publishDiagnostics') {
         const params = notification.params as
           | { uri?: string; diagnostics?: Array<Record<string, unknown>> }

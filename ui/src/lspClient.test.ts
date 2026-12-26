@@ -80,4 +80,44 @@ describe('EditorLspClient', () => {
       expect.objectContaining({ message: 'Type error', severity: 1 }),
     ])
   })
+
+  it('resolves and applies a completion through a token', async () => {
+    let deliver: ((event: EditorLspEventEnvelope) => void) | undefined
+    mockedSubscribe.mockImplementation(async (callback) => {
+      deliver = callback
+    })
+    const client = new EditorLspClient()
+    client.setProjectRoot('/repo')
+    await client.connect()
+    deliver?.({
+      serverId: 'typescript',
+      event: { ready: { serverInfo: null, capabilities: {} } },
+    })
+    await client.openDocument('typescript', 'a.ts', 'ts', 'ab')
+    const token = await client.requestCompletion('typescript', 'a.ts', {
+      line: 0,
+      character: 0,
+    })
+    deliver?.({
+      serverId: 'typescript',
+      event: {
+        notification: {
+          method: 'elucid/completionReady',
+          params: { token, items: [{ label: 'X', kind: 1 }] },
+        },
+      },
+    })
+    expect(client.completion(token)?.items).toEqual([{ label: 'X', kind: 1 }])
+    deliver?.({
+      serverId: 'typescript',
+      event: {
+        notification: {
+          method: 'elucid/completionResolved',
+          params: { token, index: 0, item: { label: 'X' } },
+        },
+      },
+    })
+    await client.resolveCompletion(token, 0)
+    await expect(client.applyCompletion(token)).resolves.toBe('Xab')
+  })
 })

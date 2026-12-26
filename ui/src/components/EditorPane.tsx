@@ -1029,6 +1029,38 @@ export function EditorPane({
     activeTab?.loadError,
     lspRevision,
   ])
+  const activeCompletion = useMemo(
+    () =>
+      activeTab ? editorLspClient.latestCompletion(activeTab.path) : undefined,
+    [activeTab?.path, lspRevision],
+  )
+
+  const requestCompletion = useCallback(
+    (position: { line: number; character: number }) => {
+      if (!activeTab) return
+      const serverId = editorLspClient.readyServers()[0]
+      if (!serverId) return
+      void editorLspClient
+        .requestCompletion(serverId, activeTab.path, position)
+        .catch(() => undefined)
+    },
+    [activeTab],
+  )
+
+  const applyCompletion = useCallback(
+    async (token: number, index: number) => {
+      if (!activeTab) return
+      const completion = editorLspClient.completion(token)
+      if (!completion) return
+      if (!completion.resolved) {
+        await editorLspClient.resolveCompletion(token, index)
+      }
+      const text = await editorLspClient.applyCompletion(token)
+      updateContent(activeTab.path, text)
+    },
+    [activeTab],
+  )
+
   const activeLspDiagnostics = useMemo(
     () =>
       activeTab ? editorLspClient.diagnosticsFor(activeTab.path) : [],
@@ -3011,6 +3043,7 @@ export function EditorPane({
                     onFocusRequestHandled={clearEditorFocusRequest}
                     testDecorations={activeTestDecorations}
                     diagnostics={activeLspDiagnostics}
+                    onCompletionRequest={requestCompletion}
                     onRunTest={(itemId, profileId) => {
                       void testWorkspace.runItem(itemId, profileId)
                     }}
@@ -3021,6 +3054,30 @@ export function EditorPane({
                   />
                 </Suspense>
               )}
+                {activeCompletion && activeCompletion.items.length > 0 ? (
+                  <div
+                    className="completion-picker"
+                    role="listbox"
+                    aria-label="Completion items"
+                  >
+                    {activeCompletion.items.map((item, index) => (
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected="false"
+                        key={`${item.label}-${index}`}
+                        onClick={() =>
+                          void applyCompletion(
+                            activeCompletion.token,
+                            index,
+                          )
+                        }
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
             </div>
           </>
         ) : (
