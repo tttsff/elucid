@@ -121,6 +121,33 @@ fn digest_matches(actual: &str, expected: &str) -> bool {
     actual.eq_ignore_ascii_case(expected)
 }
 
+fn scan_descriptor_value(
+    value: &Value,
+    scan: &dyn Fn(&str, &str) -> Result<(), EngineError>,
+) -> Result<(), EngineError> {
+    match value {
+        Value::String(text) => scan("descriptor", text),
+        Value::Array(values) => {
+            for value in values {
+                scan_descriptor_value(value, scan)?;
+            }
+            Ok(())
+        }
+        Value::Object(values) => {
+            for (key, value) in values {
+                scan("descriptor.key", key)?;
+                if let Value::String(text) = value {
+                    scan("descriptor.field", &format!("{key}: {text}"))?;
+                } else {
+                    scan_descriptor_value(value, scan)?;
+                }
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Validate the complete phase-5 input contract without reading resolver data.
 pub(crate) fn validate_agent_context_items(
     items: Vec<AgentContextItem>,
@@ -164,11 +191,10 @@ pub(crate) fn validate_agent_context_items(
                 item.context_id
             )));
         }
-        let descriptor_bytes = serde_json::to_vec(&item.descriptor)
-            .map_err(|_| {
-                EngineError::Agent("context descriptor could not be serialized".to_owned())
-            })?
-            .len();
+        let descriptor_text = serde_json::to_string(&item.descriptor).map_err(|_| {
+            EngineError::Agent("context descriptor could not be serialized".to_owned())
+        })?;
+        let descriptor_bytes = descriptor_text.len();
         if descriptor_bytes > AGENT_CONTEXT_MAX_DESCRIPTOR_BYTES {
             return Err(EngineError::Agent(format!(
                 "context descriptor for {} exceeds {AGENT_CONTEXT_MAX_DESCRIPTOR_BYTES} bytes",
@@ -189,27 +215,30 @@ pub(crate) fn validate_agent_context_items(
                 item.context_id
             )));
         }
-        match engine_secrets::scan_text(Some(&item.context_id), &item.retained_text) {
-            Ok(findings) if !findings.is_empty() => {
-                let finding = &findings[0];
-                return Err(EngineError::Agent(format!(
-                    "secret scan blocked context item {}: {} finding(s), first at {}:{}:{} ({})",
-                    item.context_id,
-                    findings.len(),
-                    finding.path.as_deref().unwrap_or("context"),
-                    finding.line,
-                    finding.column,
-                    finding.kind
-                )));
-            }
-            Ok(_) => {}
-            Err(error) => {
-                return Err(EngineError::Agent(format!(
+        let scan = |field: &str, text: &str| -> Result<(), EngineError> {
+            match engine_secrets::scan_text(Some(field), text) {
+                Ok(findings) if !findings.is_empty() => {
+                    let finding = &findings[0];
+                    Err(EngineError::Agent(format!(
+                        "secret scan blocked context item {}: {} finding(s), first at {}:{}:{} ({})",
+                        field,
+                        findings.len(),
+                        finding.path.as_deref().unwrap_or("context"),
+                        finding.line,
+                        finding.column,
+                        finding.kind
+                    )))
+                }
+                Ok(_) => Ok(()),
+                Err(error) => Err(EngineError::Agent(format!(
                     "secret scanner failed for context item {}: {error}",
-                    item.context_id
-                )));
+                    field
+                ))),
             }
-        }
+        };
+        scan("retainedText", &item.retained_text)?;
+        scan("label", &item.label)?;
+        scan_descriptor_value(&item.descriptor, &scan)?;
         let (status, reason) = if item.omitted {
             (
                 "omitted",

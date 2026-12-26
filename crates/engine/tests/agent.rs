@@ -3019,6 +3019,26 @@ async fn agent_context_preview_validates_without_writing_or_calling_the_provider
     assert!(error.contains("secret"), "{error}");
     assert!(!error.contains("do-not-store-this"));
 
+    let mut secret_label = context_item("secret-label", "raw", "retained");
+    secret_label.label = "password = \"label-secret-value\"".to_owned();
+    let error = engine
+        .agent_preview_context(&session_id, None, vec![secret_label])
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret"), "{error}");
+    assert!(!error.contains("label-secret-value"), "{error}");
+
+    let mut secret_descriptor = context_item("secret-descriptor", "raw", "retained");
+    secret_descriptor.descriptor = json!({"note": "password = \"descriptor-secret-value\""});
+    let error = engine
+        .agent_preview_context(&session_id, None, vec![secret_descriptor])
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("secret"), "{error}");
+    assert!(!error.contains("descriptor-secret-value"), "{error}");
+
     let too_many = (0..9)
         .map(|index| context_item(&format!("item-{index}"), "raw", "retained"))
         .collect();
@@ -3590,6 +3610,33 @@ async fn agent_skill_resource_pages_are_exact_and_have_no_generic_truncation() {
             })
             .count(),
         1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_skill_resource_rejects_the_skill_file_itself() {
+    let (_root, engine, stub, session_id) = setup(AgentMode::Ask, Vec::new()).await;
+    let key = create_user_skill(&engine, "resource-contract", "BODY").await;
+    stub.answers.lock().unwrap().push_back(tool_answer(
+        "Read the skill file as a resource.",
+        "skill",
+        json!({"id": key, "resource": "SKILL.md"}),
+    ));
+    stub.answers.lock().unwrap().push_back("Done.".to_owned());
+
+    let (_events, result) = drive_turn(&engine, &session_id, "Read SKILL.md", None).await;
+    result.unwrap();
+    let detail = engine.agent_session(&session_id).await.unwrap();
+    let tool = detail
+        .messages
+        .iter()
+        .find(|message| message.metadata["toolName"].as_str() == Some("skill"))
+        .unwrap();
+    assert_eq!(tool.metadata["status"], "error", "{tool:?}");
+    assert!(tool.content.contains("resource"), "{tool:?}");
+    assert!(
+        !tool.content.contains("Test skill for"),
+        "raw frontmatter leaked"
     );
 }
 

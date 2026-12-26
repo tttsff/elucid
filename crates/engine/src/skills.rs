@@ -3081,9 +3081,14 @@ impl SkillsService {
             .tree
             .as_ref()
             .ok_or_else(|| SkillsError::Invalid("the skill tree is not available".to_owned()))?;
-        let manifest_file = tree.find(resource).ok_or_else(|| {
-            SkillsError::Invalid("the resource is not in the verified skill manifest".to_owned())
-        })?;
+        let manifest_file = tree
+            .resources()
+            .find(|file| file.path.as_str() == resource)
+            .ok_or_else(|| {
+                SkillsError::Invalid(
+                    "the resource is not in the verified skill manifest resource set".to_owned(),
+                )
+            })?;
         if manifest_file.kind != ResourceKind::Text {
             return Err(SkillsError::Invalid(
                 "binary and too-large resources are list-only; no text was returned".to_owned(),
@@ -4251,6 +4256,8 @@ impl SkillsService {
         let current_pref = preferences
             .iter()
             .find(|preference| preference.key == candidate.scanned.key);
+        let previous_preference = current_pref.cloned();
+        let mut applied_key = None;
         let mut record = None;
         if enable {
             if !candidate.enableable() {
@@ -4295,17 +4302,18 @@ impl SkillsService {
             disabled.updated_at_ms = now;
             record = Some(disabled);
         }
-        if let Some(record) = record
-            && let Err(error) = self.store.apply_skill_preferences(&[record], &[], now)
-        {
-            self.record_operation(
-                action,
-                SkillOperationOutcome::Error,
-                "Saving the skill preference failed",
-                Some(&candidate.scanned.key),
-                now,
-            );
-            return Err(error.into());
+        if let Some(record) = record {
+            applied_key = Some(record.key.clone());
+            if let Err(error) = self.store.apply_skill_preferences(&[record], &[], now) {
+                self.record_operation(
+                    action,
+                    SkillOperationOutcome::Error,
+                    "Saving the skill preference failed",
+                    Some(&candidate.scanned.key),
+                    now,
+                );
+                return Err(error.into());
+            }
         }
         self.record_operation(
             action,
@@ -4318,7 +4326,15 @@ impl SkillsService {
             Some(&candidate.scanned.key),
             now,
         );
-        self.overview(project_root, now)
+        let result = self.overview(project_root, now);
+        if result.is_err() && applied_key.is_some() {
+            if let Some(previous) = previous_preference {
+                let _ = self.store.apply_skill_preferences(&[previous], &[], now);
+            } else if let Some(key) = applied_key {
+                let _ = self.store.delete_skill_preference(&key);
+            }
+        }
+        result
     }
 
     pub fn update(
@@ -5410,7 +5426,13 @@ impl SkillsService {
             None,
             now,
         );
-        self.overview(project_root, now)
+        let result = self.overview(project_root, now);
+        if result.is_err() {
+            for path in created {
+                let _ = fs::remove_dir_all(path);
+            }
+        }
+        result
     }
 }
 

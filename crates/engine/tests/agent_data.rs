@@ -1351,6 +1351,63 @@ fn memory_pinned_injection_marks_only_injected_entries_and_manager_does_not() {
 }
 
 #[test]
+fn memory_manager_and_injection_redact_legacy_secrets_without_rewriting_store() {
+    let (dir, store, service) = open_service();
+    let secret = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789";
+    seed_rows(
+        dir.path(),
+        "global",
+        None,
+        "legacy",
+        1,
+        "Legacy title",
+        &format!("content {secret}"),
+    );
+    let conn = Connection::open(dir.path().join("engine.db")).unwrap();
+    conn.execute(
+        "UPDATE memory_entries SET pinned = 1 WHERE id = 'legacy-0'",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    store
+        .set_agent_profile(&format!("profile {secret}"), 100)
+        .unwrap();
+
+    let listed = service.list(&[MemoryTarget::global()], 20).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert!(
+        !listed[0].entry.content.contains(secret),
+        "manager list exposed raw secret"
+    );
+    assert!(listed[0].redacted);
+
+    let injected = service.pinned_for_injection(None, 100).unwrap();
+    assert_eq!(injected.len(), 1);
+    assert!(
+        !injected[0].content.contains(secret),
+        "agent injection exposed raw secret"
+    );
+
+    let profile = service.profile_for_injection().unwrap().unwrap();
+    assert!(
+        !profile.content.contains(secret),
+        "profile injection exposed raw secret"
+    );
+    assert_eq!(
+        profile.content_hash,
+        store.agent_profile().unwrap().unwrap().content_hash,
+        "redaction must preserve the stored profile hash"
+    );
+
+    let stored = store.memory_entry("legacy-0").unwrap().unwrap();
+    assert!(
+        stored.content.contains(secret),
+        "redaction must not rewrite stored data"
+    );
+}
+
+#[test]
 fn memory_overview_counts_only_global_and_current_project() {
     let (_dir, store, service) = open_service();
     let a = MemoryTarget::project("/tmp/memory-overview-a");

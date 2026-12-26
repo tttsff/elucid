@@ -96,7 +96,7 @@ impl Engine {
             self.memory_sweep()?;
         }
         let service = MemoryService::new(self.retention_store(), self.retention_data_dir());
-        let profile = service.profile()?;
+        let profile = service.profile_for_injection()?;
         let root_string = root.to_string_lossy().into_owned();
         let pinned = if update_last_used {
             service.pinned_for_injection(Some(&root_string), now_ms())?

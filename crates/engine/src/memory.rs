@@ -15,7 +15,7 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use engine_domain::RedactionState;
 use engine_evidence::redact_text;
-use engine_secrets::scan_text;
+use engine_secrets::{redact_text as redact_secret_text, scan_text};
 use engine_store::{
     AGENT_PROFILE_MAX_CHARS, AgentProfileRecord, MEMORY_ARCHIVE_GLOBAL_BYTES,
     MEMORY_ARCHIVE_GLOBAL_ENTRIES, MEMORY_ARCHIVE_PROJECT_BYTES, MEMORY_ARCHIVE_PROJECT_ENTRIES,
@@ -371,6 +371,24 @@ impl MemoryService {
         Ok(self.store.agent_profile()?)
     }
 
+    /// Redacted profile copy for agent injection. The stored profile and its
+    /// content hash remain unchanged; scanner failures fail closed.
+    pub fn profile_for_injection(&self) -> Result<Option<AgentProfileRecord>, MemoryError> {
+        let Some(profile) = self.profile()? else {
+            return Ok(None);
+        };
+        match redact_secret_text(&profile.content) {
+            Ok(copy) => {
+                let mut redacted = profile;
+                redacted.content = copy.text;
+                Ok(Some(redacted))
+            }
+            Err(error) => Err(MemoryError::Scanner(format!(
+                "secret scanner failed while redacting agent.profile: {error}"
+            ))),
+        }
+    }
+
     /// Replaces the profile after scanning it. An empty string clears the
     /// profile and drops prior-profile import-batch copies, matching
     /// `memory_clear` for the profile scope.
@@ -424,7 +442,8 @@ impl MemoryService {
         entries.truncate(limit);
         let mut views = Vec::with_capacity(entries.len());
         for entry in entries {
-            views.push(self.entry_view(entry, false)?);
+            let (display, redacted) = display_redact_entry(&entry);
+            views.push(self.entry_view(display, redacted)?);
         }
         Ok(views)
     }
@@ -569,7 +588,10 @@ impl MemoryService {
                     .cmp(&right.created_at_ms)
                     .then_with(|| left.id.cmp(&right.id))
             });
-            pinned.extend(entries);
+            for entry in entries {
+                let (redacted, _) = agent_redact_entry(&entry)?;
+                pinned.push(redacted);
+            }
         }
         let ids = pinned
             .iter()
