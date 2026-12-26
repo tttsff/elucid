@@ -46,6 +46,8 @@ export const STANDARD_KEYMAP: Keymap = {
   'editor.goToLine': 'Mod-G',
   'editor.definition': 'F12',
   'editor.references': 'Shift-F12',
+  'editor.multiCursor': 'Alt-/',
+  'editor.multiCursorAlternative': 'Alt-i',
 }
 
 export const COMMAND_LABELS: Record<string, string> = {
@@ -95,6 +97,8 @@ export const COMMAND_LABELS: Record<string, string> = {
   'editor.goToLine': 'Go to line',
   'editor.definition': 'Go to definition',
   'editor.references': 'Go to references',
+  'editor.multiCursor': 'Multi-cursor completion',
+  'editor.multiCursorAlternative': 'Multi-cursor completion alternative',
 }
 
 export function isMacPlatform(): boolean {

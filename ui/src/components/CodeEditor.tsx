@@ -61,6 +61,9 @@ export type CodeEditorProps = {
     line: number
     character: number
   }) => void
+  onMultiCursorCompletionRequest?: (
+    positions: Array<{ line: number; character: number }>,
+  ) => void
 }
 
 const EMPTY_TEST_DECORATIONS: TestEditorDecoration[] = []
@@ -519,6 +522,7 @@ export function CodeEditor({
   onCompletionRequest,
   onDefinitionRequest,
   onReferencesRequest,
+  onMultiCursorCompletionRequest,
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -539,6 +543,9 @@ export function CodeEditor({
   const onCompletionRequestRef = useRef(onCompletionRequest)
   const onDefinitionRequestRef = useRef(onDefinitionRequest)
   const onReferencesRequestRef = useRef(onReferencesRequest)
+  const onMultiCursorCompletionRequestRef = useRef(
+    onMultiCursorCompletionRequest,
+  )
   const decorationCallbacks = useMemo<TestDecorationCallbacks>(
     () => ({
       runTest: (itemId, profileId) => onRunTestRef.current?.(itemId, profileId),
@@ -559,6 +566,11 @@ export function CodeEditor({
   useEffect(() => {
     onReferencesRequestRef.current = onReferencesRequest
   }, [onReferencesRequest])
+
+  useEffect(() => {
+    onMultiCursorCompletionRequestRef.current =
+      onMultiCursorCompletionRequest
+  }, [onMultiCursorCompletionRequest])
 
   useEffect(() => {
     diagnosticsRef.current = diagnostics
@@ -639,6 +651,36 @@ export function CodeEditor({
                   line: line.number - 1,
                   character: head - line.from,
                 })
+                return true
+              },
+            },
+            {
+              key: 'Alt-/',
+              run: (view) => {
+                onMultiCursorCompletionRequestRef.current?.(
+                  view.state.selection.ranges.map((range) => {
+                    const line = view.state.doc.lineAt(range.head)
+                    return {
+                      line: line.number - 1,
+                      character: range.head - line.from,
+                    }
+                  }),
+                )
+                return true
+              },
+            },
+            {
+              key: 'Alt-i',
+              run: (view) => {
+                onMultiCursorCompletionRequestRef.current?.(
+                  view.state.selection.ranges.map((range) => {
+                    const line = view.state.doc.lineAt(range.head)
+                    return {
+                      line: line.number - 1,
+                      character: range.head - line.from,
+                    }
+                  }),
+                )
                 return true
               },
             },

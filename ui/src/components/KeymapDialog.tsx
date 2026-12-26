@@ -61,6 +61,8 @@ const order = [
   'editor.goToLine',
   'editor.definition',
   'editor.references',
+  'editor.multiCursor',
+  'editor.multiCursorAlternative',
 ]
 
 export function KeymapDialog({

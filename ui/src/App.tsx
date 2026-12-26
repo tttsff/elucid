@@ -1841,6 +1841,12 @@ export default function App() {
 
   const project = projectPathParts(summary?.root)
 
+  useEffect(() => {
+    const openSearch = () => setSearchOpen(true)
+    window.addEventListener('elucid:project-search', openSearch)
+    return () => window.removeEventListener('elucid:project-search', openSearch)
+  }, [])
+
   if (startupError) {
     return (
       <main className="startup-error" role="alert">

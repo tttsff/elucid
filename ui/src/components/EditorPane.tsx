@@ -793,6 +793,7 @@ export function EditorPane({
   )
   const [editorSettingsOpen, setEditorSettingsOpen] = useState(false)
   const [goToLineOpen, setGoToLineOpen] = useState(false)
+  const [multiCursorNotice, setMultiCursorNotice] = useState<string | null>(null)
   const sidebarRegistry = useMemo(() => {
     const registry = new SidebarRegistry()
     registry.register({ id: 'explorer', label: 'Explorer', order: 10 })
@@ -1122,6 +1123,20 @@ export function EditorPane({
       }
     },
     [activeTab],
+  )
+
+  const requestMultiCursorCompletion = useCallback(
+    (positions: Array<{ line: number; character: number }>) => {
+      const [primary] = positions
+      if (!primary) return
+      setMultiCursorNotice(
+        positions.length > 1
+          ? `${positions.length} cursors; LSP completion uses the primary selection`
+          : null,
+      )
+      requestCompletion(primary)
+    },
+    [requestCompletion],
   )
 
   const activeLspDiagnostics = useMemo(
@@ -2099,6 +2114,19 @@ export function EditorPane({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'k' &&
+        document.activeElement?.closest('.cm-editor')
+      ) {
+        if (event.defaultPrevented || document.querySelector('[role="dialog"]')) {
+          return
+        }
+        event.preventDefault()
+        window.dispatchEvent(new Event('elucid:project-search'))
+        return
+      }
       if (
         (event.ctrlKey || event.metaKey) &&
         !event.shiftKey &&
@@ -3340,6 +3368,7 @@ export function EditorPane({
                     testDecorations={activeTestDecorations}
                     diagnostics={activeLspDiagnostics}
                     onCompletionRequest={requestCompletion}
+                    onMultiCursorCompletionRequest={requestMultiCursorCompletion}
                     onDefinitionRequest={(position) =>
                       void requestNavigation('textDocument/definition', position)
                     }
@@ -3498,6 +3527,11 @@ export function EditorPane({
         ]}
       />
       </div>
+      {multiCursorNotice ? (
+        <div className="visually-hidden" role="status" aria-live="polite">
+          {multiCursorNotice}
+        </div>
+      ) : null}
       <div
         className="visually-hidden"
         role="status"
