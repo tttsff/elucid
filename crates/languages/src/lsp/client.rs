@@ -1,7 +1,7 @@
 use super::child_env::ChildEnvironment;
 use super::command::resolve_program;
 use super::ledger::ProcessOwnerLedger;
-use super::process::spawn_process;
+use super::process::{ProcessLifetime, spawn_process};
 use super::protocol::{read_message, write_message};
 use super::stderr::error_detail;
 use lsp_types::{
@@ -215,6 +215,7 @@ pub(crate) struct LspClient {
     capabilities: Option<LspCapabilities>,
     failed: Option<String>,
     shutdown_done: bool,
+    lifetime: ProcessLifetime,
 }
 
 impl LspClient {
@@ -255,21 +256,25 @@ impl LspClient {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let (mut child, process_group) = spawn_process(process, &root, "index", command)
-            .map_err(|error| LspError::Spawn(format!("{program}: {error}")))?;
+        let (mut child, process_group, mut lifetime) =
+            spawn_process(process, &root, "index", command)
+                .map_err(|error| LspError::Spawn(format!("{program}: {error}")))?;
         let Some(stdin) = child.stdin().take() else {
+            lifetime.stop();
             stop_child_process(&mut *child, process_group);
             return Err(LspError::Spawn(format!(
                 "{program}: stdin pipe unavailable"
             )));
         };
         let Some(stdout) = child.stdout().take() else {
+            lifetime.stop();
             stop_child_process(&mut *child, process_group);
             return Err(LspError::Spawn(format!(
                 "{program}: stdout pipe unavailable"
             )));
         };
         let Some(stderr_pipe) = child.stderr().take() else {
+            lifetime.stop();
             stop_child_process(&mut *child, process_group);
             return Err(LspError::Spawn(format!(
                 "{program}: stderr pipe unavailable"
@@ -313,6 +318,7 @@ impl LspClient {
             capabilities: None,
             failed: None,
             shutdown_done: false,
+            lifetime,
         })
     }
 
@@ -757,6 +763,7 @@ impl LspClient {
             return;
         }
         self.shutdown_done = true;
+        self.lifetime.stop();
         kill_process_group(self.process_group);
         let _ = self.child.kill();
         let deadline = Instant::now() + self.timeouts.shutdown.max(CHILD_KILL_GRACE);

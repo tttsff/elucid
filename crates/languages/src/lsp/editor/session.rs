@@ -5,7 +5,7 @@ use super::sync::TextChange;
 use crate::lsp::child_env::ChildEnvironment;
 use crate::lsp::command::resolve_program;
 use crate::lsp::ledger::ProcessOwnerLedger;
-use crate::lsp::process::spawn_process;
+use crate::lsp::process::{ProcessLifetime, spawn_process};
 use crate::lsp::protocol::{read_message, write_message};
 use crate::lsp::rpc::{MessageClass, ServerRequestPolicy, classify_message, server_request_result};
 use crate::lsp::stderr::{capture_stderr, error_detail};
@@ -119,6 +119,7 @@ pub struct EditorSession {
     actor_done: Receiver<()>,
     shutdown_timeout: Duration,
     terminated: bool,
+    lifetime: ProcessLifetime,
     reader_thread: Option<JoinHandle<()>>,
     writer_thread: Option<JoinHandle<()>>,
     actor_thread: Option<JoinHandle<()>>,
@@ -160,8 +161,8 @@ impl EditorSession {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let (mut child, process_group) = spawn_process(process, &root, "editor", &start.command)
-            .map_err(|error| {
+        let (mut child, process_group, lifetime) =
+            spawn_process(process, &root, "editor", &start.command).map_err(|error| {
                 format!(
                     "could not start editor language server {}: {error}",
                     program.display()
@@ -210,6 +211,7 @@ impl EditorSession {
                 actor_done: actor_done_rx,
                 shutdown_timeout: start.timeouts.shutdown,
                 terminated: false,
+                lifetime,
                 reader_thread: Some(reader_thread),
                 writer_thread: Some(writer_thread),
                 actor_thread: Some(actor_thread),
@@ -240,6 +242,7 @@ impl EditorSession {
             return;
         }
         self.terminated = true;
+        self.lifetime.stop();
         terminate_child(&mut *self.child, self.process_group);
         if let Some(handle) = self.reader_thread.take() {
             let _ = handle.join();
