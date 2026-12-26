@@ -362,10 +362,11 @@ fn make_preference(
 #[test]
 fn migration_thirteen_creates_the_frozen_schema_at_version_thirteen() {
     let (_dir, _store, data) = open_store();
-    assert_eq!(SCHEMA_VERSION, 13);
+    assert_eq!(SCHEMA_VERSION, 14);
 
     let conn = Connection::open(data.join("engine.db")).unwrap();
     assert_eq!(migration_count(&conn, 13), 1);
+    assert_eq!(migration_count(&conn, 14), 1);
     for table in [
         "agent_profile",
         "import_batches",
@@ -413,7 +414,7 @@ fn migration_thirteen_from_v12_backfills_only_user_and_assistant_session_fts() {
             .file_name()
             .unwrap()
             .to_string_lossy()
-            .starts_with("engine.db.pre-migration-v12-to-v13-")
+            .starts_with("engine.db.pre-migration-v12-to-v14-")
     );
 
     let backup = Connection::open(&backups[0]).unwrap();
@@ -472,7 +473,7 @@ fn migration_thirteen_from_v11_applies_both_pending_migrations_after_one_backup(
         .to_string_lossy()
         .to_string();
     assert!(
-        backup_name.starts_with("engine.db.pre-migration-v11-to-v13-"),
+        backup_name.starts_with("engine.db.pre-migration-v11-to-v14-"),
         "{backup_name}"
     );
     let backup = Connection::open(&backups[0]).unwrap();
