@@ -7,6 +7,7 @@ mod facts;
 pub mod language;
 mod manager;
 mod position;
+mod process;
 mod protocol;
 pub mod rpc;
 mod settings;

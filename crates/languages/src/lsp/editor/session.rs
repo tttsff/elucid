@@ -4,12 +4,14 @@ use super::limits::{EditorLimits, EditorTimeouts};
 use super::sync::TextChange;
 use crate::lsp::child_env::ChildEnvironment;
 use crate::lsp::command::resolve_program;
+use crate::lsp::process::spawn_process;
 use crate::lsp::protocol::{read_message, write_message};
 use crate::lsp::rpc::{MessageClass, ServerRequestPolicy, classify_message, server_request_result};
+use process_wrap::std::ChildWrapper;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -106,7 +108,7 @@ struct Pending {
 }
 
 pub struct EditorSession {
-    child: Child,
+    child: Box<dyn ChildWrapper>,
     process_group: u32,
     command_tx: SyncSender<EditorSessionCommand>,
     actor_done: Receiver<()>,
@@ -153,27 +155,21 @@ impl EditorSession {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            process.process_group(0);
-        }
-        let mut child = process.spawn().map_err(|error| {
+        let (mut child, process_group) = spawn_process(process).map_err(|error| {
             format!(
                 "could not start editor language server {}: {error}",
                 program.display()
             )
         })?;
-        let process_group = child.id();
-        let stdin = child.stdin.take().ok_or_else(|| {
-            terminate_child(&mut child, process_group);
+        let stdin = child.stdin().take().ok_or_else(|| {
+            terminate_child(&mut *child, process_group);
             "editor language server stdin is unavailable".to_owned()
         })?;
-        let stdout = child.stdout.take().ok_or_else(|| {
-            terminate_child(&mut child, process_group);
+        let stdout = child.stdout().take().ok_or_else(|| {
+            terminate_child(&mut *child, process_group);
             "editor language server stdout is unavailable".to_owned()
         })?;
-        if let Some(stderr) = child.stderr.take() {
+        if let Some(stderr) = child.stderr().take() {
             thread::spawn(move || {
                 let mut buffer = [0_u8; 8192];
                 let mut reader = stderr;
@@ -239,7 +235,7 @@ impl EditorSession {
             return;
         }
         self.terminated = true;
-        terminate_child(&mut self.child, self.process_group);
+        terminate_child(&mut *self.child, self.process_group);
         if let Some(handle) = self.reader_thread.take() {
             let _ = handle.join();
         }
@@ -784,7 +780,7 @@ fn id_key(id: &Value) -> String {
     id.to_string()
 }
 
-fn terminate_child(child: &mut Child, process_group: u32) {
+fn terminate_child(child: &mut dyn ChildWrapper, process_group: u32) {
     #[cfg(unix)]
     {
         use nix::sys::signal::{Signal, killpg};

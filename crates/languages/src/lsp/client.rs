@@ -1,5 +1,6 @@
 use super::child_env::ChildEnvironment;
 use super::command::resolve_program;
+use super::process::spawn_process;
 use super::protocol::{read_message, write_message};
 use lsp_types::{
     CallHierarchyClientCapabilities, CallHierarchyIncomingCall, CallHierarchyIncomingCallsParams,
@@ -21,11 +22,12 @@ use lsp_types::{
         References, Request, Shutdown, WorkspaceSymbolRequest,
     },
 };
+use process_wrap::std::ChildWrapper;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{ChildStdin, Command, Stdio};
 use std::str::FromStr;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
@@ -40,8 +42,6 @@ use nix::errno::Errno;
 use nix::sys::signal::{Signal, killpg};
 #[cfg(unix)]
 use nix::unistd::Pid;
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
 
 const MAX_STDERR_BYTES: usize = 16 * 1024;
 const OUTGOING_QUEUE: usize = 8;
@@ -198,7 +198,7 @@ struct Outgoing {
 }
 
 pub(crate) struct LspClient {
-    child: Child,
+    child: Box<dyn ChildWrapper>,
     process_group: u32,
     outgoing: Option<SyncSender<Outgoing>>,
     incoming: Receiver<ReaderEvent>,
@@ -253,26 +253,22 @@ impl LspClient {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        #[cfg(unix)]
-        process.process_group(0);
-        let mut child = process
-            .spawn()
+        let (mut child, process_group) = spawn_process(process)
             .map_err(|error| LspError::Spawn(format!("{program}: {error}")))?;
-        let process_group = child.id();
-        let Some(stdin) = child.stdin.take() else {
-            stop_child_process(&mut child, process_group);
+        let Some(stdin) = child.stdin().take() else {
+            stop_child_process(&mut *child, process_group);
             return Err(LspError::Spawn(format!(
                 "{program}: stdin pipe unavailable"
             )));
         };
-        let Some(stdout) = child.stdout.take() else {
-            stop_child_process(&mut child, process_group);
+        let Some(stdout) = child.stdout().take() else {
+            stop_child_process(&mut *child, process_group);
             return Err(LspError::Spawn(format!(
                 "{program}: stdout pipe unavailable"
             )));
         };
-        let Some(stderr_pipe) = child.stderr.take() else {
-            stop_child_process(&mut child, process_group);
+        let Some(stderr_pipe) = child.stderr().take() else {
+            stop_child_process(&mut *child, process_group);
             return Err(LspError::Spawn(format!(
                 "{program}: stderr pipe unavailable"
             )));
@@ -955,7 +951,7 @@ fn join_if_finished(handle: &mut Option<JoinHandle<()>>) {
     }
 }
 
-fn stop_child_process(child: &mut Child, process_group: u32) {
+fn stop_child_process(child: &mut dyn ChildWrapper, process_group: u32) {
     kill_process_group(process_group);
     let _ = child.kill();
     let deadline = Instant::now() + CHILD_KILL_GRACE;
