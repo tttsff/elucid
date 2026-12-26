@@ -56,6 +56,7 @@ import {
 } from '../testing/testWorkspace'
 import type { TestRunView, TestWatchView } from '../testing/types'
 import type { Theme } from '../theme'
+import { editorLspClient } from '../lspClient'
 import type {
   IndexReport,
   TestCatalog,
@@ -770,6 +771,7 @@ export function EditorPane({
   const [pendingTestAction, setPendingTestAction] =
     useState<PendingTestAction | null>(null)
   const [testAnnouncement, setTestAnnouncement] = useState('')
+  const [lspRevision, setLspRevision] = useState(0)
   const revealTokenRef = useRef(0)
   const editorFocusTokenRef = useRef(0)
   const testActionTokenRef = useRef(0)
@@ -981,6 +983,50 @@ export function EditorPane({
     [editableFiles, report],
   )
   const activeTab = tabs.find((tab) => tab.path === activePath) ?? null
+
+  useEffect(() => {
+    if (!projectRoot) return
+    editorLspClient.setProjectRoot(projectRoot)
+    return editorLspClient.subscribe(() => setLspRevision((value) => value + 1))
+  }, [projectRoot])
+
+  useEffect(() => {
+    if (
+      !projectRoot ||
+      !activeTab ||
+      activeTab.loading ||
+      activeTab.loadError
+    ) {
+      return
+    }
+    for (const serverId of editorLspClient.readyServers()) {
+      void editorLspClient
+        .openDocument(
+          serverId,
+          activeTab.path,
+          activeTab.language,
+          activeTab.content,
+        )
+        .then((opened) =>
+          opened
+            ? editorLspClient.changeDocument(
+                serverId,
+                activeTab.path,
+                activeTab.content,
+              )
+            : undefined,
+        )
+        .catch(() => undefined)
+    }
+  }, [
+    projectRoot,
+    activeTab?.path,
+    activeTab?.content,
+    activeTab?.language,
+    activeTab?.loading,
+    activeTab?.loadError,
+    lspRevision,
+  ])
   const editorFocusRequest =
     editorFocusRequestRef.current &&
     activeTab?.path === editorFocusRequestRef.current.path
@@ -1156,6 +1202,9 @@ export function EditorPane({
       const index = tabs.findIndex((tab) => tab.path === path)
       if (index < 0) return
       const next = tabs.filter((tab) => tab.path !== path)
+      for (const serverId of editorLspClient.readyServers()) {
+        void editorLspClient.closeDocument(serverId, path).catch(() => undefined)
+      }
       setTabs(next)
       if (activePath === path) {
         const replacement = next[Math.min(index, Math.max(0, next.length - 1))]
@@ -1229,6 +1278,11 @@ export function EditorPane({
         ),
       )
       markTestsStale(activeTab.path)
+      for (const serverId of editorLspClient.readyServers()) {
+        void editorLspClient
+          .saveDocument(serverId, activeTab.path)
+          .catch(() => undefined)
+      }
     } catch (error: unknown) {
       setTabs((previous) =>
         previous.map((tab) =>

@@ -1,0 +1,83 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  sendEditorLspCommand,
+  subscribeEditorLsp,
+} from './api'
+import { EditorLspClient } from './lspClient'
+import type { EditorLspEventEnvelope } from './types'
+
+vi.mock('./api', () => ({
+  sendEditorLspCommand: vi.fn(),
+  startEditorLsp: vi.fn(),
+  stopEditorLsp: vi.fn(),
+  subscribeEditorLsp: vi.fn(),
+  setEditorLspTrust: vi.fn(),
+}))
+
+const mockedSend = vi.mocked(sendEditorLspCommand)
+const mockedSubscribe = vi.mocked(subscribeEditorLsp)
+
+describe('EditorLspClient', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockedSend.mockResolvedValue(undefined)
+  })
+
+  it('opens, changes and reports diagnostics through the shared client', async () => {
+    let deliver: ((event: EditorLspEventEnvelope) => void) | undefined
+    mockedSubscribe.mockImplementation(async (callback) => {
+      deliver = callback
+    })
+    const client = new EditorLspClient()
+    client.setProjectRoot('/repo')
+    await client.connect()
+    deliver?.({
+      serverId: 'typescript',
+      event: { ready: { serverInfo: null, capabilities: {} } },
+    })
+    expect(client.readyServers()).toEqual(['typescript'])
+
+    await client.openDocument('typescript', 'a.ts', 'ts', 'ab')
+    await client.changeDocument('typescript', 'a.ts', 'aXb')
+    expect(mockedSend).toHaveBeenLastCalledWith('typescript', {
+      change: {
+        path: 'a.ts',
+        version: 2,
+        changes: [
+          {
+            range: {
+              start: { line: 0, character: 1 },
+              end: { line: 0, character: 1 },
+            },
+            text: 'X',
+          },
+        ],
+      },
+    })
+
+    deliver?.({
+      serverId: 'typescript',
+      event: {
+        notification: {
+          method: 'textDocument/publishDiagnostics',
+          params: {
+            uri: 'file:///repo/a.ts',
+            diagnostics: [
+              {
+                message: 'Type error',
+                severity: 1,
+                range: {
+                  start: { line: 0, character: 0 },
+                  end: { line: 0, character: 1 },
+                },
+              },
+            ],
+          },
+        },
+      },
+    })
+    expect(client.diagnosticsFor('a.ts')).toEqual([
+      expect.objectContaining({ message: 'Type error', severity: 1 }),
+    ])
+  })
+})

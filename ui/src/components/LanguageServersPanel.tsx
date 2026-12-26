@@ -4,12 +4,10 @@ import { Button } from '@/components/ui/button'
 import {
   getLanguageServers,
   setLanguageServer,
-  startEditorLsp,
-  stopEditorLsp,
-  setEditorLspTrust,
   subscribeEditorLsp,
 } from '../api'
 import type { LanguageServerState, LanguageServerStatus } from '../types'
+import { editorLspClient } from '../lspClient'
 
 export type LanguageServersPanelProps = {
   active: boolean
@@ -260,7 +258,7 @@ export function LanguageServersPanel({
     setActionError(null)
     setBusyServerId(serverId)
     try {
-      await startEditorLsp(serverId)
+      await editorLspClient.start(serverId)
       setEditorStates((previous) => ({ ...previous, [serverId]: 'starting' }))
     } catch (error) {
       setActionError(errorMessage(error))
@@ -273,7 +271,7 @@ export function LanguageServersPanel({
     setActionError(null)
     setBusyServerId(serverId)
     try {
-      await stopEditorLsp(serverId)
+      await editorLspClient.stop(serverId)
       setEditorStates((previous) => ({ ...previous, [serverId]: 'stopped' }))
     } catch (error) {
       setActionError(errorMessage(error))
@@ -286,8 +284,8 @@ export function LanguageServersPanel({
     setActionError(null)
     setBusyServerId(serverId)
     try {
-      await setEditorLspTrust(serverId, 'granted')
-      await startEditorLsp(serverId)
+      await editorLspClient.setTrust(serverId, 'granted')
+      await editorLspClient.start(serverId)
       setEditorStates((previous) => ({ ...previous, [serverId]: 'starting' }))
     } catch (error) {
       setActionError(errorMessage(error))
@@ -300,8 +298,8 @@ export function LanguageServersPanel({
     setActionError(null)
     setBusyServerId(serverId)
     try {
-      await setEditorLspTrust(serverId, 'declined')
-      await stopEditorLsp(serverId)
+      await editorLspClient.setTrust(serverId, 'declined')
+      await editorLspClient.stop(serverId)
       setEditorStates((previous) => ({ ...previous, [serverId]: 'stopped' }))
     } catch (error) {
       setActionError(errorMessage(error))
