@@ -59,6 +59,13 @@ import type { Theme } from '../theme'
 import { editorLspClient } from '../lspClient'
 import { ProblemsPanel, type ProblemItem } from './ProblemsPanel'
 import { SymbolQuickOpen } from './SymbolQuickOpen'
+import { EditorSettingsDialog } from './EditorSettingsDialog'
+import {
+  loadEditorSettings,
+  resetEditorSettings,
+  saveEditorSettings,
+  type EditorSettings,
+} from '../editorSettings'
 import type {
   IndexReport,
   TestCatalog,
@@ -775,6 +782,10 @@ export function EditorPane({
   const [testAnnouncement, setTestAnnouncement] = useState('')
   const [lspRevision, setLspRevision] = useState(0)
   const [symbolOpen, setSymbolOpen] = useState(false)
+  const [editorSettings, setEditorSettings] = useState<EditorSettings>(
+    loadEditorSettings,
+  )
+  const [editorSettingsOpen, setEditorSettingsOpen] = useState(false)
   const revealTokenRef = useRef(0)
   const problemCursorRef = useRef(0)
   const editorFocusTokenRef = useRef(0)
@@ -1039,14 +1050,14 @@ export function EditorPane({
 
   const requestCompletion = useCallback(
     (position: { line: number; character: number }) => {
-      if (!activeTab) return
+      if (!activeTab || !editorSettings.completion) return
       const serverId = editorLspClient.readyServers()[0]
       if (!serverId) return
       void editorLspClient
         .requestCompletion(serverId, activeTab.path, position)
         .catch(() => undefined)
     },
-    [activeTab],
+    [activeTab, editorSettings.completion],
   )
 
   const applyCompletion = useCallback(
@@ -1068,6 +1079,27 @@ export function EditorPane({
       activeTab ? editorLspClient.diagnosticsFor(activeTab.path) : [],
     [activeTab?.path, lspRevision],
   )
+  useEffect(() => {
+    if (
+      !editorSettings.autoSave ||
+      !activeTab ||
+      activeTab.loading ||
+      activeTab.saving ||
+      activeTab.content === activeTab.savedContent
+    ) {
+      return
+    }
+    const timer = setTimeout(() => void saveActiveTab(), 750)
+    return () => clearTimeout(timer)
+  }, [
+    activeTab?.path,
+    activeTab?.content,
+    activeTab?.savedContent,
+    activeTab?.loading,
+    activeTab?.saving,
+    editorSettings.autoSave,
+  ])
+
   const editorFocusRequest =
     editorFocusRequestRef.current &&
     activeTab?.path === editorFocusRequestRef.current.path
@@ -1315,16 +1347,18 @@ export function EditorPane({
     }
   }
 
-  async function formatActiveTab() {
-    if (!activeTab) return
+  async function formatActiveTab(): Promise<string | undefined> {
+    if (!activeTab) return undefined
     const serverId = editorLspClient.readyServers()[0]
-    if (!serverId) return
+    if (!serverId) return undefined
     setFileActionError(null)
     try {
       const text = await editorLspClient.formatDocument(serverId, activeTab.path)
       updateContent(activeTab.path, text)
+      return text
     } catch (error) {
       setFileActionError(errorMessage(error))
+      return undefined
     }
   }
 
@@ -1353,7 +1387,10 @@ export function EditorPane({
   async function saveActiveTab() {
     if (!activeTab || activeTab.loading || activeTab.saving) return
     if (activeTab.content === activeTab.savedContent) return
-    const content = activeTab.content
+    let content = activeTab.content
+    if (editorSettings.formatOnSave) {
+      content = (await formatActiveTab()) ?? content
+    }
     setTabs((previous) =>
       previous.map((tab) =>
         tab.path === activeTab.path
@@ -2939,6 +2976,14 @@ export function EditorPane({
               </span>
               <Button
                 type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setEditorSettingsOpen(true)}
+              >
+                Editor settings
+              </Button>
+              <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 className="editor-save"
@@ -3203,6 +3248,16 @@ export function EditorPane({
           </div>
         )}
       </section>
+      <EditorSettingsDialog
+        open={editorSettingsOpen}
+        onOpenChange={setEditorSettingsOpen}
+        settings={editorSettings}
+        onChange={(next) => {
+          setEditorSettings(next)
+          saveEditorSettings(next)
+        }}
+        onReset={() => setEditorSettings(resetEditorSettings())}
+      />
       {symbolOpen && projectRoot && editorLspClient.readyServers()[0] ? (
         <SymbolQuickOpen
           projectRoot={projectRoot}

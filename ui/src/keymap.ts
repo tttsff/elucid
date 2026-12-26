@@ -40,6 +40,9 @@ export const STANDARD_KEYMAP: Keymap = {
   'view.collapse.control': '',
   'view.collapse.story': '',
   'view.collapse.code': '',
+  'lsp.completion': 'Mod+Space',
+  'lsp.nextDiagnostic': 'F8',
+  'lsp.symbols': 'Mod+Shift+O',
 }
 
 export const COMMAND_LABELS: Record<string, string> = {
@@ -83,6 +86,9 @@ export const COMMAND_LABELS: Record<string, string> = {
   'view.collapse.control': 'Toggle Local Control',
   'view.collapse.story': 'Toggle Observed Story',
   'view.collapse.code': 'Toggle Source & Editing',
+  'lsp.completion': 'LSP completion',
+  'lsp.nextDiagnostic': 'Next LSP diagnostic',
+  'lsp.symbols': 'Quick Open LSP symbols',
 }
 
 export function isMacPlatform(): boolean {

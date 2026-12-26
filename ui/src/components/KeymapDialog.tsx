@@ -55,6 +55,9 @@ const order = [
   'view.collapse.control',
   'view.collapse.story',
   'view.collapse.code',
+  'lsp.completion',
+  'lsp.nextDiagnostic',
+  'lsp.symbols',
 ]
 
 export function KeymapDialog({
