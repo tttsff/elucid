@@ -13,6 +13,11 @@ program extends the delivered
 the [Universal Engine design](2026-12-19-universal-engine-design.md). It is not
 an approved new release version.
 
+Phase 3 (Agent Skills + global memory) is implemented, reviewed and packaged at
+`target/post-0.1-bundle/2026-12-26-4269e52/`; final code `d37bcd1`, package source
+`4269e52`. The full real-window matrix and external distribution remain open.
+Phases 4–10 are not complete.
+
 The approved phase order is still followed. A 2026-12-21 user decision splits
 phase 2 into two independently specified sub-phases (2A terminal workspace and
 2B Test Explorer). A later 2026-12-21 directive adds NVIDIA NOCA (Open Computer

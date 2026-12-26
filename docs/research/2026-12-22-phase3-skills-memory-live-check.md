@@ -59,10 +59,20 @@ No new Critical or Important code finding was identified in the direct review. T
   preference and import promotion now have rollback on final rescan failure.
 - **Regression evidence:** new tests reproduce the raw-secret, context-metadata
   and `SKILL.md` resource cases. After the fixes, `cargo test --workspace`
-  passed **1,227 tests**, UI passed **786 tests**, `cargo clippy --workspace
+  passed **1,226 tests**, UI passed **786 tests**, `cargo clippy --workspace
   --all-targets -- -D warnings`, desktop build, UI build and UI lint (0 errors;
   four pre-existing warnings) also passed. `cargo deny check` passed.
 - **Remaining Task 13/14 work:** complete the real-window matrix where practical,
   perform the final independent re-review of `bc313b3` and later fix commits,
   then refresh SBOM/notices/package evidence. The earlier smoke checks remain
   useful but are not represented as the full matrix.
+
+## Package smoke check — 2026-12-26
+
+- Bundle: `target/post-0.1-bundle/2026-12-26-4269e52/` (source `4269e52`).
+- AppImage launched with isolated `HOME`/XDG data on display `:0`; window titles
+  `engine-desktop` and `Elucid` were observed. The process stayed alive until
+  the intentional timeout. Environment/portal/AT-SPI warnings only.
+- The bundle contains deb, rpm, AppImage, pacman source and locally built Arch
+  package, `SHA256SUMS`, notices and validated aggregate SBOM. Clean-install and
+  the complete real-window matrix remain open.
