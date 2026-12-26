@@ -79,11 +79,36 @@ pub fn is_response_for(message: &Value, expected_id: &Value) -> bool {
 pub fn server_request_result(
     method: &str,
     workspace_folders: &Value,
+    policy: ServerRequestPolicy,
+) -> Result<Value, (i64, String)> {
+    server_request_result_with_params(method, &Value::Null, workspace_folders, policy)
+}
+
+/// Handle a server-initiated request without trusting its params. Configuration
+/// replies are safe nulls and are bounded by the same fixed item limit in both
+/// editor and read-only pools.
+pub fn server_request_result_with_params(
+    method: &str,
+    params: &Value,
+    workspace_folders: &Value,
     _policy: ServerRequestPolicy,
 ) -> Result<Value, (i64, String)> {
     match method {
         "window/workDoneProgress/create" => Ok(Value::Null),
         "workspace/workspaceFolders" => Ok(workspace_folders.clone()),
+        "workspace/configuration" => {
+            let items = params.get("items").and_then(Value::as_array).ok_or((
+                -32602,
+                "workspace/configuration requires an items array".to_owned(),
+            ))?;
+            if items.len() > 64 {
+                return Err((
+                    -32602,
+                    "workspace/configuration item limit exceeded".to_owned(),
+                ));
+            }
+            Ok(Value::Array(vec![Value::Null; items.len()]))
+        }
         "client/registerCapability" | "client/unregisterCapability" => Err((
             -32601,
             format!("Elucid refuses LSP capability registration {method}"),
@@ -131,6 +156,39 @@ mod tests {
         assert!(!is_response_for(&numeric, &json!("1")));
         assert!(is_response_for(&string, &json!("1")));
         assert!(!is_response_for(&string, &json!(1)));
+    }
+
+    #[test]
+    fn configuration_replies_are_safe_and_bounded() {
+        let params = json!({"items":[{"section":"a"},{"section":"b"}]});
+        assert_eq!(
+            server_request_result_with_params(
+                "workspace/configuration",
+                &params,
+                &json!([]),
+                ServerRequestPolicy::Editor,
+            )
+            .unwrap(),
+            json!([null, null])
+        );
+        assert!(
+            server_request_result_with_params(
+                "workspace/configuration",
+                &json!({"items": []}),
+                &json!([]),
+                ServerRequestPolicy::ReadOnly,
+            )
+            .is_ok()
+        );
+        assert!(
+            server_request_result_with_params(
+                "workspace/configuration",
+                &json!({"items": vec![Value::Null; 65]}),
+                &json!([]),
+                ServerRequestPolicy::Editor,
+            )
+            .is_err()
+        );
     }
 
     #[test]

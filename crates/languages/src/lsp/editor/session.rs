@@ -1,4 +1,4 @@
-use super::capabilities::initialize_capabilities;
+use super::capabilities::{initialize_capabilities, validate_server_capabilities};
 use super::limits::{EditorLimits, EditorTimeouts};
 use crate::lsp::protocol::{read_message, write_message};
 use crate::lsp::rpc::{MessageClass, ServerRequestPolicy, classify_message, server_request_result};
@@ -513,8 +513,17 @@ impl Actor {
                             self.closed = true;
                             return;
                         }
-                        let (server_info, capabilities) =
-                            initialize_capabilities(result.as_ref().unwrap_or(&Value::Null));
+                        let result = result.as_ref().unwrap_or(&Value::Null);
+                        let advertised = result
+                            .get("capabilities")
+                            .cloned()
+                            .unwrap_or_else(|| Value::Object(Default::default()));
+                        if let Err(error) = validate_server_capabilities(&advertised) {
+                            self.error(format!("editor initialize failed: {error}"));
+                            self.closed = true;
+                            return;
+                        }
+                        let (server_info, capabilities) = initialize_capabilities(result);
                         self.send_event(EditorSessionEvent::Ready {
                             server_info,
                             capabilities,

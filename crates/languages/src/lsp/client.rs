@@ -843,7 +843,11 @@ fn read_loop(
             Ok(Some(message)) => {
                 if let Some(method) = message.get("method").and_then(Value::as_str) {
                     if let Some(id) = message.get("id").cloned() {
-                        let reply = match server_request_result(method, &workspace_folders) {
+                        let reply = match server_request_result(
+                            method,
+                            message.get("params").unwrap_or(&Value::Null),
+                            &workspace_folders,
+                        ) {
                             Ok(result) => json!({
                                 "jsonrpc": "2.0",
                                 "id": id,
@@ -997,9 +1001,14 @@ fn process_group_exists(_: u32) -> bool {
     false
 }
 
-fn server_request_result(method: &str, workspace_folders: &Value) -> Result<Value, (i64, String)> {
-    super::rpc::server_request_result(
+fn server_request_result(
+    method: &str,
+    params: &Value,
+    workspace_folders: &Value,
+) -> Result<Value, (i64, String)> {
+    super::rpc::server_request_result_with_params(
         method,
+        params,
         workspace_folders,
         super::rpc::ServerRequestPolicy::ReadOnly,
     )
