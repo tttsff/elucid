@@ -26,6 +26,14 @@ type DocumentState = { version: number; text: string; uri: string }
 type Listener = () => void
 
 export type CompletionItemView = { label: string; kind?: number }
+export type LspTextEdit = {
+  range: {
+    start: { line: number; character: number }
+    end: { line: number; character: number }
+  }
+  text: string
+}
+
 export type CompletionState = {
   token: number
   serverId: string
@@ -342,6 +350,88 @@ export class EditorLspClient {
         params: { index },
       },
     })
+  }
+
+  async applyTextEdits(
+    serverId: string,
+    path: string,
+    edits: LspTextEdit[],
+  ): Promise<string> {
+    const document = this.documents.get(serverId)?.get(path)
+    if (!document) throw new Error('document is not open')
+    let text = document.text
+    const sorted = edits
+      .map((edit) => ({
+        ...edit,
+        from: offsetAt(text, edit.range.start),
+        to: offsetAt(text, edit.range.end),
+      }))
+      .filter((edit): edit is typeof edit & { from: number; to: number } =>
+        edit.from !== null && edit.to !== null && edit.from <= edit.to,
+      )
+      .sort((left, right) => right.from - left.from)
+    for (const edit of sorted) {
+      text = text.slice(0, edit.from) + edit.text + text.slice(edit.to)
+    }
+    await this.changeDocument(serverId, path, text)
+    return text
+  }
+
+  async formatDocument(serverId: string, path: string): Promise<string> {
+    const uri = pathToUri(this.root, path)
+    const edits = await this.requestLsp<LspTextEdit[]>(
+      serverId,
+      'textDocument/formatting',
+      {
+        textDocument: { uri },
+        options: { tabSize: 2, insertSpaces: true },
+      },
+    )
+    return this.applyTextEdits(serverId, path, edits ?? [])
+  }
+
+  async quickFix(
+    serverId: string,
+    path: string,
+    range: LspTextEdit['range'],
+    diagnostics: LspDiagnostic[],
+  ): Promise<string | undefined> {
+    const uri = pathToUri(this.root, path)
+    const actions = await this.requestLsp<
+      Array<{
+        edit?: {
+          changes?: Record<string, LspTextEdit[]>
+          documentChanges?: Array<{
+            textDocument?: { uri?: string }
+            edits?: LspTextEdit[]
+            kind?: string
+          }>
+        }
+      }>
+    >(serverId, 'textDocument/codeAction', {
+      textDocument: { uri },
+      range,
+      context: { diagnostics, only: ['quickfix'] },
+    })
+    for (const action of actions ?? []) {
+      const edits: LspTextEdit[] = []
+      if (action.edit?.changes) {
+        for (const [changeUri, changeEdits] of Object.entries(
+          action.edit.changes,
+        )) {
+          if (changeUri === uri) edits.push(...changeEdits)
+        }
+      }
+      for (const change of action.edit?.documentChanges ?? []) {
+        if (change.kind && change.kind !== 'update') continue
+        if (change.textDocument?.uri && change.textDocument.uri !== uri) continue
+        edits.push(...(change.edits ?? []))
+      }
+      if (edits.length > 0) {
+        return this.applyTextEdits(serverId, path, edits)
+      }
+    }
+    return undefined
   }
 
   async applyCompletion(token: number): Promise<string> {

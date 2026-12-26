@@ -139,7 +139,9 @@ describe('EditorLspClient', () => {
       { query: 'foo' },
     )
     const command = mockedSend.mock.calls.at(-1)?.[1]
-    const requestId = command?.request?.requestId
+    const requestId = (
+      command as { request?: { requestId?: number } } | undefined
+    )?.request?.requestId
     expect(requestId).toBeTypeOf('number')
     deliver?.({
       serverId: 'typescript',
@@ -148,5 +150,43 @@ describe('EditorLspClient', () => {
       },
     })
     await expect(pending).resolves.toEqual([{ name: 'foo' }])
+  })
+
+  it('applies formatting edits through the document queue', async () => {
+    let deliver: ((event: EditorLspEventEnvelope) => void) | undefined
+    mockedSubscribe.mockImplementation(async (callback) => {
+      deliver = callback
+    })
+    const client = new EditorLspClient()
+    client.setProjectRoot('/repo')
+    await client.connect()
+    deliver?.({
+      serverId: 'typescript',
+      event: { ready: { serverInfo: null, capabilities: {} } },
+    })
+    await client.openDocument('typescript', 'a.ts', 'ts', 'a  b')
+    const pending = client.formatDocument('typescript', 'a.ts')
+    const command = mockedSend.mock.calls.at(-1)?.[1]
+    const requestId = (
+      command as { request?: { requestId?: number } } | undefined
+    )?.request?.requestId
+    deliver?.({
+      serverId: 'typescript',
+      event: {
+        response: {
+          requestId,
+          result: [
+            {
+              range: {
+                start: { line: 0, character: 1 },
+                end: { line: 0, character: 3 },
+              },
+              text: ' ',
+            },
+          ],
+        },
+      },
+    })
+    await expect(pending).resolves.toBe('a b')
   })
 })

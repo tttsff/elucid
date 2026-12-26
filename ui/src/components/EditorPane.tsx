@@ -1287,6 +1287,41 @@ export function EditorPane({
     markTestsStale(path)
   }
 
+  async function formatActiveTab() {
+    if (!activeTab) return
+    const serverId = editorLspClient.readyServers()[0]
+    if (!serverId) return
+    setFileActionError(null)
+    try {
+      const text = await editorLspClient.formatDocument(serverId, activeTab.path)
+      updateContent(activeTab.path, text)
+    } catch (error) {
+      setFileActionError(errorMessage(error))
+    }
+  }
+
+  async function quickFixActiveTab() {
+    if (!activeTab) return
+    const serverId = editorLspClient.readyServers()[0]
+    if (!serverId) return
+    const line = Math.max(0, cursorLine - 1)
+    const text = activeTab.content.split('\n')[line] ?? ''
+    setFileActionError(null)
+    try {
+      await editorLspClient.quickFix(
+        serverId,
+        activeTab.path,
+        {
+          start: { line, character: 0 },
+          end: { line, character: text.length },
+        },
+        activeLspDiagnostics,
+      )
+    } catch (error) {
+      setFileActionError(errorMessage(error))
+    }
+  }
+
   async function saveActiveTab() {
     if (!activeTab || activeTab.loading || activeTab.saving) return
     if (activeTab.content === activeTab.savedContent) return
@@ -2898,6 +2933,30 @@ export function EditorPane({
                   <Save size={13} aria-hidden="true" />
                 )}
                 Save
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={
+                  activeTab.loading ||
+                  editorLspClient.readyServers().length === 0
+                }
+                onClick={() => void formatActiveTab()}
+              >
+                Format
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={
+                  activeTab.loading ||
+                  editorLspClient.readyServers().length === 0
+                }
+                onClick={() => void quickFixActiveTab()}
+              >
+                Quick fix
               </Button>
               <EditorTestActionsMenu
                 items={editorTestActionMenuItems}
