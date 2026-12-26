@@ -25,7 +25,12 @@ export type LspDiagnostic = {
 type DocumentState = { version: number; text: string; uri: string }
 type Listener = () => void
 
-export type CompletionItemView = { label: string; kind?: number }
+export type CompletionItemView = {
+  label: string
+  kind?: number
+  disabled?: boolean
+  reason?: string
+}
 export type LspTextEdit = {
   range: {
     start: { line: number; character: number }
@@ -564,6 +569,9 @@ export class EditorLspClient {
     if (!document) throw new Error('completion document is not open')
     const item = completion.resolved as {
       label?: string
+      command?: unknown
+      insertReplace?: unknown
+      insertTextFormat?: number
       additionalTextEdits?: Array<{
         range: {
           start: { line: number; character: number }
@@ -571,6 +579,9 @@ export class EditorLspClient {
         }
         text: string
       }>
+    }
+    if (item.command || item.insertReplace || item.insertTextFormat === 2) {
+      throw new Error('this completion item cannot be applied')
     }
     const label = item.label ?? ''
     const cursor = offsetAt(document.text, completion.position)

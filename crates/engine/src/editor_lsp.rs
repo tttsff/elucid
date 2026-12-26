@@ -749,9 +749,24 @@ impl EditorLspService {
             })
             .unwrap_or_default();
         let views = items.iter().take(500).map(|item| {
+            let command = item.get("command").is_some_and(|command| !command.is_null());
+            let insert_replace = item.get("insertReplace").is_some_and(|edit| !edit.is_null())
+                || item.pointer("/textEdit/insertReplace").is_some();
+            let snippet = item.get("insertTextFormat").and_then(serde_json::Value::as_u64) == Some(2);
+            let reason = if command {
+                Some("command-bearing completion items are disabled")
+            } else if insert_replace {
+                Some("InsertReplace completion items are not supported")
+            } else if snippet {
+                Some("snippet completion items are not supported")
+            } else {
+                None
+            };
             json!({
                 "label": item.get("label").and_then(serde_json::Value::as_str).unwrap_or("completion"),
-                "kind": item.get("kind").and_then(serde_json::Value::as_u64)
+                "kind": item.get("kind").and_then(serde_json::Value::as_u64),
+                "disabled": reason.is_some(),
+                "reason": reason
             })
         }).collect::<Vec<_>>();
         self.inner
@@ -1235,7 +1250,10 @@ mod tests {
                 "typescript",
                 &EditorSessionEvent::Response {
                     request_id: 1,
-                    result: Some(json!([{"label":"foo","kind":1,"data":{"secret":true}}])),
+                    result: Some(json!([
+                        {"label":"foo","kind":1,"data":{"secret":true}},
+                        {"label":"command-item","kind":1,"command":{"command":"x"}}
+                    ])),
                     error: None,
                 },
             )
@@ -1255,7 +1273,14 @@ mod tests {
                 .get(&1)
                 .unwrap()
                 .len(),
-            1
+            2
+        );
+        assert_eq!(message["params"]["items"][1]["disabled"], true);
+        assert!(
+            message["params"]["items"][1]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("command")
         );
         service.inner.completion_resolves.lock().unwrap().insert(
             2,

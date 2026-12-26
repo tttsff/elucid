@@ -1072,11 +1072,15 @@ export function EditorPane({
       if (!activeTab) return
       const completion = editorLspClient.completion(token)
       if (!completion) return
-      if (!completion.resolved) {
-        await editorLspClient.resolveCompletion(token, index)
+      try {
+        if (!completion.resolved) {
+          await editorLspClient.resolveCompletion(token, index)
+        }
+        const text = await editorLspClient.applyCompletion(token)
+        updateContent(activeTab.path, text)
+      } catch (error) {
+        setFileActionError(errorMessage(error))
       }
-      const text = await editorLspClient.applyCompletion(token)
-      updateContent(activeTab.path, text)
     },
     [activeTab],
   )
@@ -3302,6 +3306,8 @@ export function EditorPane({
                         type="button"
                         role="option"
                         aria-selected="false"
+                        disabled={item.disabled}
+                        title={item.reason}
                         key={`${item.label}-${index}`}
                         onClick={() =>
                           void applyCompletion(
@@ -3311,6 +3317,7 @@ export function EditorPane({
                         }
                       >
                         {item.label}
+                        {item.reason ? ` — ${item.reason}` : ''}
                       </button>
                     ))}
                   </div>
