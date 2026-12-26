@@ -1,7 +1,8 @@
 use lsp_types::{Position, Range};
 use thiserror::Error;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TextChange {
     pub range: Option<Range>,
     pub text: String,

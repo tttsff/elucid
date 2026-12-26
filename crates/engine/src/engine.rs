@@ -1,6 +1,7 @@
 use crate::agent::AgentRuntime;
 use crate::ai::AiRuntime;
 use crate::api::ApiRuntime;
+use crate::editor_lsp::EditorLspService;
 use crate::error::EngineError;
 use crate::index::{
     IndexReport, IndexRunState, IndexRuntime, IndexStage, IndexStatus, JobObserver, RunningJob,
@@ -46,7 +47,7 @@ use engine_gateway::{
 };
 use engine_languages::lsp::{
     LanguageServerState, LanguageServerStatus, LspLimits, LspManager, LspServerSetting,
-    LspTimeouts, descriptor,
+    LspTimeouts, descriptor, parse_command_line,
 };
 use engine_launch::{
     ProcessSpec, RUN_PLAN_SCHEMA_VERSION, RunPlan, SupervisedSession, cleanup_stale_session,
@@ -172,6 +173,7 @@ struct EngineInner {
     store: Arc<Store>,
     data_dir: PathBuf,
     test_service: Arc<TestService>,
+    editor_lsp: Arc<EditorLspService>,
     state: Mutex<EngineState>,
     index: Arc<StdMutex<IndexRuntime>>,
     search: Arc<SearchRuntime>,
@@ -450,6 +452,7 @@ impl Engine {
                 store,
                 data_dir: data_dir.to_path_buf(),
                 test_service,
+                editor_lsp: Arc::new(EditorLspService::new()),
                 state: Mutex::new(EngineState {
                     project: None,
                     session: None,
@@ -711,6 +714,7 @@ impl Engine {
             (job, cache)
         };
         state.project = Some(active);
+        self.inner.editor_lsp.bind_project(root.clone());
         self.inner.terminals.close_all();
         self.inner.agent.cancel();
         drop(state);
@@ -800,6 +804,67 @@ impl Engine {
         Ok(())
     }
 
+    pub async fn editor_lsp_start(&self, server_id: String) -> Result<(), EngineError> {
+        let (settings, service) = {
+            let state = self.inner.state.lock().await;
+            let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+            (
+                active.lsp_settings.clone(),
+                Arc::clone(&self.inner.editor_lsp),
+            )
+        };
+        let descriptor = descriptor(&server_id).ok_or_else(|| {
+            EngineError::LanguageServer(format!("unknown language server id: {server_id}"))
+        })?;
+        let setting = settings
+            .iter()
+            .find(|setting| setting.server_id == server_id)
+            .ok_or_else(|| EngineError::LanguageServer("server is not configured".to_owned()))?;
+        if !setting.enabled {
+            return Err(EngineError::LanguageServer(format!(
+                "language server {server_id} is disabled"
+            )));
+        }
+        let raw_command = setting
+            .command
+            .clone()
+            .unwrap_or_else(|| descriptor.default_command.to_owned());
+        let command = parse_command_line(&raw_command)
+            .map_err(|error| EngineError::LanguageServer(error.to_string()))?;
+        tokio::task::spawn_blocking(move || service.start(server_id, command))
+            .await
+            .map_err(EngineError::Task)?
+            .map_err(EngineError::LanguageServer)?;
+        Ok(())
+    }
+
+    pub async fn editor_lsp_send(
+        &self,
+        server_id: String,
+        command: engine_languages::lsp::editor::EditorSessionCommand,
+    ) -> Result<(), EngineError> {
+        let service = Arc::clone(&self.inner.editor_lsp);
+        tokio::task::spawn_blocking(move || service.send(&server_id, command))
+            .await
+            .map_err(EngineError::Task)?
+            .map_err(EngineError::LanguageServer)?;
+        Ok(())
+    }
+
+    pub async fn editor_lsp_stop(&self, server_id: String) -> Result<(), EngineError> {
+        let service = Arc::clone(&self.inner.editor_lsp);
+        tokio::task::spawn_blocking(move || service.stop(&server_id))
+            .await
+            .map_err(EngineError::Task)?;
+        Ok(())
+    }
+
+    pub fn editor_lsp_subscribe(
+        &self,
+    ) -> tokio::sync::broadcast::Receiver<engine_languages::lsp::editor::EditorSessionEvent> {
+        self.inner.editor_lsp.subscribe()
+    }
+
     pub async fn language_servers(&self) -> Result<Vec<LanguageServerStatus>, EngineError> {
         let lsp = {
             let state = self.inner.state.lock().await;
@@ -826,10 +891,13 @@ impl Engine {
             active.files.root.clone()
         };
         let setting = LspServerSetting {
-            server_id: update.id,
+            server_id: update.id.clone(),
             enabled: update.enabled,
             command: update.command,
         };
+        if !update.enabled {
+            self.inner.editor_lsp.stop(&update.id);
+        }
         let store = Arc::clone(&self.inner.store);
         let lsp_settings = tokio::task::spawn_blocking(move || {
             store.set_lsp_server_setting(&setting)?;

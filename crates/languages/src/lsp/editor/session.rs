@@ -36,7 +36,8 @@ impl EditorSessionStart {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum EditorSessionCommand {
     Initialize {
         params: Value,
@@ -73,7 +74,8 @@ pub enum EditorSessionCommand {
     Shutdown,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum EditorSessionEvent {
     Ready {
         server_info: Value,

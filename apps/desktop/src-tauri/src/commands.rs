@@ -4,23 +4,24 @@ use engine::{
     AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView, AgentStreamEvent,
     AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
     ApiHttpResponse, ApiOpenApiImport, ApiOriginGrant, ApiPrepareInput, ApiPreparedView,
-    ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, Engine,
-    FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
-    ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord,
-    MemoryEntryView, MemoryExportResult, MemoryImportBatchView, MemoryImportOptions,
-    MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview,
-    MemoryPatch, MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope,
-    MemorySettings, MemorySettingsUpdate, PathSelectionToken, Payload, ProjectSummary,
-    RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus,
-    SessionInfo, SessionRead, SessionSearchResponse, SkillCreateRequest, SkillCreateScope,
-    SkillDeleteRequest, SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination,
-    SkillImportPreview, SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest,
-    SkillTrustCurrentEntry, SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview,
-    SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
-    TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord,
-    TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode,
-    VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
-    VoiceTranscript, WebSettings, WebStatus,
+    ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities,
+    EditorSessionCommand, EditorSessionEvent, Engine, FileWriteRequest, IndexReport, IndexStatus,
+    LanguageServerStatus, LanguageServerUpdate, ManualStart, MemoryClear, MemoryClearReport,
+    MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
+    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
+    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
+    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
+    PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
+    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
+    SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
+    SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
+    SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
+    SkillsOverview, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
+    TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult,
+    TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent,
+    TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio, VoiceCaptureInfo,
+    VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings,
+    WebStatus,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -365,6 +366,56 @@ pub async fn set_language_server(
     update: LanguageServerUpdate,
 ) -> Result<Vec<LanguageServerStatus>, String> {
     set_language_server_core(engine.inner(), update).await
+}
+
+#[tauri::command]
+pub async fn editor_lsp_start(engine: State<'_, Engine>, server_id: String) -> Result<(), String> {
+    engine
+        .editor_lsp_start(server_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn editor_lsp_command(
+    engine: State<'_, Engine>,
+    server_id: String,
+    command: EditorSessionCommand,
+) -> Result<(), String> {
+    engine
+        .editor_lsp_send(server_id, command)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn editor_lsp_stop(engine: State<'_, Engine>, server_id: String) -> Result<(), String> {
+    engine
+        .editor_lsp_stop(server_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn editor_lsp_subscribe(
+    engine: State<'_, Engine>,
+    channel: Channel<EditorSessionEvent>,
+) -> Result<(), String> {
+    let mut events = engine.editor_lsp_subscribe();
+    tokio::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(event) => {
+                    if channel.send(event).is_err() {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+    Ok(())
 }
 
 #[tauri::command]
