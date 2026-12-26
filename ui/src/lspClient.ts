@@ -4,7 +4,10 @@ import {
   stopEditorLsp,
   subscribeEditorLsp,
   setEditorLspTrust,
+  readFile,
+  writeFile,
 } from './api'
+import { detectLineEnding, fromLf, toLf } from './lineEndings'
 import type {
   EditorLspCommand,
   EditorLspEventEnvelope,
@@ -434,14 +437,7 @@ export class EditorLspClient {
     })
   }
 
-  async applyTextEdits(
-    serverId: string,
-    path: string,
-    edits: LspTextEdit[],
-  ): Promise<string> {
-    const document = this.documents.get(serverId)?.get(path)
-    if (!document) throw new Error('document is not open')
-    let text = document.text
+  private applyEditsToText(text: string, edits: LspTextEdit[]): string {
     const sorted = edits
       .map((edit) => ({
         ...edit,
@@ -452,9 +448,21 @@ export class EditorLspClient {
         edit.from !== null && edit.to !== null && edit.from <= edit.to,
       )
       .sort((left, right) => right.from - left.from)
+    let updated = text
     for (const edit of sorted) {
-      text = text.slice(0, edit.from) + edit.text + text.slice(edit.to)
+      updated = updated.slice(0, edit.from) + edit.text + updated.slice(edit.to)
     }
+    return updated
+  }
+
+  async applyTextEdits(
+    serverId: string,
+    path: string,
+    edits: LspTextEdit[],
+  ): Promise<string> {
+    const document = this.documents.get(serverId)?.get(path)
+    if (!document) throw new Error('document is not open')
+    const text = this.applyEditsToText(document.text, edits)
     await this.changeDocument(serverId, path, text)
     return text
   }
@@ -495,20 +503,39 @@ export class EditorLspClient {
       }
     }
     const targets = new Map<string, string>()
+    const unopened = new Map<
+      string,
+      { content: string; fileHash: string; lineEnding: '\n' | '\r\n' | '\r' }
+    >()
     for (const changeUri of byUri.keys()) {
       const target = pathFromUri(this.root, changeUri)
-      if (!target || !this.documents.get(serverId)?.has(target)) {
-        throw new Error('rename requires every affected file to be open')
-      }
+      if (!target) throw new Error('rename target is outside the project')
       targets.set(changeUri, target)
+      if (!this.documents.get(serverId)?.has(target)) {
+        const source = await readFile(target)
+        unopened.set(changeUri, {
+          content: toLf(source.content),
+          fileHash: source.fileHash,
+          lineEnding: detectLineEnding(source.content),
+        })
+      }
     }
     const updated: Record<string, string> = {}
     for (const [changeUri, target] of targets) {
-      updated[target] = await this.applyTextEdits(
-        serverId,
-        target,
-        byUri.get(changeUri) ?? [],
-      )
+      const edits = byUri.get(changeUri) ?? []
+      if (this.documents.get(serverId)?.has(target)) {
+        updated[target] = await this.applyTextEdits(serverId, target, edits)
+      } else {
+        const source = unopened.get(changeUri)
+        if (!source) throw new Error('rename target could not be read')
+        const updatedText = this.applyEditsToText(source.content, edits)
+        await writeFile({
+          path: target,
+          content: fromLf(updatedText, source.lineEnding),
+          expectedHash: source.fileHash,
+          create: false,
+        })
+      }
     }
     return updated
   }

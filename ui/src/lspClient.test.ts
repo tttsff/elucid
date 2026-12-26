@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   sendEditorLspCommand,
   subscribeEditorLsp,
+  readFile,
+  writeFile,
 } from './api'
 import { EditorLspClient } from './lspClient'
 import type { EditorLspEventEnvelope } from './types'
@@ -12,10 +14,14 @@ vi.mock('./api', () => ({
   stopEditorLsp: vi.fn(),
   subscribeEditorLsp: vi.fn(),
   setEditorLspTrust: vi.fn(),
+  readFile: vi.fn(),
+  writeFile: vi.fn(),
 }))
 
 const mockedSend = vi.mocked(sendEditorLspCommand)
 const mockedSubscribe = vi.mocked(subscribeEditorLsp)
+const mockedReadFile = vi.mocked(readFile)
+const mockedWriteFile = vi.mocked(writeFile)
 
 describe('EditorLspClient', () => {
   beforeEach(() => {
@@ -265,5 +271,71 @@ describe('LSP diagnostics validation', () => {
     })
     expect(client.diagnosticsStateFor('a.ts').items).toHaveLength(500)
     expect(client.diagnosticsStateFor('a.ts').truncated).toBe(true)
+  })
+
+  it('renames open and unopened files with expected hashes', async () => {
+    let deliver: ((event: EditorLspEventEnvelope) => void) | undefined
+    mockedSubscribe.mockImplementation(async (callback) => {
+      deliver = callback
+    })
+    mockedReadFile.mockResolvedValue({
+      path: 'b.ts',
+      content: 'b\r\n',
+      fileHash: 'hash-b',
+    })
+    mockedWriteFile.mockResolvedValue({ path: 'b.ts', fileHash: 'new-hash' })
+    const client = new EditorLspClient()
+    client.setProjectRoot('/repo')
+    await client.connect()
+    deliver?.({
+      serverId: 'typescript',
+      event: { ready: { serverInfo: null, capabilities: {} } },
+    })
+    await client.openDocument('typescript', 'a.ts', 'ts', 'a')
+    const pending = client.renameDocument('typescript', 'a.ts', {
+      line: 0,
+      character: 0,
+    }, 'x')
+    const command = mockedSend.mock.calls.at(-1)?.[1]
+    const requestId = (
+      command as { request?: { requestId?: number } } | undefined
+    )?.request?.requestId
+    deliver?.({
+      serverId: 'typescript',
+      event: {
+        response: {
+          requestId,
+          result: {
+            changes: {
+              'file:///repo/a.ts': [
+                {
+                  range: {
+                    start: { line: 0, character: 0 },
+                    end: { line: 0, character: 1 },
+                  },
+                  text: 'x',
+                },
+              ],
+              'file:///repo/b.ts': [
+                {
+                  range: {
+                    start: { line: 0, character: 0 },
+                    end: { line: 0, character: 1 },
+                  },
+                  text: 'y',
+                },
+              ],
+            },
+          },
+        },
+      },
+    })
+    await pending
+    expect(mockedWriteFile).toHaveBeenCalledWith({
+      path: 'b.ts',
+      content: 'y\r\n',
+      expectedHash: 'hash-b',
+      create: false,
+    })
   })
 })
