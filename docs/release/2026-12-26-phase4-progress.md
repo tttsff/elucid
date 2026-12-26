@@ -99,3 +99,10 @@ full Task 1/3/4 hardening matrices, remaining Task 10–12 edge cases, and Task
 Final verification: `cargo test --workspace -- --test-threads=1` passes, all
 **799** UI tests pass, the UI production build passes, and the live TypeScript
 diagnostics/completion test passes after the dependency updates.
+
+Task 6: sidebar/command/decoration registries and the 2B migration are
+implemented. Sidebar storage moves from v1 to v2 with one owner and handover;
+activation remains session-only. Test commands execute through the command
+registry and 2B test decorations through the decoration lane registry.
+All **802** UI tests and the production build pass. The full phase-5-style
+workspace/write-lock contract remains for Task 5 and final Task 6 acceptance.
