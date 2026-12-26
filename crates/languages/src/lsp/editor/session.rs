@@ -4,15 +4,18 @@ use super::limits::{EditorLimits, EditorTimeouts};
 use super::sync::TextChange;
 use crate::lsp::child_env::ChildEnvironment;
 use crate::lsp::command::resolve_program;
+use crate::lsp::ledger::ProcessOwnerLedger;
 use crate::lsp::process::spawn_process;
 use crate::lsp::protocol::{read_message, write_message};
 use crate::lsp::rpc::{MessageClass, ServerRequestPolicy, classify_message, server_request_result};
+use crate::lsp::stderr::{capture_stderr, error_detail};
 use process_wrap::std::ChildWrapper;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use url::Url;
@@ -157,12 +160,13 @@ impl EditorSession {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let (mut child, process_group) = spawn_process(process).map_err(|error| {
-            format!(
-                "could not start editor language server {}: {error}",
-                program.display()
-            )
-        })?;
+        let (mut child, process_group) = spawn_process(process, &root, "editor", &start.command)
+            .map_err(|error| {
+                format!(
+                    "could not start editor language server {}: {error}",
+                    program.display()
+                )
+            })?;
         let stdin = child.stdin().take().ok_or_else(|| {
             terminate_child(&mut *child, process_group);
             "editor language server stdin is unavailable".to_owned()
@@ -171,12 +175,10 @@ impl EditorSession {
             terminate_child(&mut *child, process_group);
             "editor language server stdout is unavailable".to_owned()
         })?;
+        let stderr_buffer = Arc::new(Mutex::new(Vec::new()));
         if let Some(stderr) = child.stderr().take() {
-            thread::spawn(move || {
-                let mut buffer = [0_u8; 8192];
-                let mut reader = stderr;
-                while std::io::Read::read(&mut reader, &mut buffer).unwrap_or(0) > 0 {}
-            });
+            let buffer = Arc::clone(&stderr_buffer);
+            thread::spawn(move || capture_stderr(stderr, buffer));
         }
 
         let (command_tx, command_rx) = sync_channel(start.limits.command_queue);
@@ -195,6 +197,7 @@ impl EditorSession {
             ActorConfig {
                 workspace_folders,
                 root: root.clone(),
+                stderr: Arc::clone(&stderr_buffer),
                 limits: start.limits,
                 timeouts: start.timeouts,
             },
@@ -317,6 +320,7 @@ fn spawn_writer(
 struct ActorConfig {
     workspace_folders: Value,
     root: PathBuf,
+    stderr: Arc<Mutex<Vec<u8>>>,
     limits: EditorLimits,
     timeouts: EditorTimeouts,
 }
@@ -332,6 +336,7 @@ fn spawn_actor(
     let ActorConfig {
         workspace_folders,
         root,
+        stderr,
         limits,
         timeouts,
     } = config;
@@ -344,6 +349,7 @@ fn spawn_actor(
             events,
             workspace_folders,
             root: start_root.clone(),
+            stderr,
             documents: DocumentRegistry::default(),
             sync_options: DocumentSyncOptions::from_capabilities(&json!({"textDocumentSync": 1}))
                 .expect("default sync"),
@@ -370,6 +376,7 @@ struct Actor {
     events: SyncSender<EditorSessionEvent>,
     workspace_folders: Value,
     root: PathBuf,
+    stderr: Arc<Mutex<Vec<u8>>>,
     documents: DocumentRegistry,
     sync_options: DocumentSyncOptions,
     ready: bool,
@@ -810,7 +817,11 @@ impl Actor {
     }
 
     fn error(&mut self, message: impl Into<String>) {
-        self.send_event(EditorSessionEvent::Error(message.into()));
+        let reason = message.into();
+        let buffer = self.stderr.lock().unwrap_or_else(|p| p.into_inner());
+        let detail = error_detail(&buffer, &reason);
+        drop(buffer);
+        self.send_event(EditorSessionEvent::Error(detail));
     }
 }
 
@@ -819,6 +830,7 @@ fn id_key(id: &Value) -> String {
 }
 
 fn terminate_child(child: &mut dyn ChildWrapper, process_group: u32) {
+    let pid = child.id();
     #[cfg(unix)]
     {
         use nix::sys::signal::{Signal, killpg};
@@ -827,6 +839,7 @@ fn terminate_child(child: &mut dyn ChildWrapper, process_group: u32) {
     }
     let _ = child.kill();
     let _ = child.wait();
+    let _ = ProcessOwnerLedger::from_env().remove(pid, process_group);
 }
 
 #[cfg(test)]

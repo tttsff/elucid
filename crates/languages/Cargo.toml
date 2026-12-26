@@ -27,6 +27,7 @@ tree-sitter-toml-ng = "0.7"
 tree-sitter-typescript = "0.23"
 tree-sitter-yaml = "0.7"
 url = "2"
+sha2 = "0.11"
 process-wrap = { version = "11.1.0", default-features = false, features = ["std", "process-group", "propagate-thread-death"] }
 
 [lints]

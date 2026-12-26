@@ -1,10 +1,13 @@
 mod catalog;
 pub mod child_env;
+pub use ledger::{ProcessOwnerLedger, ProcessOwnerRecord};
+pub use stderr::{error_detail, sanitize_stderr};
 mod client;
 mod command;
 pub mod editor;
 mod facts;
 pub mod language;
+mod ledger;
 mod manager;
 mod position;
 mod process;
@@ -12,6 +15,7 @@ mod protocol;
 pub mod rpc;
 mod settings;
 mod status;
+mod stderr;
 mod uri;
 
 pub use catalog::{LspServerDescriptor, catalog, descriptor};

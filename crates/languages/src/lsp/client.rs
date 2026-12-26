@@ -1,7 +1,9 @@
 use super::child_env::ChildEnvironment;
 use super::command::resolve_program;
+use super::ledger::ProcessOwnerLedger;
 use super::process::spawn_process;
 use super::protocol::{read_message, write_message};
+use super::stderr::error_detail;
 use lsp_types::{
     CallHierarchyClientCapabilities, CallHierarchyIncomingCall, CallHierarchyIncomingCallsParams,
     CallHierarchyItem, CallHierarchyOutgoingCall, CallHierarchyOutgoingCallsParams,
@@ -253,7 +255,7 @@ impl LspClient {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let (mut child, process_group) = spawn_process(process)
+        let (mut child, process_group) = spawn_process(process, &root, "index", command)
             .map_err(|error| LspError::Spawn(format!("{program}: {error}")))?;
         let Some(stdin) = child.stdin().take() else {
             stop_child_process(&mut *child, process_group);
@@ -743,13 +745,7 @@ impl LspClient {
                 .stderr
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let stderr = String::from_utf8_lossy(&buffer);
-            let stderr = stderr.trim();
-            if stderr.is_empty() {
-                reason
-            } else {
-                format!("{reason}: {stderr}")
-            }
+            error_detail(&buffer, &reason)
         };
         self.failed = Some(detail.clone());
         self.terminate_process();
@@ -767,6 +763,7 @@ impl LspClient {
         self.wait_for_child(deadline);
         self.wait_for_group(Instant::now() + PROCESS_GROUP_GRACE);
         self.finish_threads();
+        let _ = ProcessOwnerLedger::from_env().remove(self.child.id(), self.process_group);
     }
 
     fn wait_for_child(&mut self, deadline: Instant) -> bool {
@@ -952,6 +949,7 @@ fn join_if_finished(handle: &mut Option<JoinHandle<()>>) {
 }
 
 fn stop_child_process(child: &mut dyn ChildWrapper, process_group: u32) {
+    let pid = child.id();
     kill_process_group(process_group);
     let _ = child.kill();
     let deadline = Instant::now() + CHILD_KILL_GRACE;
@@ -966,6 +964,7 @@ fn stop_child_process(child: &mut dyn ChildWrapper, process_group: u32) {
             }
         }
     }
+    let _ = ProcessOwnerLedger::from_env().remove(pid, process_group);
 }
 
 #[cfg(unix)]
