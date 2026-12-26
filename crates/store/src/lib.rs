@@ -64,10 +64,50 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (11, include_str!("migrations/0011_action_project.sql")),
     (12, include_str!("migrations/0012_agent.sql")),
     (13, include_str!("migrations/0013_agent_skills_memory.sql")),
+    (14, include_str!("migrations/0014_lsp_project.sql")),
 ];
 
 /// Highest schema migration known to this build.
-pub const SCHEMA_VERSION: i64 = 13;
+pub const SCHEMA_VERSION: i64 = 14;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspProjectServerSetting {
+    pub project_root: String,
+    pub server_id: String,
+    pub enabled: bool,
+    pub command: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LspTrustDecision {
+    Granted,
+    Declined,
+}
+
+impl LspTrustDecision {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Granted => "granted",
+            Self::Declined => "declined",
+        }
+    }
+
+    fn from_str(value: &str) -> Option<Self> {
+        match value {
+            "granted" => Some(Self::Granted),
+            "declined" => Some(Self::Declined),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspProjectTrust {
+    pub project_root: String,
+    pub server_id: String,
+    pub decision: LspTrustDecision,
+    pub command_fingerprint: String,
+}
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -985,6 +1025,111 @@ impl Store {
                 &setting.server_id,
                 if setting.enabled { 1_i64 } else { 0_i64 },
                 setting.command.as_deref(),
+                now_ms()
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn lsp_project_server_settings(
+        &self,
+        root: &Path,
+    ) -> Result<Vec<LspProjectServerSetting>, StoreError> {
+        let conn = self.lock()?;
+        let mut statement = conn.prepare(
+            "SELECT server_id, enabled, command
+             FROM lsp_project_servers WHERE project_root = ?1 ORDER BY server_id",
+        )?;
+        let rows = statement.query_map(params![path_text(root)], |row| {
+            Ok(LspProjectServerSetting {
+                project_root: path_text(root),
+                server_id: row.get(0)?,
+                enabled: row.get::<_, i64>(1)? != 0,
+                command: row.get(2)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(StoreError::from)
+    }
+
+    pub fn set_lsp_project_server_setting(
+        &self,
+        setting: &LspProjectServerSetting,
+    ) -> Result<(), StoreError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO lsp_project_servers
+                (project_root, server_id, enabled, command, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(project_root, server_id) DO UPDATE SET
+                enabled = excluded.enabled,
+                command = excluded.command,
+                updated_at_ms = excluded.updated_at_ms",
+            params![
+                &setting.project_root,
+                &setting.server_id,
+                if setting.enabled { 1_i64 } else { 0_i64 },
+                setting.command.as_deref(),
+                now_ms()
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn lsp_project_trust(
+        &self,
+        root: &Path,
+        server_id: &str,
+    ) -> Result<Option<LspProjectTrust>, StoreError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT decision, command_fingerprint
+             FROM lsp_project_trust WHERE project_root = ?1 AND server_id = ?2",
+            params![path_text(root), server_id],
+            |row| {
+                let decision: String = row.get(0)?;
+                Ok(LspProjectTrust {
+                    project_root: path_text(root),
+                    server_id: server_id.to_owned(),
+                    decision: LspTrustDecision::from_str(&decision).ok_or_else(|| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            0,
+                            rusqlite::types::Type::Text,
+                            Box::new(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "unknown LSP trust decision",
+                            )),
+                        )
+                    })?,
+                    command_fingerprint: row.get(1)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(StoreError::from)
+    }
+
+    pub fn set_lsp_project_trust(
+        &self,
+        root: &Path,
+        server_id: &str,
+        decision: LspTrustDecision,
+        command_fingerprint: &str,
+    ) -> Result<(), StoreError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO lsp_project_trust
+                (project_root, server_id, decision, command_fingerprint, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(project_root, server_id) DO UPDATE SET
+                decision = excluded.decision,
+                command_fingerprint = excluded.command_fingerprint,
+                updated_at_ms = excluded.updated_at_ms",
+            params![
+                path_text(root),
+                server_id,
+                decision.as_str(),
+                command_fingerprint,
                 now_ms()
             ],
         )?;
@@ -2085,7 +2230,8 @@ fn query_project(conn: &Connection, root: &str) -> Result<Option<ProjectRecord>,
 mod tests {
     use super::{
         AgentFileChangeRecord, AgentMessageRecord, AgentSessionRecord, AiAnswerRecord,
-        AiProviderRecord, MIGRATIONS, Store, StoreError, sha256_hex,
+        AiProviderRecord, LspProjectServerSetting, LspProjectTrust, LspTrustDecision, MIGRATIONS,
+        SCHEMA_VERSION, Store, StoreError, path_text, sha256_hex,
     };
     use engine_code::{ScanError, ScanPolicy, scan_project};
     use engine_domain::{
@@ -2399,6 +2545,53 @@ mod tests {
 
         let store = Store::open(&data).unwrap();
         assert_eq!(store.lsp_server_settings().unwrap(), vec![python, updated]);
+    }
+
+    #[test]
+    fn lsp_project_settings_and_trust_round_trip() {
+        let dir = tempdir().unwrap();
+        let data = dir.path().join("data");
+        let root = dir.path().join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        let store = Store::open(&data).unwrap();
+        store.ensure_project(&root, "project").unwrap();
+        let setting = LspProjectServerSetting {
+            project_root: path_text(&root),
+            server_id: "typescript".into(),
+            enabled: true,
+            command: Some("typescript-language-server --stdio".into()),
+        };
+        store.set_lsp_project_server_setting(&setting).unwrap();
+        store
+            .set_lsp_project_trust(
+                &root,
+                "typescript",
+                LspTrustDecision::Granted,
+                "fingerprint-1",
+            )
+            .unwrap();
+        assert_eq!(
+            store.lsp_project_server_settings(&root).unwrap(),
+            vec![setting]
+        );
+        assert_eq!(
+            store.lsp_project_trust(&root, "typescript").unwrap(),
+            Some(LspProjectTrust {
+                project_root: path_text(&root),
+                server_id: "typescript".into(),
+                decision: LspTrustDecision::Granted,
+                command_fingerprint: "fingerprint-1".into(),
+            })
+        );
+        drop(store);
+        let store = Store::open(&data).unwrap();
+        assert_eq!(SCHEMA_VERSION, 14);
+        assert!(
+            store
+                .lsp_project_trust(&root, "typescript")
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[test]
