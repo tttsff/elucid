@@ -4,8 +4,8 @@ These are source-level release SBOMs generated for Engine 0.1. The aggregate fil
 
 | File | Scope | Generator |
 | --- | --- | --- |
-| `engine-0.1.cdx.json` | Aggregate `Engine` 0.1.0 with four nested BOMs (1,100 components recursively) | CycloneDX CLI 0.33.1 hierarchical merge |
-| `engine-0.1-rust.cdx.json` | Rust workspace/desktop dependency graph (701 components, including the first-party `engine-testing` crate) | cargo-cyclonedx 0.5.10 + `scripts/normalize-rust-sbom.py` |
+| `engine-0.1.cdx.json` | Aggregate `Engine` 0.1.0 with four nested BOMs (1,102 components recursively) | CycloneDX CLI 0.33.1 hierarchical merge |
+| `engine-0.1-rust.cdx.json` | Rust workspace/desktop dependency graph (703 components, including the first-party `engine-testing`, `engine-secrets` and `engine-skills` crates) | cargo-cyclonedx 0.5.10 + `scripts/normalize-rust-sbom.py` |
 | `engine-0.1-ui.cdx.json` | Production npm dependencies of `ui` (312 components, including RapiDoc) | `npm sbom` |
 | `engine-0.1-jvm-extension.cdx.json` | `engine-jvm-agent` with provided compile dependencies (19 components) | cyclonedx-maven-plugin 2.9.3 |
 | `engine-0.1-otel-javaagent.cdx.json` | Bundled OpenTelemetry Java agent 2.34.0 and 64 shaded dependencies | `scripts/generate-otel-agent-sbom.py` |
@@ -23,13 +23,18 @@ These are source-level release SBOMs generated for Engine 0.1. The aggregate fil
 
 The final phase 2B refresh (Rust 701, aggregate 1,100) and its hashes are
 recorded in the [Test Explorer build notes](../2026-12-21-test-explorer.md).
+
+The phase 3 refresh on 2026-12-26 adds the first-party `engine-secrets` and
+`engine-skills` workspace crates: Rust 703 and aggregate 1,102 recursively
+(703 + 312 + 19 + 64 + 4 nested root components). UI, JVM-extension and OTel
+membership is unchanged, and no third-party dependency was added.
 Final review D accepted final package `9b67661`/code `4e54f35`; final 2B sign-off
 is recorded in that release record, and the package/notices/SBOM bytes are
 unchanged.
 
 ## Regeneration
 
-The files were generated on 2026-12-20 and refreshed for phase 2B on 2026-12-23 from final code/design `4e54f35` (release tree `9b67661`). The Rust graph now has 701 components (the 2A graph plus the first-party `engine-testing` workspace crate; the `engine` dev-dependency edge only reuses the existing `rusqlite` crate and adds no SBOM package). The production UI graph has 312 components after RapiDoc and the phase 2A `@xterm/addon-search` 0.16.0 and `@xterm/addon-web-links` 0.12.0 additions; it was regenerated on 2026-12-23 and is unchanged in membership. The 2B work adds no third-party Rust or npm dependency. Native PipeWire was removed from the final package, which removed the libspa/bindgen chain. The JVM extension (19) and OTel agent (64) BOMs are unchanged. The aggregate now has 1,100 components recursively (701 + 312 + 19 + 64 + 4 nested root components) and validates with CycloneDX CLI 0.33.1. In outline:
+The files were generated on 2026-12-20 and refreshed for phase 2B on 2026-12-23 from final code/design `4e54f35` (release tree `9b67661`). At the phase 2B refresh the Rust graph had 701 components; phase 3 adds `engine-secrets` and `engine-skills`, for 703 currently (the 2A graph plus the first-party workspace crates; the `engine` dev-dependency edge only reuses the existing `rusqlite` crate and adds no SBOM package). The production UI graph has 312 components after RapiDoc and the phase 2A `@xterm/addon-search` 0.16.0 and `@xterm/addon-web-links` 0.12.0 additions; it was regenerated on 2026-12-23 and is unchanged in membership. The 2B work adds no third-party Rust or npm dependency. Native PipeWire was removed from the final package, which removed the libspa/bindgen chain. The JVM extension (19) and OTel agent (64) BOMs are unchanged. The current aggregate has 1,102 components recursively (703 + 312 + 19 + 64 + 4 nested root components) and validates with CycloneDX CLI 0.33.1. In outline:
 
 ```sh
 # Rust (cargo-cyclonedx 0.5.10)

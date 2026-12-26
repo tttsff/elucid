@@ -3,7 +3,7 @@
   "specVersion": "1.6",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-23T13:51:42.000000000Z",
+    "timestamp": "2026-12-26T11:18:41.000000000Z",
     "tools": [
       {
         "vendor": "CycloneDX",
@@ -123,6 +123,22 @@
       "version": "0.1.0",
       "scope": "required",
       "purl": "pkg:cargo/engine-search@0.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/engine-secrets@0.1.0",
+      "name": "engine-secrets",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:cargo/engine-secrets@0.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/engine-skills@0.1.0",
+      "name": "engine-skills",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:cargo/engine-skills@0.1.0"
     },
     {
       "type": "library",
@@ -23965,6 +23981,8 @@
         "pkg:cargo/engine-languages@0.1.0",
         "pkg:cargo/engine-launch@0.1.0",
         "pkg:cargo/engine-search@0.1.0",
+        "pkg:cargo/engine-secrets@0.1.0",
+        "pkg:cargo/engine-skills@0.1.0",
         "pkg:cargo/engine-speech@0.1.0",
         "pkg:cargo/engine-store@0.1.0",
         "pkg:cargo/engine-testing@0.1.0",
@@ -24094,6 +24112,25 @@
         "registry+https://github.com/rust-lang/crates.io-index#sha2@0.11.3",
         "registry+https://github.com/rust-lang/crates.io-index#thiserror@2.0.21",
         "registry+https://github.com/rust-lang/crates.io-index#tokenizers@1.0.0"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/engine-secrets@0.1.0",
+      "dependsOn": [
+        "registry+https://github.com/rust-lang/crates.io-index#regex@1.13.2",
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
+        "registry+https://github.com/rust-lang/crates.io-index#thiserror@2.0.21"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/engine-skills@0.1.0",
+      "dependsOn": [
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "registry+https://github.com/rust-lang/crates.io-index#serde_yaml@0.9.34+deprecated",
+        "registry+https://github.com/rust-lang/crates.io-index#sha2@0.11.3",
+        "registry+https://github.com/rust-lang/crates.io-index#thiserror@2.0.21",
+        "registry+https://github.com/rust-lang/crates.io-index#unicode-normalization@0.1.25"
       ]
     },
     {
