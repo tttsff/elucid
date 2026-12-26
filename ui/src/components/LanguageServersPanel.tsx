@@ -1,5 +1,5 @@
 import { CircleAlert, LoaderCircle } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   getLanguageServers,
@@ -12,6 +12,7 @@ import { editorLspClient } from '../lspClient'
 export type LanguageServersPanelProps = {
   active: boolean
   revision: string
+  projectRoot?: string | null
 }
 
 type LoadedServers = {
@@ -192,12 +193,16 @@ function ServerRow({
 export function LanguageServersPanel({
   active,
   revision,
+  projectRoot = null,
 }: LanguageServersPanelProps) {
   const [loaded, setLoaded] = useState<LoadedServers | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busyServerId, setBusyServerId] = useState<string | null>(null)
   const [refreshToken, setRefreshToken] = useState(0)
   const [editorStates, setEditorStates] = useState<Record<string, string>>({})
+  const [approvalServer, setApprovalServer] =
+    useState<LanguageServerStatus | null>(null)
+  const notNowRef = useRef<HTMLButtonElement>(null)
   const requestKey = `${revision}:${refreshToken}`
   const servers = loaded?.servers ?? []
   const loading = active && loaded?.key !== requestKey
@@ -261,7 +266,12 @@ export function LanguageServersPanel({
       await editorLspClient.start(serverId)
       setEditorStates((previous) => ({ ...previous, [serverId]: 'starting' }))
     } catch (error) {
-      setActionError(errorMessage(error))
+      const message = errorMessage(error)
+      setActionError(message)
+      if (message.includes('approval required')) {
+        const server = servers.find((candidate) => candidate.id === serverId)
+        if (server) setApprovalServer(server)
+      }
     } finally {
       setBusyServerId(null)
     }
@@ -330,6 +340,10 @@ export function LanguageServersPanel({
     }
   }
 
+  useEffect(() => {
+    if (approvalServer) notNowRef.current?.focus()
+  }, [approvalServer])
+
   return (
     <section className="index-section language-servers" aria-label="Language servers">
       <div className="index-section-heading">
@@ -389,6 +403,62 @@ export function LanguageServersPanel({
               onDecline={decline}
             />
           ))}
+        </div>
+      ) : null}
+      {approvalServer ? (
+        <div
+          className="language-server-approval-backdrop"
+          role="presentation"
+          onClick={() => setApprovalServer(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="language-server-approval-title"
+            className="language-server-approval"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 id="language-server-approval-title">
+              Allow {approvalServer.name} in this project?
+            </h3>
+            <p>
+              The server may read project configuration, run project toolchains,
+              write caches/build outputs, access the network and use your OS
+              authority without sandboxing.
+            </p>
+            <dl>
+              <dt>Executable</dt>
+              <dd>{approvalServer.executable ?? 'Not detected'}</dd>
+              <dt>Command</dt>
+              <dd><code>{approvalServer.effectiveCommand}</code></dd>
+              <dt>Project</dt>
+              <dd>{projectRoot ?? 'Current project'}</dd>
+            </dl>
+            <div className="language-server-approval-actions">
+              <Button
+                ref={notNowRef}
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  const server = approvalServer
+                  setApprovalServer(null)
+                  void decline(server.id)
+                }}
+              >
+                Not now
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  const server = approvalServer
+                  setApprovalServer(null)
+                  void grant(server.id)
+                }}
+              >
+                Allow in this project
+              </Button>
+            </div>
+          </div>
         </div>
       ) : null}
     </section>

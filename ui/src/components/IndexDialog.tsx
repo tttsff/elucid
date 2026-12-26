@@ -532,6 +532,7 @@ export function IndexDialog({
             <LanguageServersPanel
               active={open && projectOpen}
               revision={reportKey}
+              projectRoot={report?.root ?? null}
             />
 
             <div className="index-report" aria-busy={reportLoading}>

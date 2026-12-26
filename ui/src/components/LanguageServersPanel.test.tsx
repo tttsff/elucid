@@ -1,7 +1,12 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getLanguageServers, setLanguageServer } from '../api'
+import {
+  getLanguageServers,
+  setLanguageServer,
+  startEditorLsp,
+  setEditorLspTrust,
+} from '../api'
 import type { LanguageServerStatus } from '../types'
 import { LanguageServersPanel } from './LanguageServersPanel'
 
@@ -16,6 +21,8 @@ vi.mock('../api', () => ({
 
 const mockGetLanguageServers = vi.mocked(getLanguageServers)
 const mockSetLanguageServer = vi.mocked(setLanguageServer)
+const mockStartEditorLsp = vi.mocked(startEditorLsp)
+const mockSetEditorLspTrust = vi.mocked(setEditorLspTrust)
 
 const capabilities = {
   structure: true,
@@ -57,6 +64,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockGetLanguageServers.mockResolvedValue([])
   mockSetLanguageServer.mockResolvedValue([])
+  mockStartEditorLsp.mockResolvedValue(undefined)
+  mockSetEditorLspTrust.mockResolvedValue(undefined)
 })
 
 describe('LanguageServersPanel', () => {
@@ -385,5 +394,33 @@ describe('LanguageServersPanel', () => {
     await waitFor(() => expect(mockSetLanguageServer).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(mockGetLanguageServers).toHaveBeenCalledTimes(2))
     expect(document.activeElement).toBe(apply)
+  })
+
+  it('asks for project trust before starting and focuses Not now', async () => {
+    mockGetLanguageServers.mockResolvedValue([server()])
+    mockStartEditorLsp.mockRejectedValueOnce('approval required for language server typescript')
+    render(
+      <LanguageServersPanel
+        active
+        revision="index-1"
+        projectRoot="/repo"
+      />,
+    )
+    const start = await screen.findByRole('button', {
+      name: 'Start editor for TypeScript language server',
+    })
+    await userEvent.click(start)
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('/repo')
+    expect(screen.getByRole('button', { name: 'Not now' })).toHaveFocus()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Allow in this project' }),
+    )
+    await waitFor(() =>
+      expect(mockSetEditorLspTrust).toHaveBeenCalledWith(
+        'typescript',
+        'granted',
+      ),
+    )
   })
 })
