@@ -12,6 +12,8 @@ export type LspControllerClient = Pick<
   | 'supportsDidSave'
   | 'subscribe'
   | 'setDocumentChangeHandler'
+  | 'rememberDocument'
+  | 'forgetDocument'
 >
 
 type SentDocument = { text: string; version: number }
@@ -154,14 +156,19 @@ export class LspWorkspaceController {
           close: { path: document.path },
         })
         this.sent.get(serverId)?.delete(document.path)
+        this.client.forgetDocument(serverId, document.path)
         return
       }
       if (event.type === 'save') {
+        if (!this.workspace.effectiveWritable(document.handle)) return
         if (this.client.supportsDidSave(serverId)) {
           await this.client.sendCommand(serverId, {
             save: { path: document.path },
           })
         }
+        return
+      }
+      if (event.type === 'content' && !this.workspace.effectiveWritable(document.handle)) {
         return
       }
       const previous = this.sent.get(serverId)?.get(document.path)
@@ -221,6 +228,7 @@ export class LspWorkspaceController {
   }
 
   private remember(serverId: string, document: WorkspaceDocument): void {
+    this.client.rememberDocument(serverId, document)
     const documents = this.sent.get(serverId) ?? new Map<string, SentDocument>()
     documents.set(document.path, {
       text: document.content,

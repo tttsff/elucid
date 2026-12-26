@@ -13,6 +13,8 @@ function fakeClient() {
     supportsDidSave: () => true,
     subscribe: () => () => {},
     setDocumentChangeHandler: vi.fn(),
+    rememberDocument: vi.fn(),
+    forgetDocument: vi.fn(),
   }
   return { client, commands }
 }

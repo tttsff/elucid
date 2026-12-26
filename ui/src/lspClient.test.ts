@@ -190,3 +190,80 @@ describe('EditorLspClient', () => {
     await expect(pending).resolves.toBe('a b')
   })
 })
+
+describe('LSP diagnostics validation', () => {
+  it('drops stale, outside and invalid diagnostics and caps floods', async () => {
+    let deliver: ((event: EditorLspEventEnvelope) => void) | undefined
+    mockedSubscribe.mockImplementation(async (callback) => {
+      deliver = callback
+    })
+    const client = new EditorLspClient()
+    client.setProjectRoot('/repo')
+    await client.connect()
+    deliver?.({
+      serverId: 'typescript',
+      event: { ready: { serverInfo: null, capabilities: {} } },
+    })
+    await client.openDocument('typescript', 'a.ts', 'ts', 'a')
+    const uri = 'file:///repo/a.ts'
+    deliver?.({
+      serverId: 'typescript',
+      event: {
+        notification: {
+          method: 'textDocument/publishDiagnostics',
+          params: {
+            uri,
+            version: 1,
+            diagnostics: [{ message: 'valid', severity: 1 }],
+          },
+        },
+      },
+    })
+    expect(client.diagnosticsFor('a.ts')).toHaveLength(1)
+    deliver?.({
+      serverId: 'typescript',
+      event: {
+        notification: {
+          method: 'textDocument/publishDiagnostics',
+          params: {
+            uri,
+            version: 2,
+            diagnostics: [{ message: 'stale', severity: 1 }],
+          },
+        },
+      },
+    })
+    expect(client.diagnosticsFor('a.ts')[0].message).toBe('valid')
+    deliver?.({
+      serverId: 'typescript',
+      event: {
+        notification: {
+          method: 'textDocument/publishDiagnostics',
+          params: {
+            uri: 'file:///outside/a.ts',
+            diagnostics: [{ message: 'outside', severity: 1 }],
+          },
+        },
+      },
+    })
+    expect(client.diagnosticsFor('a.ts')).toHaveLength(1)
+    deliver?.({
+      serverId: 'typescript',
+      event: {
+        notification: {
+          method: 'textDocument/publishDiagnostics',
+          params: {
+            uri,
+            version: 1,
+            diagnostics: Array.from({ length: 600 }, () => ({
+              message: 'flood',
+              severity: 1,
+            })),
+          },
+        },
+      },
+    })
+    expect(client.diagnosticsStateFor('a.ts').items).toHaveLength(500)
+    expect(client.diagnosticsStateFor('a.ts').truncated).toBe(true)
+  })
+})

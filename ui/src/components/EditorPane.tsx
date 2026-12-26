@@ -2016,11 +2016,19 @@ export function EditorPane({
 
   const allProblemItems = useMemo(
     () =>
-      tabs.flatMap((tab) =>
-        editorLspClient
-          .diagnosticsFor(tab.path)
-          .map((diagnostic) => ({ path: tab.path, diagnostic })),
-      ),
+      tabs
+        .flatMap((tab) =>
+          editorLspClient
+            .diagnosticsFor(tab.path)
+            .map((diagnostic) => ({ path: tab.path, diagnostic })),
+        )
+        .sort((left, right) =>
+          left.path.localeCompare(right.path) ||
+          (left.diagnostic.range?.start.line ?? 0) -
+            (right.diagnostic.range?.start.line ?? 0) ||
+          (left.diagnostic.range?.start.character ?? 0) -
+            (right.diagnostic.range?.start.character ?? 0),
+        ),
     [tabs, lspRevision],
   )
 
@@ -2069,9 +2077,15 @@ export function EditorPane({
         return
       }
       event.preventDefault()
-      const item = allProblemItems[problemCursorRef.current]
+      const direction = event.shiftKey ? -1 : 1
+      const item =
+        allProblemItems[
+          (problemCursorRef.current + direction + allProblemItems.length) %
+            allProblemItems.length
+        ]
       problemCursorRef.current =
-        (problemCursorRef.current + 1) % allProblemItems.length
+        (problemCursorRef.current + direction + allProblemItems.length) %
+        allProblemItems.length
       revealProblem(item)
     }
     window.addEventListener('keydown', handleKeyDown)

@@ -148,7 +148,10 @@ export class EditorLspClient {
   private root = ''
   private ready = new Set<string>()
   private documents = new Map<string, Map<string, DocumentState>>()
-  private diagnostics = new Map<string, LspDiagnostic[]>()
+  private diagnostics = new Map<
+    string,
+    { items: LspDiagnostic[]; truncated: boolean; version?: number }
+  >()
   private listeners = new Set<Listener>()
   private subscribed = false
   private completionSequence = 0
@@ -186,7 +189,14 @@ export class EditorLspClient {
   }
 
   diagnosticsFor(path: string): LspDiagnostic[] {
-    return this.diagnostics.get(pathToUri(this.root, path)) ?? []
+    return this.diagnostics.get(pathToUri(this.root, path))?.items ?? []
+  }
+
+  diagnosticsStateFor(
+    path: string,
+  ): { items: LspDiagnostic[]; truncated: boolean } {
+    const state = this.diagnostics.get(pathToUri(this.root, path))
+    return { items: state?.items ?? [], truncated: state?.truncated ?? false }
   }
 
   async connect(): Promise<void> {
@@ -238,6 +248,24 @@ export class EditorLspClient {
     this.documentChangeHandler = handler
   }
 
+  rememberDocument(
+    serverId: string,
+    document: { path: string; version: number; content: string },
+  ): void {
+    const documents = this.documents.get(serverId) ?? new Map()
+    documents.set(document.path, {
+      version: document.version,
+      text: document.content,
+      uri: pathToUri(this.root, document.path),
+    })
+    this.documents.set(serverId, documents)
+  }
+
+  forgetDocument(serverId: string, path: string): void {
+    this.documents.get(serverId)?.delete(path)
+    this.diagnostics.delete(pathToUri(this.root, path))
+  }
+
   supportsDidSave(serverId: string): boolean {
     const capabilities = this.capabilities.get(serverId) as
       | { textDocumentSync?: { save?: unknown } | number }
@@ -281,6 +309,10 @@ export class EditorLspClient {
     const change = changeBetween(document.text, text)
     if (!change) return false
     const version = document.version + 1
+    const uri = pathToUri(this.root, path)
+    if (this.diagnostics.get(uri)?.version === undefined) {
+      this.diagnostics.delete(uri)
+    }
     if (this.documentChangeHandler) {
       await this.documentChangeHandler(serverId, path, text)
       document.version = version
@@ -310,6 +342,7 @@ export class EditorLspClient {
     if (!this.documents.get(serverId)?.has(path)) return
     await sendEditorLspCommand(serverId, { close: { path } })
     this.documents.get(serverId)?.delete(path)
+    this.diagnostics.delete(pathToUri(this.root, path))
   }
 
   requestLsp<T>(
@@ -630,20 +663,74 @@ export class EditorLspClient {
       }
       if (notification?.method === 'textDocument/publishDiagnostics') {
         const params = notification.params as
-          | { uri?: string; diagnostics?: Array<Record<string, unknown>> }
+          | {
+              uri?: string
+              diagnostics?: Array<Record<string, unknown>>
+              version?: number
+            }
           | undefined
         if (params?.uri && Array.isArray(params.diagnostics)) {
-          const diagnostics = params.diagnostics
-            .map((diagnostic) => ({
-              uri: params.uri ?? '',
-              message: String(diagnostic.message ?? ''),
-              severity: Number(diagnostic.severity ?? 1),
-              range: diagnostic.range as LspDiagnostic['range'],
-              version: typeof diagnostic.version === 'number'
-                ? diagnostic.version
-                : undefined,
-            }))
-          this.diagnostics.set(params.uri, diagnostics)
+          const uri = params.uri
+          if (!pathFromUri(this.root, uri)) return
+          const document = [...this.documents.values()]
+            .flatMap((documents) => [...documents.values()])
+            .find((candidate) => candidate.uri === uri)
+          if (!document) return
+          if (
+            typeof params.version === 'number' &&
+            params.version !== document.version
+          ) {
+            return
+          }
+          const diagnostics = params.diagnostics.flatMap((diagnostic) => {
+            const range = diagnostic.range as LspDiagnostic['range'] | undefined
+            if (
+              range &&
+              (!Number.isInteger(range.start.line) ||
+                !Number.isInteger(range.start.character) ||
+                !Number.isInteger(range.end.line) ||
+                !Number.isInteger(range.end.character) ||
+                range.start.line < 0 ||
+                range.start.character < 0 ||
+                range.end.line < 0 ||
+                range.end.character < 0 ||
+                range.start.line > range.end.line ||
+                (range.start.line === range.end.line &&
+                  range.start.character > range.end.character))
+            ) {
+              return []
+            }
+            return [
+              {
+                uri,
+                message: String(diagnostic.message ?? ''),
+                severity: Number(diagnostic.severity ?? 1),
+                range,
+                version:
+                  typeof diagnostic.version === 'number'
+                    ? diagnostic.version
+                    : undefined,
+              },
+            ]
+          })
+          const truncated = diagnostics.length > 500
+          const items = diagnostics.slice(0, 500)
+          const previous = this.diagnostics.get(uri)
+          const nextItems = previous && diagnostics.length === 0 ? [] : items
+          const next: typeof previous extends infer T ? T : never = {
+            items: nextItems,
+            truncated: truncated || (previous?.truncated ?? false),
+            version: params.version,
+          }
+          this.diagnostics.set(uri, next)
+          let total = 0
+          for (const [key, state] of this.diagnostics) {
+            total += state.items.length
+            if (total > 5000) {
+              this.diagnostics.delete(key)
+              next.truncated = true
+            }
+          }
         }
       }
     }
