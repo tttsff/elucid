@@ -1287,6 +1287,34 @@ export function EditorPane({
     markTestsStale(path)
   }
 
+  async function renameActiveTab() {
+    if (!activeTab) return
+    const serverId = editorLspClient.readyServers()[0]
+    if (!serverId) return
+    const currentName = fileName(activeTab.path)
+    const newName = window.prompt('New file name', currentName)
+    if (!newName || newName === currentName) return
+    const line = Math.max(0, cursorLine - 1)
+    setFileActionError(null)
+    try {
+      const updated = await editorLspClient.renameDocument(
+        serverId,
+        activeTab.path,
+        { line, character: 0 },
+        newName,
+      )
+      setTabs((previous) =>
+        previous.map((tab) =>
+          updated[tab.path]
+            ? { ...tab, content: updated[tab.path] }
+            : tab,
+        ),
+      )
+    } catch (error) {
+      setFileActionError(errorMessage(error))
+    }
+  }
+
   async function formatActiveTab() {
     if (!activeTab) return
     const serverId = editorLspClient.readyServers()[0]
@@ -2933,6 +2961,18 @@ export function EditorPane({
                   <Save size={13} aria-hidden="true" />
                 )}
                 Save
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={
+                  activeTab.loading ||
+                  editorLspClient.readyServers().length === 0
+                }
+                onClick={() => void renameActiveTab()}
+              >
+                Rename symbol
               </Button>
               <Button
                 type="button"

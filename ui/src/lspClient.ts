@@ -110,6 +110,12 @@ function pathToUri(root: string, path: string): string {
   return `file://${normalizedRoot}/${encoded}`
 }
 
+function pathFromUri(root: string, uri: string): string | null {
+  const prefix = `file://${root.replace(/\/$/, '')}/`
+  if (!uri.startsWith(prefix)) return null
+  return decodeURIComponent(uri.slice(prefix.length))
+}
+
 function languageId(language: string | null): string | null {
   switch (language) {
     case 'ts':
@@ -375,6 +381,60 @@ export class EditorLspClient {
     }
     await this.changeDocument(serverId, path, text)
     return text
+  }
+
+  async renameDocument(
+    serverId: string,
+    path: string,
+    position: { line: number; character: number },
+    newName: string,
+  ): Promise<Record<string, string>> {
+    const uri = pathToUri(this.root, path)
+    const edit = await this.requestLsp<{
+      changes?: Record<string, LspTextEdit[]>
+      documentChanges?: Array<{
+        kind?: string
+        textDocument?: { uri?: string }
+        edits?: LspTextEdit[]
+      }>
+    } | null>(serverId, 'textDocument/rename', {
+      textDocument: { uri },
+      position,
+      newName,
+    })
+    const byUri = new Map<string, LspTextEdit[]>()
+    for (const [changeUri, edits] of Object.entries(edit?.changes ?? {})) {
+      byUri.set(changeUri, [...(byUri.get(changeUri) ?? []), ...edits])
+    }
+    for (const change of edit?.documentChanges ?? []) {
+      if (change.kind && change.kind !== 'update') {
+        throw new Error('rename contains an unsupported resource operation')
+      }
+      const changeUri = change.textDocument?.uri
+      if (changeUri) {
+        byUri.set(changeUri, [
+          ...(byUri.get(changeUri) ?? []),
+          ...(change.edits ?? []),
+        ])
+      }
+    }
+    const targets = new Map<string, string>()
+    for (const changeUri of byUri.keys()) {
+      const target = pathFromUri(this.root, changeUri)
+      if (!target || !this.documents.get(serverId)?.has(target)) {
+        throw new Error('rename requires every affected file to be open')
+      }
+      targets.set(changeUri, target)
+    }
+    const updated: Record<string, string> = {}
+    for (const [changeUri, target] of targets) {
+      updated[target] = await this.applyTextEdits(
+        serverId,
+        target,
+        byUri.get(changeUri) ?? [],
+      )
+    }
+    return updated
   }
 
   async formatDocument(serverId: string, path: string): Promise<string> {
