@@ -179,6 +179,10 @@ impl DocumentRegistry {
         }))
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.documents.is_empty()
+    }
+
     pub fn flush_open(&mut self, options: DocumentSyncOptions) -> Vec<Value> {
         let uris = self
             .documents

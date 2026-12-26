@@ -359,3 +359,68 @@ fn editor_session_synchronizes_documents_with_versions_and_sync_kind() {
             .any(|method| method == "textDocument/didClose")
     );
 }
+
+#[test]
+fn editor_session_stops_after_idle_grace() {
+    let root = tempdir().unwrap();
+    let root_uri = url::Url::from_directory_path(root.path()).unwrap();
+    let server = test_server();
+    let methods_log = root.path().join("idle-methods.log");
+    let mut start = EditorSessionStart::new(
+        vec![
+            server.to_string_lossy().into_owned(),
+            "--log-methods".to_owned(),
+            methods_log.to_string_lossy().into_owned(),
+        ],
+        root.path(),
+    );
+    start.timeouts.idle = Duration::from_millis(100);
+    start.timeouts.shutdown = Duration::from_millis(100);
+    let (session, events) = EditorSession::start(start).unwrap();
+    session
+        .send(EditorSessionCommand::Initialize {
+            params: json!({
+                "processId": null,
+                "rootUri": root_uri.as_str(),
+                "capabilities": {},
+                "workspaceFolders": [{"uri":root_uri.as_str(),"name":"project"}]
+            }),
+        })
+        .unwrap();
+    assert!(matches!(
+        events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        EditorSessionEvent::Ready { .. }
+    ));
+    session
+        .send(EditorSessionCommand::Open {
+            path: "a.ts".to_owned(),
+            language_id: "typescript".to_owned(),
+            version: 1,
+            text: "a".to_owned(),
+        })
+        .unwrap();
+    session
+        .send(EditorSessionCommand::Notify {
+            method: "initialized".to_owned(),
+            params: json!({}),
+        })
+        .unwrap();
+    session
+        .send(EditorSessionCommand::Close {
+            path: "a.ts".to_owned(),
+        })
+        .unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let methods = fs::read_to_string(&methods_log).unwrap_or_default();
+        if methods.contains("shutdown") && methods.contains("exit") {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "idle shutdown did not finish: {methods}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    session.shutdown();
+}

@@ -347,6 +347,8 @@ fn spawn_actor(
                 .expect("default sync"),
             ready: false,
             initialized: false,
+            idle_deadline: None,
+            shutdown_started: false,
             limits,
             timeouts,
             next_id: 1_i64,
@@ -370,6 +372,8 @@ struct Actor {
     sync_options: DocumentSyncOptions,
     ready: bool,
     initialized: bool,
+    idle_deadline: Option<Instant>,
+    shutdown_started: bool,
     limits: EditorLimits,
     timeouts: EditorTimeouts,
     next_id: i64,
@@ -397,6 +401,9 @@ impl Actor {
     }
 
     fn handle_command(&mut self, command: EditorSessionCommand) {
+        if !matches!(command, EditorSessionCommand::Shutdown) {
+            self.idle_deadline = None;
+        }
         match command {
             EditorSessionCommand::Initialize { params } => {
                 self.send_request(0, "initialize", params, self.timeouts.initialize);
@@ -463,6 +470,7 @@ impl Actor {
                     if let Some(message) = self.documents.close(&uri) {
                         self.send_outgoing(message, true);
                     }
+                    self.update_idle_deadline();
                 }
                 Err(error) => self.error(format!("document close rejected: {error}")),
             },
@@ -512,9 +520,7 @@ impl Actor {
                     error: Some(json!({"code":-32800,"message":"cancelled"})),
                 });
             }
-            EditorSessionCommand::Shutdown => {
-                self.send_request(u64::MAX, "shutdown", Value::Null, self.timeouts.shutdown);
-            }
+            EditorSessionCommand::Shutdown => self.begin_shutdown(),
         }
     }
 
@@ -642,6 +648,7 @@ impl Actor {
                             }
                         }
                         self.ready = true;
+                        self.update_idle_deadline();
                         self.send_event(EditorSessionEvent::Ready {
                             server_info,
                             capabilities,
@@ -660,6 +667,7 @@ impl Actor {
                             result,
                             error,
                         });
+                        self.update_idle_deadline();
                     }
                 }
             }
@@ -677,6 +685,13 @@ impl Actor {
 
     fn expire_requests(&mut self) {
         let now = Instant::now();
+        if self.idle_deadline.is_some_and(|deadline| deadline <= now)
+            && self.pending.is_empty()
+            && self.documents.is_empty()
+        {
+            self.idle_deadline = None;
+            self.begin_shutdown();
+        }
         let expired = self
             .pending
             .iter()
@@ -706,6 +721,27 @@ impl Actor {
                 }
             }
         }
+    }
+
+    fn begin_shutdown(&mut self) {
+        if self.shutdown_started || self.closed {
+            return;
+        }
+        self.shutdown_started = true;
+        self.idle_deadline = None;
+        self.send_request(u64::MAX, "shutdown", Value::Null, self.timeouts.shutdown);
+    }
+
+    fn update_idle_deadline(&mut self) {
+        if self.closed
+            || self.shutdown_started
+            || !self.pending.is_empty()
+            || !self.documents.is_empty()
+        {
+            self.idle_deadline = None;
+            return;
+        }
+        self.idle_deadline = Some(Instant::now() + self.timeouts.idle);
     }
 
     fn document_uri(&self, path: &str) -> Result<String, String> {
