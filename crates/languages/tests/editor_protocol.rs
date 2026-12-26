@@ -1,10 +1,12 @@
 use engine_languages::lsp::editor::{
     EditorLimits, EditorSession, EditorSessionCommand, EditorSessionEvent, EditorSessionStart,
-    EditorTimeouts,
+    EditorTimeouts, TextChange,
 };
 use engine_languages::lsp::rpc::{MessageClass, classify_message, is_response_for};
+use lsp_types::{Position, Range};
 use serde_json::json;
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc::sync_channel;
 use std::thread;
@@ -222,5 +224,138 @@ fn editor_session_event_overflow_does_not_deadlock_shutdown() {
     assert!(
         done_rx.recv_timeout(Duration::from_secs(2)).is_ok(),
         "shutdown deadlocked on a full event queue"
+    );
+}
+
+#[test]
+fn editor_session_synchronizes_documents_with_versions_and_sync_kind() {
+    let root = tempdir().unwrap();
+    let root_uri = url::Url::from_directory_path(root.path()).unwrap();
+    let server = test_server();
+    let sync_log = root.path().join("sync.jsonl");
+    let methods_log = root.path().join("methods.log");
+    let (session, events) = EditorSession::start(EditorSessionStart::new(
+        vec![
+            server.to_string_lossy().into_owned(),
+            "--mode".to_owned(),
+            "incremental".to_owned(),
+            "--sync-log".to_owned(),
+            sync_log.to_string_lossy().into_owned(),
+            "--log-methods".to_owned(),
+            methods_log.to_string_lossy().into_owned(),
+        ],
+        root.path(),
+    ))
+    .unwrap();
+    session
+        .send(EditorSessionCommand::Initialize {
+            params: json!({
+                "processId": null,
+                "rootUri": root_uri.as_str(),
+                "capabilities": {},
+                "workspaceFolders": [{"uri":root_uri.as_str(),"name":"project"}]
+            }),
+        })
+        .unwrap();
+    assert!(matches!(
+        events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        EditorSessionEvent::Ready { .. }
+    ));
+    // Open before initialized: the actor must queue it, not send an early
+    // didOpen to the server.
+    session
+        .send(EditorSessionCommand::Open {
+            path: "a.ts".to_owned(),
+            language_id: "typescript".to_owned(),
+            version: 1,
+            text: "ab".to_owned(),
+        })
+        .unwrap();
+    session
+        .send(EditorSessionCommand::Notify {
+            method: "initialized".to_owned(),
+            params: json!({}),
+        })
+        .unwrap();
+    let change = TextChange {
+        range: Some(Range {
+            start: Position::new(0, 1),
+            end: Position::new(0, 1),
+        }),
+        text: "X".to_owned(),
+    };
+    session
+        .send(EditorSessionCommand::Change {
+            path: "a.ts".to_owned(),
+            version: 2,
+            changes: vec![change.clone()],
+        })
+        .unwrap();
+    // A repeated version is rejected without changing the mirror or forwarding
+    // a second notification.
+    session
+        .send(EditorSessionCommand::Change {
+            path: "a.ts".to_owned(),
+            version: 2,
+            changes: vec![change],
+        })
+        .unwrap();
+    assert!(matches!(
+        events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        EditorSessionEvent::Error(message) if message.contains("stale document version")
+    ));
+    session
+        .send(EditorSessionCommand::Save {
+            path: "a.ts".to_owned(),
+        })
+        .unwrap();
+    session
+        .send(EditorSessionCommand::Close {
+            path: "a.ts".to_owned(),
+        })
+        .unwrap();
+    session.shutdown();
+
+    let entries = fs::read_to_string(sync_log)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    let methods = fs::read_to_string(methods_log)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let open = methods
+        .iter()
+        .position(|method| *method == "textDocument/didOpen")
+        .unwrap();
+    let initialized = methods
+        .iter()
+        .position(|method| *method == "initialized")
+        .unwrap();
+    assert!(
+        initialized < open,
+        "didOpen was sent before initialized: {methods:?}"
+    );
+    let change_entry = entries
+        .iter()
+        .find(|entry| entry["method"] == "textDocument/didChange")
+        .unwrap();
+    assert!(
+        change_entry["params"]["contentChanges"][0]
+            .get("range")
+            .is_some()
+    );
+    assert_eq!(change_entry["params"]["textDocument"]["version"], 2);
+    let save_entry = entries
+        .iter()
+        .find(|entry| entry["method"] == "textDocument/didSave")
+        .unwrap();
+    assert_eq!(save_entry["params"]["text"], "aXb");
+    assert!(
+        methods
+            .iter()
+            .any(|method| method == "textDocument/didClose")
     );
 }

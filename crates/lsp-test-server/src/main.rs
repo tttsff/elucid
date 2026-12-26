@@ -19,6 +19,7 @@ const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Full,
+    Incremental,
     Crash,
     Hang,
     NoReferences,
@@ -39,6 +40,7 @@ enum Mode {
 struct Config {
     mode: Option<Mode>,
     log_methods: Option<PathBuf>,
+    sync_log: Option<PathBuf>,
     root_log: Option<PathBuf>,
     request_edit_log: Option<PathBuf>,
     helper_pid_file: Option<PathBuf>,
@@ -67,7 +69,7 @@ fn parse_args() -> Result<Option<Config>, String> {
         match argument.as_str() {
             "--help" | "-h" => {
                 println!(
-                    "Usage: engine-lsp-test-server [--mode full|crash|hang|no-references|outside-definition|definitions-only|type-definitions-only|request-edit|no-read|overlong-header|flood-idle|flood-events|flood-request|helper|helper-child] [--log-methods PATH] [--root-log PATH] [--request-edit-log PATH] [--helper-pid-file PATH]"
+                    "Usage: engine-lsp-test-server [--mode full|incremental|crash|hang|no-references|outside-definition|definitions-only|type-definitions-only|request-edit|no-read|overlong-header|flood-idle|flood-events|flood-request|helper|helper-child] [--log-methods PATH] [--sync-log PATH] [--root-log PATH] [--request-edit-log PATH] [--helper-pid-file PATH]"
                 );
                 return Ok(None);
             }
@@ -75,6 +77,7 @@ fn parse_args() -> Result<Option<Config>, String> {
                 let value = args.next().ok_or("--mode requires a value")?;
                 config.mode = Some(match value.as_str() {
                     "full" => Mode::Full,
+                    "incremental" => Mode::Incremental,
                     "crash" => Mode::Crash,
                     "hang" => Mode::Hang,
                     "no-references" => Mode::NoReferences,
@@ -96,6 +99,10 @@ fn parse_args() -> Result<Option<Config>, String> {
                 config.log_methods = Some(PathBuf::from(
                     args.next().ok_or("--log-methods requires a path")?,
                 ));
+            }
+            "--sync-log" => {
+                let value = args.next().ok_or("--sync-log requires a path")?;
+                config.sync_log = Some(PathBuf::from(value));
             }
             "--root-log" => {
                 config.root_log = Some(PathBuf::from(
@@ -172,6 +179,15 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
             if let Some(path) = &config.log_methods {
                 append_line(path, method)?;
             }
+            if let Some(path) = &config.sync_log
+                && method.starts_with("textDocument/")
+            {
+                let entry = json!({
+                    "method": method,
+                    "params": message.get("params").cloned().unwrap_or(Value::Null)
+                });
+                append_line(path, &entry.to_string())?;
+            }
             match method {
                 "initialize" => {
                     let params = message.get("params").cloned().unwrap_or(Value::Null);
@@ -199,7 +215,7 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
                         )
                         .map_err(|e| format!("could not write root log: {e}"))?;
                     }
-                    let capabilities = match mode {
+                    let mut capabilities = match mode {
                         Mode::OutsideDefinition | Mode::DefinitionsOnly => json!({
                             "documentSymbolProvider": false,
                             "workspaceSymbolProvider": false,
@@ -231,6 +247,13 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
                             "textDocumentSync": 1,
                         }),
                     };
+                    if mode == Mode::Incremental {
+                        capabilities["textDocumentSync"] = json!({
+                            "openClose": true,
+                            "change": 2,
+                            "save": {"includeText": true}
+                        });
+                    }
                     let result = json!({
                         "capabilities": capabilities,
                         "serverInfo": {

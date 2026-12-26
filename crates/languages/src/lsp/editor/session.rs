@@ -1,12 +1,14 @@
 use super::capabilities::{initialize_capabilities, validate_server_capabilities};
+use super::documents::{DocumentRegistry, DocumentSyncOptions};
 use super::limits::{EditorLimits, EditorTimeouts};
+use super::sync::TextChange;
 use crate::lsp::child_env::ChildEnvironment;
 use crate::lsp::command::resolve_program;
 use crate::lsp::protocol::{read_message, write_message};
 use crate::lsp::rpc::{MessageClass, ServerRequestPolicy, classify_message, server_request_result};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::thread::{self, JoinHandle};
@@ -45,6 +47,23 @@ pub enum EditorSessionCommand {
         request_id: u64,
         method: String,
         params: Value,
+    },
+    Open {
+        path: String,
+        language_id: String,
+        version: i64,
+        text: String,
+    },
+    Change {
+        path: String,
+        version: i64,
+        changes: Vec<TextChange>,
+    },
+    Close {
+        path: String,
+    },
+    Save {
+        path: String,
     },
     Cancel {
         request_id: u64,
@@ -177,6 +196,7 @@ impl EditorSession {
             actor_done_tx,
             ActorConfig {
                 workspace_folders,
+                root: root.clone(),
                 limits: start.limits,
                 timeouts: start.timeouts,
             },
@@ -298,6 +318,7 @@ fn spawn_writer(
 
 struct ActorConfig {
     workspace_folders: Value,
+    root: PathBuf,
     limits: EditorLimits,
     timeouts: EditorTimeouts,
 }
@@ -312,9 +333,11 @@ fn spawn_actor(
 ) -> JoinHandle<()> {
     let ActorConfig {
         workspace_folders,
+        root,
         limits,
         timeouts,
     } = config;
+    let start_root = root.clone();
     thread::spawn(move || {
         let mut actor = Actor {
             commands,
@@ -322,6 +345,12 @@ fn spawn_actor(
             outgoing,
             events,
             workspace_folders,
+            root: start_root.clone(),
+            documents: DocumentRegistry::default(),
+            sync_options: DocumentSyncOptions::from_capabilities(&json!({"textDocumentSync": 1}))
+                .expect("default sync"),
+            ready: false,
+            initialized: false,
             limits,
             timeouts,
             next_id: 1_i64,
@@ -340,6 +369,11 @@ struct Actor {
     outgoing: SyncSender<Outgoing>,
     events: SyncSender<EditorSessionEvent>,
     workspace_folders: Value,
+    root: PathBuf,
+    documents: DocumentRegistry,
+    sync_options: DocumentSyncOptions,
+    ready: bool,
+    initialized: bool,
     limits: EditorLimits,
     timeouts: EditorTimeouts,
     next_id: i64,
@@ -372,11 +406,78 @@ impl Actor {
                 self.send_request(0, "initialize", params, self.timeouts.initialize);
             }
             EditorSessionCommand::Notify { method, params } => {
+                let initialized = method == "initialized";
                 self.send_outgoing(
                     json!({"jsonrpc":"2.0","method":method,"params":params}),
                     true,
                 );
+                if initialized && !self.closed {
+                    self.initialized = true;
+                    self.flush_documents();
+                }
             }
+            EditorSessionCommand::Open {
+                path,
+                language_id,
+                version,
+                text,
+            } => {
+                let uri = self.document_uri(&path);
+                match uri.and_then(|uri| {
+                    self.documents.open(
+                        uri,
+                        language_id,
+                        version,
+                        text,
+                        self.ready && self.initialized,
+                        self.sync_options,
+                    )
+                }) {
+                    Ok(Some(message)) => {
+                        self.send_outgoing(message, true);
+                    }
+                    Ok(None) => {}
+                    Err(error) => self.error(format!("document open rejected: {error}")),
+                }
+            }
+            EditorSessionCommand::Change {
+                path,
+                version,
+                changes,
+            } => {
+                let result = self.document_uri(&path).and_then(|uri| {
+                    self.documents.change(
+                        &uri,
+                        version,
+                        &changes,
+                        self.ready && self.initialized,
+                        self.sync_options,
+                    )
+                });
+                match result {
+                    Ok(Some(message)) => {
+                        self.send_outgoing(message, true);
+                    }
+                    Ok(None) => {}
+                    Err(error) => self.error(format!("document change rejected: {error}")),
+                }
+            }
+            EditorSessionCommand::Close { path } => match self.document_uri(&path) {
+                Ok(uri) => {
+                    if let Some(message) = self.documents.close(&uri) {
+                        self.send_outgoing(message, true);
+                    }
+                }
+                Err(error) => self.error(format!("document close rejected: {error}")),
+            },
+            EditorSessionCommand::Save { path } => match self.document_uri(&path) {
+                Ok(uri) => {
+                    if let Some(message) = self.documents.save(&uri, self.sync_options) {
+                        self.send_outgoing(message, true);
+                    }
+                }
+                Err(error) => self.error(format!("document save rejected: {error}")),
+            },
             EditorSessionCommand::Request {
                 request_id,
                 method,
@@ -536,6 +637,15 @@ impl Actor {
                             return;
                         }
                         let (server_info, capabilities) = initialize_capabilities(result);
+                        match DocumentSyncOptions::from_capabilities(&capabilities) {
+                            Ok(options) => self.sync_options = options,
+                            Err(error) => {
+                                self.error(format!("editor initialize failed: {error}"));
+                                self.closed = true;
+                                return;
+                            }
+                        }
+                        self.ready = true;
                         self.send_event(EditorSessionEvent::Ready {
                             server_info,
                             capabilities,
@@ -598,6 +708,44 @@ impl Actor {
                         error: Some(json!({"code":-32801,"message":"request timed out"})),
                     });
                 }
+            }
+        }
+    }
+
+    fn document_uri(&self, path: &str) -> Result<String, String> {
+        if path.starts_with("file:") {
+            let url = Url::parse(path).map_err(|error| format!("invalid document URI: {error}"))?;
+            let document_path = url
+                .to_file_path()
+                .map_err(|_| "document URI is not a local file".to_owned())?;
+            if !document_path.starts_with(&self.root) {
+                return Err("document is outside the project root".to_owned());
+            }
+            return Ok(url.to_string());
+        }
+        let candidate = Path::new(path);
+        let candidate = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            self.root.join(candidate)
+        };
+        let candidate = candidate.canonicalize().unwrap_or(candidate);
+        if !candidate.starts_with(&self.root) {
+            return Err("document is outside the project root".to_owned());
+        }
+        Url::from_file_path(&candidate)
+            .map(|url| url.to_string())
+            .map_err(|_| "could not build document URI".to_owned())
+    }
+
+    fn flush_documents(&mut self) {
+        if !self.ready || !self.initialized {
+            return;
+        }
+        for message in self.documents.flush_open(self.sync_options) {
+            self.send_outgoing(message, true);
+            if self.closed {
+                break;
             }
         }
     }
