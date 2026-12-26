@@ -14,11 +14,7 @@ export function GoToLineDialog({
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (open) {
-      setLine(1)
-      setColumn(1)
-      inputRef.current?.focus()
-    }
+    if (open) inputRef.current?.focus()
   }, [open])
 
   if (!open) return null

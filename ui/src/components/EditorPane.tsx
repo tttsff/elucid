@@ -1481,9 +1481,8 @@ export function EditorPane({
   async function saveActiveTab() {
     if (!activeTab || activeTab.loading || activeTab.saving) return
     if (activeTab.content === activeTab.savedContent) return
-    let content = activeTab.content
     if (editorSettings.formatOnSave) {
-      content = (await formatActiveTab()) ?? content
+      await formatActiveTab()
     }
     setTabs((previous) =>
       previous.map((tab) =>
@@ -3428,6 +3427,7 @@ export function EditorPane({
         )}
       </section>
       <GoToLineDialog
+        key={goToLineOpen ? 'open' : 'closed'}
         open={goToLineOpen}
         onClose={() => setGoToLineOpen(false)}
         onReveal={(line, column) => {

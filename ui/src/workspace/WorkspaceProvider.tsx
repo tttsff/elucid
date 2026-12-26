@@ -13,6 +13,7 @@ export function WorkspaceProvider({
   return <WorkspaceContext.Provider value={service}>{children}</WorkspaceContext.Provider>
 }
 
+// oxlint-disable-next-line react/only-export-components
 export function useWorkspaceService(): EditorWorkspaceService {
   const service = useContext(WorkspaceContext)
   if (!service) throw new Error('WorkspaceProvider is missing')

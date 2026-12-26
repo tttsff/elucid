@@ -99,7 +99,6 @@ export class EditorWorkspaceService {
   private activeHandle: string | null = null
   private listeners = new Set<Listener>()
   private sequence = 0
-  private revealSequence = 0
   private mutationTail: Promise<unknown> = Promise.resolve()
 
   constructor(locks = new DocumentWriteLocks()) {
@@ -263,7 +262,6 @@ export class EditorWorkspaceService {
       : target
     document.cursor = target
     document.selections = [{ anchor: target, head: end }]
-    this.revealSequence += 1
     this.emit()
     return target
   }

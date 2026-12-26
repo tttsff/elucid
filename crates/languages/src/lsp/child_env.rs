@@ -114,9 +114,7 @@ impl ChildEnvironment {
 }
 
 fn is_denied(name: &str) -> bool {
-    name.starts_with("ENGINE_")
-        || name.starts_with("DYLD_")
-        || DENIED.iter().any(|denied| *denied == name)
+    name.starts_with("ENGINE_") || name.starts_with("DYLD_") || DENIED.contains(&name)
 }
 
 #[cfg(test)]

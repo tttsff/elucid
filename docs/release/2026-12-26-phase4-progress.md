@@ -114,3 +114,24 @@ SHA-256 disk hashes. EditorPane synchronizes open/change/close/save through the
 same service; App supplies one service instance and cleans it on project switch.
 All **807** UI tests and the production build pass. Full read-only/multi-tab
 registry extraction and the complete phase-5 write-guard contract remain.
+
+Task 14 final gates and package record:
+
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  and `cargo test --workspace -- --test-threads=1` pass. Two agent-data timeout
+  failures seen under parallel load passed in isolation; the final full run is green.
+- UI: **813 tests**, production build, `tsc -b`, and oxlint pass (26 warnings, no errors).
+- `cargo deny check` passes (duplicate-version warnings only); npm production audit
+  reports zero vulnerabilities. Rust/UI/aggregate CycloneDX SBOMs were regenerated
+  (Rust 706, UI 312, aggregate with four nested roots).
+- Live TypeScript diagnostics/completion passes with language-server 6.1.0 and
+  TypeScript 5.9.3.
+- Tauri packages built for deb, rpm, AppImage and pacman source/PKGBUILD. Final
+  SHA-256: deb `da4f4ab0d1e02736268fb74608b715cd9b74eaf2e208b398af6b78fd2f06a1b6`,
+  rpm `fb374b74792abfa89bd97a33cc83c161262bbd96b03eff34439fd5d0cc81196e`,
+  AppImage `cbb9bf94a5bd32882fa4c8973aae7ada1c204227faa34a4953b89c4ff055027d`,
+  pacman `cec15e36bf491308e8450ffbf14b59c0b48b25a1b8eb3bb9ed91a79139d2d0b4`.
+- Package build emits the existing Tauri `__TAURI_BUNDLE_TYPE` warning; updater
+  artifacts are disabled, so this does not block these unsigned bundles. No
+  signing, publishing, AUR upload, Windows LSP, macOS orphan-window cleanup, or
+  full phase-5 write-guard acceptance is claimed.

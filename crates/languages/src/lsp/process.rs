@@ -5,6 +5,10 @@ use std::process::Command;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread;
 
+type SpawnResult = Result<(Box<dyn ChildWrapper>, u32), String>;
+type SpawnSender = SyncSender<SpawnResult>;
+type SpawnReceiver = Receiver<SpawnResult>;
+
 /// Keeps the process-wrap spawning thread alive for the child's lifetime.
 /// Dropping this guard without an explicit stop also releases the owner thread,
 /// allowing Linux PDEATHSIG to clean up an orphaned child.
@@ -52,11 +56,7 @@ pub(crate) fn spawn_process(
     Ok((child, process_group, lifetime))
 }
 
-fn spawn_owner(
-    command: Command,
-    result: SyncSender<Result<(Box<dyn ChildWrapper>, u32), String>>,
-    stop: Receiver<()>,
-) {
+fn spawn_owner(command: Command, result: SpawnSender, stop: Receiver<()>) {
     let mut wrapped = process_wrap::std::CommandWrap::from(command);
     #[cfg(unix)]
     wrapped.wrap(process_wrap::std::ProcessGroup::leader());
@@ -94,9 +94,7 @@ fn spawn_owner(
     let _ = stop.recv();
 }
 
-fn receive_spawn(
-    receiver: Receiver<Result<(Box<dyn ChildWrapper>, u32), String>>,
-) -> Result<(Box<dyn ChildWrapper>, u32), String> {
+fn receive_spawn(receiver: SpawnReceiver) -> Result<(Box<dyn ChildWrapper>, u32), String> {
     receiver
         .recv()
         .map_err(|error| format!("language server spawn owner stopped: {error}"))?

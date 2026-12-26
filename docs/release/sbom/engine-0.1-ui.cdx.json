@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:25011837-e052-4ba5-b345-f71c7a42459d",
+  "serialNumber": "urn:uuid:fb31f495-9e02-49a1-a501-3bc97fea89ba",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-26T11:21:22.838Z",
+    "timestamp": "2026-12-26T22:05:38.124Z",
     "lifecycles": [
       {
         "phase": "pre-build"
@@ -171,6 +171,34 @@
         {
           "license": {
             "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "lru-cache@5.1.1",
+      "type": "library",
+      "name": "lru-cache",
+      "version": "5.1.1",
+      "scope": "required",
+      "purl": "pkg:npm/lru-cache@5.1.1",
+      "properties": [],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/lru-cache/-/lru-cache-5.1.1.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2a9340450037230bfe8d3034bad51555bae1f8996baf516fd1ee7a186cc014e5cdedd93f16f89a0d6f0b1e62b9d8395c1f858fda7ea023cbcdd5a7ac045828f7"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
           }
         }
       ]
@@ -1352,23 +1380,23 @@
       ]
     },
     {
-      "bom-ref": "@codemirror/view@6.44.3",
+      "bom-ref": "@codemirror/view@6.44.5",
       "type": "library",
       "name": "@codemirror/view",
-      "version": "6.44.3",
+      "version": "6.44.5",
       "scope": "required",
-      "purl": "pkg:npm/%40codemirror/view@6.44.3",
+      "purl": "pkg:npm/%40codemirror/view@6.44.5",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@codemirror/view/-/view-6.44.3.tgz"
+          "url": "https://registry.npmjs.org/@codemirror/view/-/view-6.44.5.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "98f85b22370a3bb64cf3b7b04969e94336ad260b5e0cff4c43c48552d9f4ae5b978823cfa2dd7c0aed4f36572b83e0a4b74fb5b8ed8bd3fd87a930b479ba22fa"
+          "content": "98555e475038d76e92ea5fcdea46822c436b6d7bb72612d10b50a547ada5d6f1bc62d4bc0022f960cdd61af20ced205ece615cacdbc1541fab9d384734ce6225"
         }
       ],
       "licenses": [
@@ -1744,6 +1772,34 @@
       ]
     },
     {
+      "bom-ref": "undici@7.30.5",
+      "type": "library",
+      "name": "undici",
+      "version": "7.30.5",
+      "scope": "required",
+      "purl": "pkg:npm/undici@7.30.5",
+      "properties": [],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/undici/-/undici-7.30.5.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8b743bcf2a95faa3b0552594b482ebd265d342dd2851ebc5a1b6f208a890d8c64a818b9f6de978f91b5d4dc7ef16df3d83490868b913cee62c35936b50d9f01c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
       "bom-ref": "@dotenvx/primitives@0.8.0",
       "type": "library",
       "name": "@dotenvx/primitives",
@@ -1884,23 +1940,23 @@
       ]
     },
     {
-      "bom-ref": "@fontsource-variable/geist@5.3.1",
+      "bom-ref": "@fontsource-variable/geist@6.0.0",
       "type": "library",
       "name": "@fontsource-variable/geist",
-      "version": "5.3.1",
+      "version": "6.0.0",
       "scope": "required",
-      "purl": "pkg:npm/%40fontsource-variable/geist@5.3.1",
+      "purl": "pkg:npm/%40fontsource-variable/geist@6.0.0",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@fontsource-variable/geist/-/geist-5.3.1.tgz"
+          "url": "https://registry.npmjs.org/@fontsource-variable/geist/-/geist-6.0.0.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "b3cec73902795b40a36dc5257a8ad23c50991ecfcff22fdadcf97f39653a5342c0289018d351eec157b6251b21bb46a0642427b9ff12603643a7446e056377f3"
+          "content": "73891bc501c1df0aca9d8a869354e26922c37ba5227d54410041a3018447041a8d7534038c2d8231b0bb616aa4be95e1d38363c577cd015d7ff12a1067481042"
         }
       ],
       "licenses": [
@@ -1912,23 +1968,23 @@
       ]
     },
     {
-      "bom-ref": "@fontsource-variable/geist-mono@5.3.1",
+      "bom-ref": "@fontsource-variable/geist-mono@6.0.0",
       "type": "library",
       "name": "@fontsource-variable/geist-mono",
-      "version": "5.3.1",
+      "version": "6.0.0",
       "scope": "required",
-      "purl": "pkg:npm/%40fontsource-variable/geist-mono@5.3.1",
+      "purl": "pkg:npm/%40fontsource-variable/geist-mono@6.0.0",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@fontsource-variable/geist-mono/-/geist-mono-5.3.1.tgz"
+          "url": "https://registry.npmjs.org/@fontsource-variable/geist-mono/-/geist-mono-6.0.0.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "bf9e853e403078d629ffd5e57d4da94ecfbc9c300a0ee3fc546c97b72ffde410c98c4b867ed018eec590e7c0bb890176317338acbdb31a5a733c320418959e6f"
+          "content": "c5d8ba69ab846f0f81a4b1c96e08d1dd0d6757572e09e5cc9985be5162066068c514f778fdd4642c9b10ad14b98b63b3ffcc291acf877bbf8a33629cbc058c43"
         }
       ],
       "licenses": [
@@ -1940,23 +1996,23 @@
       ]
     },
     {
-      "bom-ref": "@isaacs/nonrecursive-glob-match@1.1.9",
+      "bom-ref": "@isaacs/nonrecursive-glob-match@1.1.13",
       "type": "library",
       "name": "@isaacs/nonrecursive-glob-match",
-      "version": "1.1.9",
+      "version": "1.1.13",
       "scope": "required",
-      "purl": "pkg:npm/%40isaacs/nonrecursive-glob-match@1.1.9",
+      "purl": "pkg:npm/%40isaacs/nonrecursive-glob-match@1.1.13",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.9.tgz"
+          "url": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.13.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "b97b95e93c54e9cce7eca5059f320cc050afe16263390585562b811c86a07b06f92151b8c2fce2104e8f21e719ebca27105aef7c8445a08d42aac42b2a70b7b4"
+          "content": "6a9d877456111953adbe5116728e14eabae8286f1e1488d50993e081b081cdcb4643f6ff53a005a5f62241acc4929a3b687c5fe9eeeb2638ee46db5b7200b295"
         }
       ],
       "licenses": [
@@ -2584,23 +2640,23 @@
       ]
     },
     {
-      "bom-ref": "@shikijs/core@4.6.1",
+      "bom-ref": "@shikijs/core@4.8.2",
       "type": "library",
       "name": "@shikijs/core",
-      "version": "4.6.1",
+      "version": "4.8.2",
       "scope": "required",
-      "purl": "pkg:npm/%40shikijs/core@4.6.1",
+      "purl": "pkg:npm/%40shikijs/core@4.8.2",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@shikijs/core/-/core-4.6.1.tgz"
+          "url": "https://registry.npmjs.org/@shikijs/core/-/core-4.8.2.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "b9810f9ce88ce69478d1d4ba2751a91b788bdfa337556f3ce054c0ac6c08f6b0eaa3dad87045721e1347c625d587fcf42b791c502fe6ddc055950b731823bf22"
+          "content": "acc11221866ab9f4172e3c81bf62fec19c972e6cd2eff184b34f973026e254ef631014985965d9f371d9bc232d24fcab0d0d3242051a7c119041adbffc777d46"
         }
       ],
       "licenses": [
@@ -2612,23 +2668,23 @@
       ]
     },
     {
-      "bom-ref": "@shikijs/engine-javascript@4.6.1",
+      "bom-ref": "@shikijs/engine-javascript@4.8.2",
       "type": "library",
       "name": "@shikijs/engine-javascript",
-      "version": "4.6.1",
+      "version": "4.8.2",
       "scope": "required",
-      "purl": "pkg:npm/%40shikijs/engine-javascript@4.6.1",
+      "purl": "pkg:npm/%40shikijs/engine-javascript@4.8.2",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@shikijs/engine-javascript/-/engine-javascript-4.6.1.tgz"
+          "url": "https://registry.npmjs.org/@shikijs/engine-javascript/-/engine-javascript-4.8.2.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "77b56771cead39c84d89efd5c2d3e9199c10906dc939b66cb095b41f1f7fd1a3d8631998087ce75799f0afc52460e203a8170f80096e2d0c9596f3e72424a969"
+          "content": "b5c4ab7e47d3c8484359341f10b570378e0c9e7d280ec8c9d263c46656e5930ee1fb3970bac22680c9cfa971dc970b682816829572738162c98f50543c76ab6d"
         }
       ],
       "licenses": [
@@ -2640,23 +2696,23 @@
       ]
     },
     {
-      "bom-ref": "@shikijs/engine-oniguruma@4.6.1",
+      "bom-ref": "@shikijs/engine-oniguruma@4.8.2",
       "type": "library",
       "name": "@shikijs/engine-oniguruma",
-      "version": "4.6.1",
+      "version": "4.8.2",
       "scope": "required",
-      "purl": "pkg:npm/%40shikijs/engine-oniguruma@4.6.1",
+      "purl": "pkg:npm/%40shikijs/engine-oniguruma@4.8.2",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@shikijs/engine-oniguruma/-/engine-oniguruma-4.6.1.tgz"
+          "url": "https://registry.npmjs.org/@shikijs/engine-oniguruma/-/engine-oniguruma-4.8.2.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "c2e9e3616044f413c25a81b34bf90a14127dbb4b17d5af679f19e06555eabe4178fd5c18c0d99e046c462a1df6f63356e98d54d41e66372c9279d59530f20f6c"
+          "content": "826cc8ad793b2c7411ed7f0ecef2f2d7c28a3cd10f3324a3f4346ec0358d242118084a73042963f75e8524110f1a8f36b635818804f52c8588bc8b086d10bdd5"
         }
       ],
       "licenses": [
@@ -2668,23 +2724,23 @@
       ]
     },
     {
-      "bom-ref": "@shikijs/langs@4.6.1",
+      "bom-ref": "@shikijs/langs@4.8.2",
       "type": "library",
       "name": "@shikijs/langs",
-      "version": "4.6.1",
+      "version": "4.8.2",
       "scope": "required",
-      "purl": "pkg:npm/%40shikijs/langs@4.6.1",
+      "purl": "pkg:npm/%40shikijs/langs@4.8.2",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@shikijs/langs/-/langs-4.6.1.tgz"
+          "url": "https://registry.npmjs.org/@shikijs/langs/-/langs-4.8.2.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "8b4dff305f86085e0195a7c9ba88e924472aea80d7352449dc110225bb6cfc2facfc4646ee6fd3efa455c7339996888a8312f212de2999f3af5e09767c99e8ed"
+          "content": "0f0bda793bc7c3dc31dc5a4ceab84d5a89801da7f635d68b822a76bd03c63f38ac34151d870d0ce049a0d59c68a91450dcac6bbc40dd19c1623204b1a3aff4a3"
         }
       ],
       "licenses": [
@@ -2696,23 +2752,23 @@
       ]
     },
     {
-      "bom-ref": "@shikijs/primitive@4.6.1",
+      "bom-ref": "@shikijs/primitive@4.8.2",
       "type": "library",
       "name": "@shikijs/primitive",
-      "version": "4.6.1",
+      "version": "4.8.2",
       "scope": "required",
-      "purl": "pkg:npm/%40shikijs/primitive@4.6.1",
+      "purl": "pkg:npm/%40shikijs/primitive@4.8.2",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@shikijs/primitive/-/primitive-4.6.1.tgz"
+          "url": "https://registry.npmjs.org/@shikijs/primitive/-/primitive-4.8.2.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "88e2ae8a5ebc25f88336675b3e88e9382bf4b6ece7949572daf409bf9441ad1130ee6a5021e75cbf330b8e4fa45a81f3228afcd17aaad8112fdf44059e17387d"
+          "content": "64dee63e7e20ae13934e129bcb6e25f18733b6767b591c534c8dd23531ac74b37a86d9ba442cb8780d84b2da5e31d3fbf39943350502379014225ff2e8f254ac"
         }
       ],
       "licenses": [
@@ -2724,23 +2780,23 @@
       ]
     },
     {
-      "bom-ref": "@shikijs/themes@4.6.1",
+      "bom-ref": "@shikijs/themes@4.8.2",
       "type": "library",
       "name": "@shikijs/themes",
-      "version": "4.6.1",
+      "version": "4.8.2",
       "scope": "required",
-      "purl": "pkg:npm/%40shikijs/themes@4.6.1",
+      "purl": "pkg:npm/%40shikijs/themes@4.8.2",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@shikijs/themes/-/themes-4.6.1.tgz"
+          "url": "https://registry.npmjs.org/@shikijs/themes/-/themes-4.8.2.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "a361f06252efbf1995ba0f141ab093acc860461352c9adfdddf807e60651d8a2ad8610140a64c799474c13fa881ad48a966582b72a22f020938eda4511d4c924"
+          "content": "f01d90dfa2c55fb3e81120a969aef6b1fff18cba77ac28238b68ba2982eedeb0d9a90f58dd965969a8560f1c4ba7fb93e6dc298a00569f363795df36f4aacbcd"
         }
       ],
       "licenses": [
@@ -2752,23 +2808,23 @@
       ]
     },
     {
-      "bom-ref": "@shikijs/types@4.6.1",
+      "bom-ref": "@shikijs/types@4.8.2",
       "type": "library",
       "name": "@shikijs/types",
-      "version": "4.6.1",
+      "version": "4.8.2",
       "scope": "required",
-      "purl": "pkg:npm/%40shikijs/types@4.6.1",
+      "purl": "pkg:npm/%40shikijs/types@4.8.2",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@shikijs/types/-/types-4.6.1.tgz"
+          "url": "https://registry.npmjs.org/@shikijs/types/-/types-4.8.2.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "d184f0f4748e06b3ddfb3f09ccfaffcf91d459df0ca830e7b9ddf33eda2f723b67faac5d12bd3779635120deb73c50cf6477d678312c8b527caf5e4bb8435a3c"
+          "content": "8f50bc27b6656d04b38f27bd84ddbc758a8ee4d670e03deb8bc310f067404e14aaa64ec86f540429a57ab3d2c1dd16497f0146787e021a7688597f29046f74c8"
         }
       ],
       "licenses": [
@@ -3028,23 +3084,23 @@
       ]
     },
     {
-      "bom-ref": "@ungap/structured-clone@1.4.0",
+      "bom-ref": "@ungap/structured-clone@1.4.1",
       "type": "library",
       "name": "@ungap/structured-clone",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "scope": "required",
-      "purl": "pkg:npm/%40ungap/structured-clone@1.4.0",
+      "purl": "pkg:npm/%40ungap/structured-clone@1.4.1",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/@ungap/structured-clone/-/structured-clone-1.4.0.tgz"
+          "url": "https://registry.npmjs.org/@ungap/structured-clone/-/structured-clone-1.4.1.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "d66119b4c28f334f6f0e642de72ed8be6376f831533fb4e0d0459776273cfc2e95467a5bdf77b88218ac0881375998ec13637c99ff9057566a87b64560b5889d"
+          "content": "5db7e2f056fc9e59efd9fc678d889307694169e5f130aeafee7fa642c48067a17523c180f01bf98f4d7fae320fb305d4dad44bdf865d581a8c603a46c4fa4d70"
         }
       ],
       "licenses": [
@@ -3168,23 +3224,23 @@
       ]
     },
     {
-      "bom-ref": "ajv@8.20.0",
+      "bom-ref": "ajv@8.21.0",
       "type": "library",
       "name": "ajv",
-      "version": "8.20.0",
+      "version": "8.21.0",
       "scope": "required",
-      "purl": "pkg:npm/ajv@8.20.0",
+      "purl": "pkg:npm/ajv@8.21.0",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/ajv/-/ajv-8.20.0.tgz"
+          "url": "https://registry.npmjs.org/ajv/-/ajv-8.21.0.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "4e16e58be3a53a3fa230f60505505f2773a60809da4b2367e0cd6fcfd4fa1a46b926df5b6bf1c8479ea3a32eb9b58ea4c7f142179557341f35f58eff194ac118"
+          "content": "132974bf94cf1b4dc2f3abd1d73099d055b35648272c12a18d1730f5481ab41e272a042d8ddc8991fcf6659b442dcafc322ffc85881a1ecf1d0cde6f464c204c"
         }
       ],
       "licenses": [
@@ -3336,23 +3392,23 @@
       ]
     },
     {
-      "bom-ref": "baseline-browser-mapping@2.11.45",
+      "bom-ref": "baseline-browser-mapping@2.11.46",
       "type": "library",
       "name": "baseline-browser-mapping",
-      "version": "2.11.45",
+      "version": "2.11.46",
       "scope": "required",
-      "purl": "pkg:npm/baseline-browser-mapping@2.11.45",
+      "purl": "pkg:npm/baseline-browser-mapping@2.11.46",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/baseline-browser-mapping/-/baseline-browser-mapping-2.11.45.tgz"
+          "url": "https://registry.npmjs.org/baseline-browser-mapping/-/baseline-browser-mapping-2.11.46.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "8c6c6ed53d2c10c6d47254d95168efcc54b4ee0d79ef15c326c36d89fb794e3fe3d5a9ea19844357d62b89a34158898acb338cbca4b854b3fb6b37e5e03e2059"
+          "content": "264db89865733d205aa5cddce8141809f565d2eb4cfd3485da6e39aefecdef9d69cbd37a5f27eefa00f2017114c71444b2d8cb9a90a01eae2e718b9068ff4141"
         }
       ],
       "licenses": [
@@ -3420,23 +3476,23 @@
       ]
     },
     {
-      "bom-ref": "browserslist@4.29.6",
+      "bom-ref": "browserslist@4.30.0",
       "type": "library",
       "name": "browserslist",
-      "version": "4.29.6",
+      "version": "4.30.0",
       "scope": "required",
-      "purl": "pkg:npm/browserslist@4.29.6",
+      "purl": "pkg:npm/browserslist@4.30.0",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/browserslist/-/browserslist-4.29.6.tgz"
+          "url": "https://registry.npmjs.org/browserslist/-/browserslist-4.30.0.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "0a6555210dd155ce47c5811cf57f381afc4afc2f02d701fc4e528088eeee4f117c3c3c2deebf2df5093727d36430e5735f93bf1db2efdf2cf1660f473eb9c8f7"
+          "content": "b78a33cd4338846f6d97c03b68ac025459970526ca0e461e76e8afb27b98439d19ade9889cde2e624c40ab8027c2a2f13a9d37702e1c31fdc39765640b139411"
         }
       ],
       "licenses": [
@@ -4372,23 +4428,23 @@
       ]
     },
     {
-      "bom-ref": "electron-to-chromium@1.5.513",
+      "bom-ref": "electron-to-chromium@1.5.515",
       "type": "library",
       "name": "electron-to-chromium",
-      "version": "1.5.513",
+      "version": "1.5.515",
       "scope": "required",
-      "purl": "pkg:npm/electron-to-chromium@1.5.513",
+      "purl": "pkg:npm/electron-to-chromium@1.5.515",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/electron-to-chromium/-/electron-to-chromium-1.5.513.tgz"
+          "url": "https://registry.npmjs.org/electron-to-chromium/-/electron-to-chromium-1.5.515.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "25567f08fa38eb88775bb912a0dcf111ae1d76405c1cdfbb83b15bd138205cbfe95810eb015aacd35007dde62bbd422c471011974e58d82e36418555a85818bc"
+          "content": "585dda6e546269db908292541b609a69913f984f4aa092687bbbdb719f128310f57a8de248400d960a3b50e977e2a17186c163c6afbff40212477c92127addab"
         }
       ],
       "licenses": [
@@ -4568,23 +4624,23 @@
       ]
     },
     {
-      "bom-ref": "fast-deep-equal@3.1.3",
+      "bom-ref": "fast-deep-equal@3.1.5",
       "type": "library",
       "name": "fast-deep-equal",
-      "version": "3.1.3",
+      "version": "3.1.5",
       "scope": "required",
-      "purl": "pkg:npm/fast-deep-equal@3.1.3",
+      "purl": "pkg:npm/fast-deep-equal@3.1.5",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz"
+          "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.5.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "7f7a90f68432f63d808417bf1fd542f75c0b98a042094fe00ce9ca340606e61b303bb04b2a3d3d1dce4760dcfd70623efb19690c22200da8ad56cd3701347ce1"
+          "content": "16d6f2a500d817a79cda82876b4552bfd8bfe8e2f2a2b9f96212f4abbd9ee1556ef089de73a51a09b44186f11596e5d7afa24edd8ffad766a387d5674b5376c1"
         }
       ],
       "licenses": [
@@ -5100,23 +5156,23 @@
       ]
     },
     {
-      "bom-ref": "ip-address@10.7.7",
+      "bom-ref": "ip-address@10.7.8",
       "type": "library",
       "name": "ip-address",
-      "version": "10.7.7",
+      "version": "10.7.8",
       "scope": "required",
-      "purl": "pkg:npm/ip-address@10.7.7",
+      "purl": "pkg:npm/ip-address@10.7.8",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/ip-address/-/ip-address-10.7.7.tgz"
+          "url": "https://registry.npmjs.org/ip-address/-/ip-address-10.7.8.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "1ded79ac0b388e2a79004033ed733d2fe4ba63c2c13080e3e987b06d8b897e60e73822966fedd32ce1a71c50530085bbc299b9a21b59f97ca8e4f11a1be3b6bd"
+          "content": "fbc1672823288dca37f196883de5c7dedb86bcfba019ebbdaa7df4e3bff2b2df26ef07dde01f47e2b5d38bdac3de1453210a98123f0401e6b43290474749ba2e"
         }
       ],
       "licenses": [
@@ -5772,51 +5828,23 @@
       ]
     },
     {
-      "bom-ref": "lru-cache@5.1.1",
-      "type": "library",
-      "name": "lru-cache",
-      "version": "5.1.1",
-      "scope": "required",
-      "purl": "pkg:npm/lru-cache@5.1.1",
-      "properties": [],
-      "externalReferences": [
-        {
-          "type": "distribution",
-          "url": "https://registry.npmjs.org/lru-cache/-/lru-cache-5.1.1.tgz"
-        }
-      ],
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "2a9340450037230bfe8d3034bad51555bae1f8996baf516fd1ee7a186cc014e5cdedd93f16f89a0d6f0b1e62b9d8395c1f858fda7ea023cbcdd5a7ac045828f7"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "ISC"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "lucide-react@1.94.0",
+      "bom-ref": "lucide-react@1.96.0",
       "type": "library",
       "name": "lucide-react",
-      "version": "1.94.0",
+      "version": "1.96.0",
       "scope": "required",
-      "purl": "pkg:npm/lucide-react@1.94.0",
+      "purl": "pkg:npm/lucide-react@1.96.0",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/lucide-react/-/lucide-react-1.94.0.tgz"
+          "url": "https://registry.npmjs.org/lucide-react/-/lucide-react-1.96.0.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "db893c66934a5308c5583563370cb0684e83a3bb5664d89da80936a115b1bd177cbbac553a79ab72a507a67c0025ecbbe8abf71c71996f417f7682efbae9c949"
+          "content": "72d03b9d6220fb158f19964365bbe842ec1e966684d2314bbb8343ba329108bbc81f8f6057b2bf202d1e77e078e5878aa371b191dedc1276eea6cffd934ee187"
         }
       ],
       "licenses": [
@@ -6164,23 +6192,23 @@
       ]
     },
     {
-      "bom-ref": "minimatch@11.0.19",
+      "bom-ref": "minimatch@11.0.27",
       "type": "library",
       "name": "minimatch",
-      "version": "11.0.19",
+      "version": "11.0.27",
       "scope": "required",
-      "purl": "pkg:npm/minimatch@11.0.19",
+      "purl": "pkg:npm/minimatch@11.0.27",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.19.tgz"
+          "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.27.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "93be0aabc18830f121ff281ea46c4860dbff00c4f595ff7c72415107d1e74809067448f25e287663e91bfe318b53c9b266d69d65ada5743ba7291387e2b127e9"
+          "content": "1d0692166a13e42cbbb35717124d977981c7cb069ce35af3b3b4ca6e80134205326979a012df95f8c10192751d3240d349a11d8d49b850f98e0ab59469f47dfd"
         }
       ],
       "licenses": [
@@ -6248,23 +6276,23 @@
       ]
     },
     {
-      "bom-ref": "node-releases@2.0.70",
+      "bom-ref": "node-releases@2.0.71",
       "type": "library",
       "name": "node-releases",
-      "version": "2.0.70",
+      "version": "2.0.71",
       "scope": "required",
-      "purl": "pkg:npm/node-releases@2.0.70",
+      "purl": "pkg:npm/node-releases@2.0.71",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/node-releases/-/node-releases-2.0.70.tgz"
+          "url": "https://registry.npmjs.org/node-releases/-/node-releases-2.0.71.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "cbfeca3d13e56cf4c842aabe9d76223f714f72728fffd8c6acc0c43608f2ef64f64ba5e1b674a3af2d306d0862ee1fc247906e47943880def35119eaf4111620"
+          "content": "712b5a06419ec40e1ade7286814384c12313991911b63e8a4061403e96bf7ab6164c0ef61e473ade600fd69002f9303de9c7577466d7e66283a23cdda914752a"
         }
       ],
       "licenses": [
@@ -7004,23 +7032,23 @@
       ]
     },
     {
-      "bom-ref": "rapidoc@15.2.1",
+      "bom-ref": "rapidoc@16.0.2",
       "type": "library",
       "name": "rapidoc",
-      "version": "15.2.1",
+      "version": "16.0.2",
       "scope": "required",
-      "purl": "pkg:npm/rapidoc@15.2.1",
+      "purl": "pkg:npm/rapidoc@16.0.2",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/rapidoc/-/rapidoc-15.2.1.tgz"
+          "url": "https://registry.npmjs.org/rapidoc/-/rapidoc-16.0.2.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "953945be8acf30e04d6d3a95617f4658f9f9c26f42ecb4226d4620bf29d9f1054575e457bcbb92a02e07dffabd2412fdadbea8f2e2f3fc34bd8c5eb80b41c034"
+          "content": "0958f862bf48b490f156eed3d230dc3560eab1381fcb72541f705c86d928dc75a4861e08b4f8697581c37c1e2933703b47c070d2c040cee438d5ef95fc60c652"
         }
       ],
       "licenses": [
@@ -7172,23 +7200,23 @@
       ]
     },
     {
-      "bom-ref": "reselect@5.3.0",
+      "bom-ref": "reselect@5.4.0",
       "type": "library",
       "name": "reselect",
-      "version": "5.3.0",
+      "version": "5.4.0",
       "scope": "required",
-      "purl": "pkg:npm/reselect@5.3.0",
+      "purl": "pkg:npm/reselect@5.4.0",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/reselect/-/reselect-5.3.0.tgz"
+          "url": "https://registry.npmjs.org/reselect/-/reselect-5.4.0.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "5c6a0b791015cd44dc275aa4c4f4210c9c8867977acf3643f674fb00464e69a53d51b59c961c9c1259a13be543e5b15e2eece13c168e576a170bcb86df9652a6"
+          "content": "72d3109249d790910d241b21b7214f43ae3dfe271f5b603074f239c8a3d46915de0a08e6d1af9349f56ff8a0a29f906bbcca7a8f9f150a77d4e200d788511011"
         }
       ],
       "licenses": [
@@ -7452,23 +7480,23 @@
       ]
     },
     {
-      "bom-ref": "shiki@4.6.1",
+      "bom-ref": "shiki@4.8.2",
       "type": "library",
       "name": "shiki",
-      "version": "4.6.1",
+      "version": "4.8.2",
       "scope": "required",
-      "purl": "pkg:npm/shiki@4.6.1",
+      "purl": "pkg:npm/shiki@4.8.2",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/shiki/-/shiki-4.6.1.tgz"
+          "url": "https://registry.npmjs.org/shiki/-/shiki-4.8.2.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "e434cca6090eb411310dc06e797259fca709f4226d9ab960e377119ffe4d329007a957c0ae0c0559ab4aa46e1a270e3cb7796ffbff1e759fe2fe2798a7368844"
+          "content": "da522c56a5738e8f2358d863085975447283b436a1533fcd8624cac5b3a019bef4f3351740e6990f2625f380038583a8f0a367466869f6b3fd76c50d09f7c8a8"
         }
       ],
       "licenses": [
@@ -7900,23 +7928,23 @@
       ]
     },
     {
-      "bom-ref": "systeminformation@5.33.36",
+      "bom-ref": "systeminformation@5.33.41",
       "type": "library",
       "name": "systeminformation",
-      "version": "5.33.36",
+      "version": "5.33.41",
       "scope": "required",
-      "purl": "pkg:npm/systeminformation@5.33.36",
+      "purl": "pkg:npm/systeminformation@5.33.41",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/systeminformation/-/systeminformation-5.33.36.tgz"
+          "url": "https://registry.npmjs.org/systeminformation/-/systeminformation-5.33.41.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "70f993c60dc046ac6734ad9d699a41c63fdc16f8a13871d68b65c4fb5b56fad001c97c3f082926e06de2177356c883e5bda8519515bc534413d447e791965ece"
+          "content": "91df5fbb39d1714d9bcf97ea9abbf24eab4fe2dc07010bb247068cd0fa7acb5b01d04cb2d644cfa7a0bbf716b52609703447c1b64a7019cdfb83782828fe0f29"
         }
       ],
       "licenses": [
@@ -8150,34 +8178,6 @@
       ]
     },
     {
-      "bom-ref": "undici@7.30.5",
-      "type": "library",
-      "name": "undici",
-      "version": "7.30.5",
-      "scope": "required",
-      "purl": "pkg:npm/undici@7.30.5",
-      "properties": [],
-      "externalReferences": [
-        {
-          "type": "distribution",
-          "url": "https://registry.npmjs.org/undici/-/undici-7.30.5.tgz"
-        }
-      ],
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "8b743bcf2a95faa3b0552594b482ebd265d342dd2851ebc5a1b6f208a890d8c64a818b9f6de978f91b5d4dc7ef16df3d83490868b913cee62c35936b50d9f01c"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
       "bom-ref": "unicorn-magic@0.3.0",
       "type": "library",
       "name": "unicorn-magic",
@@ -8374,23 +8374,23 @@
       ]
     },
     {
-      "bom-ref": "update-browserslist-db@1.4.0",
+      "bom-ref": "update-browserslist-db@1.4.1",
       "type": "library",
       "name": "update-browserslist-db",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "scope": "required",
-      "purl": "pkg:npm/update-browserslist-db@1.4.0",
+      "purl": "pkg:npm/update-browserslist-db@1.4.1",
       "properties": [],
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/update-browserslist-db/-/update-browserslist-db-1.4.0.tgz"
+          "url": "https://registry.npmjs.org/update-browserslist-db/-/update-browserslist-db-1.4.1.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "58f26e3a78c8f4558372de1f07e7a3e0ccfca292dac39083719dade38b45674bc8415616cc18564779a48b1b948ff03bfaf63857df80a4e6766182f0760ab8eb"
+          "content": "eb09918ece9d9c331d3bf2decfbd15b015471679ca9e11f6925a6999576ceb98b73dfe14f778dac4ba7bf3d1601b49497007440fb6efc4f48ae47143bdb325cd"
         }
       ],
       "licenses": [
@@ -8785,11 +8785,12 @@
         "@codemirror/lang-sql@6.10.0",
         "@codemirror/lang-yaml@6.1.4",
         "@codemirror/language@6.13.1",
+        "@codemirror/lint@6.9.8",
         "@codemirror/search@6.7.3",
         "@codemirror/state@6.7.6",
-        "@codemirror/view@6.44.3",
-        "@fontsource-variable/geist@5.3.1",
-        "@fontsource-variable/geist-mono@5.3.1",
+        "@codemirror/view@6.44.5",
+        "@fontsource-variable/geist@6.0.0",
+        "@fontsource-variable/geist-mono@6.0.0",
         "@lezer/highlight@1.2.5",
         "@tauri-apps/api@2.13.0",
         "@tauri-apps/plugin-dialog@2.9.0",
@@ -8800,10 +8801,10 @@
         "class-variance-authority@0.7.1",
         "cn@0.5.2",
         "codemirror@6.0.2",
-        "lucide-react@1.94.0",
-        "rapidoc@15.2.1",
+        "lucide-react@1.96.0",
+        "rapidoc@16.0.2",
         "shadcn@4.24.1",
-        "shiki@4.6.1",
+        "shiki@4.8.2",
         "tw-animate-css@1.5.0"
       ]
     },
@@ -8848,9 +8849,15 @@
       "dependsOn": [
         "@babel/compat-data@7.29.17",
         "@babel/helper-validator-option@7.29.17",
-        "browserslist@4.29.6",
+        "browserslist@4.30.0",
         "lru-cache@5.1.1",
         "semver@6.3.2"
+      ]
+    },
+    {
+      "ref": "lru-cache@5.1.1",
+      "dependsOn": [
+        "yallist@3.1.1"
       ]
     },
     {
@@ -9027,7 +9034,7 @@
       "dependsOn": [
         "@babel/runtime@8.1.8",
         "@floating-ui/utils@0.2.13",
-        "reselect@5.3.0",
+        "reselect@5.4.0",
         "use-sync-external-store@1.7.0"
       ]
     },
@@ -9036,7 +9043,7 @@
       "dependsOn": [
         "@codemirror/language@6.13.1",
         "@codemirror/state@6.7.6",
-        "@codemirror/view@6.44.3",
+        "@codemirror/view@6.44.5",
         "@lezer/common@1.5.7"
       ]
     },
@@ -9045,7 +9052,7 @@
       "dependsOn": [
         "@codemirror/language@6.13.1",
         "@codemirror/state@6.7.6",
-        "@codemirror/view@6.44.3",
+        "@codemirror/view@6.44.5",
         "@lezer/common@1.5.7"
       ]
     },
@@ -9077,7 +9084,7 @@
         "@codemirror/lang-javascript@6.2.5",
         "@codemirror/language@6.13.1",
         "@codemirror/state@6.7.6",
-        "@codemirror/view@6.44.3",
+        "@codemirror/view@6.44.5",
         "@lezer/common@1.5.7",
         "@lezer/css@1.3.9",
         "@lezer/html@1.3.14"
@@ -9097,7 +9104,7 @@
         "@codemirror/language@6.13.1",
         "@codemirror/lint@6.9.8",
         "@codemirror/state@6.7.6",
-        "@codemirror/view@6.44.3",
+        "@codemirror/view@6.44.5",
         "@lezer/common@1.5.7",
         "@lezer/javascript@1.5.8"
       ]
@@ -9116,7 +9123,7 @@
         "@codemirror/lang-html@6.4.12",
         "@codemirror/language@6.13.1",
         "@codemirror/state@6.7.6",
-        "@codemirror/view@6.44.3",
+        "@codemirror/view@6.44.5",
         "@lezer/common@1.5.7",
         "@lezer/markdown@1.8.3"
       ]
@@ -9166,7 +9173,7 @@
       "dependsOn": [
         "@codemirror/state@6.7.6",
         "@codemirror/streamparser@6.0.0",
-        "@codemirror/view@6.44.3",
+        "@codemirror/view@6.44.5",
         "@lezer/common@1.5.7",
         "@lezer/highlight@1.2.5",
         "@lezer/lr@1.4.14",
@@ -9177,7 +9184,7 @@
       "ref": "@codemirror/lint@6.9.8",
       "dependsOn": [
         "@codemirror/state@6.7.6",
-        "@codemirror/view@6.44.3",
+        "@codemirror/view@6.44.5",
         "crelt@1.0.7"
       ]
     },
@@ -9185,7 +9192,7 @@
       "ref": "@codemirror/search@6.7.3",
       "dependsOn": [
         "@codemirror/state@6.7.6",
-        "@codemirror/view@6.44.3",
+        "@codemirror/view@6.44.5",
         "crelt@1.0.7"
       ]
     },
@@ -9200,7 +9207,7 @@
       "dependsOn": []
     },
     {
-      "ref": "@codemirror/view@6.44.3",
+      "ref": "@codemirror/view@6.44.5",
       "dependsOn": [
         "@codemirror/state@6.7.6",
         "crelt@1.0.7",
@@ -9221,7 +9228,7 @@
         "ignore@5.3.2",
         "object-treeify@1.1.33",
         "open@8.4.2",
-        "systeminformation@5.33.36",
+        "systeminformation@5.33.41",
         "undici@7.30.5",
         "which@4.0.0",
         "yocto-spinner@1.2.2"
@@ -9294,6 +9301,10 @@
       "dependsOn": []
     },
     {
+      "ref": "undici@7.30.5",
+      "dependsOn": []
+    },
+    {
       "ref": "@dotenvx/primitives@0.8.0",
       "dependsOn": []
     },
@@ -9321,15 +9332,15 @@
       "dependsOn": []
     },
     {
-      "ref": "@fontsource-variable/geist@5.3.1",
+      "ref": "@fontsource-variable/geist@6.0.0",
       "dependsOn": []
     },
     {
-      "ref": "@fontsource-variable/geist-mono@5.3.1",
+      "ref": "@fontsource-variable/geist-mono@6.0.0",
       "dependsOn": []
     },
     {
-      "ref": "@isaacs/nonrecursive-glob-match@1.1.9",
+      "ref": "@isaacs/nonrecursive-glob-match@1.1.13",
       "dependsOn": []
     },
     {
@@ -9498,52 +9509,52 @@
       "dependsOn": []
     },
     {
-      "ref": "@shikijs/core@4.6.1",
+      "ref": "@shikijs/core@4.8.2",
       "dependsOn": [
-        "@shikijs/primitive@4.6.1",
-        "@shikijs/types@4.6.1",
+        "@shikijs/primitive@4.8.2",
+        "@shikijs/types@4.8.2",
         "@shikijs/vscode-textmate@10.1.0",
         "@types/hast@3.0.5",
         "hast-util-to-html@9.0.7"
       ]
     },
     {
-      "ref": "@shikijs/engine-javascript@4.6.1",
+      "ref": "@shikijs/engine-javascript@4.8.2",
       "dependsOn": [
-        "@shikijs/types@4.6.1",
+        "@shikijs/types@4.8.2",
         "@shikijs/vscode-textmate@10.1.0",
         "oniguruma-to-es@4.3.6"
       ]
     },
     {
-      "ref": "@shikijs/engine-oniguruma@4.6.1",
+      "ref": "@shikijs/engine-oniguruma@4.8.2",
       "dependsOn": [
-        "@shikijs/types@4.6.1",
+        "@shikijs/types@4.8.2",
         "@shikijs/vscode-textmate@10.1.0"
       ]
     },
     {
-      "ref": "@shikijs/langs@4.6.1",
+      "ref": "@shikijs/langs@4.8.2",
       "dependsOn": [
-        "@shikijs/types@4.6.1"
+        "@shikijs/types@4.8.2"
       ]
     },
     {
-      "ref": "@shikijs/primitive@4.6.1",
+      "ref": "@shikijs/primitive@4.8.2",
       "dependsOn": [
-        "@shikijs/types@4.6.1",
+        "@shikijs/types@4.8.2",
         "@shikijs/vscode-textmate@10.1.0",
         "@types/hast@3.0.5"
       ]
     },
     {
-      "ref": "@shikijs/themes@4.6.1",
+      "ref": "@shikijs/themes@4.8.2",
       "dependsOn": [
-        "@shikijs/types@4.6.1"
+        "@shikijs/types@4.8.2"
       ]
     },
     {
-      "ref": "@shikijs/types@4.6.1",
+      "ref": "@shikijs/types@4.8.2",
       "dependsOn": [
         "@shikijs/vscode-textmate@10.1.0",
         "@types/hast@3.0.5"
@@ -9570,7 +9581,7 @@
     {
       "ref": "@ts-morph/common@0.29.1",
       "dependsOn": [
-        "minimatch@11.0.19",
+        "minimatch@11.0.27",
         "path-browserify@1.0.1"
       ]
     },
@@ -9595,7 +9606,7 @@
       "dependsOn": []
     },
     {
-      "ref": "@ungap/structured-clone@1.4.0",
+      "ref": "@ungap/structured-clone@1.4.1",
       "dependsOn": []
     },
     {
@@ -9615,9 +9626,9 @@
       "dependsOn": []
     },
     {
-      "ref": "ajv@8.20.0",
+      "ref": "ajv@8.21.0",
       "dependsOn": [
-        "fast-deep-equal@3.1.3",
+        "fast-deep-equal@3.1.5",
         "fast-uri@3.1.9",
         "json-schema-traverse@1.0.0",
         "require-from-string@2.0.2"
@@ -9626,7 +9637,7 @@
     {
       "ref": "ajv-formats@2.1.1",
       "dependsOn": [
-        "ajv@8.20.0"
+        "ajv@8.21.0"
       ]
     },
     {
@@ -9648,7 +9659,7 @@
       "dependsOn": []
     },
     {
-      "ref": "baseline-browser-mapping@2.11.45",
+      "ref": "baseline-browser-mapping@2.11.46",
       "dependsOn": []
     },
     {
@@ -9664,13 +9675,13 @@
       ]
     },
     {
-      "ref": "browserslist@4.29.6",
+      "ref": "browserslist@4.30.0",
       "dependsOn": [
-        "baseline-browser-mapping@2.11.45",
+        "baseline-browser-mapping@2.11.46",
         "caniuse-lite@1.0.30001835",
-        "electron-to-chromium@1.5.513",
-        "node-releases@2.0.70",
-        "update-browserslist-db@1.4.0"
+        "electron-to-chromium@1.5.515",
+        "node-releases@2.0.71",
+        "update-browserslist-db@1.4.1"
       ]
     },
     {
@@ -9736,7 +9747,7 @@
         "@codemirror/lint@6.9.8",
         "@codemirror/search@6.7.3",
         "@codemirror/state@6.7.6",
-        "@codemirror/view@6.44.3"
+        "@codemirror/view@6.44.5"
       ]
     },
     {
@@ -9750,7 +9761,7 @@
     {
       "ref": "conf@10.2.0",
       "dependsOn": [
-        "ajv@8.20.0",
+        "ajv@8.21.0",
         "ajv-formats@2.1.1",
         "atomically@1.7.0",
         "debounce-fn@4.0.0",
@@ -9846,7 +9857,7 @@
       "dependsOn": []
     },
     {
-      "ref": "electron-to-chromium@1.5.513",
+      "ref": "electron-to-chromium@1.5.515",
       "dependsOn": []
     },
     {
@@ -9890,7 +9901,7 @@
       ]
     },
     {
-      "ref": "fast-deep-equal@3.1.3",
+      "ref": "fast-deep-equal@3.1.5",
       "dependsOn": []
     },
     {
@@ -10002,7 +10013,7 @@
       "dependsOn": []
     },
     {
-      "ref": "ip-address@10.7.7",
+      "ref": "ip-address@10.7.8",
       "dependsOn": []
     },
     {
@@ -10112,13 +10123,7 @@
       "dependsOn": []
     },
     {
-      "ref": "lru-cache@5.1.1",
-      "dependsOn": [
-        "yallist@3.1.1"
-      ]
-    },
-    {
-      "ref": "lucide-react@1.94.0",
+      "ref": "lucide-react@1.96.0",
       "dependsOn": []
     },
     {
@@ -10126,7 +10131,7 @@
       "dependsOn": [
         "@types/hast@3.0.5",
         "@types/mdast@4.0.4",
-        "@ungap/structured-clone@1.4.0",
+        "@ungap/structured-clone@1.4.1",
         "devlop@1.1.0",
         "micromark-util-sanitize-uri@2.0.1",
         "trim-lines@3.0.1",
@@ -10190,9 +10195,9 @@
       "dependsOn": []
     },
     {
-      "ref": "minimatch@11.0.19",
+      "ref": "minimatch@11.0.27",
       "dependsOn": [
-        "@isaacs/nonrecursive-glob-match@1.1.9",
+        "@isaacs/nonrecursive-glob-match@1.1.13",
         "brace-expansion@5.1.6"
       ]
     },
@@ -10205,7 +10210,7 @@
       "dependsOn": []
     },
     {
-      "ref": "node-releases@2.0.70",
+      "ref": "node-releases@2.0.71",
       "dependsOn": []
     },
     {
@@ -10354,7 +10359,7 @@
       "dependsOn": []
     },
     {
-      "ref": "rapidoc@15.2.1",
+      "ref": "rapidoc@16.0.2",
       "dependsOn": []
     },
     {
@@ -10388,7 +10393,7 @@
       "dependsOn": []
     },
     {
-      "ref": "reselect@5.3.0",
+      "ref": "reselect@5.4.0",
       "dependsOn": []
     },
     {
@@ -10433,7 +10438,7 @@
         "@modelcontextprotocol/server@2.6.0",
         "@shadcn/registry@0.3.1",
         "@types/validate-npm-package-name@4.0.2",
-        "browserslist@4.29.6",
+        "browserslist@4.30.0",
         "cn@0.2.6",
         "commander@14.0.3",
         "dedent@1.7.2",
@@ -10469,14 +10474,14 @@
       "dependsOn": []
     },
     {
-      "ref": "shiki@4.6.1",
+      "ref": "shiki@4.8.2",
       "dependsOn": [
-        "@shikijs/core@4.6.1",
-        "@shikijs/engine-javascript@4.6.1",
-        "@shikijs/engine-oniguruma@4.6.1",
-        "@shikijs/langs@4.6.1",
-        "@shikijs/themes@4.6.1",
-        "@shikijs/types@4.6.1",
+        "@shikijs/core@4.8.2",
+        "@shikijs/engine-javascript@4.8.2",
+        "@shikijs/engine-oniguruma@4.8.2",
+        "@shikijs/langs@4.8.2",
+        "@shikijs/themes@4.8.2",
+        "@shikijs/types@4.8.2",
         "@shikijs/vscode-textmate@10.1.0",
         "@types/hast@3.0.5"
       ]
@@ -10496,7 +10501,7 @@
     {
       "ref": "socks@2.8.11",
       "dependsOn": [
-        "ip-address@10.7.7",
+        "ip-address@10.7.8",
         "smart-buffer@4.2.0"
       ]
     },
@@ -10556,7 +10561,7 @@
       "dependsOn": []
     },
     {
-      "ref": "systeminformation@5.33.36",
+      "ref": "systeminformation@5.33.41",
       "dependsOn": []
     },
     {
@@ -10601,10 +10606,6 @@
       "dependsOn": []
     },
     {
-      "ref": "undici@7.30.5",
-      "dependsOn": []
-    },
-    {
       "ref": "unicorn-magic@0.3.0",
       "dependsOn": []
     },
@@ -10646,9 +10647,9 @@
       "dependsOn": []
     },
     {
-      "ref": "update-browserslist-db@1.4.0",
+      "ref": "update-browserslist-db@1.4.1",
       "dependsOn": [
-        "browserslist@4.29.6",
+        "browserslist@4.30.0",
         "escalade@3.2.0"
       ]
     },

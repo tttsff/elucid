@@ -17,6 +17,10 @@ const READY_RESET: Duration = Duration::from_secs(5 * 60);
 const DIAGNOSTICS_PER_DOCUMENT: usize = 500;
 const DIAGNOSTICS_SNAPSHOT: usize = 5_000;
 
+type DiagnosticItems = (Vec<serde_json::Value>, bool);
+type DiagnosticsByUri = BTreeMap<String, DiagnosticItems>;
+type DiagnosticsByServer = BTreeMap<String, DiagnosticsByUri>;
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorLspEventEnvelope {
@@ -87,7 +91,7 @@ struct ServiceInner {
     server_info: StdMutex<BTreeMap<String, serde_json::Value>>,
     capabilities: StdMutex<BTreeMap<String, serde_json::Value>>,
     restart: StdMutex<BTreeMap<String, RestartState>>,
-    diagnostics: StdMutex<BTreeMap<String, BTreeMap<String, (Vec<serde_json::Value>, bool)>>>,
+    diagnostics: StdMutex<DiagnosticsByServer>,
     diagnostics_overflow: StdMutex<BTreeSet<String>>,
     completion_requests: StdMutex<BTreeMap<u64, CompletionRequest>>,
     completion_items: StdMutex<BTreeMap<u64, Vec<serde_json::Value>>>,
@@ -288,15 +292,14 @@ impl EditorLspService {
                 } else {
                     event
                 };
-                if kind == Some("notification") {
-                    if service.on_notification(&event_server_id, &event) {
-                        let _ = service.inner.events.send(EditorLspEventEnvelope {
-                            server_id: event_server_id.clone(),
-                            event: EditorSessionEvent::Error(
-                                "diagnostics limit exceeded; oldest entries discarded".to_owned(),
-                            ),
-                        });
-                    }
+                if kind == Some("notification") && service.on_notification(&event_server_id, &event)
+                {
+                    let _ = service.inner.events.send(EditorLspEventEnvelope {
+                        server_id: event_server_id.clone(),
+                        event: EditorSessionEvent::Error(
+                            "diagnostics limit exceeded; oldest entries discarded".to_owned(),
+                        ),
+                    });
                 }
                 let _ = service.inner.events.send(EditorLspEventEnvelope {
                     server_id: event_server_id.clone(),
@@ -454,11 +457,11 @@ impl EditorLspService {
                 },
             );
         } else if let Some((path, version, changes)) = change {
-            if let Some(document) = documents.get_mut(&path) {
-                if let Ok(text) = apply_text_changes(&document.text, &changes) {
-                    document.text = text;
-                    document.version = version;
-                }
+            if let Some(document) = documents.get_mut(&path)
+                && let Ok(text) = apply_text_changes(&document.text, &changes)
+            {
+                document.text = text;
+                document.version = version;
             }
         } else if let Some(path) = close {
             documents.remove(&path);
@@ -911,16 +914,15 @@ impl EditorLspService {
             .unwrap_or_else(|p| p.into_inner())
             .clone();
         let uri = document_uri(root.as_deref(), path);
-        if let Some(uri) = uri {
-            if let Some(documents) = self
+        if let Some(uri) = uri
+            && let Some(documents) = self
                 .inner
                 .diagnostics
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .get_mut(server_id)
-            {
-                documents.remove(&uri);
-            }
+        {
+            documents.remove(&uri);
         }
     }
 
@@ -954,6 +956,12 @@ impl Drop for ServiceInner {
                 session.shutdown();
             }
         }
+    }
+}
+
+impl Default for EditorLspService {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -1146,7 +1154,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let service = EditorLspService::new();
         service.bind_project(root.path().to_path_buf());
-        let uri = document_uri(Some(&root.path().to_path_buf()), "a.ts").unwrap();
+        let uri = document_uri(Some(root.path()), "a.ts").unwrap();
         service.inner.documents.lock().unwrap().insert(
             "typescript".to_owned(),
             BTreeMap::from([(
@@ -1180,7 +1188,7 @@ mod tests {
 
         for index in 0..11 {
             let path = format!("file-{index}.ts");
-            let uri = document_uri(Some(&root.path().to_path_buf()), &path).unwrap();
+            let uri = document_uri(Some(root.path()), &path).unwrap();
             service
                 .inner
                 .documents
