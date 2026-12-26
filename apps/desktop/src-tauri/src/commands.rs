@@ -5,23 +5,24 @@ use engine::{
     AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
     ApiHttpResponse, ApiOpenApiImport, ApiOriginGrant, ApiPrepareInput, ApiPreparedView,
     ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities,
-    EditorLspEventEnvelope, EditorSessionCommand, Engine, FileWriteRequest, IndexReport,
-    IndexStatus, LanguageServerStatus, LanguageServerUpdate, LspTrustDecision, ManualStart,
-    MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView,
-    MemoryExportResult, MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview,
-    MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch,
-    MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings,
-    MemorySettingsUpdate, PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan,
-    RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead,
-    SessionSearchResponse, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail,
-    SkillExportRequest, SkillExportResult, SkillImportDestination, SkillImportPreview,
-    SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry,
-    SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview, SymbolContext,
-    TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult,
-    TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest,
-    TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio,
-    VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
-    VoiceTranscript, WebSettings, WebStatus,
+    EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorSessionCommand, Engine,
+    FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
+    LspTrustDecision, ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport,
+    MemoryEntryRecord, MemoryEntryView, MemoryExportResult, MemoryImportBatchView,
+    MemoryImportOptions, MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome,
+    MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord, MemoryReviewDecision,
+    MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate, PathSelectionToken,
+    Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest,
+    SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
+    SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
+    SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
+    SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
+    SkillsOverview, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
+    TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult,
+    TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent,
+    TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio, VoiceCaptureInfo,
+    VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings,
+    WebStatus,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -406,6 +407,14 @@ pub async fn editor_lsp_stop(engine: State<'_, Engine>, server_id: String) -> Re
         .editor_lsp_stop(server_id)
         .await
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn editor_lsp_diagnostics(
+    engine: State<'_, Engine>,
+    server_id: Option<String>,
+) -> Vec<EditorLspDiagnosticSnapshot> {
+    engine.editor_lsp_diagnostics(server_id)
 }
 
 #[tauri::command]

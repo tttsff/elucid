@@ -565,6 +565,13 @@ export type EditorLspCommand =
 
 export type EditorLspTrustDecision = 'granted' | 'declined'
 
+export type EditorLspDiagnosticSnapshot = {
+  serverId: string
+  uri: string
+  diagnostics: unknown[]
+  truncated: boolean
+}
+
 export type EditorLspEventEnvelope = {
   serverId: string
   event: unknown

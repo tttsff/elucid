@@ -31,6 +31,7 @@ import type {
   AiStreamEvent,
   Diagnostics,
   EditorLspCommand,
+  EditorLspDiagnosticSnapshot,
   EditorLspEventEnvelope,
   EditorLspTrustDecision,
   EvidenceUsage,
@@ -270,6 +271,14 @@ export function setLanguageServer(
   update: LanguageServerUpdate,
 ): Promise<LanguageServerStatus[]> {
   return invoke<LanguageServerStatus[]>('set_language_server', { update })
+}
+
+export function getEditorLspDiagnostics(
+  serverId?: string,
+): Promise<EditorLspDiagnosticSnapshot[]> {
+  return invoke<EditorLspDiagnosticSnapshot[]>('editor_lsp_diagnostics', {
+    serverId: serverId ?? null,
+  })
 }
 
 export function startEditorLsp(serverId: string): Promise<void> {

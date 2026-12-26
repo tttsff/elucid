@@ -5,7 +5,7 @@ use engine_languages::lsp::editor::{
 use serde::Serialize;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
@@ -14,12 +14,23 @@ use url::Url;
 const EVENT_CAPACITY: usize = 256;
 const RESTART_WINDOW: Duration = Duration::from_secs(5 * 60);
 const READY_RESET: Duration = Duration::from_secs(5 * 60);
+const DIAGNOSTICS_PER_DOCUMENT: usize = 500;
+const DIAGNOSTICS_SNAPSHOT: usize = 5_000;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorLspEventEnvelope {
     pub server_id: String,
     pub event: EditorSessionEvent,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorLspDiagnosticSnapshot {
+    pub server_id: String,
+    pub uri: String,
+    pub diagnostics: Vec<serde_json::Value>,
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -47,6 +58,8 @@ struct ServiceInner {
     reopen: StdMutex<BTreeSet<String>>,
     ever_ready: StdMutex<BTreeSet<String>>,
     restart: StdMutex<BTreeMap<String, RestartState>>,
+    diagnostics: StdMutex<BTreeMap<String, BTreeMap<String, (Vec<serde_json::Value>, bool)>>>,
+    diagnostics_overflow: StdMutex<BTreeSet<String>>,
 }
 
 /// Owns the editor pool for one open project. The index pool remains separate.
@@ -70,6 +83,8 @@ impl EditorLspService {
                 reopen: StdMutex::new(BTreeSet::new()),
                 ever_ready: StdMutex::new(BTreeSet::new()),
                 restart: StdMutex::new(BTreeMap::new()),
+                diagnostics: StdMutex::new(BTreeMap::new()),
+                diagnostics_overflow: StdMutex::new(BTreeSet::new()),
             }),
         }
     }
@@ -182,6 +197,16 @@ impl EditorLspService {
                 if kind == Some("ready") {
                     service.on_ready(&event_server_id, generation);
                 }
+                if kind == Some("notification") {
+                    if service.on_notification(&event_server_id, &event) {
+                        let _ = service.inner.events.send(EditorLspEventEnvelope {
+                            server_id: event_server_id.clone(),
+                            event: EditorSessionEvent::Error(
+                                "diagnostics limit exceeded; oldest entries discarded".to_owned(),
+                            ),
+                        });
+                    }
+                }
                 let _ = service.inner.events.send(EditorLspEventEnvelope {
                     server_id: event_server_id.clone(),
                     event,
@@ -217,6 +242,12 @@ impl EditorLspService {
             EditorSessionCommand::Close { path } => Some(path.clone()),
             _ => None,
         };
+        let affected_path = match &command {
+            EditorSessionCommand::Change { path, .. } | EditorSessionCommand::Close { path } => {
+                Some(path.clone())
+            }
+            _ => None,
+        };
         let sessions = self
             .inner
             .sessions
@@ -227,12 +258,12 @@ impl EditorLspService {
             .ok_or_else(|| format!("editor language server {server_id} is not running"))?;
         session.send(command)?;
         drop(sessions);
-        let mut documents = self
+        let mut documents_guard = self
             .inner
             .documents
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        let documents = documents.entry(server_id.to_owned()).or_default();
+        let documents = documents_guard.entry(server_id.to_owned()).or_default();
         if let Some((path, language_id, version, text)) = open {
             documents.insert(
                 path,
@@ -251,6 +282,10 @@ impl EditorLspService {
             }
         } else if let Some(path) = close {
             documents.remove(&path);
+        }
+        drop(documents_guard);
+        if let Some(path) = affected_path {
+            self.clear_document_diagnostics(server_id, &path);
         }
         Ok(())
     }
@@ -427,7 +462,147 @@ impl EditorLspService {
         state.window_start = now;
         state.ready_since = None;
         drop(restart);
+        self.clear_server_diagnostics(server_id);
         let _ = self.start_inner(server_id.to_owned(), command, true);
+    }
+
+    fn on_notification(&self, server_id: &str, event: &EditorSessionEvent) -> bool {
+        let EditorSessionEvent::Notification(message) = event else {
+            return false;
+        };
+        if message.get("method").and_then(serde_json::Value::as_str)
+            != Some("textDocument/publishDiagnostics")
+        {
+            return false;
+        }
+        let Some(params) = message.get("params") else {
+            return false;
+        };
+        let Some(uri) = params.get("uri").and_then(serde_json::Value::as_str) else {
+            return false;
+        };
+        if let Some(version) = params.get("version").and_then(serde_json::Value::as_i64) {
+            let root = self
+                .inner
+                .root
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone();
+            let documents = self
+                .inner
+                .documents
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            let matches = documents.get(server_id).is_some_and(|documents| {
+                documents.iter().any(|(path, document)| {
+                    document.version == version
+                        && document_uri(root.as_deref(), path).as_deref() == Some(uri)
+                })
+            });
+            if !matches {
+                return false;
+            }
+        }
+        let mut items = params
+            .get("diagnostics")
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut truncated = items.len() > DIAGNOSTICS_PER_DOCUMENT;
+        items.truncate(DIAGNOSTICS_PER_DOCUMENT);
+        let mut diagnostics = self
+            .inner
+            .diagnostics
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let server = diagnostics.entry(server_id.to_owned()).or_default();
+        server.insert(uri.to_owned(), (items, truncated));
+        let mut total = server.values().map(|(items, _)| items.len()).sum::<usize>();
+        while total > DIAGNOSTICS_SNAPSHOT {
+            if let Some((uri, _)) = server.first_key_value() {
+                let uri = uri.clone();
+                server.remove(&uri);
+                truncated = true;
+                total = server.values().map(|(items, _)| items.len()).sum();
+            } else {
+                break;
+            }
+        }
+        drop(diagnostics);
+        if truncated {
+            self.inner
+                .diagnostics_overflow
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(server_id.to_owned());
+        }
+        truncated
+    }
+
+    pub fn diagnostics_snapshot(
+        &self,
+        server_id: Option<&str>,
+    ) -> Vec<EditorLspDiagnosticSnapshot> {
+        let overflow = self
+            .inner
+            .diagnostics_overflow
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let diagnostics = self
+            .inner
+            .diagnostics
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        diagnostics
+            .iter()
+            .filter(|(id, _)| server_id.is_none_or(|expected| expected == id.as_str()))
+            .flat_map(|(id, documents)| {
+                let overflow = overflow.clone();
+                documents.iter().map(
+                    move |(uri, (items, truncated))| EditorLspDiagnosticSnapshot {
+                        server_id: id.clone(),
+                        uri: uri.clone(),
+                        diagnostics: items.clone(),
+                        truncated: *truncated || overflow.contains(id),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    fn clear_document_diagnostics(&self, server_id: &str, path: &str) {
+        let root = self
+            .inner
+            .root
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let uri = document_uri(root.as_deref(), path);
+        if let Some(uri) = uri {
+            if let Some(documents) = self
+                .inner
+                .diagnostics
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get_mut(server_id)
+            {
+                documents.remove(&uri);
+            }
+        }
+    }
+
+    fn clear_server_diagnostics(&self, server_id: &str) {
+        self.inner
+            .diagnostics
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(server_id);
+        self.inner
+            .diagnostics_overflow
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(server_id);
     }
 
     fn is_current(&self, server_id: &str, generation: u64) -> bool {
@@ -456,6 +631,16 @@ impl Drop for EditorLspService {
             self.stop_all();
         }
     }
+}
+
+fn document_uri(root: Option<&Path>, path: &str) -> Option<String> {
+    if path.starts_with("file:") {
+        return Some(path.to_owned());
+    }
+    let root = root?;
+    Url::from_file_path(root.join(path))
+        .ok()
+        .map(|url| url.to_string())
 }
 
 fn event_kind(event: &EditorSessionEvent) -> Option<&'static str> {
@@ -616,5 +801,84 @@ mod tests {
             "second crash must require manual restart"
         );
         service.stop("typescript");
+    }
+
+    #[test]
+    fn diagnostics_are_coalesced_versioned_and_bounded() {
+        let root = tempfile::tempdir().unwrap();
+        let service = EditorLspService::new();
+        service.bind_project(root.path().to_path_buf());
+        let uri = document_uri(Some(&root.path().to_path_buf()), "a.ts").unwrap();
+        service.inner.documents.lock().unwrap().insert(
+            "typescript".to_owned(),
+            BTreeMap::from([(
+                "a.ts".to_owned(),
+                DocumentSnapshot {
+                    language_id: "typescript".to_owned(),
+                    version: 1,
+                    text: "a".to_owned(),
+                },
+            )]),
+        );
+        let notification = |version, count| {
+            EditorSessionEvent::Notification(json!({
+                "method": "textDocument/publishDiagnostics",
+                "params": {
+                    "uri": uri,
+                    "version": version,
+                    "diagnostics": vec![json!({"message":"error"}); count]
+                }
+            }))
+        };
+        assert!(service.on_notification("typescript", &notification(1, 600)));
+        let snapshot = service.diagnostics_snapshot(Some("typescript"));
+        assert_eq!(snapshot.len(), 1);
+        assert_eq!(snapshot[0].diagnostics.len(), 500);
+        assert!(snapshot[0].truncated);
+        assert!(!service.on_notification("typescript", &notification(1, 2)));
+        assert_eq!(service.diagnostics_snapshot(None)[0].diagnostics.len(), 2);
+        assert!(!service.on_notification("typescript", &notification(0, 1)));
+        assert_eq!(service.diagnostics_snapshot(None)[0].diagnostics.len(), 2);
+
+        for index in 0..11 {
+            let path = format!("file-{index}.ts");
+            let uri = document_uri(Some(&root.path().to_path_buf()), &path).unwrap();
+            service
+                .inner
+                .documents
+                .lock()
+                .unwrap()
+                .get_mut("typescript")
+                .unwrap()
+                .insert(
+                    path,
+                    DocumentSnapshot {
+                        language_id: "typescript".to_owned(),
+                        version: 1,
+                        text: "a".to_owned(),
+                    },
+                );
+            let event = EditorSessionEvent::Notification(json!({
+                "method": "textDocument/publishDiagnostics",
+                "params": {
+                    "uri": uri,
+                    "version": 1,
+                    "diagnostics": vec![json!({"message":"error"}); 500]
+                }
+            }));
+            service.on_notification("typescript", &event);
+        }
+        let total = service
+            .diagnostics_snapshot(None)
+            .iter()
+            .map(|snapshot| snapshot.diagnostics.len())
+            .sum::<usize>();
+        assert!(total <= DIAGNOSTICS_SNAPSHOT);
+        assert!(
+            service
+                .diagnostics_snapshot(None)
+                .iter()
+                .any(|snapshot| snapshot.truncated)
+        );
     }
 }

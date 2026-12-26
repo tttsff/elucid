@@ -138,6 +138,7 @@ pub fn run() -> tauri::Result<()> {
             commands::editor_lsp_set_trust,
             commands::editor_lsp_stop,
             commands::editor_lsp_subscribe,
+            commands::editor_lsp_diagnostics,
             commands::structure_overview,
             commands::file_outline,
             commands::symbol_context,

@@ -45,6 +45,7 @@ import {
   setIncludeExcluded,
   setLanguageServer,
   startEditorLsp,
+  getEditorLspDiagnostics,
   sendEditorLspCommand,
   stopEditorLsp,
   subscribeEditorLsp,
@@ -817,6 +818,7 @@ describe('skills API', () => {
 
   it('uses editor LSP command names and camelCase arguments', async () => {
     await startEditorLsp('typescript')
+    await getEditorLspDiagnostics('typescript')
     await sendEditorLspCommand('typescript', {
       open: {
         path: 'src/app.ts',
@@ -829,6 +831,9 @@ describe('skills API', () => {
     await subscribeEditorLsp(() => {})
 
     expect(mockedInvoke).toHaveBeenCalledWith('editor_lsp_start', {
+      serverId: 'typescript',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('editor_lsp_diagnostics', {
       serverId: 'typescript',
     })
     expect(mockedInvoke).toHaveBeenCalledWith('editor_lsp_command', {

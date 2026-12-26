@@ -932,6 +932,15 @@ impl Engine {
         Ok(())
     }
 
+    pub fn editor_lsp_diagnostics(
+        &self,
+        server_id: Option<String>,
+    ) -> Vec<crate::editor_lsp::EditorLspDiagnosticSnapshot> {
+        self.inner
+            .editor_lsp
+            .diagnostics_snapshot(server_id.as_deref())
+    }
+
     pub fn editor_lsp_subscribe(
         &self,
     ) -> tokio::sync::broadcast::Receiver<crate::editor_lsp::EditorLspEventEnvelope> {
