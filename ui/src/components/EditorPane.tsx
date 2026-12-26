@@ -60,6 +60,7 @@ import { editorLspClient } from '../lspClient'
 import { ProblemsPanel, type ProblemItem } from './ProblemsPanel'
 import { SymbolQuickOpen } from './SymbolQuickOpen'
 import { EditorSettingsDialog } from './EditorSettingsDialog'
+import { GoToLineDialog } from './GoToLineDialog'
 import type { DocumentLock } from '../documentOperations'
 import { CommandRegistry } from '../workspace/commands'
 import { DecorationLaneRegistry } from '../workspace/decorationLanes'
@@ -790,6 +791,7 @@ export function EditorPane({
     loadEditorSettings,
   )
   const [editorSettingsOpen, setEditorSettingsOpen] = useState(false)
+  const [goToLineOpen, setGoToLineOpen] = useState(false)
   const sidebarRegistry = useMemo(() => {
     const registry = new SidebarRegistry()
     registry.register({ id: 'explorer', label: 'Explorer', order: 10 })
@@ -2060,6 +2062,22 @@ export function EditorPane({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'g'
+      ) {
+        if (
+          event.defaultPrevented ||
+          document.querySelector('[role="dialog"]') ||
+          document.querySelector('.cm-search, .cm-panels')
+        ) {
+          return
+        }
+        event.preventDefault()
+        setGoToLineOpen(true)
+        return
+      }
       if (
         (event.ctrlKey || event.metaKey) &&
         event.shiftKey &&
@@ -3337,6 +3355,20 @@ export function EditorPane({
           </div>
         )}
       </section>
+      <GoToLineDialog
+        open={goToLineOpen}
+        onClose={() => setGoToLineOpen(false)}
+        onReveal={(line, column) => {
+          if (!activeTab) return
+          revealTokenRef.current += 1
+          setRevealRequest({
+            path: activeTab.path,
+            line,
+            column,
+            token: revealTokenRef.current,
+          })
+        }}
+      />
       <EditorSettingsDialog
         open={editorSettingsOpen}
         onOpenChange={setEditorSettingsOpen}

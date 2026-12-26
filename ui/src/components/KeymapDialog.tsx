@@ -58,6 +58,7 @@ const order = [
   'lsp.completion',
   'lsp.nextDiagnostic',
   'lsp.symbols',
+  'editor.goToLine',
 ]
 
 export function KeymapDialog({

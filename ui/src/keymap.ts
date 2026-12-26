@@ -43,6 +43,7 @@ export const STANDARD_KEYMAP: Keymap = {
   'lsp.completion': 'Mod+Space',
   'lsp.nextDiagnostic': 'F8',
   'lsp.symbols': 'Mod+Shift+O',
+  'editor.goToLine': 'Mod-G',
 }
 
 export const COMMAND_LABELS: Record<string, string> = {
@@ -89,6 +90,7 @@ export const COMMAND_LABELS: Record<string, string> = {
   'lsp.completion': 'LSP completion',
   'lsp.nextDiagnostic': 'Next LSP diagnostic',
   'lsp.symbols': 'Quick Open LSP symbols',
+  'editor.goToLine': 'Go to line',
 }
 
 export function isMacPlatform(): boolean {
