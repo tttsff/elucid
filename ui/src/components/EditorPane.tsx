@@ -57,6 +57,7 @@ import {
 import type { TestRunView, TestWatchView } from '../testing/types'
 import type { Theme } from '../theme'
 import { editorLspClient } from '../lspClient'
+import { ProblemsPanel, type ProblemItem } from './ProblemsPanel'
 import type {
   IndexReport,
   TestCatalog,
@@ -100,7 +101,7 @@ export type EditorOpenRequest = {
   column?: number | null
 }
 
-const BOTTOM_PANEL_TAB_IDS = ['terminal', 'test-results']
+const BOTTOM_PANEL_TAB_IDS = ['terminal', 'test-results', 'problems']
 
 export const EDITOR_SIDEBAR_STORAGE_KEY = 'engine.workspace.editorSidebar.v1'
 
@@ -773,6 +774,7 @@ export function EditorPane({
   const [testAnnouncement, setTestAnnouncement] = useState('')
   const [lspRevision, setLspRevision] = useState(0)
   const revealTokenRef = useRef(0)
+  const problemCursorRef = useRef(0)
   const editorFocusTokenRef = useRef(0)
   const testActionTokenRef = useRef(0)
   const processedTestActionTokenRef = useRef<number | null>(null)
@@ -1835,6 +1837,61 @@ export function EditorPane({
     '--editor-sidebar-width':
       sidebarView === 'tests' ? 'clamp(240px, 24vw, 280px)' : '190px',
   } as CSSProperties
+
+  const allProblemItems = useMemo(
+    () =>
+      tabs.flatMap((tab) =>
+        editorLspClient
+          .diagnosticsFor(tab.path)
+          .map((diagnostic) => ({ path: tab.path, diagnostic })),
+      ),
+    [tabs, lspRevision],
+  )
+
+  const revealProblem = useCallback(
+    (item: ProblemItem) => {
+      const line = (item.diagnostic.range?.start.line ?? 0) + 1
+      const column = (item.diagnostic.range?.start.character ?? 0) + 1
+      revealTokenRef.current += 1
+      setRevealRequest({
+        path: item.path,
+        line,
+        column,
+        token: revealTokenRef.current,
+      })
+      void openFile(item.path, null)
+    },
+    [openFile],
+  )
+
+  useEffect(() => {
+    if (problemCursorRef.current >= allProblemItems.length) {
+      problemCursorRef.current = 0
+    }
+  }, [allProblemItems.length])
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key !== 'F8' ||
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        document.querySelector('[role="dialog"]') ||
+        allProblemItems.length === 0
+      ) {
+        return
+      }
+      event.preventDefault()
+      const item = allProblemItems[problemCursorRef.current]
+      problemCursorRef.current =
+        (problemCursorRef.current + 1) % allProblemItems.length
+      revealProblem(item)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [allProblemItems, revealProblem])
 
   const activeTestFile = activeTab?.path ?? null
   const editorReady =
@@ -3022,6 +3079,16 @@ export function EditorPane({
                 onStop={() => {
                   void testWorkspace.stopAll()
                 }}
+              />
+            ),
+          },
+          {
+            id: 'problems',
+            label: 'Problems',
+            content: (
+              <ProblemsPanel
+                items={allProblemItems}
+                onReveal={revealProblem}
               />
             ),
           },
