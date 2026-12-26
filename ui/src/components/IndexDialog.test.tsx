@@ -23,6 +23,7 @@ vi.mock('../api', () => ({
   setIncludeExcluded: vi.fn(),
   setLanguageServer: vi.fn(),
   startEditorLsp: vi.fn(),
+  setEditorLspTrust: vi.fn(),
   stopEditorLsp: vi.fn(),
   subscribeEditorLsp: vi.fn().mockResolvedValue(undefined),
 }))

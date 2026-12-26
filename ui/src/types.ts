@@ -563,6 +563,8 @@ export type EditorLspCommand =
   | { cancel: { requestId: number } }
   | 'shutdown'
 
+export type EditorLspTrustDecision = 'granted' | 'declined'
+
 export type EditorLspEventEnvelope = {
   serverId: string
   event: unknown

@@ -6,6 +6,7 @@ import {
   setLanguageServer,
   startEditorLsp,
   stopEditorLsp,
+  setEditorLspTrust,
   subscribeEditorLsp,
 } from '../api'
 import type { LanguageServerState, LanguageServerStatus } from '../types'
@@ -43,6 +44,8 @@ function ServerRow({
   editorState,
   onStart,
   onStop,
+  onGrant,
+  onDecline,
 }: {
   server: LanguageServerStatus
   busy: boolean
@@ -50,6 +53,8 @@ function ServerRow({
   onApply: (id: string, enabled: boolean, command: string) => Promise<void>
   onStart: (id: string) => Promise<void>
   onStop: (id: string) => Promise<void>
+  onGrant: (id: string) => Promise<void>
+  onDecline: (id: string) => Promise<void>
 }) {
   const [enabled, setEnabled] = useState(server.enabled)
   const [command, setCommand] = useState(server.configuredCommand ?? '')
@@ -147,6 +152,26 @@ function ServerRow({
           onClick={() => void onStart(server.id)}
         >
           Start editor
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          size="xs"
+          aria-label={`Allow editor for ${server.name}`}
+          disabled={busy}
+          onClick={() => void onGrant(server.id)}
+        >
+          Allow & start
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          aria-label={`Decline editor for ${server.name}`}
+          disabled={busy}
+          onClick={() => void onDecline(server.id)}
+        >
+          Decline
         </Button>
         <Button
           type="button"
@@ -257,6 +282,34 @@ export function LanguageServersPanel({
     }
   }
 
+  async function grant(serverId: string) {
+    setActionError(null)
+    setBusyServerId(serverId)
+    try {
+      await setEditorLspTrust(serverId, 'granted')
+      await startEditorLsp(serverId)
+      setEditorStates((previous) => ({ ...previous, [serverId]: 'starting' }))
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      setBusyServerId(null)
+    }
+  }
+
+  async function decline(serverId: string) {
+    setActionError(null)
+    setBusyServerId(serverId)
+    try {
+      await setEditorLspTrust(serverId, 'declined')
+      await stopEditorLsp(serverId)
+      setEditorStates((previous) => ({ ...previous, [serverId]: 'stopped' }))
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      setBusyServerId(null)
+    }
+  }
+
   async function apply(serverId: string, enabled: boolean, command: string) {
     setActionError(null)
     setBusyServerId(serverId)
@@ -334,6 +387,8 @@ export function LanguageServersPanel({
               editorState={editorStates[server.id]}
               onStart={start}
               onStop={stop}
+              onGrant={grant}
+              onDecline={decline}
             />
           ))}
         </div>

@@ -6,22 +6,22 @@ use engine::{
     ApiHttpResponse, ApiOpenApiImport, ApiOriginGrant, ApiPrepareInput, ApiPreparedView,
     ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities,
     EditorLspEventEnvelope, EditorSessionCommand, Engine, FileWriteRequest, IndexReport,
-    IndexStatus, LanguageServerStatus, LanguageServerUpdate, ManualStart, MemoryClear,
-    MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
-    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
-    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
-    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
-    PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
-    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
-    SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
-    SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
-    SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
-    SkillsOverview, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
-    TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult,
-    TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent,
-    TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio, VoiceCaptureInfo,
-    VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings,
-    WebStatus,
+    IndexStatus, LanguageServerStatus, LanguageServerUpdate, LspTrustDecision, ManualStart,
+    MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView,
+    MemoryExportResult, MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview,
+    MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch,
+    MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings,
+    MemorySettingsUpdate, PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan,
+    RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead,
+    SessionSearchResponse, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail,
+    SkillExportRequest, SkillExportResult, SkillImportDestination, SkillImportPreview,
+    SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry,
+    SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview, SymbolContext,
+    TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult,
+    TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest,
+    TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio,
+    VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
+    VoiceTranscript, WebSettings, WebStatus,
 };
 use engine_domain::{Action, ActionId, Story};
 use std::io;
@@ -372,6 +372,18 @@ pub async fn set_language_server(
 pub async fn editor_lsp_start(engine: State<'_, Engine>, server_id: String) -> Result<(), String> {
     engine
         .editor_lsp_start(server_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn editor_lsp_set_trust(
+    engine: State<'_, Engine>,
+    server_id: String,
+    decision: LspTrustDecision,
+) -> Result<(), String> {
+    engine
+        .editor_lsp_set_trust(server_id, decision)
         .await
         .map_err(|error| error.to_string())
 }

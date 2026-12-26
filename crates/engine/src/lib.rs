@@ -61,10 +61,11 @@ pub use engine_search::{
     EmbeddingModelInfo, ModelAssetStatus, SearchMode, SearchRequest, SearchResponse, SearchResult,
 };
 pub use engine_store::{
-    AgentDataUsage, AgentDeleteCounts, AgentProfileRecord, MemoryCategory, MemoryEntryRecord,
-    MemoryImportBatchStatus, MemoryImportUndoConflict, MemoryImportUndoConflictKind,
-    MemoryImportUndoOutcome, MemoryOrigin, MemoryProposalAction, MemoryProposalRecord, MemoryScope,
-    MemoryTarget, StoreEvidenceUsage as EvidenceUsage, StorePruneReport as PruneReport,
+    AgentDataUsage, AgentDeleteCounts, AgentProfileRecord, LspTrustDecision, MemoryCategory,
+    MemoryEntryRecord, MemoryImportBatchStatus, MemoryImportUndoConflict,
+    MemoryImportUndoConflictKind, MemoryImportUndoOutcome, MemoryOrigin, MemoryProposalAction,
+    MemoryProposalRecord, MemoryScope, MemoryTarget, StoreEvidenceUsage as EvidenceUsage,
+    StorePruneReport as PruneReport,
 };
 pub use engine_testing::{
     ProviderStatus as TestProviderStatus, TestCatalog, TestCatalogError, TestCatalogReport,
@@ -1588,6 +1589,51 @@ mod tests {
             .unwrap_err();
         assert!(matches!(error, EngineError::LanguageServer(_)));
         wait_for_index(&engine).await;
+    }
+
+    #[tokio::test]
+    async fn editor_lsp_requires_trust_and_invalidates_on_command_change() {
+        let dir = tempdir().unwrap();
+        let project_root = dir.path().join("project");
+        let data_dir = dir.path().join("data");
+        let log = dir.path().join("methods.log");
+        write_project(&project_root);
+        store_enabled_typescript(&data_dir, lsp_command("full", &log));
+        let engine = Engine::new(&data_dir).unwrap();
+        engine.open_project(&project_root).await.unwrap();
+
+        let error = engine
+            .editor_lsp_start("typescript".to_owned())
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("approval required"));
+
+        engine
+            .editor_lsp_set_trust("typescript".to_owned(), LspTrustDecision::Granted)
+            .await
+            .unwrap();
+        engine
+            .editor_lsp_start("typescript".to_owned())
+            .await
+            .unwrap();
+        engine
+            .editor_lsp_stop("typescript".to_owned())
+            .await
+            .unwrap();
+
+        engine
+            .set_language_server(LanguageServerUpdate {
+                id: "typescript".into(),
+                enabled: true,
+                command: Some(lsp_command("incremental", &log)),
+            })
+            .await
+            .unwrap();
+        let error = engine
+            .editor_lsp_start("typescript".to_owned())
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("approval required"));
     }
 
     #[tokio::test]

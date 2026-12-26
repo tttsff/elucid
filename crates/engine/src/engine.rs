@@ -47,7 +47,7 @@ use engine_gateway::{
 };
 use engine_languages::lsp::{
     LanguageServerState, LanguageServerStatus, LspLimits, LspManager, LspServerSetting,
-    LspTimeouts, descriptor, parse_command_line,
+    LspTimeouts, descriptor, parse_command_line, resolve_program,
 };
 use engine_launch::{
     ProcessSpec, RUN_PLAN_SCHEMA_VERSION, RunPlan, SupervisedSession, cleanup_stale_session,
@@ -59,7 +59,9 @@ use engine_search::{
     SearchMode, SearchRequest, SearchResponse, SemanticCandidate, VectorIndex, build_chunks,
     exact_results, fts_query, fuse_hybrid, resolve_mode,
 };
-use engine_store::{RunSessionRecord, SearchCoverage, Store, StoreError};
+use engine_store::{
+    LspProjectServerSetting, LspTrustDecision, RunSessionRecord, SearchCoverage, Store, StoreError,
+};
 use engine_testing::{TestCatalogReport, TestRunRequest};
 use engine_ucm::{SymbolContext, UcmNode};
 use serde::{Deserialize, Serialize};
@@ -805,12 +807,14 @@ impl Engine {
     }
 
     pub async fn editor_lsp_start(&self, server_id: String) -> Result<(), EngineError> {
-        let (settings, service) = {
+        let (root, settings, service, store) = {
             let state = self.inner.state.lock().await;
             let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
             (
+                active.files.root.clone(),
                 active.lsp_settings.clone(),
                 Arc::clone(&self.inner.editor_lsp),
+                Arc::clone(&self.inner.store),
             )
         };
         let descriptor = descriptor(&server_id).ok_or_else(|| {
@@ -831,10 +835,79 @@ impl Engine {
             .unwrap_or_else(|| descriptor.default_command.to_owned());
         let command = parse_command_line(&raw_command)
             .map_err(|error| EngineError::LanguageServer(error.to_string()))?;
+        let fingerprint = lsp_command_fingerprint(&root, &command)?;
+        let trust_store = Arc::clone(&store);
+        let trust_root = root.clone();
+        let trust_server = server_id.clone();
+        let trust = tokio::task::spawn_blocking(move || {
+            trust_store.lsp_project_trust(&trust_root, &trust_server)
+        })
+        .await
+        .map_err(EngineError::Task)?
+        .map_err(|error| EngineError::LanguageServer(error.to_string()))?;
+        match trust {
+            Some(trust)
+                if trust.decision == LspTrustDecision::Granted
+                    && trust.command_fingerprint == fingerprint => {}
+            Some(trust) if trust.decision == LspTrustDecision::Declined => {
+                return Err(EngineError::LanguageServer(format!(
+                    "language server {server_id} approval was declined"
+                )));
+            }
+            _ => {
+                return Err(EngineError::LanguageServer(format!(
+                    "approval required for language server {server_id}"
+                )));
+            }
+        }
         tokio::task::spawn_blocking(move || service.start(server_id, command))
             .await
             .map_err(EngineError::Task)?
             .map_err(EngineError::LanguageServer)?;
+        Ok(())
+    }
+
+    pub async fn editor_lsp_set_trust(
+        &self,
+        server_id: String,
+        decision: LspTrustDecision,
+    ) -> Result<(), EngineError> {
+        let (root, settings, store) = {
+            let state = self.inner.state.lock().await;
+            let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+            (
+                active.files.root.clone(),
+                active.lsp_settings.clone(),
+                Arc::clone(&self.inner.store),
+            )
+        };
+        let descriptor = descriptor(&server_id).ok_or_else(|| {
+            EngineError::LanguageServer(format!("unknown language server id: {server_id}"))
+        })?;
+        let setting = settings
+            .iter()
+            .find(|setting| setting.server_id == server_id)
+            .ok_or_else(|| EngineError::LanguageServer("server is not configured".to_owned()))?;
+        let raw_command = setting
+            .command
+            .clone()
+            .unwrap_or_else(|| descriptor.default_command.to_owned());
+        let command = parse_command_line(&raw_command)
+            .map_err(|error| EngineError::LanguageServer(error.to_string()))?;
+        let fingerprint = lsp_command_fingerprint(&root, &command)?;
+        let project_setting = LspProjectServerSetting {
+            project_root: root.to_string_lossy().into_owned(),
+            server_id: server_id.clone(),
+            enabled: setting.enabled,
+            command: setting.command.clone(),
+        };
+        tokio::task::spawn_blocking(move || {
+            store.set_lsp_project_server_setting(&project_setting)?;
+            store.set_lsp_project_trust(&root, &server_id, decision, &fingerprint)
+        })
+        .await
+        .map_err(EngineError::Task)?
+        .map_err(|error| EngineError::LanguageServer(error.to_string()))?;
         Ok(())
     }
 
@@ -3324,6 +3397,25 @@ fn running_index_status(
 
 fn new_scan_cache() -> Arc<StdMutex<ScanCache>> {
     Arc::new(StdMutex::new(ScanCache::default()))
+}
+
+fn lsp_command_fingerprint(root: &Path, command: &[String]) -> Result<String, EngineError> {
+    let program = command.first().ok_or_else(|| {
+        EngineError::LanguageServer("language server command is empty".to_owned())
+    })?;
+    let resolved = resolve_program(program, Some(root), None)
+        .map_err(|error| EngineError::LanguageServer(error.to_string()))?;
+    let mut hasher = Sha256::new();
+    for part in std::iter::once(resolved.as_os_str().as_encoded_bytes())
+        .chain(command[1..].iter().map(|arg| arg.as_bytes()))
+    {
+        hasher.update((part.len() as u64).to_le_bytes());
+        hasher.update(part);
+    }
+    Ok(Sha256::finalize(hasher)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 fn new_lsp_manager(root: &Path, settings: &[LspServerSetting]) -> Arc<LspManager> {

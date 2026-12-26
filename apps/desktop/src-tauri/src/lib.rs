@@ -135,6 +135,7 @@ pub fn run() -> tauri::Result<()> {
             commands::set_language_server,
             commands::editor_lsp_start,
             commands::editor_lsp_command,
+            commands::editor_lsp_set_trust,
             commands::editor_lsp_stop,
             commands::editor_lsp_subscribe,
             commands::structure_overview,

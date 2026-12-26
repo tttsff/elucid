@@ -32,6 +32,7 @@ import type {
   Diagnostics,
   EditorLspCommand,
   EditorLspEventEnvelope,
+  EditorLspTrustDecision,
   EvidenceUsage,
   FileWriteRequest,
   IndexReport,
@@ -273,6 +274,13 @@ export function setLanguageServer(
 
 export function startEditorLsp(serverId: string): Promise<void> {
   return invoke<void>('editor_lsp_start', { serverId })
+}
+
+export function setEditorLspTrust(
+  serverId: string,
+  decision: EditorLspTrustDecision,
+): Promise<void> {
+  return invoke<void>('editor_lsp_set_trust', { serverId, decision })
 }
 
 export function sendEditorLspCommand(
