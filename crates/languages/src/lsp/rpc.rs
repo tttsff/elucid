@@ -14,7 +14,7 @@ pub enum MessageClass {
     Request,
     Notification,
     Response,
-    Batch(Vec<MessageClass>),
+    Batch(Vec<Value>),
 }
 
 /// Classify one JSON-RPC value without trusting the webview or a server.
@@ -25,11 +25,10 @@ pub fn classify_message(value: &Value) -> Result<MessageClass, String> {
         if items.is_empty() {
             return Err("JSON-RPC batch must not be empty".to_owned());
         }
-        return items
-            .iter()
-            .map(classify_message)
-            .collect::<Result<Vec<_>, _>>()
-            .map(MessageClass::Batch);
+        for item in items {
+            classify_message(item)?;
+        }
+        return Ok(MessageClass::Batch(items.clone()));
     }
     let object = value
         .as_object()

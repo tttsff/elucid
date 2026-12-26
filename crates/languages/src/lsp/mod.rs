@@ -1,6 +1,7 @@
 mod catalog;
 mod client;
 mod command;
+pub mod editor;
 mod facts;
 pub mod language;
 mod manager;
