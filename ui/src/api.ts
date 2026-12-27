@@ -2,6 +2,9 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import type {
   Action,
   AgentApprovalDecision,
+  AgentAttachmentRequest,
+  AgentContextItem,
+  AgentContextPreview,
   AgentDataUsage,
   AgentDeleteCounts,
   AgentFileChangeView,
@@ -642,6 +645,20 @@ export function closeTerminal(terminalId: string): Promise<void> {
   return invoke<void>('close_terminal', { terminalId })
 }
 
+
+export function resolveAttachments(
+  sessionId: string,
+  requests: AgentAttachmentRequest[],
+): Promise<AgentContextItem[]> {
+  return invoke('resolve_attachments', { sessionId, requests })
+}
+
+export function previewAttachments(
+  sessionId: string,
+  requests: AgentAttachmentRequest[],
+): Promise<AgentContextPreview> {
+  return invoke('preview_attachments', { sessionId, requests })
+}
 
 export function getAgentSessions(): Promise<AgentSessionView[]> {
   return invoke<AgentSessionView[]>('agent_sessions')

@@ -984,6 +984,23 @@ export type AgentSessionDetail = {
   fileChanges: AgentFileChangeView[]
 }
 
+export type AttachmentKind = 'file' | 'selection' | 'symbol' | 'directory'
+
+export type AttachmentRange = {
+  startLine: number
+  startColumn: number
+  endLine: number
+  endColumn: number
+}
+
+export type AgentAttachmentRequest = {
+  kind: AttachmentKind
+  path: string
+  range?: AttachmentRange | null
+  symbol?: string | null
+  unsavedContent?: string | null
+}
+
 export type AgentContextItem = {
   contextId: string
   source: string
@@ -995,6 +1012,30 @@ export type AgentContextItem = {
   retainedDigest: string
   truncated: boolean
   omitted: boolean
+}
+
+export type AgentContextPreviewItem = {
+  contextId: string
+  status: string
+  reason?: string | null
+}
+
+export type AgentContextPreviewLimits = {
+  maxItems: number
+  maxProviderBytes: number
+  maxRetainedScalarsPerItem: number
+  maxRetainedScalarsPerTurn: number
+  maxLabelScalars: number
+  maxDescriptorBytes: number
+}
+
+export type AgentContextPreview = {
+  items: AgentContextPreviewItem[]
+  accepted: number
+  truncated: number
+  dropped: number
+  omitted: number
+  limits: AgentContextPreviewLimits
 }
 
 export type AgentSendRequest = {
