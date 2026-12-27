@@ -38,6 +38,10 @@ pub fn snapshot(root: &Path, saved_at_ms: i64) -> WorkspaceSnapshotV1 {
                 scroll_top_line: 1,
                 scroll_top_line_offset_px: 4,
                 scroll_left_px: 5,
+                selections: vec![engine_workspace::WorkspaceSelection {
+                    anchor: engine_workspace::WorkspacePosition { line: 1, column: 1 },
+                    head: engine_workspace::WorkspacePosition { line: 1, column: 2 },
+                }],
             },
         )]),
         sidebar_view_id: "tests".to_owned(),

@@ -73,6 +73,8 @@ import {
 } from '../workspace/sidebarViews'
 import { testDecorationLane } from '../editor/lanes/testLane'
 import { EditorWorkspaceService } from '../workspace/editorWorkspace'
+import { WorkspaceSession } from '../workspace/session'
+import { WorkspaceTabs } from './WorkspaceTabs'
 import { WorkspaceUiStateService } from '../workspace/uiState'
 import { LspWorkspaceController } from '../lsp/controller'
 import { normalizeNavigationLocations } from '../lsp/navigation'
@@ -404,6 +406,7 @@ export type EditorPaneProps = {
   onTestActivityChange?: (summary: EditorTestSummary) => void
   workspaceService?: EditorWorkspaceService
   uiState?: WorkspaceUiStateService
+  session?: WorkspaceSession
 }
 
 type EditorTab = {
@@ -761,7 +764,11 @@ export function EditorPane({
   onTestActivityChange,
   workspaceService: providedWorkspaceService,
   uiState: providedUiState,
+  session,
 }: EditorPaneProps) {
+  const [sessionRevision, setSessionRevision] = useState(0)
+  useEffect(() => session?.subscribe(() => setSessionRevision((value) => value + 1)), [session])
+
   const [report, setReport] = useState<IndexReport | null>(null)
   const [filesError, setFilesError] = useState<string | null>(null)
   const [filesLoading, setFilesLoading] = useState(false)
@@ -3078,6 +3085,28 @@ export function EditorPane({
               </Button>
             </div>
           </div>
+        ) : null}
+
+        {session ? (
+          <WorkspaceTabs
+            key={sessionRevision}
+            state={session.getState()}
+            onOpen={(tabId) => {
+              session.activate(tabId)
+              const descriptor = session.getState().tabs.find((tab) => tab.tabId === tabId)
+              if (descriptor?.kind === 'text') setActivePath(descriptor.path)
+            }}
+            onClose={(tabId) => {
+              const descriptor = session.getState().tabs.find((tab) => tab.tabId === tabId)
+              session.close(tabId)
+              if (descriptor?.kind === 'text') {
+                setTabs((previous) => previous.filter((tab) => tab.path !== descriptor.path))
+                if (activePath === descriptor.path) setActivePath(null)
+              }
+            }}
+            onMove={(tabId, direction) => session.move(tabId, direction)}
+            onReopen={() => session.reopenClosed()}
+          />
         ) : null}
 
         {tabs.length > 0 ? (

@@ -34,6 +34,7 @@ fn snapshot(root: &Path) -> WorkspaceSnapshotV1 {
                 scroll_top_line: 1,
                 scroll_top_line_offset_px: 0,
                 scroll_left_px: 0,
+                selections: vec![],
             },
         )]),
         sidebar_view_id: "explorer".to_owned(),

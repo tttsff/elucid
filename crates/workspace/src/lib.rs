@@ -14,5 +14,6 @@ pub use snapshot::{
     MAX_HISTORY_BYTES_PER_TAB, MAX_METADATA_BYTES, MAX_PROJECTS, MAX_RECORD_BYTES,
     MAX_WORKSPACE_TABS, PROJECT_RETENTION_MS, SNAPSHOT_SCHEMA, SavedDocumentPosition,
     SnapshotError, SnapshotId, SnapshotStore, TabId, TabKind, TerminalHistorySnapshot,
-    TerminalTabSnapshot, WorkspaceSnapshotSummary, WorkspaceSnapshotV1, WorkspaceTab,
+    TerminalTabSnapshot, WorkspacePosition, WorkspaceSelection, WorkspaceSnapshotSummary,
+    WorkspaceSnapshotV1, WorkspaceTab,
 };

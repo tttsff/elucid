@@ -72,12 +72,28 @@ pub struct WorkspaceTab {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkspacePosition {
+    pub line: u32,
+    pub column: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkspaceSelection {
+    pub anchor: WorkspacePosition,
+    pub head: WorkspacePosition,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SavedDocumentPosition {
     pub line: u32,
     pub column: u32,
     pub scroll_top_line: u32,
     pub scroll_top_line_offset_px: u32,
     pub scroll_left_px: u32,
+    #[serde(default)]
+    pub selections: Vec<WorkspaceSelection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -457,6 +473,16 @@ fn validate_snapshot(snapshot: &WorkspaceSnapshotV1) -> Result<(), SnapshotError
         if position.line == 0 || position.column == 0 {
             return Err(SnapshotError::Validation(
                 "document positions are 1-based".into(),
+            ));
+        }
+        if position.selections.iter().any(|selection| {
+            selection.anchor.line == 0
+                || selection.anchor.column == 0
+                || selection.head.line == 0
+                || selection.head.column == 0
+        }) {
+            return Err(SnapshotError::Validation(
+                "selection positions are 1-based".into(),
             ));
         }
     }
