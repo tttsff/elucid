@@ -162,3 +162,8 @@ Expanded folders and the active Code pane tab now have one shared
 `WorkspaceUiStateService` owner with snapshot/restore support for phase 5.
 `App` and `EditorPane` use the same service through `useSyncExternalStore`;
 the full UI gate passes with 819 tests.
+
+The phase-5 saved-hash contract is corrected: `savedContentHash` returns the
+raw Engine disk hash (including BOM/EOL), while the editor buffer remains
+LF-normalized for dirty comparison. CRLF/BOM regression coverage and all 820
+UI tests pass.

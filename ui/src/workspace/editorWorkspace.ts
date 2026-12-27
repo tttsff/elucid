@@ -2,7 +2,7 @@ import {
   DocumentWriteLocks,
   type DocumentLock,
 } from '../documentOperations'
-import { normalizeRelativePath, sha256Hex, bytesFromText } from './io'
+import { normalizeRelativePath } from './io'
 
 export type WorkspaceLineEnding = '\n' | '\r\n' | '\r'
 
@@ -456,9 +456,9 @@ export class EditorWorkspaceService {
   }
 
   async savedContentHash(handleOrPath: string): Promise<string> {
-    const document = this.requireDocument(handleOrPath)
-    return sha256Hex(bytesFromText(document.savedContent)
-    )
+    // Engine's fileHash is computed over the exact saved disk bytes. The
+    // buffer is LF-normalized, so recomputing here would lose BOM/EOL identity.
+    return this.requireDocument(handleOrPath).savedContentHash
   }
 
   subscribe(listener: Listener): () => void {

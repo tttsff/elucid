@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EditorWorkspaceService } from './editorWorkspace'
+import { sha256Hex } from './io'
 
 describe('EditorWorkspaceService', () => {
   beforeEach(() => window.localStorage.clear())
@@ -53,10 +54,9 @@ describe('EditorWorkspaceService', () => {
   it('hashes saved disk content and guards overlapping saves', async () => {
     const service = new EditorWorkspaceService()
     const document = service.openDocument({ path: 'src/a.ts' })
-    await service.setSavedContent(document.handle, { content: '', fileHash: '' })
-    await expect(service.savedContentHash(document.handle)).resolves.toBe(
-      'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-    )
+    const emptyHash = await sha256Hex(new TextEncoder().encode(''))
+    await service.setSavedContent(document.handle, { content: '', fileHash: emptyHash })
+    await expect(service.savedContentHash(document.handle)).resolves.toBe(emptyHash)
     service.updateContent(document.handle, 'a')
     let release: (() => void) | undefined
     const writer = vi.fn(() => new Promise<{ fileHash: string }>((resolve) => {
@@ -129,6 +129,25 @@ describe('EditorWorkspaceService', () => {
         reason: 'apply',
       }),
     ).rejects.toThrow(/dirty document/)
+  })
+
+
+  it('preserves the raw saved disk hash across BOM and CRLF normalization', async () => {
+    const service = new EditorWorkspaceService()
+    const document = service.openDocument({ path: 'src/a.ts' })
+    const raw = '\uFEFFa\r\nb'
+    const normalized = 'a\nb'
+    const rawHash = await sha256Hex(new TextEncoder().encode(raw))
+    const normalizedHash = await sha256Hex(new TextEncoder().encode(normalized))
+    expect(rawHash).not.toBe(normalizedHash)
+
+    await service.setSavedContent(document.handle, {
+      content: normalized,
+      fileHash: rawHash,
+      lineEnding: '\r\n',
+    })
+    await expect(service.savedContentHash(document.handle)).resolves.toBe(rawHash)
+    expect(service.getDocument(document.handle)?.savedContent).toBe(normalized)
   })
 
 })
