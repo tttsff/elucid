@@ -4,6 +4,7 @@ use crate::api::ApiRuntime;
 use crate::attachments::AttachmentCache;
 use crate::editor_lsp::EditorLspService;
 use crate::error::EngineError;
+use crate::git::EngineGitService;
 use crate::index::{
     IndexReport, IndexRunState, IndexRuntime, IndexStage, IndexStatus, JobObserver, RunningJob,
     build_index_report,
@@ -201,6 +202,7 @@ pub(crate) struct EngineInner {
     pub(crate) workspace: Arc<WorkspaceService>,
     pub(crate) attachments: Arc<AttachmentCache>,
     pub(crate) media: Arc<MediaRegistry>,
+    pub(crate) git: Arc<EngineGitService>,
     pub(crate) patch_proposals: StdMutex<BTreeMap<String, PatchProposal>>,
     pub(crate) pending_applies: StdMutex<BTreeMap<String, PendingApply>>,
     pub(crate) patch_sequence: AtomicU64,
@@ -491,6 +493,7 @@ impl Engine {
                 path_selection,
                 attachments: Arc::new(AttachmentCache::default()),
                 media: Arc::new(MediaRegistry::default()),
+                git: Arc::new(EngineGitService::new(data_dir, default_git_executable())),
                 patch_proposals: StdMutex::new(BTreeMap::new()),
                 pending_applies: StdMutex::new(BTreeMap::new()),
                 patch_sequence: AtomicU64::new(0),
@@ -3529,6 +3532,15 @@ fn empty_project(root: &Path) -> ProjectFiles {
         providers: Vec::new(),
         errors: Vec::new(),
     }
+}
+
+fn default_git_executable() -> PathBuf {
+    for candidate in ["/usr/bin/git", "/bin/git", "/usr/local/bin/git"] {
+        if Path::new(candidate).is_file() {
+            return PathBuf::from(candidate);
+        }
+    }
+    PathBuf::from("/usr/bin/git")
 }
 
 fn acquire_instance_lock(data_dir: &Path) -> Result<std::fs::File, EngineError> {

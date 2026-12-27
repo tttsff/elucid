@@ -1,4 +1,5 @@
 use crate::git_trust::{GitTrustError, GitTrustStore};
+use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -29,7 +30,8 @@ pub enum GitError {
     InvalidPath(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GitCommandOutput {
     pub stdout: String,
     pub stderr: String,

@@ -1,0 +1,63 @@
+use engine::Engine;
+use std::path::Path;
+use std::process::Command;
+use tempfile::tempdir;
+
+fn git(root: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?} failed");
+}
+
+fn repository(root: &Path) {
+    git(root, &["init"]);
+    git(root, &["config", "user.email", "test@example.com"]);
+    git(root, &["config", "user.name", "Test"]);
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::write(root.join("src/a.txt"), "one\ntwo\n").unwrap();
+    git(root, &["add", "src/a.txt"]);
+    git(root, &["commit", "-m", "initial"]);
+}
+
+#[tokio::test]
+async fn trust_status_diff_gutter_and_revoke() {
+    let data = tempdir().unwrap();
+    let project = tempdir().unwrap();
+    repository(project.path());
+    let engine = Engine::new(data.path()).unwrap();
+    engine.open_project(project.path()).await.unwrap();
+
+    let preview = engine.git_trust_preview().await.unwrap();
+    let _record = engine.git_trust_grant(preview).unwrap();
+    let status = engine.git_status().await.unwrap();
+    assert_eq!(status.code, 0);
+    assert!(!status.stdout.is_empty());
+    let diff = engine.git_diff("src/a.txt", false).await.unwrap();
+    assert_eq!(diff.code, 0);
+
+    let source = engine.read_file("src/a.txt").await.unwrap();
+    let gutter = engine
+        .git_gutter("src/a.txt", 1, &source.file_hash)
+        .await
+        .unwrap();
+    assert!(!gutter.suppressed);
+    let stale = engine
+        .git_gutter("src/a.txt", 1, "wrong-hash")
+        .await
+        .unwrap();
+    assert!(stale.suppressed);
+    assert!(
+        stale
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("save and Refresh Git")
+    );
+
+    assert!(engine.git_trust_revoke().await.unwrap());
+    assert!(engine.git_status().await.is_err());
+}

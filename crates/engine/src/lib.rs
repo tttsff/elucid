@@ -8,6 +8,7 @@ mod attachments;
 mod editor_lsp;
 mod engine;
 mod error;
+mod git;
 mod index;
 mod local_data;
 mod media;
@@ -83,7 +84,10 @@ pub use engine_testing::{
     TestResult, TestRoot, TestRunRequest, TestRunSummary, TestScope, TestStatus,
 };
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
+pub use engine_workspace::git::GitCommandOutput;
+pub use engine_workspace::git_trust::{GitTrustPreview, GitTrustRecord};
 pub use error::EngineError;
+pub use git::{EngineGitService, GitGutterView};
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
 pub use local_data::{
     LocalDataStatus, checkpoint_complete, redact_mutating_arguments, redact_mutating_tool_metadata,

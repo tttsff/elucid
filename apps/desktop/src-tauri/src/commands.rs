@@ -8,24 +8,24 @@ use engine::{
     ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView,
     ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, EditorLspDiagnosticSnapshot,
     EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent, Engine, FileWriteRequest,
-    IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, LocalDataStatus,
-    LspTrustDecision, ManualStart, MediaOpenResult, MemoryClear, MemoryClearReport,
-    MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
-    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
-    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
-    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
-    PatchFileRequest, PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan,
-    RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead,
-    SessionSearchResponse, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail,
-    SkillExportRequest, SkillExportResult, SkillImportDestination, SkillImportPreview,
-    SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry,
-    SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview, SymbolContext,
-    TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult,
-    TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest,
-    TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio,
-    VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
-    VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope,
-    WorkspacePreferences, WorkspacePurgeReport,
+    GitCommandOutput, GitGutterView, GitTrustPreview, GitTrustRecord, IndexReport, IndexStatus,
+    LanguageServerStatus, LanguageServerUpdate, LocalDataStatus, LspTrustDecision, ManualStart,
+    MediaOpenResult, MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord,
+    MemoryEntryView, MemoryExportResult, MemoryImportBatchView, MemoryImportOptions,
+    MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview,
+    MemoryPatch, MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope,
+    MemorySettings, MemorySettingsUpdate, PatchFileRequest, PathSelectionToken, Payload,
+    ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest,
+    SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
+    SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
+    SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
+    SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
+    SkillsOverview, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
+    TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult,
+    TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent,
+    TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio, VoiceCaptureInfo,
+    VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings,
+    WebStatus, WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
 use engine_workspace::snapshot::{SnapshotId, WorkspaceSnapshotSummary, WorkspaceSnapshotV1};
@@ -510,6 +510,62 @@ pub fn local_data_status(engine: State<'_, Engine>) -> Result<LocalDataStatus, S
 pub fn purge_raw_checkpoints(engine: State<'_, Engine>) -> Result<usize, String> {
     engine
         .purge_raw_checkpoints()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn git_trust_preview(engine: State<'_, Engine>) -> Result<GitTrustPreview, String> {
+    engine
+        .git_trust_preview()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn git_trust_grant(
+    engine: State<'_, Engine>,
+    preview: GitTrustPreview,
+) -> Result<GitTrustRecord, String> {
+    engine
+        .git_trust_grant(preview)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn git_trust_revoke(engine: State<'_, Engine>) -> Result<bool, String> {
+    engine
+        .git_trust_revoke()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn git_status(engine: State<'_, Engine>) -> Result<GitCommandOutput, String> {
+    engine.git_status().await.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn git_diff(
+    engine: State<'_, Engine>,
+    path: String,
+    cached: bool,
+) -> Result<GitCommandOutput, String> {
+    engine
+        .git_diff(&path, cached)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn git_gutter(
+    engine: State<'_, Engine>,
+    path: String,
+    document_version: u64,
+    saved_hash: String,
+) -> Result<GitGutterView, String> {
+    engine
+        .git_gutter(&path, document_version, &saved_hash)
+        .await
         .map_err(|error| error.to_string())
 }
 
