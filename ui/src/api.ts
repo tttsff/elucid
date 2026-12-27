@@ -343,6 +343,10 @@ export function workspaceSnapshotForget(
   return invoke('workspace_snapshot_forget', { snapshotId, generation })
 }
 
+export function workspaceSnapshotForgetGlobal(snapshotId: string): Promise<boolean> {
+  return invoke('workspace_snapshot_forget_global', { snapshotId })
+}
+
 export function workspaceSnapshotPurge(generation: number): Promise<number> {
   return invoke('workspace_snapshot_purge', { generation })
 }

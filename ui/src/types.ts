@@ -394,6 +394,7 @@ export type ProjectSummary = {
   files: number
   ucmNodes: number
   ucmEdges: number
+  workspaceGeneration?: number
 }
 
 export type SourceContent = {

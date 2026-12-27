@@ -3655,6 +3655,16 @@ impl Engine {
             .map_err(Self::workspace_error)
     }
 
+    pub async fn workspace_snapshot_forget_global(
+        &self,
+        id: SnapshotId,
+    ) -> Result<bool, EngineError> {
+        self.inner
+            .workspace
+            .forget_snapshot_global(&id)
+            .map_err(Self::workspace_error)
+    }
+
     pub async fn workspace_snapshot_purge(
         &self,
         generation: ProjectGeneration,

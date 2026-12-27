@@ -496,6 +496,17 @@ pub async fn workspace_snapshot_forget(
 }
 
 #[tauri::command]
+pub async fn workspace_snapshot_forget_global(
+    engine: State<'_, Engine>,
+    snapshot_id: SnapshotId,
+) -> Result<bool, String> {
+    engine
+        .workspace_snapshot_forget_global(snapshot_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn workspace_snapshot_purge(
     engine: State<'_, Engine>,
     generation: ProjectGeneration,

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { toolCallStatus } from '../agent/toolStatus'
 import {
   Bot,
   CircleAlert,
@@ -212,6 +213,8 @@ function statusLabel(status: string): string {
       return 'Cancelled'
     case 'awaiting':
       return 'Awaiting approval'
+    case 'interrupted':
+      return 'Interrupted by application exit'
     default:
       return 'Pending'
   }
@@ -666,20 +669,24 @@ function ToolCard({
   result,
   approval,
   approvalBusy,
+  interrupted = false,
   onDecision,
 }: {
   call: ToolCall
   result: ToolResult | undefined
   approval: ApprovalRequest | null
   approvalBusy: boolean
+  interrupted?: boolean
   onDecision: (decision: AgentApprovalDecision) => void
 }) {
   const status =
     typeof result?.metadata.status === 'string'
       ? result.metadata.status
-      : approval
-        ? 'awaiting'
-        : 'pending'
+      : interrupted && !approval
+        ? toolCallStatus({ hasResult: false, hasLiveApproval: false, agentBusy: false })
+        : approval
+          ? 'awaiting'
+          : 'pending'
   const summary =
     typeof result?.metadata.summary === 'string'
       ? result.metadata.summary
@@ -760,8 +767,11 @@ function ToolCard({
           ) : null}
         </>
       ) : null}
-      {!result && !showApproval ? (
+      {!result && !showApproval && !interrupted ? (
         <p className="agent-tool-pending">Waiting for the tool result…</p>
+      ) : null}
+      {interrupted && !result && !showApproval ? (
+        <p className="agent-tool-pending">Interrupted by application exit</p>
       ) : null}
     </article>
   )
@@ -1976,6 +1986,7 @@ export function AgentPanel({
                             : null
                         }
                         approvalBusy={approvalBusyId === call.id}
+                        interrupted={!result && pendingApproval?.callId !== call.id && !running}
                         onDecision={(decision) => void decideApproval(decision)}
                       />
                     ) : null}
@@ -2021,6 +2032,7 @@ export function AgentPanel({
                       result={toolResultOf(message)}
                       approval={null}
                       approvalBusy={false}
+                      interrupted={!toolResultOf(message) && !running}
                       onDecision={() => undefined}
                     />
                     <AgentTurnEvidence

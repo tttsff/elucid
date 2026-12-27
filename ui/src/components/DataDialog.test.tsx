@@ -8,6 +8,8 @@ import {
   getDiagnostics,
   getEvidenceUsage,
   getRetentionPolicy,
+  workspacePreferences,
+  workspaceSetPreferences,
   pruneEvidence,
   setRetentionPolicy,
 } from '../api'
@@ -15,6 +17,12 @@ import { DataDialog } from './DataDialog'
 
 vi.mock('../api', () => ({
   getRetentionPolicy: vi.fn(),
+  workspacePreferences: vi.fn().mockResolvedValue({
+    rememberWorkspace: true,
+    rememberTerminalHistory: false,
+    keepRawFileCheckpoints: false,
+  }),
+  workspaceSetPreferences: vi.fn().mockResolvedValue({ snapshots: 0, history: 0 }),
   setRetentionPolicy: vi.fn(),
   getEvidenceUsage: vi.fn(),
   pruneEvidence: vi.fn(),
@@ -47,6 +55,8 @@ vi.mock('../api', () => ({
 }))
 
 const mockPolicy = vi.mocked(getRetentionPolicy)
+const mockWorkspacePreferences = vi.mocked(workspacePreferences)
+const mockSetWorkspacePreferences = vi.mocked(workspaceSetPreferences)
 const mockSetPolicy = vi.mocked(setRetentionPolicy)
 const mockUsage = vi.mocked(getEvidenceUsage)
 const mockPrune = vi.mocked(pruneEvidence)
@@ -57,6 +67,12 @@ const mockDeleteAgentMemory = vi.mocked(deleteAllAgentMemory)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockWorkspacePreferences.mockResolvedValue({
+    rememberWorkspace: true,
+    rememberTerminalHistory: false,
+    keepRawFileCheckpoints: false,
+  })
+  mockSetWorkspacePreferences.mockResolvedValue({ snapshots: 0, history: 0 })
   mockPolicy.mockResolvedValue({ days: 30, maxBytes: 2 * 1024 ** 3 })
   mockUsage.mockResolvedValue({
     actions: 3,
@@ -143,6 +159,21 @@ describe('DataDialog', () => {
     await user.click(screen.getByRole('button', { name: /Confirm full agent-data wipe/ }))
     await waitFor(() => expect(mockDeleteAgentData).toHaveBeenCalled())
     expect(mockDeleteAgentMemory).not.toHaveBeenCalled()
+  })
+
+
+  it('updates workspace retention preferences', async () => {
+    render(<DataDialog open onOpenChange={() => undefined} />)
+    const checkbox = await screen.findByRole('checkbox', {
+      name: 'Remember terminal history',
+    })
+    const user = userEvent.setup()
+    await user.click(checkbox)
+    await waitFor(() =>
+      expect(mockSetWorkspacePreferences).toHaveBeenCalledWith(
+        expect.objectContaining({ rememberTerminalHistory: true }),
+      ),
+    )
   })
 
 })

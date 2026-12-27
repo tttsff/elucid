@@ -146,6 +146,10 @@ impl WorkspaceService {
         Ok(self.snapshots.forget(id)?)
     }
 
+    pub fn forget_snapshot_global(&self, id: &SnapshotId) -> Result<bool, WorkspaceError> {
+        Ok(self.snapshots.forget(id)?)
+    }
+
     pub fn purge_snapshots(
         &self,
         project_root: &Path,

@@ -11,6 +11,8 @@ import {
   getRetentionPolicy,
   pruneEvidence,
   setRetentionPolicy,
+  workspacePreferences,
+  workspaceSetPreferences,
 } from '../api'
 import type {
   AgentDataUsage,
@@ -19,6 +21,7 @@ import type {
   EvidenceUsage,
   PruneReport,
   RetentionPolicy,
+  WorkspacePreferences,
 } from '../types'
 import { useDialogFocusReturn } from '../focusReturn'
 
@@ -84,15 +87,35 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [workspacePrefs, setWorkspacePrefs] = useState<WorkspacePreferences | null>(null)
+
+  async function updateWorkspacePreference(
+    key: keyof WorkspacePreferences,
+    value: boolean,
+  ) {
+    if (!workspacePrefs) return
+    const next = { ...workspacePrefs, [key]: value }
+    setBusy(true)
+    try {
+      await workspaceSetPreferences(next)
+      setWorkspacePrefs(next)
+      setError(null)
+    } catch (cause) {
+      setError(errorText(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function reload() {
     try {
-      const [nextPolicy, nextUsage, nextDiagnostics, nextAgentUsage] =
+      const [nextPolicy, nextUsage, nextDiagnostics, nextAgentUsage, nextWorkspacePreferences] =
         await Promise.all([
           getRetentionPolicy(),
           getEvidenceUsage(),
           getDiagnostics(),
           agentDataUsage(),
+          workspacePreferences(),
         ])
       setPolicy(nextPolicy)
       setDays(String(nextPolicy.days))
@@ -100,6 +123,7 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
       setUsage(nextUsage)
       setDiagnostics(nextDiagnostics)
       setAgentUsage(nextAgentUsage)
+      setWorkspacePrefs(nextWorkspacePreferences)
       setError(null)
     } catch (failure) {
       setError(errorText(failure))
@@ -114,8 +138,9 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
       getEvidenceUsage(),
       getDiagnostics(),
       agentDataUsage(),
+      workspacePreferences(),
     ])
-      .then(([nextPolicy, nextUsage, nextDiagnostics, nextAgentUsage]) => {
+      .then(([nextPolicy, nextUsage, nextDiagnostics, nextAgentUsage, nextWorkspacePreferences]) => {
         if (!active) return
         setPolicy(nextPolicy)
         setDays(String(nextPolicy.days))
@@ -123,6 +148,7 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
         setUsage(nextUsage)
         setDiagnostics(nextDiagnostics)
         setAgentUsage(nextAgentUsage)
+        setWorkspacePrefs(nextWorkspacePreferences)
         setError(null)
       })
       .catch((failure) => {
@@ -369,6 +395,45 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
             {agentUsage ? (
               <section className="data-card agent-data-card">
                 <h3>Agent data</h3>
+                <fieldset disabled={busy || !workspacePrefs}>
+                  <legend>Workspace retention</legend>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={workspacePrefs?.rememberWorkspace ?? true}
+                      onChange={(event) =>
+                        void updateWorkspacePreference('rememberWorkspace', event.target.checked)
+                      }
+                    />
+                    Remember workspace
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={workspacePrefs?.rememberTerminalHistory ?? false}
+                      onChange={(event) =>
+                        void updateWorkspacePreference(
+                          'rememberTerminalHistory',
+                          event.target.checked,
+                        )
+                      }
+                    />
+                    Remember terminal history
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={workspacePrefs?.keepRawFileCheckpoints ?? false}
+                      onChange={(event) =>
+                        void updateWorkspacePreference(
+                          'keepRawFileCheckpoints',
+                          event.target.checked,
+                        )
+                      }
+                    />
+                    Keep raw file checkpoints
+                  </label>
+                </fieldset>
                 <p className="ai-muted">
                   Counts only; no other-project memory or session content is shown here.
                 </p>

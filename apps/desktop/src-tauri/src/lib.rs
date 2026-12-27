@@ -143,6 +143,7 @@ pub fn run() -> tauri::Result<()> {
             commands::workspace_snapshot_load,
             commands::workspace_snapshot_save,
             commands::workspace_snapshot_forget,
+            commands::workspace_snapshot_forget_global,
             commands::workspace_snapshot_purge,
             commands::workspace_report_dirty,
             commands::workspace_begin_dirty_probe,

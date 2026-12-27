@@ -59,6 +59,8 @@ import { StartForm } from './components/StartForm'
 import { CollapsedPaneStrip } from './components/PaneChrome'
 import { StoryPane } from './components/StoryPane'
 import { WorkspaceOnboarding } from './components/WorkspaceOnboarding'
+import { ResumeCard } from './components/ResumeCard'
+import { WorkspaceSession } from './workspace/session'
 import { StructurePane } from './components/StructurePane'
 import {
   confirmRunPlan,
@@ -73,6 +75,7 @@ import {
   openExternal,
   setValuesMode,
   openProject,
+  workspaceSnapshotLoad,
   readSource,
   restartSessionNode,
   runTerminalCommand,
@@ -137,6 +140,7 @@ import type {
   Capabilities,
   IndexStatus,
   ProjectSummary,
+  WorkspaceSnapshotSummary,
   RunPlan,
   RunPlanView,
   SessionInfo,
@@ -221,6 +225,7 @@ export default function App() {
   const [preferDetectedLaunch, setPreferDetectedLaunch] = useState(false)
   const [launchSettingsOpen, setLaunchSettingsOpen] = useState(false)
   const [summary, setSummary] = useState<ProjectSummary | null>(null)
+  const [workspaceSession, setWorkspaceSession] = useState<WorkspaceSession | null>(null)
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchMode, setSearchMode] = useState<'hybrid' | 'literal' | 'regex'>('hybrid')
@@ -955,13 +960,36 @@ export default function App() {
       setLaunchMode('plan')
       setPreferDetectedLaunch(false)
       setLaunchSettingsOpen(false)
+      setWorkspaceSession(null)
       setSummary(next)
       setProjectPath(next.root)
+      return next
     } catch (error) {
       setCommandError(errorMessage(error))
     } finally {
       operationRef.current = false
       setBusy(null)
+    }
+  }
+
+  async function handleResumeWorkspace(candidate: WorkspaceSnapshotSummary) {
+    const opened = await openProjectAt(candidate.projectRoot)
+    if (!opened) return
+    try {
+      const snapshot = await workspaceSnapshotLoad(
+        candidate.id,
+        opened.workspaceGeneration!,
+      )
+      const restored = new WorkspaceSession({
+        workspace: workspaceService,
+        uiState: workspaceUiState,
+        projectRoot: opened.root,
+        generation: opened.workspaceGeneration!,
+      })
+      restored.restore(snapshot)
+      setWorkspaceSession(restored)
+    } catch (error) {
+      setCommandError(errorMessage(error))
     }
   }
 
@@ -2126,14 +2154,17 @@ export default function App() {
         </div>
 
         {summary === null ? (
-          <WorkspaceOnboarding
-            projectPath={projectPath}
-            busy={busy !== null}
-            onChooseProject={() => void handleChooseProjectFolder()}
-            onFocusProject={() =>
-              document.getElementById('project-path')?.focus()
-            }
-          />
+          <>
+            <WorkspaceOnboarding
+              projectPath={projectPath}
+              busy={busy !== null}
+              onChooseProject={() => void handleChooseProjectFolder()}
+              onFocusProject={() =>
+                document.getElementById('project-path')?.focus()
+              }
+            />
+            <ResumeCard onResume={handleResumeWorkspace} />
+          </>
         ) : (
           <>
             <div
@@ -2199,6 +2230,7 @@ export default function App() {
                     key={summary?.root ?? 'no-project'}
                     workspaceService={workspaceService}
                     uiState={workspaceUiState}
+                    session={workspaceSession ?? undefined}
                     projectRoot={summary?.root ?? null}
                     indexRevision={indexStatus?.indexedAtMs ?? null}
                     fileRevision={workspaceFileRevision}
