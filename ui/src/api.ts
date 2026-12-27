@@ -51,6 +51,10 @@ import type {
   WorkspaceSnapshotV1,
   EvidenceUsage,
   FileWriteRequest,
+  GitCommandOutput,
+  GitGutterView,
+  GitTrustPreview,
+  GitTrustRecord,
   IndexReport,
   IndexStatus,
   LanguageServerStatus,
@@ -338,6 +342,34 @@ export function localDataStatus(): Promise<LocalDataStatus> {
 
 export function purgeRawCheckpoints(): Promise<number> {
   return invoke('purge_raw_checkpoints')
+}
+
+export function gitTrustPreview(): Promise<GitTrustPreview> {
+  return invoke('git_trust_preview')
+}
+
+export function gitTrustGrant(preview: GitTrustPreview): Promise<GitTrustRecord> {
+  return invoke('git_trust_grant', { preview })
+}
+
+export function gitTrustRevoke(): Promise<boolean> {
+  return invoke('git_trust_revoke')
+}
+
+export function gitStatus(): Promise<GitCommandOutput> {
+  return invoke('git_status')
+}
+
+export function gitDiff(path: string, cached: boolean): Promise<GitCommandOutput> {
+  return invoke('git_diff', { path, cached })
+}
+
+export function gitGutter(
+  path: string,
+  documentVersion: number,
+  savedHash: string,
+): Promise<GitGutterView> {
+  return invoke('git_gutter', { path, documentVersion, savedHash })
 }
 
 export function mediaOpen(path: string): Promise<MediaOpenResult> {

@@ -1078,6 +1078,31 @@ export type AgentChangeSetDecisionOutcome = {
   result?: AgentChangeSetResult | null
 }
 
+export type GitCommandOutput = {
+  stdout: string
+  stderr: string
+  code: number
+}
+
+export type GitTrustPreview = {
+  projectRoot: string
+  executable: string
+  argvDigest: string
+}
+
+export type GitTrustRecord = GitTrustPreview & {
+  grantedAtMs: number
+}
+
+export type GitGutterView = {
+  path: string
+  documentVersion: number
+  savedHash: string
+  output: GitCommandOutput
+  suppressed: boolean
+  reason?: string | null
+}
+
 export type MediaOpenResult = {
   token: string
   mime: string

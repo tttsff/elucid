@@ -55,6 +55,12 @@ import {
   mediaOpen,
   mediaRead,
   openValidatedLink,
+  gitTrustPreview,
+  gitTrustGrant,
+  gitTrustRevoke,
+  gitStatus,
+  gitDiff,
+  gitGutter,
   mediaRevoke,
   mediaRevokeProject,
   workspaceSnapshotLoad,
@@ -953,6 +959,19 @@ describe('skills API', () => {
   it('uses validated link command name', async () => {
     await openValidatedLink('https://example.com')
     expect(mockedInvoke.mock.calls.some(([command]) => command === 'open_validated_link')).toBe(true)
+  })
+
+
+  it('uses Git command names', async () => {
+    await gitTrustPreview()
+    await gitTrustGrant({ projectRoot: '/repo', executable: '/usr/bin/git', argvDigest: 'git-readonly-v1' })
+    await gitTrustRevoke()
+    await gitStatus()
+    await gitDiff('src/a.txt', false)
+    await gitGutter('src/a.txt', 1, 'hash')
+    for (const name of ['git_trust_preview', 'git_trust_grant', 'git_trust_revoke', 'git_status', 'git_diff', 'git_gutter']) {
+      expect(mockedInvoke.mock.calls.some(([command]) => command === name)).toBe(true)
+    }
   })
 
 })
