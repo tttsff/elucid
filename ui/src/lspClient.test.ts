@@ -158,6 +158,50 @@ describe('EditorLspClient', () => {
     await expect(pending).resolves.toEqual([{ name: 'foo' }])
   })
 
+  it('uses distinct ids for generic and completion requests', async () => {
+    let deliver: ((event: EditorLspEventEnvelope) => void) | undefined
+    mockedSubscribe.mockImplementation(async (callback) => {
+      deliver = callback
+    })
+    const client = new EditorLspClient()
+    client.setProjectRoot('/repo')
+    await client.connect()
+    deliver?.({
+      serverId: 'typescript',
+      event: { ready: { serverInfo: null, capabilities: {} } },
+    })
+    await client.openDocument('typescript', 'a.ts', 'ts', 'ab')
+
+    const pending = client.requestLsp<unknown[]>('typescript', 'workspace/symbol', {
+      query: 'foo',
+    })
+    const genericCommand = mockedSend.mock.calls.at(-1)?.[1] as {
+      request?: { requestId?: number }
+    }
+    const token = await client.requestCompletion('typescript', 'a.ts', {
+      line: 0,
+      character: 0,
+    })
+    const completionCommand = mockedSend.mock.calls.at(-1)?.[1] as {
+      request?: { requestId?: number }
+    }
+    expect(completionCommand.request?.requestId).toBe(token)
+    expect(completionCommand.request?.requestId).not.toBe(
+      genericCommand.request?.requestId,
+    )
+
+    deliver?.({
+      serverId: 'typescript',
+      event: {
+        response: {
+          requestId: genericCommand.request?.requestId,
+          result: [],
+        },
+      },
+    })
+    await expect(pending).resolves.toEqual([])
+  })
+
   it('applies formatting edits through the document queue', async () => {
     let deliver: ((event: EditorLspEventEnvelope) => void) | undefined
     mockedSubscribe.mockImplementation(async (callback) => {

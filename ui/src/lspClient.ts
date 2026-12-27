@@ -162,7 +162,6 @@ export class EditorLspClient {
   >()
   private listeners = new Set<Listener>()
   private subscribed = false
-  private completionSequence = 0
   private completions = new Map<number, CompletionState>()
   private requestSequence = 0
   private capabilities = new Map<string, unknown>()
@@ -396,7 +395,7 @@ export class EditorLspClient {
     position: { line: number; character: number },
   ): Promise<number> {
     if (!this.ready.has(serverId)) throw new Error('LSP server is not ready')
-    const token = ++this.completionSequence
+    const token = ++this.requestSequence
     const uri = pathToUri(this.root, path)
     await sendEditorLspCommand(serverId, {
       request: {
