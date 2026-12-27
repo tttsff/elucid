@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useSyncExternalStore,
   useRef,
   useState,
   type CSSProperties,
@@ -72,6 +73,7 @@ import {
 } from '../workspace/sidebarViews'
 import { testDecorationLane } from '../editor/lanes/testLane'
 import { EditorWorkspaceService } from '../workspace/editorWorkspace'
+import { WorkspaceUiStateService } from '../workspace/uiState'
 import { LspWorkspaceController } from '../lsp/controller'
 import { normalizeNavigationLocations } from '../lsp/navigation'
 import type { TestEditorDecoration } from './testDecorations'
@@ -401,6 +403,7 @@ export type EditorPaneProps = {
   testCommand?: TestCommandRequest | null
   onTestActivityChange?: (summary: EditorTestSummary) => void
   workspaceService?: EditorWorkspaceService
+  uiState?: WorkspaceUiStateService
 }
 
 type EditorTab = {
@@ -757,6 +760,7 @@ export function EditorPane({
   testCommand = null,
   onTestActivityChange,
   workspaceService: providedWorkspaceService,
+  uiState: providedUiState,
 }: EditorPaneProps) {
   const [report, setReport] = useState<IndexReport | null>(null)
   const [filesError, setFilesError] = useState<string | null>(null)
@@ -764,7 +768,6 @@ export function EditorPane({
   const [filesRefresh, setFilesRefresh] = useState(0)
   const [tabs, setTabs] = useState<EditorTab[]>([])
   const [activePath, setActivePath] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [pendingClose, setPendingClose] = useState<string | null>(null)
   const [fileDialog, setFileDialog] = useState<FileDialog | null>(null)
   const [fileDialogPath, setFileDialogPath] = useState('')
@@ -810,6 +813,16 @@ export function EditorPane({
     () => providedWorkspaceService ?? new EditorWorkspaceService(),
     [providedWorkspaceService],
   )
+  const fallbackUiState = useMemo(() => new WorkspaceUiStateService(), [])
+  const uiState = providedUiState ?? fallbackUiState
+  const expanded = useSyncExternalStore(
+    uiState.subscribe,
+    uiState.getExpandedFolders,
+  )
+  useEffect(() => {
+    uiState.setExpandedFolders(new Set())
+  }, [uiState, projectRoot])
+
   const writeLocksRef = useRef(workspaceService.locks)
   const lspController = useMemo(
     () => new LspWorkspaceController(workspaceService, editorLspClient),
@@ -1191,11 +1204,9 @@ export function EditorPane({
       return
     }
     setActivePath(path)
-    setExpanded((previous) => {
-      const next = new Set(previous)
-      parentDirectories(path).forEach((directory) => next.add(directory))
-      return next
-    })
+    const next = new Set(uiState.getExpandedFolders())
+    parentDirectories(path).forEach((directory) => next.add(directory))
+    uiState.setExpandedFolders(next)
     if (tabs.some((tab) => tab.path === path)) {
       workspaceService.activateDocument(path)
       return
@@ -1321,12 +1332,7 @@ export function EditorPane({
   }, [active, openRequest])
 
   function toggleDirectory(path: string) {
-    setExpanded((previous) => {
-      const next = new Set(previous)
-      if (next.has(path)) next.delete(path)
-      else next.add(path)
-      return next
-    })
+    uiState.toggleExpandedFolder(path)
   }
 
   function handleSidebarTabKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -1737,14 +1743,12 @@ export function EditorPane({
         const saved = await createFolder(nextPath)
         setFileDialog(null)
         setFileDialogPath('')
-        setExpanded((previous) => {
-          const next = new Set(previous)
-          parentDirectories(saved.path).forEach((directory) =>
-            next.add(directory),
-          )
-          next.add(saved.path)
-          return next
-        })
+        const next = new Set(uiState.getExpandedFolders())
+        parentDirectories(saved.path).forEach((directory) =>
+          next.add(directory),
+        )
+        next.add(saved.path)
+        uiState.setExpandedFolders(next)
         setFilesRefresh((value) => value + 1)
       } else if (fileDialog.mode === 'rename-folder') {
         const from = fileDialog.path
@@ -1765,17 +1769,15 @@ export function EditorPane({
             ? current
             : replaceFolderPrefix(current, from, saved.path),
         )
-        setExpanded((previous) => {
-          const next = new Set<string>()
-          for (const directory of previous) {
-            next.add(replaceFolderPrefix(directory, from, saved.path))
-          }
-          parentDirectories(saved.path).forEach((directory) =>
-            next.add(directory),
-          )
-          next.add(saved.path)
-          return next
-        })
+        const next = new Set<string>()
+        for (const directory of uiState.getExpandedFolders()) {
+          next.add(replaceFolderPrefix(directory, from, saved.path))
+        }
+        parentDirectories(saved.path).forEach((directory) =>
+          next.add(directory),
+        )
+        next.add(saved.path)
+        uiState.setExpandedFolders(next)
         setFileDialog(null)
         setFileDialogPath('')
         setFilesRefresh((value) => value + 1)

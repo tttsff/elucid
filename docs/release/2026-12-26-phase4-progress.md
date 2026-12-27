@@ -157,3 +157,8 @@ The phase-5 apply-hold handoff is now implemented in the workspace registry:
 token-owned multi-document holds block close/reopen and edits, refuse dirty
 inputs by default, and release all associated write locks on release or lock
 loss. The full UI gate passes with 816 tests.
+
+Expanded folders and the active Code pane tab now have one shared
+`WorkspaceUiStateService` owner with snapshot/restore support for phase 5.
+`App` and `EditorPane` use the same service through `useSyncExternalStore`;
+the full UI gate passes with 819 tests.

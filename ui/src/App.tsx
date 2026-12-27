@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   useMemo,
+  useSyncExternalStore,
   type CSSProperties,
 } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -41,6 +42,7 @@ import {
 } from './components/EditorPane'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider'
 import { EditorWorkspaceService } from './workspace/editorWorkspace'
+import { WorkspaceUiStateService } from './workspace/uiState'
 import { IndexDialog } from './components/IndexDialog'
 import { KeymapDialog } from './components/KeymapDialog'
 import { PreviewPane } from './components/PreviewPane'
@@ -311,7 +313,15 @@ export default function App() {
     path: string
     message: string
   } | null>(null)
-  const [codeTab, setCodeTab] = useState<CodeTab>('code')
+  const workspaceUiState = useMemo(() => new WorkspaceUiStateService(), [])
+  const codeTab = useSyncExternalStore(
+    workspaceUiState.subscribe,
+    workspaceUiState.getActiveCodePaneTab,
+  ) as CodeTab
+  const setCodeTab = useCallback(
+    (tab: CodeTab) => workspaceUiState.setActiveCodePaneTab(tab),
+    [workspaceUiState],
+  )
   const [structureLocation, setStructureLocation] = useState<SourceRef | null>(null)
 
   const [busy, setBusy] = useState<BusyAction>(null)
@@ -2188,6 +2198,7 @@ export default function App() {
                     <EditorPane
                     key={summary?.root ?? 'no-project'}
                     workspaceService={workspaceService}
+                    uiState={workspaceUiState}
                     projectRoot={summary?.root ?? null}
                     indexRevision={indexStatus?.indexedAtMs ?? null}
                     fileRevision={workspaceFileRevision}
