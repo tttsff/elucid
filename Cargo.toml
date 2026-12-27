@@ -21,6 +21,7 @@ members = [
     "crates/store",
     "crates/testing",
     "crates/ucm",
+    "crates/workspace",
 ]
 
 [workspace.lints.rust]
