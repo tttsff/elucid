@@ -167,3 +167,21 @@ The phase-5 saved-hash contract is corrected: `savedContentHash` returns the
 raw Engine disk hash (including BOM/EOL), while the editor buffer remains
 LF-normalized for dirty comparison. CRLF/BOM regression coverage and all 820
 UI tests pass.
+
+## Refreshed Linux package — 2026-12-27
+
+Rebuilt from the post-handoff source with the established Tauri flow after
+regenerating Rust/UI/aggregate CycloneDX SBOMs. `cargo deny check` and npm
+production audit pass (zero vulnerabilities). The pacman payload contains the
+pinned JVM agents, third-party notices and aggregate SBOM. New SHA-256 values:
+
+- deb `6de9337169cf9e4b264ad7b569000d41e15f7968c4f360a88d0952c493b1be8b`
+- rpm `32cc320e266938a5c3c731dde19ddd1879a6a89c44722e1789f25c08f4e91631`
+- AppImage `7e2d7565bfd53ef411959de726b3d4c38c3f7c92200d7e33d9b710b686b00706`
+- pacman source tarball `bfae9efa7e1646d8f41bc6b23c16ff2bb1bb7a337af8eedde8bec4ccf6798552`
+- PKGBUILD `82ed515e6829004dc4901c51cbffbee0e9a66a095c91cbf5cefef74348a296a0`
+- `.SRCINFO` `25d8377f19432896c59b77764385212a9c7e5b463e572a948e3447d46a27a213`
+- aggregate SBOM `240761ec7d37d4ba3c76de3cec4728eac7aca50643e6d0900bc21067b5ec5855`
+
+Packages remain unsigned and unpublished. The bundle directory and launch
+limits are recorded separately under `target/post-0.1-bundle/`.
