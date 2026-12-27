@@ -5,6 +5,7 @@
 //! prompts, composer drafts or arbitrary project content.
 
 pub mod snapshot;
+pub mod write_guard;
 
 pub use snapshot::{
     HISTORY_RETENTION_MS, LiveTerminalRef, MAX_HISTORY_BYTES_PER_PROJECT,
