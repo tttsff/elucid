@@ -6,7 +6,9 @@
 
 pub mod git;
 pub mod git_trust;
+pub mod patch;
 pub mod snapshot;
+pub mod text;
 pub mod write_guard;
 
 pub use snapshot::{
