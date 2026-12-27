@@ -248,6 +248,10 @@ export function readPayload(hash: string): Promise<Payload | null> {
   return invoke<Payload | null>('read_payload', { hash })
 }
 
+export function openValidatedLink(url: string): Promise<void> {
+  return invoke<void>('open_validated_link', { url })
+}
+
 export function openExternal(url: string): Promise<void> {
   return invoke<void>('open_external', { url })
 }

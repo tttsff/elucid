@@ -1,4 +1,5 @@
 mod commands;
+mod url_guard;
 
 use engine::{AdapterRegistry, Engine};
 use engine_adapters::{JvmAdapter, JvmAgentPaths, ReactAdapter, SpringBootAdapter};
@@ -168,6 +169,7 @@ pub fn run() -> tauri::Result<()> {
             commands::file_outline,
             commands::symbol_context,
             commands::open_external,
+            commands::open_validated_link,
             commands::open_documentation_url,
             commands::ai_providers,
             commands::ai_save_provider,

@@ -54,6 +54,7 @@ import {
   purgeRawCheckpoints,
   mediaOpen,
   mediaRead,
+  openValidatedLink,
   mediaRevoke,
   mediaRevokeProject,
   workspaceSnapshotLoad,
@@ -946,6 +947,12 @@ describe('skills API', () => {
     for (const name of ['media_open', 'media_read', 'media_revoke', 'media_revoke_project']) {
       expect(mockedInvoke.mock.calls.some(([command]) => command === name)).toBe(true)
     }
+  })
+
+
+  it('uses validated link command name', async () => {
+    await openValidatedLink('https://example.com')
+    expect(mockedInvoke.mock.calls.some(([command]) => command === 'open_validated_link')).toBe(true)
   })
 
 })

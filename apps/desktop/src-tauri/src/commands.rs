@@ -748,6 +748,12 @@ pub async fn open_documentation_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn open_validated_link(engine: State<'_, Engine>, url: String) -> Result<(), String> {
+    let validated = crate::url_guard::validate_external_link(&url)?;
+    open_external(engine, validated.to_string()).await
+}
+
+#[tauri::command]
 pub async fn open_external(engine: State<'_, Engine>, url: String) -> Result<(), String> {
     let session = engine
         .inner()
