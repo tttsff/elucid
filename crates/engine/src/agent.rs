@@ -759,6 +759,13 @@ const AGENT_TOOLS: [AgentToolSpec; 17] = [
     },
 ];
 
+pub(crate) fn tool_writes_or_executes(name: &str) -> bool {
+    name == "patch_file"
+        || AGENT_TOOLS
+            .iter()
+            .any(|tool| tool.name == name && tool.writes_or_executes)
+}
+
 fn agent_tools(
     mode: AgentMode,
     web_enabled: bool,
@@ -2156,8 +2163,16 @@ impl Engine {
             action: if create { "create" } else { "write" }.to_owned(),
             before_hash: before_hash.clone(),
             after_hash: Some(saved.file_hash.clone()),
-            before_content: before.map(|source| source.content),
-            after_content: Some(content.to_owned()),
+            before_content: if self.inner.workspace.preferences().keep_raw_file_checkpoints {
+                before.map(|source| source.content)
+            } else {
+                None
+            },
+            after_content: if self.inner.workspace.preferences().keep_raw_file_checkpoints {
+                Some(content.to_owned())
+            } else {
+                None
+            },
             created_at_ms: now_ms(),
         };
         let checkpoint_error = self
@@ -2447,6 +2462,7 @@ impl Engine {
         sink: &UnboundedSender<AgentStreamEvent>,
     ) -> Result<AgentMessageView, EngineError> {
         let mut metadata = metadata.unwrap_or_else(|| json!({}));
+        crate::local_data::redact_mutating_tool_metadata(&mut metadata)?;
         if !metadata.is_object() {
             metadata = json!({});
         }
@@ -2971,6 +2987,7 @@ impl Engine {
 
         struct RestoreTarget {
             path: String,
+            action: String,
             before_hash: Option<String>,
             before_content: Option<String>,
             after_hash: Option<String>,
@@ -2987,6 +3004,7 @@ impl Engine {
                 index_by_path.insert(change.path.clone(), targets.len());
                 targets.push(RestoreTarget {
                     path: change.path.clone(),
+                    action: change.action.clone(),
                     before_hash: change.before_hash.clone(),
                     before_content: change.before_content.clone(),
                     after_hash: change.after_hash.clone(),
@@ -2998,6 +3016,14 @@ impl Engine {
         let _guard = self.agent_project_guard(&root).await?;
         let mut plans = Vec::new();
         for target in targets {
+            if !self.inner.workspace.preferences().keep_raw_file_checkpoints
+                && target.action != "create"
+                && target.before_content.is_none()
+            {
+                return Err(EngineError::Agent(
+                    "raw file checkpoints are disabled; restore unavailable".to_owned(),
+                ));
+            }
             if target.before_hash.is_some() != target.before_content.is_some() {
                 return Err(EngineError::Agent(format!(
                     "cannot restore {}: the stored checkpoint is incomplete",
@@ -3096,6 +3122,11 @@ impl Engine {
         if session.project_root != root.to_string_lossy().into_owned() {
             return Err(EngineError::Agent(
                 "the file change belongs to another project".to_owned(),
+            ));
+        }
+        if !crate::local_data::checkpoint_complete(&change) {
+            return Err(EngineError::Agent(
+                "raw file checkpoints are disabled; restore unavailable".to_owned(),
             ));
         }
         let _guard = self.agent_project_guard(&root).await?;

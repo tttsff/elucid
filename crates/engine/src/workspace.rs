@@ -52,6 +52,8 @@ impl Default for WorkspacePreferences {
 pub struct WorkspacePurgeReport {
     pub snapshots: usize,
     pub history: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoints: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,6 +239,7 @@ impl WorkspaceService {
         let mut report = WorkspacePurgeReport {
             snapshots: 0,
             history: 0,
+            checkpoints: None,
         };
         if !updated.remember_terminal_history {
             report.history = self.clear_history()?;

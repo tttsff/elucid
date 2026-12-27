@@ -9,6 +9,8 @@ import {
   getDiagnostics,
   getEvidenceUsage,
   getRetentionPolicy,
+  localDataStatus,
+  purgeRawCheckpoints,
   pruneEvidence,
   setRetentionPolicy,
   workspacePreferences,
@@ -21,6 +23,7 @@ import type {
   EvidenceUsage,
   PruneReport,
   RetentionPolicy,
+  LocalDataStatus,
   WorkspacePreferences,
 } from '../types'
 import { useDialogFocusReturn } from '../focusReturn'
@@ -88,6 +91,7 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [workspacePrefs, setWorkspacePrefs] = useState<WorkspacePreferences | null>(null)
+  const [localData, setLocalData] = useState<LocalDataStatus | null>(null)
 
   async function updateWorkspacePreference(
     key: keyof WorkspacePreferences,
@@ -109,13 +113,14 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
 
   async function reload() {
     try {
-      const [nextPolicy, nextUsage, nextDiagnostics, nextAgentUsage, nextWorkspacePreferences] =
+      const [nextPolicy, nextUsage, nextDiagnostics, nextAgentUsage, nextWorkspacePreferences, nextLocalData] =
         await Promise.all([
           getRetentionPolicy(),
           getEvidenceUsage(),
           getDiagnostics(),
           agentDataUsage(),
           workspacePreferences(),
+          localDataStatus(),
         ])
       setPolicy(nextPolicy)
       setDays(String(nextPolicy.days))
@@ -124,6 +129,7 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
       setDiagnostics(nextDiagnostics)
       setAgentUsage(nextAgentUsage)
       setWorkspacePrefs(nextWorkspacePreferences)
+      setLocalData(nextLocalData)
       setError(null)
     } catch (failure) {
       setError(errorText(failure))
@@ -139,8 +145,9 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
       getDiagnostics(),
       agentDataUsage(),
       workspacePreferences(),
+      localDataStatus(),
     ])
-      .then(([nextPolicy, nextUsage, nextDiagnostics, nextAgentUsage, nextWorkspacePreferences]) => {
+      .then(([nextPolicy, nextUsage, nextDiagnostics, nextAgentUsage, nextWorkspacePreferences, nextLocalData]) => {
         if (!active) return
         setPolicy(nextPolicy)
         setDays(String(nextPolicy.days))
@@ -149,6 +156,7 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
         setDiagnostics(nextDiagnostics)
         setAgentUsage(nextAgentUsage)
         setWorkspacePrefs(nextWorkspacePreferences)
+        setLocalData(nextLocalData)
         setError(null)
       })
       .catch((failure) => {
@@ -158,6 +166,20 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
       active = false
     }
   }, [open])
+
+  async function purgeCheckpoints() {
+    if (!window.confirm('Purge all raw file checkpoint content? This cannot be undone.')) return
+    setBusy(true)
+    try {
+      await purgeRawCheckpoints()
+      await reload()
+      setError(null)
+    } catch (cause) {
+      setError(errorText(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function savePolicy() {
     const parsedDays = Number(days)
@@ -434,6 +456,21 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
                     Keep raw file checkpoints
                   </label>
                 </fieldset>
+                {localData ? (
+                  <div className="raw-checkpoint-status">
+                    <p>
+                      Raw checkpoints: {localData.rawCheckpointCount} (
+                      {localData.rawCheckpointBytes} bytes)
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy || localData.rawCheckpointCount === 0}
+                      onClick={() => void purgeCheckpoints()}
+                    >
+                      Purge raw checkpoints
+                    </button>
+                  </div>
+                ) : null}
                 <p className="ai-muted">
                   Counts only; no other-project memory or session content is shown here.
                 </p>

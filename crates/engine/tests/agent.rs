@@ -2,7 +2,7 @@ use engine::{
     AgentApprovalDecision, AgentContextItem, AgentMode, AgentSendRequest,
     AgentSessionCreateRequest, AgentStreamEvent, AiProviderInput, Engine, EngineError,
     MemoryCategory, MemoryInput, MemoryScope, SkillCreateRequest, SkillCreateScope, TestRunRequest,
-    TestRunStatus, TestScope, WebSettings,
+    TestRunStatus, TestScope, WebSettings, WorkspacePreferences,
 };
 use engine_ai::ProviderKind;
 use serde_json::{Value, json};
@@ -165,6 +165,13 @@ async fn setup_with_context(
     std::fs::create_dir_all(&home).unwrap();
     engine.set_skills_home_for_tests(Some(home));
     engine.open_project(&project).await.unwrap();
+    engine
+        .workspace_set_preferences(WorkspacePreferences {
+            remember_workspace: true,
+            remember_terminal_history: false,
+            keep_raw_file_checkpoints: true,
+        })
+        .unwrap();
     let stub = queue_stub(answers).await;
     engine
         .ai_save_provider(AiProviderInput {

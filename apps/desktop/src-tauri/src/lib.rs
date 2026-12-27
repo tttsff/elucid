@@ -145,6 +145,8 @@ pub fn run() -> tauri::Result<()> {
             commands::agent_decide_change_set,
             commands::workspace_confirm_apply,
             commands::workspace_cancel_apply,
+            commands::local_data_status,
+            commands::purge_raw_checkpoints,
             commands::workspace_snapshot_list,
             commands::workspace_snapshot_load,
             commands::workspace_snapshot_save,

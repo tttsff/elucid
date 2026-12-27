@@ -48,6 +48,12 @@ vi.mock('./api', () => ({
     databaseBytes: 0,
   }),
   getRetentionPolicy: vi.fn().mockResolvedValue({ days: 30, maxBytes: 2 * 1024 ** 3 }),
+  localDataStatus: vi.fn().mockResolvedValue({
+    rawCheckpointCount: 0,
+    rawCheckpointBytes: 0,
+    keepRawFileCheckpoints: false,
+  }),
+  purgeRawCheckpoints: vi.fn().mockResolvedValue(0),
   workspacePreferences: vi.fn().mockResolvedValue({
     rememberWorkspace: true,
     rememberTerminalHistory: false,

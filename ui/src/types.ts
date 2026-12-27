@@ -598,6 +598,13 @@ export type WorkspacePreferences = {
 export type WorkspacePurgeReport = {
   snapshots: number
   history: number
+  checkpoints?: number
+}
+
+export type LocalDataStatus = {
+  rawCheckpointCount: number
+  rawCheckpointBytes: number
+  keepRawFileCheckpoints: boolean
 }
 
 export type WorkspaceDirtyProbe = {

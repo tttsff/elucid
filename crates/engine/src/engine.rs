@@ -3757,10 +3757,16 @@ impl Engine {
         &self,
         preferences: WorkspacePreferences,
     ) -> Result<WorkspacePurgeReport, EngineError> {
-        self.inner
+        let keep_raw = preferences.keep_raw_file_checkpoints;
+        let mut report = self
+            .inner
             .workspace
             .set_preferences(preferences)
-            .map_err(Self::workspace_error)
+            .map_err(Self::workspace_error)?;
+        if !keep_raw {
+            report.checkpoints = Some(self.purge_raw_checkpoints()?);
+        }
+        Ok(report)
     }
 
     pub fn workspace_subscribe(&self) -> tokio::sync::broadcast::Receiver<WorkspaceEventEnvelope> {

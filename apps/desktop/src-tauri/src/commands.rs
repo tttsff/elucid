@@ -8,14 +8,14 @@ use engine::{
     ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView,
     ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, EditorLspDiagnosticSnapshot,
     EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent, Engine, FileWriteRequest,
-    IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, LspTrustDecision,
-    ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord,
-    MemoryEntryView, MemoryExportResult, MemoryImportBatchView, MemoryImportOptions,
-    MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview,
-    MemoryPatch, MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope,
-    MemorySettings, MemorySettingsUpdate, PatchFileRequest, PathSelectionToken, Payload,
-    ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest,
-    SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
+    IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, LocalDataStatus,
+    LspTrustDecision, ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport,
+    MemoryEntryRecord, MemoryEntryView, MemoryExportResult, MemoryImportBatchView,
+    MemoryImportOptions, MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome,
+    MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord, MemoryReviewDecision,
+    MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate, PatchFileRequest,
+    PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
+    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
     SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
     SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
     SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
@@ -495,6 +495,20 @@ pub async fn workspace_cancel_apply(
     engine
         .workspace_cancel_apply(apply_id)
         .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn local_data_status(engine: State<'_, Engine>) -> Result<LocalDataStatus, String> {
+    engine
+        .local_data_status()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn purge_raw_checkpoints(engine: State<'_, Engine>) -> Result<usize, String> {
+    engine
+        .purge_raw_checkpoints()
         .map_err(|error| error.to_string())
 }
 

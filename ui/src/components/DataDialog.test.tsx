@@ -17,6 +17,12 @@ import { DataDialog } from './DataDialog'
 
 vi.mock('../api', () => ({
   getRetentionPolicy: vi.fn(),
+  localDataStatus: vi.fn().mockResolvedValue({
+    rawCheckpointCount: 0,
+    rawCheckpointBytes: 0,
+    keepRawFileCheckpoints: false,
+  }),
+  purgeRawCheckpoints: vi.fn().mockResolvedValue(0),
   workspacePreferences: vi.fn().mockResolvedValue({
     rememberWorkspace: true,
     rememberTerminalHistory: false,

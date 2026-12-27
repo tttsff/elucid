@@ -50,6 +50,8 @@ import {
   stopEditorLsp,
   subscribeEditorLsp,
   workspaceSnapshotList,
+  localDataStatus,
+  purgeRawCheckpoints,
   workspaceSnapshotLoad,
   workspaceSnapshotSave,
   workspaceSnapshotForget,
@@ -873,6 +875,8 @@ describe('skills API', () => {
 
   it('uses workspace snapshot, probe and preference command names', async () => {
     await workspaceSnapshotList()
+    await localDataStatus()
+    await purgeRawCheckpoints()
     await workspaceSnapshotLoad('snapshot-1', 1)
     await workspaceSnapshotSave(1, { schema: 1 })
     await workspaceSnapshotForget('snapshot-1', 1)
@@ -895,6 +899,8 @@ describe('skills API', () => {
 
     for (const name of [
       'workspace_snapshot_list',
+      'local_data_status',
+      'purge_raw_checkpoints',
       'workspace_snapshot_load',
       'workspace_snapshot_save',
       'workspace_snapshot_forget',

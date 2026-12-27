@@ -993,6 +993,45 @@ impl Store {
         Ok(changes)
     }
 
+    pub fn agent_file_changes_all(&self) -> Result<Vec<AgentFileChangeRecord>, StoreError> {
+        let conn = self.lock()?;
+        let mut statement = conn.prepare(
+            "SELECT id, session_id, tool_call_id, path, action, before_hash, after_hash,
+                    before_content, after_content, created_at_ms
+             FROM agent_file_changes
+             ORDER BY created_at_ms ASC, rowid ASC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(AgentFileChangeRecord {
+                id: row.get(0)?,
+                session_id: row.get(1)?,
+                tool_call_id: row.get(2)?,
+                path: row.get(3)?,
+                action: row.get(4)?,
+                before_hash: row.get(5)?,
+                after_hash: row.get(6)?,
+                before_content: row.get(7)?,
+                after_content: row.get(8)?,
+                created_at_ms: row.get(9)?,
+            })
+        })?;
+        let mut changes = Vec::new();
+        for row in rows {
+            changes.push(row?);
+        }
+        Ok(changes)
+    }
+
+    pub fn clear_agent_file_change_content(&self) -> Result<usize, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "UPDATE agent_file_changes
+             SET before_content = NULL, after_content = NULL
+             WHERE before_content IS NOT NULL OR after_content IS NOT NULL",
+            [],
+        )?)
+    }
+
     pub fn lsp_server_settings(&self) -> Result<Vec<LspServerSetting>, StoreError> {
         let conn = self.lock()?;
         let mut statement = conn.prepare(

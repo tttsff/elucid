@@ -9,6 +9,7 @@ mod editor_lsp;
 mod engine;
 mod error;
 mod index;
+mod local_data;
 mod memory;
 mod memory_import;
 mod patching;
@@ -83,6 +84,9 @@ pub use engine_testing::{
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use error::EngineError;
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
+pub use local_data::{
+    LocalDataStatus, checkpoint_complete, redact_mutating_arguments, redact_mutating_tool_metadata,
+};
 pub use memory::{
     MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryView, MemoryError, MemoryInput,
     MemoryOverview, MemoryPatch, MemoryReviewAction, MemoryReviewDecision, MemoryReviewOutcome,

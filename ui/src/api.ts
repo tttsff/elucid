@@ -55,6 +55,7 @@ import type {
   IndexStatus,
   LanguageServerStatus,
   LanguageServerUpdate,
+  LocalDataStatus,
   ManualStart,
   MemoryClear,
   MemoryClearReport,
@@ -324,6 +325,14 @@ export async function subscribeEditorLsp(
   const channel = new Channel<EditorLspEventEnvelope>()
   channel.onmessage = onEvent
   await invoke<void>('editor_lsp_subscribe', { channel })
+}
+
+export function localDataStatus(): Promise<LocalDataStatus> {
+  return invoke('local_data_status')
+}
+
+export function purgeRawCheckpoints(): Promise<number> {
+  return invoke('purge_raw_checkpoints')
 }
 
 export function workspaceSnapshotList(): Promise<WorkspaceSnapshotSummary[]> {
