@@ -1078,6 +1078,15 @@ export type AgentChangeSetDecisionOutcome = {
   result?: AgentChangeSetResult | null
 }
 
+export type MediaOpenResult = {
+  token: string
+  mime: string
+  width: number
+  height: number
+  frames: number
+  size: number
+}
+
 export type AgentContextPreviewItem = {
   contextId: string
   status: string

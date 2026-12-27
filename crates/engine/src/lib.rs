@@ -10,6 +10,7 @@ mod engine;
 mod error;
 mod index;
 mod local_data;
+mod media;
 mod memory;
 mod memory_import;
 mod patching;
@@ -87,6 +88,7 @@ pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderSta
 pub use local_data::{
     LocalDataStatus, checkpoint_complete, redact_mutating_arguments, redact_mutating_tool_metadata,
 };
+pub use media::MediaOpenResult;
 pub use memory::{
     MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryView, MemoryError, MemoryInput,
     MemoryOverview, MemoryPatch, MemoryReviewAction, MemoryReviewDecision, MemoryReviewOutcome,

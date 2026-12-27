@@ -9,22 +9,23 @@ use engine::{
     ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, EditorLspDiagnosticSnapshot,
     EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent, Engine, FileWriteRequest,
     IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, LocalDataStatus,
-    LspTrustDecision, ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport,
-    MemoryEntryRecord, MemoryEntryView, MemoryExportResult, MemoryImportBatchView,
-    MemoryImportOptions, MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome,
-    MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord, MemoryReviewDecision,
-    MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate, PatchFileRequest,
-    PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
-    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
-    SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
-    SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
-    SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
-    SkillsOverview, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
-    TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult,
-    TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent,
-    TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio, VoiceCaptureInfo,
-    VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings,
-    WebStatus, WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
+    LspTrustDecision, ManualStart, MediaOpenResult, MemoryClear, MemoryClearReport,
+    MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
+    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
+    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
+    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
+    PatchFileRequest, PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan,
+    RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead,
+    SessionSearchResponse, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail,
+    SkillExportRequest, SkillExportResult, SkillImportDestination, SkillImportPreview,
+    SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry,
+    SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview, SymbolContext,
+    TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult,
+    TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest,
+    TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio,
+    VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
+    VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope,
+    WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
 use engine_workspace::snapshot::{SnapshotId, WorkspaceSnapshotSummary, WorkspaceSnapshotV1};
@@ -509,6 +510,40 @@ pub fn local_data_status(engine: State<'_, Engine>) -> Result<LocalDataStatus, S
 pub fn purge_raw_checkpoints(engine: State<'_, Engine>) -> Result<usize, String> {
     engine
         .purge_raw_checkpoints()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn media_open(
+    engine: State<'_, Engine>,
+    path: String,
+) -> Result<MediaOpenResult, String> {
+    engine
+        .media_open(&path)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn media_read(engine: State<'_, Engine>, token: String) -> Result<Vec<u8>, String> {
+    engine
+        .media_read(&token)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn media_revoke(engine: State<'_, Engine>, token: String) -> Result<bool, String> {
+    engine
+        .media_revoke(&token)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn media_revoke_project(engine: State<'_, Engine>) -> Result<usize, String> {
+    engine
+        .media_revoke_project()
+        .await
         .map_err(|error| error.to_string())
 }
 

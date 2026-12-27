@@ -52,6 +52,10 @@ import {
   workspaceSnapshotList,
   localDataStatus,
   purgeRawCheckpoints,
+  mediaOpen,
+  mediaRead,
+  mediaRevoke,
+  mediaRevokeProject,
   workspaceSnapshotLoad,
   workspaceSnapshotSave,
   workspaceSnapshotForget,
@@ -929,6 +933,17 @@ describe('skills API', () => {
       'workspace_confirm_apply',
       'workspace_cancel_apply',
     ]) {
+      expect(mockedInvoke.mock.calls.some(([command]) => command === name)).toBe(true)
+    }
+  })
+
+
+  it('uses media command names', async () => {
+    await mediaOpen('src/a.png')
+    await mediaRead('media-1')
+    await mediaRevoke('media-1')
+    await mediaRevokeProject()
+    for (const name of ['media_open', 'media_read', 'media_revoke', 'media_revoke_project']) {
       expect(mockedInvoke.mock.calls.some(([command]) => command === name)).toBe(true)
     }
   })

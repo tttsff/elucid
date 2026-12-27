@@ -57,6 +57,7 @@ import type {
   LanguageServerUpdate,
   LocalDataStatus,
   ManualStart,
+  MediaOpenResult,
   MemoryClear,
   MemoryClearReport,
   MemoryDeleteReport,
@@ -333,6 +334,22 @@ export function localDataStatus(): Promise<LocalDataStatus> {
 
 export function purgeRawCheckpoints(): Promise<number> {
   return invoke('purge_raw_checkpoints')
+}
+
+export function mediaOpen(path: string): Promise<MediaOpenResult> {
+  return invoke('media_open', { path })
+}
+
+export function mediaRead(token: string): Promise<number[]> {
+  return invoke('media_read', { token })
+}
+
+export function mediaRevoke(token: string): Promise<boolean> {
+  return invoke('media_revoke', { token })
+}
+
+export function mediaRevokeProject(): Promise<number> {
+  return invoke('media_revoke_project')
 }
 
 export function workspaceSnapshotList(): Promise<WorkspaceSnapshotSummary[]> {

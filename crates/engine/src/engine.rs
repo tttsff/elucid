@@ -69,6 +69,7 @@ use engine_store::{
 };
 use engine_testing::{TestCatalogReport, TestRunRequest};
 use engine_ucm::{SymbolContext, UcmNode};
+use engine_workspace::media::MediaRegistry;
 use engine_workspace::snapshot::{SnapshotId, WorkspaceSnapshotSummary, WorkspaceSnapshotV1};
 use engine_workspace::write_guard::{DirtyProbe, DirtyProbeResponse, PathSet, ProjectGeneration};
 use serde::{Deserialize, Serialize};
@@ -199,6 +200,7 @@ pub(crate) struct EngineInner {
     path_selection: Arc<crate::selection::PathSelectionService>,
     pub(crate) workspace: Arc<WorkspaceService>,
     pub(crate) attachments: Arc<AttachmentCache>,
+    pub(crate) media: Arc<MediaRegistry>,
     pub(crate) patch_proposals: StdMutex<BTreeMap<String, PatchProposal>>,
     pub(crate) pending_applies: StdMutex<BTreeMap<String, PendingApply>>,
     pub(crate) patch_sequence: AtomicU64,
@@ -488,6 +490,7 @@ impl Engine {
                 memory_tokens,
                 path_selection,
                 attachments: Arc::new(AttachmentCache::default()),
+                media: Arc::new(MediaRegistry::default()),
                 patch_proposals: StdMutex::new(BTreeMap::new()),
                 pending_applies: StdMutex::new(BTreeMap::new()),
                 patch_sequence: AtomicU64::new(0),
@@ -747,6 +750,7 @@ impl Engine {
             (job, cache)
         };
         self.inner.attachments.clear();
+        self.inner.media.revoke_project(&root);
         self.inner.workspace.switch_project(generation);
         state.project = Some(active);
         self.inner.editor_lsp.bind_project(root.clone());
