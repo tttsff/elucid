@@ -1,0 +1,12 @@
+alt-active/alternate: text="ALT", cursor=(4, 6, false)
+alt-active/primary: text="PRIMARY", cursor=(3, 4, false)
+primary-active/primary: text="PRIMARY", cursor=(3, 4, false)
+primary-active/alternate: text="ALT", cursor=(4, 6, false)
+both-screens: PASS (read-only inactive-grid accessor; independent cursors)
+resize: 132x40 effective dimensions and both screens retained
+resize: 40x10 effective dimensions and both screens retained
+resize: 80x24 effective dimensions and both screens retained
+resize: 20x5 effective dimensions and both screens retained
+resize: 500x200 effective dimensions and both screens retained
+resize: 80x24 effective dimensions and both screens retained
+resize: PASS (model probe; zero rejection belongs to daemon boundary)

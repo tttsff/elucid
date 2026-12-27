@@ -24,6 +24,7 @@ work item, not an accepted degradation.
 | Resize | Effective dimensions survive 132x40, 40x10, 80x24, 20x5, 500x200, same-size and snapshot; zero resize is rejected without change | PASS for the model probe |
 | Representation | Read-only Ghostty screen formatter plus patched xterm preserves both buffers, independent cursors, active screen and public modes in both active-screen cases | PASS for the fixture |
 | Forbidden sequences | Canonical fixtures contain only allowed palette OSC 4 settings and structural/style sequences; no metadata, hyperlink, clipboard, DCS/APC or query sequences | PASS for the fixtures |
+| Alacritty fallback model | Official `alacritty_terminal` 0.26.0 crate SHA-256 `bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59`; research-only read-only `inactive_grid` accessor; both active-screen cases, independent cursors, and resize through 500x200 | PASS for extraction/resize only; full fallback gate remains |
 
 The full Ghostty model round-trip is in
 `phase6-terminal-spike/results/canonical_full.log`. The patched-xterm
@@ -49,6 +50,31 @@ round-trip is in `phase6-terminal-spike/results/full-results.json`.
    Unicode/graphemes, scrollback, continuation, images, links or malformed
    input.
 
+4. **Alacritty fallback needs the same product decision.** The scratch
+   `alacritty-inactive-grid.patch` adds only a read-only `inactive_grid`
+   accessor. Stock 0.26.0 keeps that grid private and `swap_alt` mutates/swaps
+   state. The probe does not provide a canonical serializer, fresh-model or
+   fresh-xterm round-trip, metadata/query handling, fuzzing, or worst-case
+   memory evidence; those remain required before fallback approval.
+
+## Alacritty fallback probe (limited scope)
+
+The scratch probe at
+`phase6-terminal-spike/probes/alacritty_fallback.rs` feeds a deterministic
+20x5 fixture through `alacritty_terminal` 0.26.0. With the research-only
+read-only accessor it verifies populated primary and alternate screens and
+distinct cursors in both active-screen cases. It also checks effective
+dimensions and screen retention through 132x40, 40x10, 80x24, 20x5, 500x200
+and back to 80x24. The log is
+`phase6-terminal-spike/results/alacritty-fallback.log`.
+
+This is not a full S-C2 fallback pass: the fixture does not exercise a fresh
+model/xterm canonical-VT round-trip, scrollback, continuation, metadata,
+queries, images, malformed input, fuzzing, or memory caps. Zero-size rejection
+is a daemon-boundary requirement and is not asserted by this model probe.
+The patch and probe are research artifacts only; no product source or package
+was changed.
+
 ## Remaining S-C2/C2 work
 
 - Complete T01–T15, including worst-case 500x200/5,000-row memory and
@@ -56,7 +82,9 @@ round-trip is in `phase6-terminal-spike/results/full-results.json`.
   two viewports and exited-while-detached behavior.
 - Add reproducible fuzz targets, seeds, sanitizer, budget and crash policy.
 - Run WebKitGTK/Tauri replay checks; Chromium is only the probe oracle.
-- Evaluate the alacritty fallback against the same gates.
+- Complete the alacritty fallback against the same gates. The current
+  scratch probe proves only both-screen extraction with a research patch and
+  model resize; it is not a full fallback pass.
 - Freeze the phase-5 restore-provider contract and terminal id/generation
   mapping; no automatic shell restart or dormant/live resurrection.
 - Complete phase-6 daemon IPC, single-writer Store/evidence design,

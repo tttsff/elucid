@@ -1,0 +1,10 @@
+--- a/src/term/mod.rs
++++ b/src/term/mod.rs
+@@ -653,0 +654,7 @@
++    /// Research-only read-only access to the inactive screen.
++    ///
++    /// This does not swap grids, copy cursors, or mutate terminal state.
++    pub fn inactive_grid(&self) -> &Grid<Cell> {
++        &self.inactive_grid
++    }
++
