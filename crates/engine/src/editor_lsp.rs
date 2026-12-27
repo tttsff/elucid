@@ -304,8 +304,15 @@ impl EditorLspService {
                     } else {
                         event
                     };
-                    let diagnostics_overflow = kind == Some("notification")
-                        && service.on_notification(&event_server_id, &event);
+                    let diagnostics_overflow = if kind == Some("notification") {
+                        let Some(overflow) = service.on_notification(&event_server_id, &event)
+                        else {
+                            continue;
+                        };
+                        overflow
+                    } else {
+                        false
+                    };
                     (event, diagnostics_overflow)
                 };
                 if diagnostics_overflow {
@@ -824,48 +831,62 @@ impl EditorLspService {
             .clear();
     }
 
-    fn on_notification(&self, server_id: &str, event: &EditorSessionEvent) -> bool {
+    fn on_notification(&self, server_id: &str, event: &EditorSessionEvent) -> Option<bool> {
         let EditorSessionEvent::Notification(message) = event else {
-            return false;
+            return Some(false);
         };
         if message.get("method").and_then(serde_json::Value::as_str)
             != Some("textDocument/publishDiagnostics")
         {
-            return false;
+            return Some(false);
         }
-        let Some(params) = message.get("params") else {
-            return false;
-        };
-        let Some(uri) = params.get("uri").and_then(serde_json::Value::as_str) else {
-            return false;
-        };
-        if let Some(version) = params.get("version").and_then(serde_json::Value::as_i64) {
-            let root = self
-                .inner
-                .root
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .clone();
+        let params = message.get("params")?;
+        let uri = params.get("uri").and_then(serde_json::Value::as_str)?;
+        let root = self
+            .inner
+            .root
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let document = {
             let documents = self
                 .inner
                 .documents
                 .lock()
                 .unwrap_or_else(|p| p.into_inner());
-            let matches = documents.get(server_id).is_some_and(|documents| {
-                documents.iter().any(|(path, document)| {
-                    document.version == version
-                        && document_uri(root.as_deref(), path).as_deref() == Some(uri)
-                })
-            });
-            if !matches {
-                return false;
+            documents.get(server_id).and_then(|documents| {
+                documents
+                    .iter()
+                    .find(|(path, _)| document_uri(root.as_deref(), path).as_deref() == Some(uri))
+                    .map(|(_, document)| document.clone())
+            })
+        };
+        let Some(document) = document else {
+            // Diagnostics for closed, unknown or outside-project URIs must not
+            // be forwarded to the webview or retained as current state.
+            return None;
+        };
+        if let Some(version_value) = params.get("version") {
+            let version = version_value.as_i64()?;
+            if document.version != version {
+                return None;
             }
         }
-        let mut items = params
+        let items = params
             .get("diagnostics")
-            .and_then(serde_json::Value::as_array)
-            .cloned()
-            .unwrap_or_default();
+            .and_then(serde_json::Value::as_array)?;
+        let mut items = items.clone();
+        if items.iter().any(|item| {
+            let Some(range) = item.get("range") else {
+                return true;
+            };
+            let Ok(range) = serde_json::from_value(range.clone()) else {
+                return true;
+            };
+            engine_languages::lsp::lsp_range_to_ucm(&document.text, range).is_err()
+        }) {
+            return None;
+        }
         let mut truncated = items.len() > DIAGNOSTICS_PER_DOCUMENT;
         items.truncate(DIAGNOSTICS_PER_DOCUMENT);
         let mut diagnostics = self
@@ -894,7 +915,7 @@ impl EditorLspService {
                 .unwrap_or_else(|p| p.into_inner())
                 .insert(server_id.to_owned());
         }
-        truncated
+        Some(truncated)
     }
 
     pub fn diagnostics_snapshot(
@@ -1208,18 +1229,43 @@ mod tests {
                 "params": {
                     "uri": uri,
                     "version": version,
-                    "diagnostics": vec![json!({"message":"error"}); count]
+                    "diagnostics": vec![json!({
+                        "message":"error",
+                        "range": {"start":{"line":0,"character":0},"end":{"line":0,"character":1}}
+                    }); count]
                 }
             }))
         };
-        assert!(service.on_notification("typescript", &notification(1, 600)));
+        assert_eq!(
+            service.on_notification("typescript", &notification(1, 600)),
+            Some(true)
+        );
         let snapshot = service.diagnostics_snapshot(Some("typescript"));
         assert_eq!(snapshot.len(), 1);
         assert_eq!(snapshot[0].diagnostics.len(), 500);
         assert!(snapshot[0].truncated);
-        assert!(!service.on_notification("typescript", &notification(1, 2)));
+        assert_eq!(
+            service.on_notification("typescript", &notification(1, 2)),
+            Some(false)
+        );
         assert_eq!(service.diagnostics_snapshot(None)[0].diagnostics.len(), 2);
-        assert!(!service.on_notification("typescript", &notification(0, 1)));
+        assert_eq!(
+            service.on_notification("typescript", &notification(0, 1)),
+            None
+        );
+        assert_eq!(service.diagnostics_snapshot(None)[0].diagnostics.len(), 2);
+        let mut outside = notification(1, 1);
+        let EditorSessionEvent::Notification(message) = &mut outside else {
+            unreachable!()
+        };
+        message["params"]["uri"] = json!("file:///outside.ts");
+        assert_eq!(service.on_notification("typescript", &outside), None);
+        let mut invalid = notification(1, 1);
+        let EditorSessionEvent::Notification(message) = &mut invalid else {
+            unreachable!()
+        };
+        message["params"]["diagnostics"][0]["range"]["start"]["line"] = json!(99);
+        assert_eq!(service.on_notification("typescript", &invalid), None);
         assert_eq!(service.diagnostics_snapshot(None)[0].diagnostics.len(), 2);
 
         for index in 0..11 {

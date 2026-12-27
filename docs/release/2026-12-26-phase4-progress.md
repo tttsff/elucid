@@ -147,3 +147,8 @@ ledger for the exact commands.
 Generation-safe forwarding now rejects stale editor LSP events after restart or
 project switch for every event type, not only `Ready`. The regression suite
 covers stale-event suppression; core, desktop and clippy gates pass.
+
+Diagnostics now drop stale, unknown/outside-project, malformed and invalid-range
+notifications instead of merely omitting them from the snapshot while still
+forwarding them to the webview. The notification disposition and validation
+regressions pass with Engine lib, lifecycle and clippy checks.
