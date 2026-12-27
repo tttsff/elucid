@@ -1014,6 +1014,63 @@ export type AgentContextItem = {
   omitted: boolean
 }
 
+export type TextEditInput = {
+  old: string
+  new: string
+}
+
+export type PatchFileRequest = {
+  path: string
+  baseHash?: string | null
+  create: boolean
+  edits: TextEditInput[]
+  replacement?: string | null
+}
+
+export type ChangeHunkView = {
+  id: string
+  old: string
+  new: string
+}
+
+export type AgentChangeSetView = {
+  proposalId: string
+  path: string
+  baseHash: string
+  create: boolean
+  format: {
+    bom: boolean
+    lineEnding: 'lf' | 'crlf' | 'cr'
+    finalNewline: boolean
+  }
+  hunks: ChangeHunkView[]
+  secretWarning: boolean
+}
+
+export type AgentChangeSetDecision =
+  | 'deny'
+  | { apply: { hunkIds: string[] } }
+
+export type AgentChangeSetResult = {
+  status: string
+  applied: number
+  rejected: number
+  fileHash?: string | null
+  format?: AgentChangeSetView['format'] | null
+  secretWarning: boolean
+}
+
+export type AgentChangeSetDecisionOutcome = {
+  status: string
+  apply?: {
+    applyId: string
+    kind: 'hunk' | 'replace'
+    paths: string[]
+    probe: WorkspaceDirtyProbe
+  } | null
+  result?: AgentChangeSetResult | null
+}
+
 export type AgentContextPreviewItem = {
   contextId: string
   status: string

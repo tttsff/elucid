@@ -30,6 +30,15 @@ pub struct DirtyProbeResponse {
     pub dirty_paths: PathSet,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApplyCommitRequest {
+    pub apply_id: String,
+    pub kind: ApplyKind,
+    pub paths: PathSet,
+    pub probe: DirtyProbe,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteReservation {
     pub id: String,
@@ -53,6 +62,7 @@ pub enum WriteRefusal {
     HoldLost,
     Timeout,
     Closed,
+    Cancelled,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,7 +71,8 @@ pub enum WriteGuardCheck {
     Refused(WriteRefusal),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ApplyKind {
     Hunk,
     Replace,

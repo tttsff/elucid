@@ -2,10 +2,11 @@ use engine_workspace::snapshot::{
     SnapshotError, SnapshotId, SnapshotStore, WorkspaceSnapshotSummary, WorkspaceSnapshotV1,
 };
 use engine_workspace::write_guard::{
-    DirtyProbe, DirtyProbeResponse, PathSet, ProjectGeneration, WorkspaceWriteGuard, WriteRefusal,
+    ApplyCommitRequest, ApplyKind, DirtyProbe, DirtyProbeResponse, PathSet, ProjectGeneration,
+    WorkspaceWriteGuard, WriteGuardCheck, WriteRefusal, WriteReservation,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::broadcast;
@@ -57,6 +58,7 @@ pub struct WorkspacePurgeReport {
 #[serde(rename_all = "camelCase")]
 pub enum WorkspaceEvent {
     DirtyProbeRequested(DirtyProbe),
+    ApplyCommitRequested(ApplyCommitRequest),
     StreamOverflow,
 }
 
@@ -249,6 +251,114 @@ impl WorkspaceService {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner()) = updated;
         Ok(report)
+    }
+
+    pub fn request_apply_commit(
+        &self,
+        apply_id: String,
+        kind: ApplyKind,
+        paths: PathSet,
+    ) -> Result<DirtyProbe, WorkspaceError> {
+        let probe = self
+            .guard
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .begin_probe(paths.clone());
+        let _ = self.events.send(WorkspaceEventEnvelope {
+            event: WorkspaceEvent::ApplyCommitRequested(ApplyCommitRequest {
+                apply_id,
+                kind,
+                paths,
+                probe: probe.clone(),
+            }),
+        });
+        Ok(probe)
+    }
+
+    pub fn acquire_hold(
+        &self,
+        generation: ProjectGeneration,
+        paths: &PathSet,
+    ) -> Result<(), WorkspaceError> {
+        self.guard
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .acquire_hold(generation, paths)
+            .map_err(WorkspaceError::Guard)
+    }
+
+    pub fn reserve_write(&self, reservation: WriteReservation) -> Result<(), WorkspaceError> {
+        self.guard
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .reserve(reservation)
+            .map_err(WorkspaceError::Guard)
+    }
+
+    pub fn revalidate_write(
+        &self,
+        reservation_id: &str,
+        current_hashes: &BTreeMap<String, String>,
+    ) -> WriteGuardCheck {
+        self.guard
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .revalidate(reservation_id, current_hashes)
+    }
+
+    pub fn release_write(&self, reservation_id: &str) -> bool {
+        self.guard
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .release(reservation_id)
+    }
+
+    pub fn release_hold(&self, path: &str) -> bool {
+        self.guard
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .release_hold(path)
+    }
+
+    pub fn begin_apply(
+        &self,
+        id: String,
+        kind: ApplyKind,
+        paths: PathSet,
+    ) -> Result<(), WorkspaceError> {
+        self.guard
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .begin_apply(id, kind, paths)
+            .map_err(WorkspaceError::Guard)
+    }
+
+    pub fn confirm_apply(
+        &self,
+        id: &str,
+        generation: ProjectGeneration,
+    ) -> Result<(), WorkspaceError> {
+        self.guard
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .confirm_apply(id, generation)
+            .map_err(WorkspaceError::Guard)
+    }
+
+    pub fn begin_apply_write(&self, id: &str) -> Result<(), WorkspaceError> {
+        self.guard
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .begin_apply_write(id)
+            .map_err(WorkspaceError::Guard)
+    }
+
+    pub fn abort_apply(&self, id: &str, reason: WriteRefusal) -> Result<(), WorkspaceError> {
+        self.guard
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .abort_apply(id, reason)
+            .map_err(WorkspaceError::Guard)
     }
 
     fn require_generation(&self, generation: ProjectGeneration) -> Result<(), WorkspaceError> {

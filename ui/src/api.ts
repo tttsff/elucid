@@ -3,6 +3,11 @@ import type {
   Action,
   AgentApprovalDecision,
   AgentAttachmentRequest,
+  AgentChangeSetDecision,
+  AgentChangeSetDecisionOutcome,
+  AgentChangeSetResult,
+  AgentChangeSetView,
+  PatchFileRequest,
   AgentContextItem,
   AgentContextPreview,
   AgentDataUsage,
@@ -658,6 +663,29 @@ export function previewAttachments(
   requests: AgentAttachmentRequest[],
 ): Promise<AgentContextPreview> {
   return invoke('preview_attachments', { sessionId, requests })
+}
+
+export function patchFile(request: PatchFileRequest): Promise<AgentChangeSetView> {
+  return invoke('patch_file', { request })
+}
+
+export function agentDecideChangeSet(
+  callId: string,
+  decision: AgentChangeSetDecision,
+): Promise<AgentChangeSetDecisionOutcome> {
+  return invoke('agent_decide_change_set', { callId, decision })
+}
+
+export function workspaceConfirmApply(
+  applyId: string,
+  generation: number,
+  dirtyPaths: string[],
+): Promise<AgentChangeSetResult> {
+  return invoke('workspace_confirm_apply', { applyId, generation, dirtyPaths })
+}
+
+export function workspaceCancelApply(applyId: string): Promise<AgentChangeSetResult> {
+  return invoke('workspace_cancel_apply', { applyId })
 }
 
 export function getAgentSessions(): Promise<AgentSessionView[]> {

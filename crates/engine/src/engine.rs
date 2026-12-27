@@ -8,6 +8,7 @@ use crate::index::{
     IndexReport, IndexRunState, IndexRuntime, IndexStage, IndexStatus, JobObserver, RunningJob,
     build_index_report,
 };
+use crate::patching::{PatchProposal, PendingApply};
 use crate::pipeline::run_pipeline;
 use crate::pty::{TerminalEvent, TerminalInfo, TerminalManager, TerminalOpenRequest};
 use crate::run::{
@@ -196,8 +197,11 @@ pub(crate) struct EngineInner {
     skill_tokens: Arc<crate::staging::SkillTokenRegistry>,
     memory_tokens: Arc<crate::memory_import::MemoryTokenRegistry>,
     path_selection: Arc<crate::selection::PathSelectionService>,
-    workspace: Arc<WorkspaceService>,
+    pub(crate) workspace: Arc<WorkspaceService>,
     pub(crate) attachments: Arc<AttachmentCache>,
+    pub(crate) patch_proposals: StdMutex<BTreeMap<String, PatchProposal>>,
+    pub(crate) pending_applies: StdMutex<BTreeMap<String, PendingApply>>,
+    pub(crate) patch_sequence: AtomicU64,
     workspace_generation: AtomicU64,
     bundled_skills_root: StdMutex<Option<PathBuf>>,
     skills_home: StdMutex<Option<PathBuf>>,
@@ -484,6 +488,9 @@ impl Engine {
                 memory_tokens,
                 path_selection,
                 attachments: Arc::new(AttachmentCache::default()),
+                patch_proposals: StdMutex::new(BTreeMap::new()),
+                pending_applies: StdMutex::new(BTreeMap::new()),
+                patch_sequence: AtomicU64::new(0),
                 workspace: Arc::new(
                     WorkspaceService::new(data_dir)
                         .map_err(|error| EngineError::Workspace(error.to_string()))?,
@@ -3537,7 +3544,9 @@ fn acquire_instance_lock(data_dir: &Path) -> Result<std::fs::File, EngineError> 
 }
 
 impl Engine {
-    async fn workspace_active(&self) -> Result<(PathBuf, ProjectGeneration), EngineError> {
+    pub(crate) async fn workspace_active(
+        &self,
+    ) -> Result<(PathBuf, ProjectGeneration), EngineError> {
         let state = self.inner.state.lock().await;
         let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
         Ok((active.files.root.clone(), active.generation))

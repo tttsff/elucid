@@ -1,19 +1,21 @@
 use engine::{
-    AgentApprovalDecision, AgentAttachmentRequest, AgentContextItem, AgentContextPreview,
-    AgentDataUsage, AgentDeleteCounts, AgentFileChangeView, AgentMode, AgentProfileRecord,
-    AgentSendRequest, AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView,
-    AgentStreamEvent, AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput,
-    AiProviderView, AiStreamEvent, ApiHttpResponse, ApiOpenApiImport, ApiOriginGrant,
-    ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput,
-    ApiWorkspaceView, Capabilities, EditorLspDiagnosticSnapshot, EditorLspEventEnvelope,
-    EditorSessionCommand, EditorSessionEvent, Engine, FileWriteRequest, IndexReport, IndexStatus,
-    LanguageServerStatus, LanguageServerUpdate, LspTrustDecision, ManualStart, MemoryClear,
-    MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
-    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
-    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
-    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
-    PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
-    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
+    AgentApprovalDecision, AgentAttachmentRequest, AgentChangeSetDecision,
+    AgentChangeSetDecisionOutcome, AgentChangeSetResult, AgentChangeSetView, AgentContextItem,
+    AgentContextPreview, AgentDataUsage, AgentDeleteCounts, AgentFileChangeView, AgentMode,
+    AgentProfileRecord, AgentSendRequest, AgentSessionCreateRequest, AgentSessionDetail,
+    AgentSessionView, AgentStreamEvent, AiExplainRequest, AiPreview, AiPreviewRequest,
+    AiProviderInput, AiProviderView, AiStreamEvent, ApiHttpResponse, ApiOpenApiImport,
+    ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView,
+    ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, EditorLspDiagnosticSnapshot,
+    EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent, Engine, FileWriteRequest,
+    IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, LspTrustDecision,
+    ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord,
+    MemoryEntryView, MemoryExportResult, MemoryImportBatchView, MemoryImportOptions,
+    MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview,
+    MemoryPatch, MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope,
+    MemorySettings, MemorySettingsUpdate, PatchFileRequest, PathSelectionToken, Payload,
+    ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest,
+    SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
     SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
     SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
     SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
@@ -447,6 +449,53 @@ pub async fn editor_lsp_subscribe(
         }
     });
     Ok(())
+}
+
+#[tauri::command]
+pub async fn patch_file(
+    engine: State<'_, Engine>,
+    request: PatchFileRequest,
+) -> Result<AgentChangeSetView, String> {
+    engine
+        .patch_file(request)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_decide_change_set(
+    engine: State<'_, Engine>,
+    call_id: String,
+    decision: AgentChangeSetDecision,
+) -> Result<AgentChangeSetDecisionOutcome, String> {
+    engine
+        .agent_decide_change_set(call_id, decision)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_confirm_apply(
+    engine: State<'_, Engine>,
+    apply_id: String,
+    generation: ProjectGeneration,
+    dirty_paths: PathSet,
+) -> Result<AgentChangeSetResult, String> {
+    engine
+        .workspace_confirm_apply(apply_id, generation, dirty_paths)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_cancel_apply(
+    engine: State<'_, Engine>,
+    apply_id: String,
+) -> Result<AgentChangeSetResult, String> {
+    engine
+        .workspace_cancel_apply(apply_id)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

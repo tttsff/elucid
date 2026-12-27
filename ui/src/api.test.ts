@@ -61,6 +61,10 @@ import {
   workspacePreferences,
   workspaceSetPreferences,
   subscribeWorkspace,
+  patchFile,
+  agentDecideChangeSet,
+  workspaceConfirmApply,
+  workspaceCancelApply,
   getWebStatus,
   setWebSettings,
   cancelVoiceRecording,
@@ -902,6 +906,22 @@ describe('skills API', () => {
       'workspace_preferences',
       'workspace_set_preferences',
       'workspace_subscribe',
+    ]) {
+      expect(mockedInvoke.mock.calls.some(([command]) => command === name)).toBe(true)
+    }
+  })
+
+
+  it('uses patch and change-set command names', async () => {
+    await patchFile({ path: 'src/a.ts', create: false, edits: [] })
+    await agentDecideChangeSet('patch-1', 'deny')
+    await workspaceConfirmApply('apply-1', 1, [])
+    await workspaceCancelApply('apply-1')
+    for (const name of [
+      'patch_file',
+      'agent_decide_change_set',
+      'workspace_confirm_apply',
+      'workspace_cancel_apply',
     ]) {
       expect(mockedInvoke.mock.calls.some(([command]) => command === name)).toBe(true)
     }

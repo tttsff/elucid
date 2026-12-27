@@ -11,6 +11,7 @@ mod error;
 mod index;
 mod memory;
 mod memory_import;
+mod patching;
 mod pipeline;
 mod pty;
 mod recall;
@@ -94,6 +95,10 @@ pub use memory_import::{
     MemoryImportProjectMapping, MemoryImportResult, MemoryImportScopeEffect, MemoryImportService,
     MemoryImportTargetMapping, MemoryProfileDiff, MemoryProfileDiffLine, MemoryProfileDiffLineKind,
     MemoryProjectRef, MemoryStagingCounts, MemoryTokenRegistry,
+};
+pub use patching::{
+    AgentChangeSetDecision, AgentChangeSetDecisionOutcome, AgentChangeSetResult,
+    AgentChangeSetView, ChangeHunkView, PatchFileRequest, TextEditInput,
 };
 pub use pty::{TerminalEvent, TerminalInfo, TerminalOpenRequest};
 pub use recall::{
