@@ -56,6 +56,11 @@ import {
   mediaRead,
   openValidatedLink,
   gitTrustPreview,
+  replacePrepare,
+  replaceApply,
+  workspaceConfirmReplace,
+  replaceCancel,
+  replaceUndo,
   gitTrustGrant,
   gitTrustRevoke,
   gitStatus,
@@ -970,6 +975,18 @@ describe('skills API', () => {
     await gitDiff('src/a.txt', false)
     await gitGutter('src/a.txt', 1, 'hash')
     for (const name of ['git_trust_preview', 'git_trust_grant', 'git_trust_revoke', 'git_status', 'git_diff', 'git_gutter']) {
+      expect(mockedInvoke.mock.calls.some(([command]) => command === name)).toBe(true)
+    }
+  })
+
+
+  it('uses replace command names', async () => {
+    await replacePrepare({ paths: ['src/a.ts'], query: { query: 'one', caseSensitive: false, wholeWord: false }, replacement: '1' })
+    await replaceApply('replace-1')
+    await workspaceConfirmReplace('apply-1', 1, [])
+    await replaceCancel('apply-1')
+    await replaceUndo('replace-1')
+    for (const name of ['replace_prepare', 'replace_apply', 'workspace_confirm_replace', 'replace_cancel', 'replace_undo']) {
       expect(mockedInvoke.mock.calls.some(([command]) => command === name)).toBe(true)
     }
   })

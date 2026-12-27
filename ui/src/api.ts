@@ -85,6 +85,10 @@ import type {
   ProjectSummary,
   PruneReport,
   RetentionPolicy,
+  ReplacePlan,
+  ReplaceOutcome,
+  ReplacePrepareRequest,
+  ApplyCommitRequest,
   RunPlan,
   RunPlanView,
   SavedFile,
@@ -342,6 +346,32 @@ export function localDataStatus(): Promise<LocalDataStatus> {
 
 export function purgeRawCheckpoints(): Promise<number> {
   return invoke('purge_raw_checkpoints')
+}
+
+export function replacePrepare(
+  request: ReplacePrepareRequest,
+): Promise<ReplacePlan> {
+  return invoke('replace_prepare', { request })
+}
+
+export function replaceApply(planId: string): Promise<ApplyCommitRequest> {
+  return invoke('replace_apply', { planId })
+}
+
+export function workspaceConfirmReplace(
+  applyId: string,
+  generation: number,
+  dirtyPaths: string[],
+): Promise<ReplaceOutcome> {
+  return invoke('workspace_confirm_replace', { applyId, generation, dirtyPaths })
+}
+
+export function replaceCancel(applyId: string): Promise<void> {
+  return invoke('replace_cancel', { applyId })
+}
+
+export function replaceUndo(planId: string): Promise<Record<string, string>> {
+  return invoke('replace_undo', { planId })
 }
 
 export function gitTrustPreview(): Promise<GitTrustPreview> {

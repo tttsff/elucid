@@ -1078,6 +1078,47 @@ export type AgentChangeSetDecisionOutcome = {
   result?: AgentChangeSetResult | null
 }
 
+export type ApplyCommitRequest = {
+  applyId: string
+  kind: 'hunk' | 'replace'
+  paths: string[]
+  probe: WorkspaceDirtyProbe
+}
+
+export type ReplaceQuery = {
+  query: string
+  caseSensitive: boolean
+  wholeWord: boolean
+}
+
+export type ReplaceMatch = {
+  path: string
+  start: number
+  end: number
+}
+
+export type ReplacePlan = {
+  id: string
+  query: ReplaceQuery
+  replacement: string
+  matches: ReplaceMatch[]
+  baseHashes: Record<string, string>
+  baseDocuments: Record<string, string>
+  afterHashes: Record<string, string>
+}
+
+export type ReplaceOutcome = {
+  documents: Record<string, string>
+  applied: number
+  skipped: number
+}
+
+export type ReplacePrepareRequest = {
+  paths: string[]
+  query: ReplaceQuery
+  replacement: string
+}
+
 export type GitCommandOutput = {
   stdout: string
   stderr: string
