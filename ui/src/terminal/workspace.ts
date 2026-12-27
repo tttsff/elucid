@@ -5,6 +5,7 @@ import type {
   TerminalOpenRequest,
 } from '../types'
 import type { TerminalClient } from './terminalClient'
+import { deriveTerminalTitle } from './title'
 
 export type TerminalTabStatus = 'starting' | 'running' | 'exited' | 'failed'
 
@@ -16,6 +17,8 @@ export type TerminalTab = {
   generation: number
   title: string
   customTitle: string | null
+  oscTitle?: string | null
+  terminalNumber?: number
   shell: string
   cwd: string
   shellIntegration: boolean
@@ -334,10 +337,16 @@ export function useTerminalWorkspace({
   const renameTab = useCallback(
     (id: string, title: string | null) => {
       const customTitle = title === null ? null : String(title)
-      const autoTitle = autoTitlesRef.current.get(id) ?? ''
+      const tab = tabsRef.current.find((candidate) => candidate.id === id)
       updateTab(id, {
         customTitle,
-        title: customTitle ?? autoTitle,
+        title: deriveTerminalTitle({
+          customTitle,
+          oscTitle: tab?.oscTitle,
+          cwd: tab?.cwd,
+          shell: tab?.shell,
+          terminalNumber: tab?.terminalNumber ?? 1,
+        }),
       })
     },
     [updateTab],
@@ -347,8 +356,21 @@ export function useTerminalWorkspace({
     (id: string, title: string) => {
       autoTitlesRef.current.set(id, title)
       const tab = tabsRef.current.find((candidate) => candidate.id === id)
-      if (tab && tab.customTitle === null) {
-        updateTab(id, { title })
+      if (tab) {
+        updateTab(id, {
+          oscTitle: title,
+          ...(tab.customTitle === null
+            ? {
+                title: deriveTerminalTitle({
+                  customTitle: tab.customTitle,
+                  oscTitle: title,
+                  cwd: tab.cwd,
+                  shell: tab.shell,
+                  terminalNumber: tab.terminalNumber ?? 1,
+                }),
+              }
+            : {}),
+        })
       }
     },
     [updateTab],
@@ -356,7 +378,17 @@ export function useTerminalWorkspace({
 
   const setCwd = useCallback(
     (id: string, cwd: string) => {
-      updateTab(id, { cwd })
+      const tab = tabsRef.current.find((candidate) => candidate.id === id)
+      updateTab(id, {
+        cwd,
+        title: deriveTerminalTitle({
+          customTitle: tab?.customTitle,
+          oscTitle: tab?.oscTitle,
+          cwd,
+          shell: tab?.shell,
+          terminalNumber: tab?.terminalNumber ?? 1,
+        }),
+      })
     },
     [updateTab],
   )

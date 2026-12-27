@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Search, Settings } from 'lucide-react'
 import type { Theme } from '../theme'
+import { terminalScrollback } from '../terminal/title'
 import type {
   TerminalTab,
   TerminalWorkspaceController,
@@ -24,6 +25,8 @@ export type TerminalWorkspaceProps = {
   commands?: TerminalCommandRequest | null
   shellIntegration?: boolean
   onShellIntegrationChange?: (value: boolean) => void
+  scrollback?: number
+  onScrollbackChange?: (value: number) => void
 }
 
 const DEFAULT_SEARCH_OPTIONS: TerminalSearchOptions = {
@@ -56,6 +59,8 @@ export function TerminalWorkspace({
   commands = null,
   shellIntegration = true,
   onShellIntegrationChange,
+  scrollback = 5000,
+  onScrollbackChange,
 }: TerminalWorkspaceProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const settingsRef = useRef<HTMLDivElement | null>(null)
@@ -294,6 +299,18 @@ export function TerminalWorkspace({
           >
             Automatic shell integration
           </button>
+          <label className="terminal-settings-item">
+            Scrollback
+            <input
+              type="number"
+              min={100}
+              max={50_000}
+              value={scrollback}
+              onChange={(event) =>
+                onScrollbackChange?.(terminalScrollback(Number(event.target.value)))
+              }
+            />
+          </label>
           {activeTab?.status === 'running' && !activeTab.shellIntegration ? (
             <div className="terminal-settings-note" role="note">
               Shell integration unavailable for this shell.
@@ -362,6 +379,7 @@ export function TerminalWorkspace({
                 tab={tab}
                 controller={controller}
                 theme={theme}
+                scrollback={scrollback}
                 active={tab.id === activeId}
                 onSearchReady={(handle) => {
                   handlesRef.current.set(tab.id, handle)

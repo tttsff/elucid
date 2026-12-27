@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react'
+import { terminalScrollback } from './title'
 
 export type TerminalSettings = {
   shellIntegration: boolean
+  scrollback?: number
 }
 
 export const TERMINAL_SETTINGS_STORAGE_KEY = 'engine.terminal.settings.v1'
@@ -20,7 +22,12 @@ export function loadTerminalSettings(): TerminalSettings {
     }
     const record = stored as Record<string, unknown>
     if (typeof record.shellIntegration === 'boolean') {
-      return { shellIntegration: record.shellIntegration }
+      return {
+        shellIntegration: record.shellIntegration,
+        ...(record.scrollback === undefined
+          ? {}
+          : { scrollback: terminalScrollback(record.scrollback) }),
+      }
     }
     return { ...DEFAULT_TERMINAL_SETTINGS }
   } catch {
@@ -33,7 +40,12 @@ export function saveTerminalSettings(settings: TerminalSettings): void {
   try {
     window.localStorage.setItem(
       TERMINAL_SETTINGS_STORAGE_KEY,
-      JSON.stringify({ shellIntegration: settings.shellIntegration }),
+      JSON.stringify({
+        shellIntegration: settings.shellIntegration,
+        ...(settings.scrollback === undefined
+          ? {}
+          : { scrollback: terminalScrollback(settings.scrollback) }),
+      }),
     )
   } catch {
     // The setting still applies for this session when storage fails.
@@ -43,6 +55,7 @@ export function saveTerminalSettings(settings: TerminalSettings): void {
 export function useTerminalSettings(): {
   settings: TerminalSettings
   setShellIntegration(value: boolean): void
+  setScrollback(value: number): void
 } {
   const [settings, setSettings] = useState<TerminalSettings>(() =>
     loadTerminalSettings(),
@@ -57,5 +70,17 @@ export function useTerminalSettings(): {
     [settings],
   )
 
-  return { settings, setShellIntegration }
+  const setScrollback = useCallback(
+    (value: number) => {
+      const next: TerminalSettings = {
+        ...settings,
+        scrollback: terminalScrollback(value),
+      }
+      setSettings(next)
+      saveTerminalSettings(next)
+    },
+    [settings],
+  )
+
+  return { settings, setShellIntegration, setScrollback }
 }

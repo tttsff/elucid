@@ -64,7 +64,7 @@ and the deferred remote-access phase 10 are not complete. Links:
   [design audit](../superpowers/notes/2026-12-21-test-explorer/2026-12-23-elucid-design-audit.md)
   is committed. Agent-approval density, remaining dialog/radii/motion
   consolidation and dark/light/contrast paint-level axe coverage are carries.
-- Terminal automatic titles remain `Terminal N`; the shell/cwd-basename
+- Terminal automatic titles use manual > OSC > cwd/shell basename > `Terminal N`; phase 5 implements the deferred shell/cwd-basename
   preference is deferred to **phase 5** (ledger R8), not 2B.
 
 ## Gates and evidence (final, 4e54f35)

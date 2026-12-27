@@ -857,7 +857,7 @@ export function EditorPane({
   const announcedWatchStartsRef = useRef(new Set<string>())
   const silentRunIdsRef = useRef(new Set<string>())
   const onTestActivityChangeRef = useRef(onTestActivityChange)
-  const { settings: terminalSettings, setShellIntegration } =
+  const { settings: terminalSettings, setShellIntegration, setScrollback } =
     useTerminalSettings()
   const terminalController = useTerminalWorkspace({
     client: tauriTerminalClient,
@@ -3515,6 +3515,8 @@ export function EditorPane({
                 commands={terminalCommand}
                 shellIntegration={terminalSettings.shellIntegration}
                 onShellIntegrationChange={setShellIntegration}
+                scrollback={terminalSettings.scrollback}
+                onScrollbackChange={setScrollback}
               />
             ),
           },

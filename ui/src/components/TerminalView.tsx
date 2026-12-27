@@ -11,6 +11,7 @@ import {
   parseOsc7Cwd,
   parseOsc133State,
 } from '../terminal/osc'
+import { terminalScrollback } from '../terminal/title'
 import type {
   TerminalPromptState,
   TerminalTab,
@@ -35,6 +36,7 @@ export type TerminalViewProps = {
   controller: TerminalWorkspaceController
   theme: Theme
   active: boolean
+  scrollback?: number
   onSearchReady?: (handle: TerminalSearchHandle) => void
   onSearchResults?: (resultCount: number) => void
 }
@@ -139,6 +141,7 @@ export function TerminalView({
   controller,
   theme,
   active,
+  scrollback,
   onSearchReady,
   onSearchResults,
 }: TerminalViewProps) {
@@ -165,7 +168,7 @@ export function TerminalView({
         "'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: 12,
       lineHeight: 1.2,
-      scrollback: 5000,
+      scrollback: terminalScrollback(scrollback),
       screenReaderMode: true,
       theme: terminalTheme(theme),
     })
