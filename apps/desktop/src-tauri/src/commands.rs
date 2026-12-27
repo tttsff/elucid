@@ -15,8 +15,8 @@ use engine::{
     MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview,
     MemoryPatch, MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope,
     MemorySettings, MemorySettingsUpdate, PatchFileRequest, PathSelectionToken, Payload,
-    ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest,
-    SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
+    ProjectSummary, ReplacePrepareRequest, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
+    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
     SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
     SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
     SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
@@ -29,7 +29,10 @@ use engine::{
 };
 use engine_domain::{Action, ActionId, Story};
 use engine_workspace::snapshot::{SnapshotId, WorkspaceSnapshotSummary, WorkspaceSnapshotV1};
-use engine_workspace::write_guard::{DirtyProbe, DirtyProbeResponse, PathSet, ProjectGeneration};
+use engine_workspace::write_guard::{
+    ApplyCommitRequest, DirtyProbe, DirtyProbeResponse, PathSet, ProjectGeneration,
+};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 use tauri::State;
@@ -510,6 +513,60 @@ pub fn local_data_status(engine: State<'_, Engine>) -> Result<LocalDataStatus, S
 pub fn purge_raw_checkpoints(engine: State<'_, Engine>) -> Result<usize, String> {
     engine
         .purge_raw_checkpoints()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn replace_prepare(
+    engine: State<'_, Engine>,
+    request: ReplacePrepareRequest,
+) -> Result<engine_workspace::replace::ReplacePlan, String> {
+    engine
+        .replace_prepare(request)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn replace_apply(
+    engine: State<'_, Engine>,
+    plan_id: String,
+) -> Result<ApplyCommitRequest, String> {
+    engine
+        .replace_apply(plan_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_confirm_replace(
+    engine: State<'_, Engine>,
+    apply_id: String,
+    generation: ProjectGeneration,
+    dirty_paths: PathSet,
+) -> Result<engine_workspace::replace::ReplaceOutcome, String> {
+    engine
+        .workspace_confirm_replace(apply_id, generation, dirty_paths)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn replace_cancel(engine: State<'_, Engine>, apply_id: String) -> Result<(), String> {
+    engine
+        .replace_cancel(apply_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn replace_undo(
+    engine: State<'_, Engine>,
+    plan_id: String,
+) -> Result<BTreeMap<String, String>, String> {
+    engine
+        .replace_undo(plan_id)
+        .await
         .map_err(|error| error.to_string())
 }
 

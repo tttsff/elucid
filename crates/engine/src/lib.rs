@@ -18,6 +18,7 @@ mod patching;
 mod pipeline;
 mod pty;
 mod recall;
+mod replace;
 mod retention;
 mod run;
 mod search;
@@ -118,6 +119,7 @@ pub use recall::{
     SESSION_SEARCH_QUERY_MAX_CHARS, SESSION_SNIPPET_MAX_CHARS, SessionRead, SessionReadMessage,
     SessionSearchHit, SessionSearchResponse,
 };
+pub use replace::ReplacePrepareRequest;
 pub use retention::RetentionPolicy;
 pub use run::{
     Capabilities, Capability, LanguageServersCapability, PlanDiffEntry, ReadingCapability,

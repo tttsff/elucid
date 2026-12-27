@@ -12,6 +12,7 @@ use crate::index::{
 use crate::patching::{PatchProposal, PendingApply};
 use crate::pipeline::run_pipeline;
 use crate::pty::{TerminalEvent, TerminalInfo, TerminalManager, TerminalOpenRequest};
+use crate::replace::{EngineReplacePlan, PendingReplace};
 use crate::run::{
     Capabilities, Capability, LanguageServersCapability, RUN_SESSION_FAILED, RUN_SESSION_RUNNING,
     RUN_SESSION_STOPPED, ReadingCapability, RunPlanView, RunSessionState, SearchCapability,
@@ -203,6 +204,9 @@ pub(crate) struct EngineInner {
     pub(crate) attachments: Arc<AttachmentCache>,
     pub(crate) media: Arc<MediaRegistry>,
     pub(crate) git: Arc<EngineGitService>,
+    pub(crate) replace_plans: StdMutex<BTreeMap<String, EngineReplacePlan>>,
+    pub(crate) pending_replaces: StdMutex<BTreeMap<String, PendingReplace>>,
+    pub(crate) replace_sequence: AtomicU64,
     pub(crate) patch_proposals: StdMutex<BTreeMap<String, PatchProposal>>,
     pub(crate) pending_applies: StdMutex<BTreeMap<String, PendingApply>>,
     pub(crate) patch_sequence: AtomicU64,
@@ -494,6 +498,9 @@ impl Engine {
                 attachments: Arc::new(AttachmentCache::default()),
                 media: Arc::new(MediaRegistry::default()),
                 git: Arc::new(EngineGitService::new(data_dir, default_git_executable())),
+                replace_plans: StdMutex::new(BTreeMap::new()),
+                pending_replaces: StdMutex::new(BTreeMap::new()),
+                replace_sequence: AtomicU64::new(0),
                 patch_proposals: StdMutex::new(BTreeMap::new()),
                 pending_applies: StdMutex::new(BTreeMap::new()),
                 patch_sequence: AtomicU64::new(0),
