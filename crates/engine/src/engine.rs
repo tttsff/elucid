@@ -1,6 +1,7 @@
 use crate::agent::AgentRuntime;
 use crate::ai::AiRuntime;
 use crate::api::ApiRuntime;
+use crate::attachments::AttachmentCache;
 use crate::editor_lsp::EditorLspService;
 use crate::error::EngineError;
 use crate::index::{
@@ -173,16 +174,16 @@ pub struct LanguageServerUpdate {
 
 #[derive(Clone)]
 pub struct Engine {
-    inner: Arc<EngineInner>,
+    pub(crate) inner: Arc<EngineInner>,
 }
 
-struct EngineInner {
+pub(crate) struct EngineInner {
     _instance_lock: std::fs::File,
     store: Arc<Store>,
-    data_dir: PathBuf,
+    pub(crate) data_dir: PathBuf,
     test_service: Arc<TestService>,
     editor_lsp: Arc<EditorLspService>,
-    state: Mutex<EngineState>,
+    pub(crate) state: Mutex<EngineState>,
     index: Arc<StdMutex<IndexRuntime>>,
     search: Arc<SearchRuntime>,
     ai: Arc<AiRuntime>,
@@ -196,6 +197,7 @@ struct EngineInner {
     memory_tokens: Arc<crate::memory_import::MemoryTokenRegistry>,
     path_selection: Arc<crate::selection::PathSelectionService>,
     workspace: Arc<WorkspaceService>,
+    pub(crate) attachments: Arc<AttachmentCache>,
     workspace_generation: AtomicU64,
     bundled_skills_root: StdMutex<Option<PathBuf>>,
     skills_home: StdMutex<Option<PathBuf>>,
@@ -266,13 +268,13 @@ fn recorder_capability(
     }
 }
 
-struct EngineState {
-    project: Option<ActiveProject>,
+pub(crate) struct EngineState {
+    pub(crate) project: Option<ActiveProject>,
     session: Option<ActiveSession>,
 }
 
-struct ActiveProject {
-    files: Arc<ProjectFiles>,
+pub(crate) struct ActiveProject {
+    pub(crate) files: Arc<ProjectFiles>,
     snapshot: ProjectFilesHandle,
     include_excluded: bool,
     user_excluded: BTreeSet<String>,
@@ -481,6 +483,7 @@ impl Engine {
                 skill_tokens,
                 memory_tokens,
                 path_selection,
+                attachments: Arc::new(AttachmentCache::default()),
                 workspace: Arc::new(
                     WorkspaceService::new(data_dir)
                         .map_err(|error| EngineError::Workspace(error.to_string()))?,
@@ -736,6 +739,7 @@ impl Engine {
             );
             (job, cache)
         };
+        self.inner.attachments.clear();
         self.inner.workspace.switch_project(generation);
         state.project = Some(active);
         self.inner.editor_lsp.bind_project(root.clone());
@@ -3116,7 +3120,7 @@ impl Engine {
     }
 }
 
-fn normalize_edit_relative_path(raw: &str) -> Result<PathBuf, EngineError> {
+pub(crate) fn normalize_edit_relative_path(raw: &str) -> Result<PathBuf, EngineError> {
     let path = Path::new(raw);
     if raw.is_empty() || path.is_absolute() {
         return Err(EngineError::FilePathNotRelative(raw.to_owned()));
@@ -3264,7 +3268,7 @@ fn stage_editor_file(
     )))
 }
 
-fn has_multiple_hard_links(metadata: &std::fs::Metadata) -> bool {
+pub(crate) fn has_multiple_hard_links(metadata: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -3356,7 +3360,7 @@ fn ensure_folder_tree_safe(
     Ok(())
 }
 
-fn ensure_editable_location(
+pub(crate) fn ensure_editable_location(
     canonical: &Path,
     root: &Path,
     data_dir: &Path,
@@ -3391,7 +3395,7 @@ fn file_content_hash(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn policy_data_dir(inner: &EngineInner) -> PathBuf {
+pub(crate) fn policy_data_dir(inner: &EngineInner) -> PathBuf {
     inner
         .data_dir
         .canonicalize()

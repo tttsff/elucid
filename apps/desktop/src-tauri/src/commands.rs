@@ -1,19 +1,19 @@
 use engine::{
-    AgentApprovalDecision, AgentContextItem, AgentContextPreview, AgentDataUsage,
-    AgentDeleteCounts, AgentFileChangeView, AgentMode, AgentProfileRecord, AgentSendRequest,
-    AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView, AgentStreamEvent,
-    AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent,
-    ApiHttpResponse, ApiOpenApiImport, ApiOriginGrant, ApiPrepareInput, ApiPreparedView,
-    ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities,
-    EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent,
-    Engine, FileWriteRequest, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
-    LspTrustDecision, ManualStart, MemoryClear, MemoryClearReport, MemoryDeleteReport,
-    MemoryEntryRecord, MemoryEntryView, MemoryExportResult, MemoryImportBatchView,
-    MemoryImportOptions, MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome,
-    MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord, MemoryReviewDecision,
-    MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate, PathSelectionToken,
-    Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest,
-    SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
+    AgentApprovalDecision, AgentAttachmentRequest, AgentContextItem, AgentContextPreview,
+    AgentDataUsage, AgentDeleteCounts, AgentFileChangeView, AgentMode, AgentProfileRecord,
+    AgentSendRequest, AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView,
+    AgentStreamEvent, AiExplainRequest, AiPreview, AiPreviewRequest, AiProviderInput,
+    AiProviderView, AiStreamEvent, ApiHttpResponse, ApiOpenApiImport, ApiOriginGrant,
+    ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput,
+    ApiWorkspaceView, Capabilities, EditorLspDiagnosticSnapshot, EditorLspEventEnvelope,
+    EditorSessionCommand, EditorSessionEvent, Engine, FileWriteRequest, IndexReport, IndexStatus,
+    LanguageServerStatus, LanguageServerUpdate, LspTrustDecision, ManualStart, MemoryClear,
+    MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
+    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
+    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
+    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
+    PathSelectionToken, Payload, ProjectSummary, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
+    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
     SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
     SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
     SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
@@ -1968,6 +1968,30 @@ pub async fn agent_send(
         .map_err(|error| error.to_string());
     let _ = forward.await;
     result
+}
+
+#[tauri::command]
+pub async fn resolve_attachments(
+    engine: State<'_, Engine>,
+    session_id: String,
+    requests: Vec<AgentAttachmentRequest>,
+) -> Result<Vec<AgentContextItem>, String> {
+    engine
+        .resolve_attachments(&session_id, requests)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn preview_attachments(
+    engine: State<'_, Engine>,
+    session_id: String,
+    requests: Vec<AgentAttachmentRequest>,
+) -> Result<AgentContextPreview, String> {
+    engine
+        .preview_attachments(&session_id, requests)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

@@ -4,6 +4,7 @@ mod agent_memory;
 mod agent_skills;
 mod ai;
 mod api;
+mod attachments;
 mod editor_lsp;
 mod engine;
 mod error;
@@ -43,6 +44,9 @@ pub use api::{
     ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiRequestInput, ApiSavedRequest,
     ApiSecretStatus, ApiSpecView, ApiVariable, ApiWorkspace, ApiWorkspaceSaveInput,
     ApiWorkspaceView,
+};
+pub use attachments::{
+    AgentAttachmentRequest, AttachmentKind, AttachmentLimits, AttachmentRange, ResolvedAttachment,
 };
 pub use editor_lsp::{
     EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorLspService, EditorLspSubscription,
