@@ -467,3 +467,57 @@ fn shutdown_waits_for_the_server_to_process_exit() {
     assert!(methods.contains("shutdown"), "missing shutdown: {methods}");
     assert!(methods.contains("exit"), "missing exit: {methods}");
 }
+
+#[test]
+fn editor_session_refuses_server_edit_requests() {
+    let root = tempdir().unwrap();
+    let root_uri = url::Url::from_directory_path(root.path()).unwrap();
+    let server = test_server();
+    let request_log = root.path().join("request-edit.log");
+    let (session, events) = EditorSession::start(EditorSessionStart::new(
+        vec![
+            server.to_string_lossy().into_owned(),
+            "--mode".to_owned(),
+            "request-edit".to_owned(),
+            "--request-edit-log".to_owned(),
+            request_log.to_string_lossy().into_owned(),
+        ],
+        root.path(),
+    ))
+    .unwrap();
+    session
+        .send(EditorSessionCommand::Initialize {
+            params: json!({
+                "processId": null,
+                "rootUri": root_uri.as_str(),
+                "capabilities": {},
+                "workspaceFolders": [{"uri":root_uri.as_str(),"name":"project"}]
+            }),
+        })
+        .unwrap();
+    assert!(matches!(
+        events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        EditorSessionEvent::Ready { .. }
+    ));
+    session
+        .send(EditorSessionCommand::Notify {
+            method: "initialized".to_owned(),
+            params: json!({}),
+        })
+        .unwrap();
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let logged = fs::read_to_string(&request_log).unwrap_or_default();
+        if logged.contains("workspace/applyEdit") {
+            assert!(logged.contains("-32601"), "unexpected reply: {logged}");
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "server edit request was not answered: {logged}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    session.shutdown();
+}
