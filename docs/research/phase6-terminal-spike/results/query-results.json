@@ -1,0 +1,101 @@
+{
+  "pass": true,
+  "results": [
+    {
+      "name": "DA1",
+      "controlReplies": [
+        "\u001b[?1;2c"
+      ],
+      "protectedReplies": []
+    },
+    {
+      "name": "DA2",
+      "controlReplies": [
+        "\u001b[>0;276;0c"
+      ],
+      "protectedReplies": []
+    },
+    {
+      "name": "DSR",
+      "controlReplies": [
+        "\u001b[1;1R"
+      ],
+      "protectedReplies": []
+    },
+    {
+      "name": "DECRQM",
+      "controlReplies": [
+        "\u001b[?25;1$y"
+      ],
+      "protectedReplies": []
+    },
+    {
+      "name": "DECRQSS",
+      "controlReplies": [
+        "\u001bP1$r0m\u001b\\"
+      ],
+      "protectedReplies": []
+    },
+    {
+      "name": "XTVERSION",
+      "controlReplies": [],
+      "protectedReplies": []
+    },
+    {
+      "name": "OSC4-query",
+      "controlReplies": [
+        "\u001b]4;1;rgb:cccc/0000/0000\u001b\\"
+      ],
+      "protectedReplies": []
+    },
+    {
+      "name": "OSC10-query",
+      "controlReplies": [
+        "\u001b]10;rgb:ffff/ffff/ffff\u001b\\"
+      ],
+      "protectedReplies": []
+    },
+    {
+      "name": "OSC11-query",
+      "controlReplies": [
+        "\u001b]11;rgb:0000/0000/0000\u001b\\"
+      ],
+      "protectedReplies": []
+    }
+  ],
+  "keyboardReplies": [
+    "Z"
+  ],
+  "oscResults": [
+    {
+      "ident": 4,
+      "data": "1;?",
+      "consumed": true
+    },
+    {
+      "ident": 10,
+      "data": "?",
+      "consumed": true
+    },
+    {
+      "ident": 11,
+      "data": "?",
+      "consumed": true
+    },
+    {
+      "ident": 4,
+      "data": "2;rgb:12/34/56",
+      "consumed": false
+    },
+    {
+      "ident": 10,
+      "data": "rgb:01/02/03",
+      "consumed": false
+    },
+    {
+      "ident": 11,
+      "data": "rgb:04/05/06",
+      "consumed": false
+    }
+  ]
+}

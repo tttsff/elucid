@@ -1,0 +1,181 @@
+{
+  "pass": true,
+  "reports": [
+    {
+      "name": "alt-active",
+      "pass": true,
+      "checks": {
+        "normalBuffer": true,
+        "alternateBuffer": true,
+        "activeScreen": true,
+        "publicModes": true
+      },
+      "oracle": {
+        "normal": {
+          "lines": [
+            "PRIMARY-MARKER                                                                  ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                "
+          ],
+          "cursorX": 2,
+          "cursorY": 1
+        },
+        "alternate": {
+          "lines": [
+            "                                                                                ",
+            "  ALTERNATE-MARKER                                                              ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                "
+          ],
+          "cursorX": 4,
+          "cursorY": 3
+        },
+        "active": "alternate",
+        "modes": {
+          "applicationCursorKeysMode": false,
+          "applicationKeypadMode": false,
+          "bracketedPasteMode": false,
+          "insertMode": false,
+          "mouseTrackingMode": "none",
+          "originMode": false,
+          "reverseWraparoundMode": false,
+          "sendFocusMode": false,
+          "synchronizedOutputMode": false,
+          "wraparoundMode": true
+        }
+      },
+      "restored": {
+        "normal": {
+          "lines": [
+            "PRIMARY-MARKER                                                                  ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                "
+          ],
+          "cursorX": 2,
+          "cursorY": 1
+        },
+        "alternate": {
+          "lines": [
+            "                                                                                ",
+            "  ALTERNATE-MARKER                                                              ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                "
+          ],
+          "cursorX": 4,
+          "cursorY": 3
+        },
+        "active": "alternate",
+        "modes": {
+          "applicationCursorKeysMode": false,
+          "applicationKeypadMode": false,
+          "bracketedPasteMode": false,
+          "insertMode": false,
+          "mouseTrackingMode": "none",
+          "originMode": false,
+          "reverseWraparoundMode": false,
+          "sendFocusMode": false,
+          "synchronizedOutputMode": false,
+          "wraparoundMode": true
+        }
+      }
+    },
+    {
+      "name": "primary-active",
+      "pass": true,
+      "checks": {
+        "normalBuffer": true,
+        "alternateBuffer": true,
+        "activeScreen": true,
+        "publicModes": true
+      },
+      "oracle": {
+        "normal": {
+          "lines": [
+            "PRIMARY-MARKER                                                                  ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                "
+          ],
+          "cursorX": 2,
+          "cursorY": 1
+        },
+        "alternate": {
+          "lines": [
+            "                                                                                ",
+            "  ALTERNATE-MARKER                                                              ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                "
+          ],
+          "cursorX": 4,
+          "cursorY": 3
+        },
+        "active": "normal",
+        "modes": {
+          "applicationCursorKeysMode": false,
+          "applicationKeypadMode": false,
+          "bracketedPasteMode": false,
+          "insertMode": false,
+          "mouseTrackingMode": "none",
+          "originMode": false,
+          "reverseWraparoundMode": false,
+          "sendFocusMode": false,
+          "synchronizedOutputMode": false,
+          "wraparoundMode": true
+        }
+      },
+      "restored": {
+        "normal": {
+          "lines": [
+            "PRIMARY-MARKER                                                                  ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                "
+          ],
+          "cursorX": 2,
+          "cursorY": 1
+        },
+        "alternate": {
+          "lines": [
+            "                                                                                ",
+            "  ALTERNATE-MARKER                                                              ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                ",
+            "                                                                                "
+          ],
+          "cursorX": 4,
+          "cursorY": 3
+        },
+        "active": "normal",
+        "modes": {
+          "applicationCursorKeysMode": false,
+          "applicationKeypadMode": false,
+          "bracketedPasteMode": false,
+          "insertMode": false,
+          "mouseTrackingMode": "none",
+          "originMode": false,
+          "reverseWraparoundMode": false,
+          "sendFocusMode": false,
+          "synchronizedOutputMode": false,
+          "wraparoundMode": true
+        }
+      }
+    }
+  ]
+}
