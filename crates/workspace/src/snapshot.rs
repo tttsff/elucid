@@ -492,7 +492,7 @@ fn is_absolute_without_nul(path: &Path) -> bool {
 }
 
 #[cfg(unix)]
-fn set_permissions(path: &Path, mode: u32) -> Result<(), SnapshotError> {
+pub(crate) fn set_permissions(path: &Path, mode: u32) -> Result<(), SnapshotError> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
     Ok(())
@@ -503,7 +503,7 @@ fn set_permissions(_path: &Path, _mode: u32) -> Result<(), SnapshotError> {
     Ok(())
 }
 
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), SnapshotError> {
+pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), SnapshotError> {
     let parent = path
         .parent()
         .ok_or_else(|| SnapshotError::Validation("snapshot path has no parent directory".into()))?;

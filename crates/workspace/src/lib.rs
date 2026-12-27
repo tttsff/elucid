@@ -4,6 +4,8 @@
 //! validated descriptors and optional terminal history, never editor buffers,
 //! prompts, composer drafts or arbitrary project content.
 
+pub mod git;
+pub mod git_trust;
 pub mod snapshot;
 pub mod write_guard;
 

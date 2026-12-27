@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use engine_workspace::{
     LiveTerminalRef, SavedDocumentPosition, TabId, TabKind, TerminalHistorySnapshot,
     TerminalTabSnapshot, WorkspaceSnapshotV1, WorkspaceTab,
@@ -59,3 +61,5 @@ pub fn snapshot(root: &Path, saved_at_ms: i64) -> WorkspaceSnapshotV1 {
         }],
     }
 }
+
+pub mod git_fixtures;
