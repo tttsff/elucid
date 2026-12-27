@@ -143,3 +143,7 @@ waits for the LSP server to process `exit` before forced cleanup. The new
 regression coverage includes a delayed-exit peer and a notification-limit
 unit test. Full Rust workspace tests and clippy pass; see the phase-4 SDD
 ledger for the exact commands.
+
+Generation-safe forwarding now rejects stale editor LSP events after restart or
+project switch for every event type, not only `Ready`. The regression suite
+covers stale-event suppression; core, desktop and clippy gates pass.

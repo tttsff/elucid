@@ -282,29 +282,54 @@ impl EditorLspService {
         std::thread::spawn(move || {
             while let Ok(event) = receiver.recv() {
                 let kind = event_kind(&event);
-                if kind == Some("ready") {
-                    service.on_ready(&event_server_id, generation, &event);
-                }
-                let event = if kind == Some("response") {
-                    service
-                        .on_response(&event_server_id, &event)
-                        .unwrap_or(event)
-                } else {
-                    event
+                let (event, diagnostics_overflow) = {
+                    // Keep generation changes serialized with event handling.
+                    // A restart therefore cannot leave a half-processed event
+                    // from the previous session in the public stream.
+                    let generations = service
+                        .inner
+                        .generations
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner());
+                    if generations.get(&event_server_id) != Some(&generation) {
+                        continue;
+                    }
+                    if kind == Some("ready") {
+                        service.on_ready(&event_server_id, generation, &event);
+                    }
+                    let event = if kind == Some("response") {
+                        service
+                            .on_response(&event_server_id, &event)
+                            .unwrap_or(event)
+                    } else {
+                        event
+                    };
+                    let diagnostics_overflow = kind == Some("notification")
+                        && service.on_notification(&event_server_id, &event);
+                    (event, diagnostics_overflow)
                 };
-                if kind == Some("notification") && service.on_notification(&event_server_id, &event)
-                {
-                    let _ = service.inner.events.send(EditorLspEventEnvelope {
-                        server_id: event_server_id.clone(),
-                        event: EditorSessionEvent::Error(
-                            "diagnostics limit exceeded; oldest entries discarded".to_owned(),
-                        ),
-                    });
+                if diagnostics_overflow {
+                    service.send_event(
+                        &event_server_id,
+                        generation,
+                        EditorLspEventEnvelope {
+                            server_id: event_server_id.clone(),
+                            event: EditorSessionEvent::Error(
+                                "diagnostics limit exceeded; oldest entries discarded".to_owned(),
+                            ),
+                        },
+                    );
                 }
-                let _ = service.inner.events.send(EditorLspEventEnvelope {
-                    server_id: event_server_id.clone(),
-                    event,
-                });
+                if !service.send_event(
+                    &event_server_id,
+                    generation,
+                    EditorLspEventEnvelope {
+                        server_id: event_server_id.clone(),
+                        event,
+                    },
+                ) {
+                    continue;
+                }
                 if kind == Some("closed") {
                     service.maybe_restart(&event_server_id, generation);
                 }
@@ -531,10 +556,8 @@ impl EditorLspService {
         }
     }
 
-    fn on_ready(&self, server_id: &str, generation: u64, event: &EditorSessionEvent) {
-        if !self.is_current(server_id, generation) {
-            return;
-        }
+    fn on_ready(&self, server_id: &str, _generation: u64, event: &EditorSessionEvent) {
+        // The event thread holds the generation guard while calling this.
         if let EditorSessionEvent::Ready {
             server_info,
             capabilities,
@@ -947,6 +970,19 @@ impl EditorLspService {
             .get(server_id)
             == Some(&generation)
     }
+
+    fn send_event(&self, server_id: &str, generation: u64, event: EditorLspEventEnvelope) -> bool {
+        let generations = self
+            .inner
+            .generations
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if generations.get(server_id) != Some(&generation) {
+            return false;
+        }
+        let _ = self.inner.events.send(event);
+        true
+    }
 }
 
 impl Drop for ServiceInner {
@@ -1315,5 +1351,31 @@ mod tests {
         assert_eq!(message["params"]["token"], 1);
         assert_eq!(message["params"]["index"], 0);
         assert_eq!(message["params"]["item"]["documentation"], "docs");
+    }
+
+    #[tokio::test]
+    async fn stale_generation_events_are_not_forwarded() {
+        let service = EditorLspService::new();
+        let mut events = service.subscribe();
+        service
+            .inner
+            .generations
+            .lock()
+            .unwrap()
+            .insert("typescript".to_owned(), 2);
+        let envelope = |message: &str| EditorLspEventEnvelope {
+            server_id: "typescript".to_owned(),
+            event: EditorSessionEvent::Error(message.to_owned()),
+        };
+
+        assert!(!service.send_event("typescript", 1, envelope("stale")));
+        assert!(service.send_event("typescript", 2, envelope("current")));
+        let received = timeout(Duration::from_secs(1), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(received.event, EditorSessionEvent::Error(message) if message == "current")
+        );
     }
 }
