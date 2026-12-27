@@ -152,3 +152,8 @@ Diagnostics now drop stale, unknown/outside-project, malformed and invalid-range
 notifications instead of merely omitting them from the snapshot while still
 forwarding them to the webview. The notification disposition and validation
 regressions pass with Engine lib, lifecycle and clippy checks.
+
+The phase-5 apply-hold handoff is now implemented in the workspace registry:
+token-owned multi-document holds block close/reopen and edits, refuse dirty
+inputs by default, and release all associated write locks on release or lock
+loss. The full UI gate passes with 816 tests.

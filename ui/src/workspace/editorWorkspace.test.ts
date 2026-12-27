@@ -84,4 +84,51 @@ describe('EditorWorkspaceService', () => {
     ).rejects.toThrow(/closed during save/)
     expect(service.getDocument(document.handle)).toBeUndefined()
   })
+
+  it('blocks close and reopen during an apply hold and releases all locks', async () => {
+    const service = new EditorWorkspaceService()
+    const first = service.openDocument({ path: 'src/a.ts' })
+    const second = service.openDocument({ path: 'src/b.ts' })
+    await service.setSavedContent(first.handle, { content: 'a', fileHash: 'a' })
+    await service.setSavedContent(second.handle, { content: 'b', fileHash: 'b' })
+    const hold = await service.acquireDocumentApplyHold(
+      [first.handle, second.handle, 'src/new.ts'],
+      { owner: 'phase5', reason: 'apply' },
+    )
+
+    expect(service.closeDocument(first.handle)).toBe(false)
+    expect(() => service.openDocument({ path: 'src/new.ts' })).toThrow(/apply hold/)
+    expect(service.isDocumentApplyHeld(second.handle)).toBe(true)
+    expect(service.applyHoldReason(first.handle)).toBe('apply')
+    const version = second.version
+    service.updateContent(second.handle, 'changed')
+    expect(second.version).toBe(version)
+
+    service.locks.lose(first.path)
+    expect(service.isDocumentApplyHeld(second.handle)).toBe(false)
+    expect(service.locks.reason(second.path)).toBeNull()
+    expect(service.releaseDocumentApplyHold(hold.token)).toBe(false)
+
+    const secondHold = await service.acquireDocumentApplyHold(first.handle, {
+      owner: 'phase5',
+      reason: 'apply',
+    })
+    expect(service.releaseDocumentApplyHold(secondHold.token)).toBe(true)
+    expect(service.locks.reason(first.path)).toBeNull()
+    expect(service.closeDocument(first.handle)).toBe(true)
+  })
+
+  it('refuses a dirty document for an apply hold', async () => {
+    const service = new EditorWorkspaceService()
+    const document = service.openDocument({ path: 'src/a.ts' })
+    await service.setSavedContent(document.handle, { content: 'a', fileHash: 'a' })
+    service.updateContent(document.handle, 'ab')
+    await expect(
+      service.acquireDocumentApplyHold(document.handle, {
+        owner: 'phase5',
+        reason: 'apply',
+      }),
+    ).rejects.toThrow(/dirty document/)
+  })
+
 })

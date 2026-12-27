@@ -57,6 +57,19 @@ export type WorkspaceReveal = {
 }
 
 export type WorkspaceLockOptions = { owner: string; reason: string }
+export type WorkspaceApplyHoldOptions = WorkspaceLockOptions & {
+  requireClean?: boolean
+}
+export type WorkspaceApplyHold = {
+  token: string
+  paths: string[]
+  owner: string
+  reason: string
+}
+type ApplyHoldRecord = {
+  hold: WorkspaceApplyHold
+  locks: DocumentLock[]
+}
 
 export type WorkspaceEvent = {
   type: 'open' | 'close' | 'active' | 'content' | 'save' | 'state'
@@ -99,10 +112,18 @@ export class EditorWorkspaceService {
   private activeHandle: string | null = null
   private listeners = new Set<Listener>()
   private sequence = 0
+  private holdSequence = 0
   private mutationTail: Promise<unknown> = Promise.resolve()
+  private applyHolds = new Map<string, ApplyHoldRecord>()
+  private applyHoldByPath = new Map<string, string>()
 
   constructor(locks = new DocumentWriteLocks()) {
     this.locks = locks
+    this.locks.subscribe((event) => {
+      if (event.type === 'lost' || event.type === 'released') {
+        this.handleApplyHoldLockLoss(event.path)
+      }
+    })
   }
 
   openDocument(input: WorkspaceDocumentInput): WorkspaceDocument {
@@ -112,6 +133,9 @@ export class EditorWorkspaceService {
     if (existingHandle) {
       if (input.activate !== false) this.activateDocument(existingHandle)
       return this.documents.get(existingHandle)!
+    }
+    if (this.applyHoldByPath.has(path)) {
+      throw new Error(`document apply hold is active: ${path}`)
     }
     const handle = `document-${++this.sequence}`
     const document: WorkspaceDocument = {
@@ -146,15 +170,17 @@ export class EditorWorkspaceService {
     return document
   }
 
-  closeDocument(handleOrPath: string): void {
+  closeDocument(handleOrPath: string): boolean {
     const handle = this.handles.get(handleOrPath) ?? handleOrPath
     const document = this.documents.get(handle)
-    if (!document) return
+    if (!document) return false
+    if (this.applyHoldByPath.has(document.path)) return false
     this.locks.lose(document.path)
     this.documents.delete(handle)
     this.handles.delete(document.path)
     if (this.activeHandle === handle) this.activeHandle = null
     this.emit('close', document)
+    return true
   }
 
   getDocument(handleOrPath: string): WorkspaceDocument | undefined {
@@ -172,7 +198,13 @@ export class EditorWorkspaceService {
 
   updateContent(handleOrPath: string, content: string): WorkspaceDocument {
     const document = this.requireDocument(handleOrPath)
-    if (document.readOnly || content === document.content) return document
+    if (
+      document.readOnly ||
+      !this.locks.effectiveWritable(document.path, true) ||
+      content === document.content
+    ) {
+      return document
+    }
     const previousContent = document.content
     const previousVersion = document.version
     document.content = content
@@ -275,7 +307,87 @@ export class EditorWorkspaceService {
   }
 
   releaseDocumentWriteLock(token: string): boolean {
+    for (const record of this.applyHolds.values()) {
+      const lock = record.locks.find((candidate) => candidate.token === token)
+      if (lock) {
+        this.handleApplyHoldLockLoss(lock.path)
+        return true
+      }
+    }
     return this.locks.release(token)
+  }
+
+  async acquireDocumentApplyHold(
+    handleOrPaths: string | string[],
+    options: WorkspaceApplyHoldOptions,
+  ): Promise<WorkspaceApplyHold> {
+    const inputs = Array.isArray(handleOrPaths) ? handleOrPaths : [handleOrPaths]
+    const paths: string[] = []
+    for (const input of inputs) {
+      const path = this.getDocument(input)?.path ?? normalizeRelativePath(input)
+      if (!path) throw new Error('apply hold requires valid project-relative paths')
+      if (!paths.includes(path)) paths.push(path)
+    }
+    if (paths.length === 0) {
+      throw new Error('apply hold requires valid project-relative paths')
+    }
+    if (paths.some((path) => this.applyHoldByPath.has(path))) {
+      throw new Error(`document apply hold is already active: ${paths[0]}`)
+    }
+    const documents = paths.map((path) => this.getDocument(path))
+    if (
+      options.requireClean !== false &&
+      documents.some((document) => document?.dirty)
+    ) {
+      throw new Error('dirty document cannot enter an apply hold')
+    }
+    const locks: DocumentLock[] = []
+    try {
+      for (const document of documents) {
+        if (document) {
+          locks.push(
+            this.locks.acquire(
+              document.path,
+              `${options.owner}: ${options.reason}`,
+            ),
+          )
+        }
+      }
+    } catch (error) {
+      for (const lock of locks) this.locks.release(lock.token)
+      throw error
+    }
+    const hold: WorkspaceApplyHold = {
+      token: `document-apply-hold-${++this.holdSequence}`,
+      paths,
+      owner: options.owner,
+      reason: options.reason,
+    }
+    this.applyHolds.set(hold.token, { hold, locks })
+    for (const path of paths) this.applyHoldByPath.set(path, hold.token)
+    this.emitApplyHold(hold)
+    return { ...hold, paths: [...paths] }
+  }
+
+  releaseDocumentApplyHold(token: string): boolean {
+    const record = this.applyHolds.get(token)
+    if (!record) return false
+    this.applyHolds.delete(token)
+    for (const path of record.hold.paths) this.applyHoldByPath.delete(path)
+    for (const lock of record.locks) this.locks.release(lock.token)
+    this.emitApplyHold(record.hold)
+    return true
+  }
+
+  isDocumentApplyHeld(handleOrPath: string): boolean {
+    const path = this.getDocument(handleOrPath)?.path ?? normalizeRelativePath(handleOrPath)
+    return path ? this.applyHoldByPath.has(path) : false
+  }
+
+  applyHoldReason(handleOrPath: string): string | null {
+    const path = this.getDocument(handleOrPath)?.path ?? normalizeRelativePath(handleOrPath)
+    const token = path ? this.applyHoldByPath.get(path) : undefined
+    return token ? this.applyHolds.get(token)?.hold.reason ?? null : null
   }
 
   effectiveWritable(handleOrPath: string): boolean {
@@ -352,6 +464,28 @@ export class EditorWorkspaceService {
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  private handleApplyHoldLockLoss(path: string): void {
+    const token = this.applyHoldByPath.get(path)
+    if (!token) return
+    const record = this.applyHolds.get(token)
+    if (!record) return
+    this.applyHolds.delete(token)
+    for (const heldPath of record.hold.paths) {
+      this.applyHoldByPath.delete(heldPath)
+    }
+    for (const lock of record.locks) {
+      if (lock.path !== path) this.locks.release(lock.token)
+    }
+    this.emitApplyHold(record.hold)
+  }
+
+  private emitApplyHold(hold: WorkspaceApplyHold): void {
+    for (const path of hold.paths) {
+      const document = this.getDocument(path)
+      if (document) this.emit('state', document)
+    }
   }
 
   private requireDocument(handleOrPath: string): WorkspaceDocument {
