@@ -135,3 +135,11 @@ Task 14 final gates and package record:
   artifacts are disabled, so this does not block these unsigned bundles. No
   signing, publishing, AUR upload, Windows LSP, macOS orphan-window cleanup, or
   full phase-5 write-guard acceptance is claimed.
+
+## Lifecycle hardening — 2026-12-27
+
+Phase 4's editor session now fails closed on notification-queue overflow and
+waits for the LSP server to process `exit` before forced cleanup. The new
+regression coverage includes a delayed-exit peer and a notification-limit
+unit test. Full Rust workspace tests and clippy pass; see the phase-4 SDD
+ledger for the exact commands.

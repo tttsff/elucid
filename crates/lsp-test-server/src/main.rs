@@ -32,6 +32,7 @@ enum Mode {
     FloodIdle,
     FloodEvents,
     FloodRequest,
+    DelayedExit,
     Helper,
     HelperChild,
 }
@@ -69,7 +70,7 @@ fn parse_args() -> Result<Option<Config>, String> {
         match argument.as_str() {
             "--help" | "-h" => {
                 println!(
-                    "Usage: engine-lsp-test-server [--mode full|incremental|crash|hang|no-references|outside-definition|definitions-only|type-definitions-only|request-edit|no-read|overlong-header|flood-idle|flood-events|flood-request|helper|helper-child] [--log-methods PATH] [--sync-log PATH] [--root-log PATH] [--request-edit-log PATH] [--helper-pid-file PATH]"
+                    "Usage: engine-lsp-test-server [--mode full|incremental|crash|hang|no-references|outside-definition|definitions-only|type-definitions-only|request-edit|no-read|overlong-header|flood-idle|flood-events|flood-request|delayed-exit|helper|helper-child] [--log-methods PATH] [--sync-log PATH] [--root-log PATH] [--request-edit-log PATH] [--helper-pid-file PATH]"
                 );
                 return Ok(None);
             }
@@ -90,6 +91,7 @@ fn parse_args() -> Result<Option<Config>, String> {
                     "flood-idle" => Mode::FloodIdle,
                     "flood-events" => Mode::FloodEvents,
                     "flood-request" => Mode::FloodRequest,
+                    "delayed-exit" => Mode::DelayedExit,
                     "helper" => Mode::Helper,
                     "helper-child" => Mode::HelperChild,
                     other => return Err(format!("unknown mode: {other}")),
@@ -349,7 +351,12 @@ fn run(mode: Mode, config: Config) -> Result<(), String> {
                 "shutdown" if id.is_some() => {
                     respond(&mut writer, id, Value::Null)?;
                 }
-                "exit" => return Ok(()),
+                "exit" => {
+                    if mode == Mode::DelayedExit {
+                        thread::sleep(Duration::from_millis(300));
+                    }
+                    return Ok(());
+                }
                 _ if id.is_some() => {
                     if mode == Mode::Crash {
                         exit(3);

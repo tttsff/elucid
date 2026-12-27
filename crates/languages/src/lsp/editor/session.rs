@@ -236,7 +236,25 @@ impl EditorSession {
         let _ = self
             .actor_done
             .recv_timeout(self.shutdown_timeout + Duration::from_millis(250));
+        // The actor closes as soon as it queues `exit`. Give the writer and
+        // the server a chance to deliver it and exit before we reap/kill the
+        // process; otherwise a normal LSP shutdown can become a SIGKILL.
+        self.wait_for_child_exit(self.shutdown_timeout);
         self.terminate();
+    }
+
+    fn wait_for_child_exit(&mut self, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) | Err(_) => return,
+                Ok(None) => {}
+            }
+            if Instant::now() >= deadline {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     fn terminate(&mut self) {
@@ -565,6 +583,10 @@ impl Actor {
     fn send_outgoing(&mut self, message: Value, notification: bool) -> bool {
         if notification && self.notifications >= self.limits.max_queued_notifications {
             self.error("editor session notification queue is full");
+            // A dropped notification can leave the protocol in a different
+            // state from the editor (notably `initialized`/`didOpen`). Fail
+            // the session instead of continuing with a partial mirror.
+            self.closed = true;
             return false;
         }
         match self.outgoing.try_send(Outgoing {
@@ -865,5 +887,45 @@ mod tests {
             .err()
             .unwrap();
         assert!(error.contains("must not be empty"));
+    }
+
+    #[test]
+    fn notification_limit_fails_the_session() {
+        let (_command_tx, command_rx) = sync_channel(1);
+        let (_reader_tx, reader_rx) = sync_channel(1);
+        let (outgoing_tx, _outgoing_rx) = sync_channel(1);
+        let (event_tx, _event_rx) = sync_channel(1);
+        let limits = EditorLimits {
+            max_queued_notifications: 1,
+            ..EditorLimits::default()
+        };
+        let mut actor = Actor {
+            commands: command_rx,
+            reader: reader_rx,
+            outgoing: outgoing_tx,
+            events: event_tx,
+            workspace_folders: json!([]),
+            root: std::env::temp_dir(),
+            stderr: Arc::new(Mutex::new(Vec::new())),
+            documents: DocumentRegistry::default(),
+            sync_options: DocumentSyncOptions::from_capabilities(&json!({"textDocumentSync": 1}))
+                .expect("default sync"),
+            ready: false,
+            initialized: false,
+            idle_deadline: None,
+            shutdown_started: false,
+            limits,
+            timeouts: EditorTimeouts::default(),
+            next_id: 1,
+            pending: BTreeMap::new(),
+            notifications: 1,
+            closed: false,
+        };
+
+        assert!(!actor.send_outgoing(
+            json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+            true,
+        ));
+        assert!(actor.closed);
     }
 }

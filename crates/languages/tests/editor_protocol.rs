@@ -424,3 +424,46 @@ fn editor_session_stops_after_idle_grace() {
     }
     session.shutdown();
 }
+
+#[test]
+fn shutdown_waits_for_the_server_to_process_exit() {
+    let root = tempdir().unwrap();
+    let root_uri = url::Url::from_directory_path(root.path()).unwrap();
+    let server = test_server();
+    let methods_log = root.path().join("delayed-exit-methods.log");
+    let (session, events) = EditorSession::start(EditorSessionStart::new(
+        vec![
+            server.to_string_lossy().into_owned(),
+            "--mode".to_owned(),
+            "delayed-exit".to_owned(),
+            "--log-methods".to_owned(),
+            methods_log.to_string_lossy().into_owned(),
+        ],
+        root.path(),
+    ))
+    .unwrap();
+    session
+        .send(EditorSessionCommand::Initialize {
+            params: json!({
+                "processId": null,
+                "rootUri": root_uri.as_str(),
+                "capabilities": {},
+                "workspaceFolders": [{"uri":root_uri.as_str(),"name":"project"}]
+            }),
+        })
+        .unwrap();
+    assert!(matches!(
+        events.recv_timeout(Duration::from_secs(5)).unwrap(),
+        EditorSessionEvent::Ready { .. }
+    ));
+
+    let started = std::time::Instant::now();
+    session.shutdown();
+    assert!(
+        started.elapsed() >= Duration::from_millis(200),
+        "shutdown killed the server before its delayed exit completed"
+    );
+    let methods = fs::read_to_string(methods_log).unwrap_or_default();
+    assert!(methods.contains("shutdown"), "missing shutdown: {methods}");
+    assert!(methods.contains("exit"), "missing exit: {methods}");
+}
