@@ -185,3 +185,9 @@ pinned JVM agents, third-party notices and aggregate SBOM. New SHA-256 values:
 
 Packages remain unsigned and unpublished. The bundle directory and launch
 limits are recorded separately under `target/post-0.1-bundle/`.
+
+The refreshed bundle is `target/post-0.1-bundle/2026-12-27-a832b07`; its
+`SHA256SUMS` verifies all artifacts. An isolated AppImage launch remained alive
+until the intentional 25-second timeout, with isolated HOME/XDG directories and
+no user-data changes. Clean-install and the complete real-window matrix remain
+unverified.

@@ -2,10 +2,11 @@
 
 ## Baseline and status
 
-Phase 4 source handoff is at `8b50612` on `build/engine-0.1`. Phase 3's
-packaged baseline is `4269e52`. The phase-4 package predates the post-package
-fixes in this handoff and must be rebuilt before phase-5 implementation starts;
-no phase-5 product code is authorized by this record alone.
+Phase 4 source handoff starts at `8b50612` on `build/engine-0.1`. The refreshed
+package is `target/post-0.1-bundle/2026-12-27-a832b07` (code `e87590b`,
+release/SBOM evidence `a832b07`). Phase 3's packaged baseline is `4269e52`.
+The package includes the post-handoff fixes and passed an isolated AppImage
+launch smoke check; no phase-5 product code is authorized by this record alone.
 
 ## Delivered phase-4 seams
 
@@ -42,8 +43,9 @@ secret scanning/redaction boundary.
 
 ## Blockers before phase-5 approval/implementation
 
-1. Rebuild and verify the phase-4 package after the post-package fixes and
-   complete the remaining live TypeScript/regression matrix.
+1. Complete the remaining live TypeScript/regression matrix. The refreshed
+   phase-4 package and isolated AppImage smoke check are already recorded in
+   `target/post-0.1-bundle/2026-12-27-a832b07`.
 2. Amend the phase-4 spec/plan with the delivered apply-hold, UI-state and
    context-menu names; record phase-3 shared-file ownership and the phase-5
    mutating-tool classification decision.
