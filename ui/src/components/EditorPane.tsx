@@ -859,6 +859,7 @@ export function EditorPane({
   const onTestActivityChangeRef = useRef(onTestActivityChange)
   const { settings: terminalSettings, setShellIntegration, setScrollback } =
     useTerminalSettings()
+
   const terminalController = useTerminalWorkspace({
     client: tauriTerminalClient,
     projectRoot: projectRoot ?? '',
@@ -3517,6 +3518,7 @@ export function EditorPane({
                 onShellIntegrationChange={setShellIntegration}
                 scrollback={terminalSettings.scrollback}
                 onScrollbackChange={setScrollback}
+                loadHistoryPreferences
               />
             ),
           },

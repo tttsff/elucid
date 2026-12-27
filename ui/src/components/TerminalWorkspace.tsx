@@ -13,6 +13,8 @@ import {
   type TerminalSearchOptions,
 } from './TerminalView'
 import { TerminalSearchBar } from './TerminalSearchBar'
+import { TerminalHistorySettings } from './TerminalHistorySettings'
+import type { WorkspacePreferences } from '../types'
 
 export type TerminalCommandRequest = {
   id: 'toggle' | 'new' | 'search'
@@ -27,6 +29,9 @@ export type TerminalWorkspaceProps = {
   onShellIntegrationChange?: (value: boolean) => void
   scrollback?: number
   onScrollbackChange?: (value: number) => void
+  historyPreferences?: WorkspacePreferences | null
+  onHistoryPreferencesChange?: (preferences: WorkspacePreferences, purgeCount: number) => void
+  loadHistoryPreferences?: boolean
 }
 
 const DEFAULT_SEARCH_OPTIONS: TerminalSearchOptions = {
@@ -61,6 +66,9 @@ export function TerminalWorkspace({
   onShellIntegrationChange,
   scrollback = 5000,
   onScrollbackChange,
+  historyPreferences,
+  onHistoryPreferencesChange,
+  loadHistoryPreferences = false,
 }: TerminalWorkspaceProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const settingsRef = useRef<HTMLDivElement | null>(null)
@@ -311,6 +319,11 @@ export function TerminalWorkspace({
               }
             />
           </label>
+          <TerminalHistorySettings
+            preferences={historyPreferences}
+            onChange={onHistoryPreferencesChange}
+            loadPreferences={loadHistoryPreferences}
+          />
           {activeTab?.status === 'running' && !activeTab.shellIntegration ? (
             <div className="terminal-settings-note" role="note">
               Shell integration unavailable for this shell.
