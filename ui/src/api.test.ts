@@ -49,6 +49,18 @@ import {
   sendEditorLspCommand,
   stopEditorLsp,
   subscribeEditorLsp,
+  workspaceSnapshotList,
+  workspaceSnapshotLoad,
+  workspaceSnapshotSave,
+  workspaceSnapshotForget,
+  workspaceSnapshotPurge,
+  workspaceReportDirty,
+  workspaceBeginDirtyProbe,
+  workspaceDirtyProbeResponse,
+  workspaceExpireDirtyProbe,
+  workspacePreferences,
+  workspaceSetPreferences,
+  subscribeWorkspace,
   getWebStatus,
   setWebSettings,
   cancelVoiceRecording,
@@ -854,4 +866,45 @@ describe('skills API', () => {
       channel: expect.anything(),
     })
   })
+
+  it('uses workspace snapshot, probe and preference command names', async () => {
+    await workspaceSnapshotList()
+    await workspaceSnapshotLoad('snapshot-1', 1)
+    await workspaceSnapshotSave(1, { schema: 1 })
+    await workspaceSnapshotForget('snapshot-1', 1)
+    await workspaceSnapshotPurge(1)
+    await workspaceReportDirty(1, ['src/a.ts'])
+    await workspaceBeginDirtyProbe(1, ['src/a.ts'])
+    await workspaceDirtyProbeResponse({
+      requestId: 'probe-1',
+      generation: 1,
+      dirtyPaths: [],
+    })
+    await workspaceExpireDirtyProbe('probe-1')
+    await workspacePreferences()
+    await workspaceSetPreferences({
+      rememberWorkspace: true,
+      rememberTerminalHistory: false,
+      keepRawFileCheckpoints: false,
+    })
+    await subscribeWorkspace(() => {})
+
+    for (const name of [
+      'workspace_snapshot_list',
+      'workspace_snapshot_load',
+      'workspace_snapshot_save',
+      'workspace_snapshot_forget',
+      'workspace_snapshot_purge',
+      'workspace_report_dirty',
+      'workspace_begin_dirty_probe',
+      'workspace_dirty_probe_response',
+      'workspace_expire_dirty_probe',
+      'workspace_preferences',
+      'workspace_set_preferences',
+      'workspace_subscribe',
+    ]) {
+      expect(mockedInvoke.mock.calls.some(([command]) => command === name)).toBe(true)
+    }
+  })
+
 })

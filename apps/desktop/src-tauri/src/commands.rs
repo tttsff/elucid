@@ -22,9 +22,11 @@ use engine::{
     TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent,
     TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio, VoiceCaptureInfo,
     VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings,
-    WebStatus,
+    WebStatus, WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
+use engine_workspace::snapshot::{SnapshotId, WorkspaceSnapshotSummary, WorkspaceSnapshotV1};
+use engine_workspace::write_guard::{DirtyProbe, DirtyProbeResponse, PathSet, ProjectGeneration};
 use std::io;
 use std::path::Path;
 use tauri::State;
@@ -439,6 +441,151 @@ pub async fn editor_lsp_subscribe(
                         ),
                     });
                     continue;
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn workspace_snapshot_list(
+    engine: State<'_, Engine>,
+) -> Result<Vec<WorkspaceSnapshotSummary>, String> {
+    engine
+        .workspace_snapshot_list()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_snapshot_load(
+    engine: State<'_, Engine>,
+    snapshot_id: SnapshotId,
+    generation: ProjectGeneration,
+) -> Result<WorkspaceSnapshotV1, String> {
+    engine
+        .workspace_snapshot_load(snapshot_id, generation)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_snapshot_save(
+    engine: State<'_, Engine>,
+    generation: ProjectGeneration,
+    snapshot: WorkspaceSnapshotV1,
+) -> Result<SnapshotId, String> {
+    engine
+        .workspace_snapshot_save(generation, snapshot)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_snapshot_forget(
+    engine: State<'_, Engine>,
+    snapshot_id: SnapshotId,
+    generation: ProjectGeneration,
+) -> Result<bool, String> {
+    engine
+        .workspace_snapshot_forget(snapshot_id, generation)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_snapshot_purge(
+    engine: State<'_, Engine>,
+    generation: ProjectGeneration,
+) -> Result<usize, String> {
+    engine
+        .workspace_snapshot_purge(generation)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_report_dirty(
+    engine: State<'_, Engine>,
+    generation: ProjectGeneration,
+    dirty_paths: PathSet,
+) -> Result<(), String> {
+    engine
+        .workspace_report_dirty(generation, dirty_paths)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_begin_dirty_probe(
+    engine: State<'_, Engine>,
+    generation: ProjectGeneration,
+    paths: PathSet,
+) -> Result<DirtyProbe, String> {
+    engine
+        .workspace_begin_dirty_probe(generation, paths)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_dirty_probe_response(
+    engine: State<'_, Engine>,
+    response: DirtyProbeResponse,
+) -> Result<(), String> {
+    engine
+        .workspace_dirty_probe_response(response)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_expire_dirty_probe(
+    engine: State<'_, Engine>,
+    request_id: String,
+) -> Result<(), String> {
+    engine
+        .workspace_expire_dirty_probe(request_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn workspace_preferences(engine: State<'_, Engine>) -> WorkspacePreferences {
+    engine.workspace_preferences()
+}
+
+#[tauri::command]
+pub fn workspace_set_preferences(
+    engine: State<'_, Engine>,
+    preferences: WorkspacePreferences,
+) -> Result<WorkspacePurgeReport, String> {
+    engine
+        .workspace_set_preferences(preferences)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_subscribe(
+    engine: State<'_, Engine>,
+    channel: Channel<WorkspaceEventEnvelope>,
+) -> Result<(), String> {
+    let mut events = engine.workspace_subscribe();
+    tokio::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(event) => {
+                    if channel.send(event).is_err() {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    let _ = channel.send(WorkspaceEventEnvelope {
+                        event: WorkspaceEvent::StreamOverflow,
+                    });
+                    break;
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }

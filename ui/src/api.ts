@@ -34,6 +34,13 @@ import type {
   EditorLspDiagnosticSnapshot,
   EditorLspEventEnvelope,
   EditorLspTrustDecision,
+  WorkspaceDirtyProbe,
+  WorkspaceDirtyProbeResponse,
+  WorkspaceEventEnvelope,
+  WorkspacePreferences,
+  WorkspacePurgeReport,
+  WorkspaceSnapshotSummary,
+  WorkspaceSnapshotV1,
   EvidenceUsage,
   FileWriteRequest,
   IndexReport,
@@ -309,6 +316,77 @@ export async function subscribeEditorLsp(
   const channel = new Channel<EditorLspEventEnvelope>()
   channel.onmessage = onEvent
   await invoke<void>('editor_lsp_subscribe', { channel })
+}
+
+export function workspaceSnapshotList(): Promise<WorkspaceSnapshotSummary[]> {
+  return invoke('workspace_snapshot_list')
+}
+
+export function workspaceSnapshotLoad(
+  snapshotId: string,
+  generation: number,
+): Promise<WorkspaceSnapshotV1> {
+  return invoke('workspace_snapshot_load', { snapshotId, generation })
+}
+
+export function workspaceSnapshotSave(
+  generation: number,
+  snapshot: WorkspaceSnapshotV1,
+): Promise<string> {
+  return invoke('workspace_snapshot_save', { generation, snapshot })
+}
+
+export function workspaceSnapshotForget(
+  snapshotId: string,
+  generation: number,
+): Promise<boolean> {
+  return invoke('workspace_snapshot_forget', { snapshotId, generation })
+}
+
+export function workspaceSnapshotPurge(generation: number): Promise<number> {
+  return invoke('workspace_snapshot_purge', { generation })
+}
+
+export function workspaceReportDirty(
+  generation: number,
+  dirtyPaths: string[],
+): Promise<void> {
+  return invoke('workspace_report_dirty', { generation, dirtyPaths })
+}
+
+export function workspaceBeginDirtyProbe(
+  generation: number,
+  paths: string[],
+): Promise<WorkspaceDirtyProbe> {
+  return invoke('workspace_begin_dirty_probe', { generation, paths })
+}
+
+export function workspaceDirtyProbeResponse(
+  response: WorkspaceDirtyProbeResponse,
+): Promise<void> {
+  return invoke('workspace_dirty_probe_response', { response })
+}
+
+export function workspaceExpireDirtyProbe(requestId: string): Promise<void> {
+  return invoke('workspace_expire_dirty_probe', { requestId })
+}
+
+export function workspacePreferences(): Promise<WorkspacePreferences> {
+  return invoke('workspace_preferences')
+}
+
+export function workspaceSetPreferences(
+  preferences: WorkspacePreferences,
+): Promise<WorkspacePurgeReport> {
+  return invoke('workspace_set_preferences', { preferences })
+}
+
+export async function subscribeWorkspace(
+  onEvent: (event: WorkspaceEventEnvelope) => void,
+): Promise<void> {
+  const channel = new Channel<WorkspaceEventEnvelope>()
+  channel.onmessage = onEvent
+  await invoke<void>('workspace_subscribe', { channel })
 }
 
 export function getStructureOverview(): Promise<StructureOverview> {

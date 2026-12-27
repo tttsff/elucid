@@ -25,6 +25,7 @@ mod structure;
 mod testing;
 mod voice;
 mod web;
+mod workspace;
 
 pub use agent::{
     AgentApprovalDecision, AgentFileChangeView, AgentMessageView, AgentMode, AgentSendRequest,
@@ -138,6 +139,10 @@ pub use voice::{
     VoiceSpeakRequest, VoiceStatus, VoiceTranscript,
 };
 pub use web::{WebSettings, WebStatus};
+pub use workspace::{
+    WorkspaceError, WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences,
+    WorkspacePurgeReport, WorkspaceService,
+};
 
 #[cfg(test)]
 mod tests {

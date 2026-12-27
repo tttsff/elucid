@@ -577,6 +577,44 @@ export type EditorLspEventEnvelope = {
   event: unknown
 }
 
+export type WorkspaceSnapshotSummary = {
+  id: string
+  projectRoot: string
+  savedAtMs: number
+  tabCount: number
+  hasHistory: boolean
+}
+
+/** The complete v1 record is validated by Engine; the UI treats it as data. */
+export type WorkspaceSnapshotV1 = Record<string, unknown>
+
+export type WorkspacePreferences = {
+  rememberWorkspace: boolean
+  rememberTerminalHistory: boolean
+  keepRawFileCheckpoints: boolean
+}
+
+export type WorkspacePurgeReport = {
+  snapshots: number
+  history: number
+}
+
+export type WorkspaceDirtyProbe = {
+  requestId: string
+  generation: number
+  paths: string[]
+}
+
+export type WorkspaceDirtyProbeResponse = {
+  requestId: string
+  generation: number
+  dirtyPaths: string[]
+}
+
+export type WorkspaceEventEnvelope = {
+  event: { dirtyProbeRequested: WorkspaceDirtyProbe } | 'streamOverflow'
+}
+
 export type IndexReport = {
   root: string
   indexedAtMs: number | null

@@ -121,6 +121,8 @@ pub enum EngineError {
     PipelineTimeout,
     #[error("language server error: {0}")]
     LanguageServer(String),
+    #[error("workspace failed: {0}")]
+    Workspace(String),
     #[error("search failed: {0}")]
     Search(String),
     #[error("AI: {0}")]

@@ -188,6 +188,24 @@ impl SnapshotStore {
         Ok(id)
     }
 
+    /// Replace an existing record without changing its opaque ID. This is
+    /// used for history/preference pruning, where the snapshot identity must
+    /// remain stable.
+    pub fn replace(
+        &self,
+        id: &SnapshotId,
+        snapshot: &WorkspaceSnapshotV1,
+    ) -> Result<(), SnapshotError> {
+        let id = SnapshotId::parse(id.as_str())?;
+        validate_snapshot(snapshot)?;
+        let bytes = serde_json::to_vec(snapshot)?;
+        if bytes.len() > MAX_RECORD_BYTES {
+            return Err(SnapshotError::TooLarge("2 MiB snapshot record"));
+        }
+        atomic_write(&self.snapshot_path(&id), &bytes)?;
+        Ok(())
+    }
+
     pub fn load(&self, id: &SnapshotId) -> Result<WorkspaceSnapshotV1, SnapshotError> {
         let id = SnapshotId::parse(id.as_str())?;
         let path = self.snapshot_path(&id);
@@ -503,7 +521,7 @@ fn set_permissions(_path: &Path, _mode: u32) -> Result<(), SnapshotError> {
     Ok(())
 }
 
-pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), SnapshotError> {
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), SnapshotError> {
     let parent = path
         .parent()
         .ok_or_else(|| SnapshotError::Validation("snapshot path has no parent directory".into()))?;

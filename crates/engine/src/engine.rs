@@ -25,6 +25,9 @@ use crate::testing::{
     TestService, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult,
 };
 use crate::voice::VoiceRuntime;
+use crate::workspace::{
+    WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport, WorkspaceService,
+};
 use engine_adapter_api::{
     AdapterRegistry, AgentSummary, CapabilityContext, DetectionContext, GatewayEndpoints,
     InstrumentContext, RuntimeCapability,
@@ -64,13 +67,15 @@ use engine_store::{
 };
 use engine_testing::{TestCatalogReport, TestRunRequest};
 use engine_ucm::{SymbolContext, UcmNode};
+use engine_workspace::snapshot::{SnapshotId, WorkspaceSnapshotSummary, WorkspaceSnapshotV1};
+use engine_workspace::write_guard::{DirtyProbe, DirtyProbeResponse, PathSet, ProjectGeneration};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -125,6 +130,7 @@ pub struct ProjectSummary {
     pub files: usize,
     pub ucm_nodes: usize,
     pub ucm_edges: usize,
+    pub workspace_generation: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,6 +195,8 @@ struct EngineInner {
     skill_tokens: Arc<crate::staging::SkillTokenRegistry>,
     memory_tokens: Arc<crate::memory_import::MemoryTokenRegistry>,
     path_selection: Arc<crate::selection::PathSelectionService>,
+    workspace: Arc<WorkspaceService>,
+    workspace_generation: AtomicU64,
     bundled_skills_root: StdMutex<Option<PathBuf>>,
     skills_home: StdMutex<Option<PathBuf>>,
     #[cfg(test)]
@@ -271,6 +279,7 @@ struct ActiveProject {
     indexed_at_ms: Option<i64>,
     lsp: Arc<LspManager>,
     lsp_settings: Vec<LspServerSetting>,
+    generation: u64,
 }
 
 impl ActiveProject {
@@ -289,6 +298,7 @@ impl ActiveProject {
             files: self.files.files.len(),
             ucm_nodes: self.files.ucm.nodes.len(),
             ucm_edges: self.files.ucm.edges.len(),
+            workspace_generation: self.generation,
         }
     }
 }
@@ -471,6 +481,11 @@ impl Engine {
                 skill_tokens,
                 memory_tokens,
                 path_selection,
+                workspace: Arc::new(
+                    WorkspaceService::new(data_dir)
+                        .map_err(|error| EngineError::Workspace(error.to_string()))?,
+                ),
+                workspace_generation: AtomicU64::new(0),
                 bundled_skills_root: StdMutex::new(None),
                 skills_home: StdMutex::new(crate::skills::home_dir()),
                 #[cfg(test)]
@@ -675,6 +690,11 @@ impl Engine {
         };
         let snapshot = ProjectFilesHandle::new(Arc::clone(&files));
         let lsp = new_lsp_manager(&root, &lsp_settings);
+        let generation = self
+            .inner
+            .workspace_generation
+            .fetch_add(1, Ordering::SeqCst)
+            + 1;
         let active = ActiveProject {
             files,
             snapshot,
@@ -683,6 +703,7 @@ impl Engine {
             indexed_at_ms,
             lsp: Arc::clone(&lsp),
             lsp_settings,
+            generation,
         };
         let data_dir = policy_data_dir(&self.inner);
         let policy = active.scan_policy(&data_dir);
@@ -715,6 +736,7 @@ impl Engine {
             );
             (job, cache)
         };
+        self.inner.workspace.switch_project(generation);
         state.project = Some(active);
         self.inner.editor_lsp.bind_project(root.clone());
         self.inner.terminals.close_all();
@@ -3507,6 +3529,219 @@ fn acquire_instance_lock(data_dir: &Path) -> Result<std::fs::File, EngineError> 
         Ok(()) => Ok(file),
         Err(std::fs::TryLockError::WouldBlock) => Err(EngineError::AlreadyRunning),
         Err(std::fs::TryLockError::Error(error)) => Err(EngineError::Io(error)),
+    }
+}
+
+impl Engine {
+    async fn workspace_active(&self) -> Result<(PathBuf, ProjectGeneration), EngineError> {
+        let state = self.inner.state.lock().await;
+        let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        Ok((active.files.root.clone(), active.generation))
+    }
+
+    fn workspace_error(error: impl std::fmt::Display) -> EngineError {
+        EngineError::Workspace(error.to_string())
+    }
+
+    fn validate_workspace_snapshot_paths(
+        &self,
+        root: &Path,
+        snapshot: &WorkspaceSnapshotV1,
+    ) -> Result<(), EngineError> {
+        let data_dir = policy_data_dir(&self.inner);
+        for tab in &snapshot.tabs {
+            let relative = normalize_edit_relative_path(&tab.path)?;
+            let candidate = root.join(relative);
+            let canonical = candidate
+                .canonicalize()
+                .unwrap_or_else(|_| candidate.clone());
+            ensure_editable_location(&canonical, root, &data_dir, &tab.path)?;
+            if std::fs::symlink_metadata(&candidate)
+                .is_ok_and(|metadata| metadata.file_type().is_symlink())
+            {
+                return Err(EngineError::FilePathSymlink(tab.path.clone()));
+            }
+            if canonical.is_file() {
+                let metadata = std::fs::metadata(&canonical)?;
+                if has_multiple_hard_links(&metadata) {
+                    return Err(EngineError::FileHardLinked(tab.path.clone()));
+                }
+            }
+        }
+        for folder in &snapshot.expanded_folders {
+            let relative = normalize_edit_relative_path(folder)?;
+            let candidate = root.join(relative);
+            let canonical = candidate
+                .canonicalize()
+                .unwrap_or_else(|_| candidate.clone());
+            ensure_editable_location(&canonical, root, &data_dir, folder)?;
+            if std::fs::symlink_metadata(&candidate)
+                .is_ok_and(|metadata| metadata.file_type().is_symlink())
+            {
+                return Err(EngineError::FilePathSymlink(folder.clone()));
+            }
+            if canonical.is_dir() {
+                ensure_folder_tree_safe(&canonical, root, &data_dir, folder)?;
+            } else if canonical.exists() {
+                return Err(EngineError::FileNotRegular(folder.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn workspace_snapshot_list(
+        &self,
+    ) -> Result<Vec<WorkspaceSnapshotSummary>, EngineError> {
+        let root = self
+            .inner
+            .state
+            .lock()
+            .await
+            .project
+            .as_ref()
+            .map(|active| active.files.root.clone());
+        self.inner
+            .workspace
+            .list_snapshots(root.as_deref())
+            .map_err(Self::workspace_error)
+    }
+
+    pub async fn workspace_snapshot_load(
+        &self,
+        id: SnapshotId,
+        generation: ProjectGeneration,
+    ) -> Result<WorkspaceSnapshotV1, EngineError> {
+        let (root, active_generation) = self.workspace_active().await?;
+        if generation != active_generation {
+            return Err(EngineError::Workspace("stale workspace generation".into()));
+        }
+        let snapshot = self
+            .inner
+            .workspace
+            .load_snapshot(&root, generation, &id)
+            .map_err(Self::workspace_error)?;
+        self.validate_workspace_snapshot_paths(&root, &snapshot)?;
+        Ok(snapshot)
+    }
+
+    pub async fn workspace_snapshot_save(
+        &self,
+        generation: ProjectGeneration,
+        snapshot: WorkspaceSnapshotV1,
+    ) -> Result<SnapshotId, EngineError> {
+        let (root, active_generation) = self.workspace_active().await?;
+        if generation != active_generation {
+            return Err(EngineError::Workspace("stale workspace generation".into()));
+        }
+        self.validate_workspace_snapshot_paths(&root, &snapshot)?;
+        self.inner
+            .workspace
+            .save_snapshot(&root, generation, snapshot)
+            .map_err(Self::workspace_error)
+    }
+
+    pub async fn workspace_snapshot_forget(
+        &self,
+        id: SnapshotId,
+        generation: ProjectGeneration,
+    ) -> Result<bool, EngineError> {
+        let (root, active_generation) = self.workspace_active().await?;
+        if generation != active_generation {
+            return Err(EngineError::Workspace("stale workspace generation".into()));
+        }
+        self.inner
+            .workspace
+            .forget_snapshot(&root, generation, &id)
+            .map_err(Self::workspace_error)
+    }
+
+    pub async fn workspace_snapshot_purge(
+        &self,
+        generation: ProjectGeneration,
+    ) -> Result<usize, EngineError> {
+        let (root, active_generation) = self.workspace_active().await?;
+        if generation != active_generation {
+            return Err(EngineError::Workspace("stale workspace generation".into()));
+        }
+        self.inner
+            .workspace
+            .purge_snapshots(&root, generation)
+            .map_err(Self::workspace_error)
+    }
+
+    pub async fn workspace_report_dirty(
+        &self,
+        generation: ProjectGeneration,
+        dirty_paths: PathSet,
+    ) -> Result<(), EngineError> {
+        let (_, active_generation) = self.workspace_active().await?;
+        if generation != active_generation {
+            return Err(EngineError::Workspace("stale workspace generation".into()));
+        }
+        self.inner
+            .workspace
+            .report_dirty(generation, dirty_paths)
+            .map_err(Self::workspace_error)
+    }
+
+    pub async fn workspace_begin_dirty_probe(
+        &self,
+        generation: ProjectGeneration,
+        paths: PathSet,
+    ) -> Result<DirtyProbe, EngineError> {
+        let (_, active_generation) = self.workspace_active().await?;
+        if generation != active_generation {
+            return Err(EngineError::Workspace("stale workspace generation".into()));
+        }
+        self.inner
+            .workspace
+            .begin_dirty_probe(generation, paths)
+            .map_err(Self::workspace_error)
+    }
+
+    pub async fn workspace_dirty_probe_response(
+        &self,
+        response: DirtyProbeResponse,
+    ) -> Result<(), EngineError> {
+        let (_, active_generation) = self.workspace_active().await?;
+        if response.generation != active_generation {
+            return Err(EngineError::Workspace(
+                "stale dirty probe generation".into(),
+            ));
+        }
+        self.inner
+            .workspace
+            .answer_dirty_probe(response)
+            .map_err(Self::workspace_error)
+    }
+
+    pub async fn workspace_expire_dirty_probe(
+        &self,
+        request_id: String,
+    ) -> Result<(), EngineError> {
+        self.workspace_active().await?;
+        self.inner
+            .workspace
+            .expire_dirty_probe(&request_id)
+            .map_err(Self::workspace_error)
+    }
+
+    pub fn workspace_preferences(&self) -> WorkspacePreferences {
+        self.inner.workspace.preferences()
+    }
+
+    pub fn workspace_set_preferences(
+        &self,
+        preferences: WorkspacePreferences,
+    ) -> Result<WorkspacePurgeReport, EngineError> {
+        self.inner
+            .workspace
+            .set_preferences(preferences)
+            .map_err(Self::workspace_error)
+    }
+
+    pub fn workspace_subscribe(&self) -> tokio::sync::broadcast::Receiver<WorkspaceEventEnvelope> {
+        self.inner.workspace.subscribe()
     }
 }
 

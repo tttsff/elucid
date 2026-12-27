@@ -20,6 +20,7 @@ engine-skills = { path = "../skills" }
 engine-speech = { path = "../speech" }
 engine-store = { path = "../store" }
 engine-testing = { path = "../testing" }
+engine-workspace = { path = "../workspace" }
 engine-ucm = { path = "../ucm" }
 base64 = "0.23"
 serde = { version = "1", features = ["derive"] }
