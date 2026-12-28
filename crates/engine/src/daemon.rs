@@ -6,8 +6,9 @@ use crate::pty::{
 };
 use engine_domain::SessionId;
 use engine_launch::{NodeSnapshot, RunPlan, SupervisedSession};
+use engine_plugin::{PluginCapability, PluginManifest, PluginRegistration, PluginRegistry};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -56,6 +57,29 @@ struct TerminalResizePayload {
 struct TerminalIdPayload {
     #[serde(rename = "terminalId")]
     terminal_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PluginRegisterPayload {
+    manifest: PluginManifest,
+}
+
+#[derive(Debug, Deserialize)]
+struct PluginIdPayload {
+    id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PluginTrustPayload {
+    id: String,
+    #[serde(default)]
+    capabilities: BTreeSet<PluginCapability>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PluginCanPayload {
+    id: String,
+    capability: PluginCapability,
 }
 
 #[derive(Debug, Deserialize)]
@@ -217,6 +241,15 @@ impl DaemonClient {
     }
 }
 
+struct DaemonContext {
+    terminals: Arc<TerminalManager>,
+    events: Arc<EventHub>,
+    sessions: Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
+    plugins: Arc<Mutex<PluginRegistry>>,
+    shutdown: Arc<AtomicBool>,
+    data_dir: PathBuf,
+}
+
 /// A running local daemon. The lock file keeps one daemon per data directory;
 /// the socket and token files are owner-only.
 pub struct SessionDaemon {
@@ -267,29 +300,25 @@ impl SessionDaemon {
         write_private_file(&token_path, token.as_bytes())?;
 
         let shutdown = Arc::new(AtomicBool::new(false));
-        let thread_shutdown = Arc::clone(&shutdown);
         let thread_token = token.clone();
         let terminals = Arc::new(TerminalManager::default());
         let events = Arc::new(EventHub::default());
         let sessions = Arc::new(Mutex::new(HashMap::new()));
-        let thread_terminals = Arc::clone(&terminals);
-        let thread_events = Arc::clone(&events);
-        let thread_sessions = Arc::clone(&sessions);
-        let thread_data_dir = data_dir.to_path_buf();
+        let plugins = Arc::new(Mutex::new(PluginRegistry::new()));
+        let context = DaemonContext {
+            terminals: Arc::clone(&terminals),
+            events: Arc::clone(&events),
+            sessions: Arc::clone(&sessions),
+            plugins: Arc::clone(&plugins),
+            shutdown: Arc::clone(&shutdown),
+            data_dir: data_dir.to_path_buf(),
+        };
         let thread = thread::Builder::new()
             .name("elucid-session-daemon".into())
             .spawn(move || {
-                while !thread_shutdown.load(Ordering::SeqCst) {
+                while !context.shutdown.load(Ordering::SeqCst) {
                     match listener.accept() {
-                        Ok((stream, _)) => handle_connection(
-                            stream,
-                            &thread_token,
-                            &thread_terminals,
-                            &thread_events,
-                            &thread_shutdown,
-                            &thread_sessions,
-                            &thread_data_dir,
-                        ),
+                        Ok((stream, _)) => handle_connection(stream, &thread_token, &context),
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                             thread::sleep(Duration::from_millis(10));
                         }
@@ -635,15 +664,7 @@ fn run_session_logs(
     Ok(session.logs(node_id))
 }
 
-fn handle_connection(
-    mut stream: UnixStream,
-    expected_token: &str,
-    terminals: &Arc<TerminalManager>,
-    events: &Arc<EventHub>,
-    shutdown: &Arc<AtomicBool>,
-    sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
-    data_dir: &Path,
-) {
+fn handle_connection(mut stream: UnixStream, expected_token: &str, context: &DaemonContext) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     if !peer_is_owner(&stream) {
@@ -671,10 +692,22 @@ fn handle_connection(
         return;
     }
     if request.command == "subscribeTerminal" {
-        handle_subscription(stream, request, Arc::clone(events), Arc::clone(shutdown));
+        handle_subscription(
+            stream,
+            request,
+            Arc::clone(&context.events),
+            Arc::clone(&context.shutdown),
+        );
         return;
     }
-    let response = handle_daemon_command(request, terminals, events, sessions, data_dir);
+    let response = handle_daemon_command(
+        request,
+        &context.terminals,
+        &context.events,
+        &context.sessions,
+        &context.plugins,
+        &context.data_dir,
+    );
     write_response(&mut stream, response);
 }
 
@@ -725,6 +758,7 @@ fn handle_daemon_command(
     terminals: &Arc<TerminalManager>,
     events: &Arc<EventHub>,
     sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
+    plugins: &Arc<Mutex<PluginRegistry>>,
     data_dir: &Path,
 ) -> DaemonResponse {
     match request.command.as_str() {
@@ -860,6 +894,95 @@ fn handle_daemon_command(
                 Ok(()) => DaemonResponse::success(serde_json::Value::Null),
                 Err(error) => DaemonResponse::failure(error.to_string()),
             }
+        }
+        "registerPlugin" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<PluginRegisterPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = plugins
+                .lock()
+                .map_err(|_| "plugin registry unavailable".to_owned())
+                .and_then(|mut registry| {
+                    registry
+                        .register(payload.manifest)
+                        .map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(()) => DaemonResponse::success(serde_json::json!({ "registered": true })),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "trustPlugin" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<PluginTrustPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = plugins
+                .lock()
+                .map_err(|_| "plugin registry unavailable".to_owned())
+                .and_then(|mut registry| {
+                    registry
+                        .trust(&payload.id, payload.capabilities)
+                        .map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(()) => DaemonResponse::success(serde_json::json!({ "trusted": true })),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "enablePlugin" | "disablePlugin" | "revokePlugin" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<PluginIdPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = plugins
+                .lock()
+                .map_err(|_| "plugin registry unavailable".to_owned())
+                .and_then(|mut registry| {
+                    let result = match request.command.as_str() {
+                        "enablePlugin" => registry.enable(&payload.id),
+                        "disablePlugin" => registry.disable(&payload.id),
+                        _ => registry.revoke(&payload.id),
+                    };
+                    result.map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(()) => DaemonResponse::success(serde_json::json!({ "updated": true })),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "listPlugins" => {
+            let result = plugins
+                .lock()
+                .map_err(|_| "plugin registry unavailable".to_owned())
+                .and_then(|registry| {
+                    let registrations: Vec<PluginRegistration> = registry.list().cloned().collect();
+                    serde_json::to_value(registrations).map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(plugins) => DaemonResponse::success(plugins),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "pluginCan" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<PluginCanPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let allowed = plugins
+                .lock()
+                .map(|registry| registry.can(&payload.id, payload.capability))
+                .unwrap_or(false);
+            DaemonResponse::success(serde_json::json!({ "allowed": allowed }))
         }
         _ => DaemonResponse::failure("unknown_command"),
     }
