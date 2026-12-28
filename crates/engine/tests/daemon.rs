@@ -312,3 +312,87 @@ fn daemon_owns_supervised_run_sessions() {
     }
     daemon.stop().unwrap();
 }
+
+fn daemon_test_run_plan() -> engine_launch::RunPlan {
+    use engine_launch::{
+        NodeKind, Ownership, PlanSource, RUN_PLAN_SCHEMA_VERSION, ReadinessCheck, RunCommand,
+        RunNode, RunPlan,
+    };
+    use std::collections::BTreeMap;
+
+    RunPlan {
+        schema_version: RUN_PLAN_SCHEMA_VERSION,
+        title: "daemon IPC session".into(),
+        source: PlanSource::GenericLauncher,
+        preview: None,
+        prep: Vec::new(),
+        nodes: vec![RunNode {
+            id: "app".into(),
+            label: "app".into(),
+            kind: NodeKind::App,
+            command: RunCommand {
+                program: "sh".into(),
+                args: vec!["-c".into(), "echo ready; sleep 60".into()],
+            },
+            cwd: ".".into(),
+            env: BTreeMap::new(),
+            ports: Vec::new(),
+            readiness: vec![ReadinessCheck::Log {
+                pattern: "ready".into(),
+                timeout_ms: 8_000,
+            }],
+            depends_on: Vec::new(),
+            ownership: Ownership::EngineOwned,
+            evidence: Vec::new(),
+        }],
+        detected_fingerprint: None,
+        confirmed_fingerprint: None,
+        created_at_ms: 1,
+        updated_at_ms: 2,
+    }
+}
+
+#[test]
+fn daemon_ipc_supports_run_session_lifecycle() {
+    use engine_domain::SessionId;
+    use serde_json::json;
+
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    fs::create_dir_all(&root).unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let session_id = SessionId::generate();
+    let started = daemon
+        .request_payload(
+            "startRunSession",
+            json!({
+                "plan": daemon_test_run_plan(),
+                "root": root,
+                "sessionId": session_id.to_string()
+            }),
+        )
+        .unwrap();
+    assert!(started.ok, "start failed: {:?}", started.error);
+    let snapshots = daemon
+        .request_payload(
+            "runSessionSnapshots",
+            json!({ "sessionId": session_id.to_string() }),
+        )
+        .unwrap();
+    assert!(snapshots.ok, "snapshots failed: {:?}", snapshots.error);
+    let logs = daemon
+        .request_payload(
+            "runSessionLogs",
+            json!({ "sessionId": session_id.to_string(), "nodeId": "app" }),
+        )
+        .unwrap();
+    assert!(logs.ok, "logs failed: {:?}", logs.error);
+    let stopped = daemon
+        .request_payload(
+            "stopRunSession",
+            json!({ "sessionId": session_id.to_string() }),
+        )
+        .unwrap();
+    assert!(stopped.ok, "stop failed: {:?}", stopped.error);
+    daemon.stop().unwrap();
+}

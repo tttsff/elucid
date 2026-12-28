@@ -58,6 +58,30 @@ struct TerminalIdPayload {
     terminal_id: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct RunSessionStartPayload {
+    plan: RunPlan,
+    root: PathBuf,
+    #[serde(rename = "sessionId")]
+    session_id: SessionId,
+    #[serde(default)]
+    extra_env: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RunSessionIdPayload {
+    #[serde(rename = "sessionId")]
+    session_id: SessionId,
+}
+
+#[derive(Debug, Deserialize)]
+struct RunNodePayload {
+    #[serde(rename = "sessionId")]
+    session_id: SessionId,
+    #[serde(rename = "nodeId")]
+    node_id: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DaemonResponse {
     pub ok: bool,
@@ -250,6 +274,7 @@ impl SessionDaemon {
         let sessions = Arc::new(Mutex::new(HashMap::new()));
         let thread_terminals = Arc::clone(&terminals);
         let thread_events = Arc::clone(&events);
+        let thread_sessions = Arc::clone(&sessions);
         let thread_data_dir = data_dir.to_path_buf();
         let thread = thread::Builder::new()
             .name("elucid-session-daemon".into())
@@ -262,6 +287,7 @@ impl SessionDaemon {
                             &thread_terminals,
                             &thread_events,
                             &thread_shutdown,
+                            &thread_sessions,
                             &thread_data_dir,
                         ),
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -360,43 +386,41 @@ impl SessionDaemon {
         session_id: &SessionId,
         extra_env: BTreeMap<String, String>,
     ) -> Result<(), EngineError> {
-        let mut sessions = self
-            .sessions
-            .lock()
-            .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?;
-        if sessions.contains_key(session_id) {
-            return Err(EngineError::SessionActive);
-        }
-        let session = SupervisedSession::start(plan, root, session_id, &self.data_dir, extra_env)
-            .map_err(EngineError::Launch)?;
-        sessions.insert(session_id.clone(), session);
-        Ok(())
+        start_run_session(
+            &self.sessions,
+            &self.data_dir,
+            plan,
+            root,
+            session_id,
+            extra_env,
+        )
     }
 
     pub fn run_session_snapshots(
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<NodeSnapshot>, EngineError> {
-        let mut sessions = self
-            .sessions
-            .lock()
-            .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?;
-        let session = sessions
-            .get_mut(session_id)
-            .ok_or(EngineError::SessionNotActive)?;
-        Ok(session.refresh())
+        run_session_snapshots(&self.sessions, session_id)
     }
 
     pub fn stop_run_session(&self, session_id: &SessionId) -> Result<(), EngineError> {
-        let mut session = self
-            .sessions
-            .lock()
-            .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?
-            .remove(session_id)
-            .ok_or(EngineError::SessionNotActive)?;
-        session
-            .stop(Duration::from_secs(5))
-            .map_err(EngineError::Launch)
+        stop_run_session(&self.sessions, session_id)
+    }
+
+    pub fn restart_run_node(
+        &self,
+        session_id: &SessionId,
+        node_id: &str,
+    ) -> Result<Vec<NodeSnapshot>, EngineError> {
+        restart_run_node(&self.sessions, session_id, node_id)
+    }
+
+    pub fn run_session_logs(
+        &self,
+        session_id: &SessionId,
+        node_id: &str,
+    ) -> Result<Vec<String>, EngineError> {
+        run_session_logs(&self.sessions, session_id, node_id)
     }
 
     pub fn stop(mut self) -> Result<(), EngineError> {
@@ -533,12 +557,89 @@ fn subscribe_terminal_on_socket(
     Ok(DaemonSubscription { buffered, receiver })
 }
 
+fn start_run_session(
+    sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
+    data_dir: &Path,
+    plan: &RunPlan,
+    root: &Path,
+    session_id: &SessionId,
+    extra_env: BTreeMap<String, String>,
+) -> Result<(), EngineError> {
+    let mut sessions = sessions
+        .lock()
+        .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?;
+    if sessions.contains_key(session_id) {
+        return Err(EngineError::SessionActive);
+    }
+    let session = SupervisedSession::start(plan, root, session_id, data_dir, extra_env)
+        .map_err(EngineError::Launch)?;
+    sessions.insert(session_id.clone(), session);
+    Ok(())
+}
+
+fn run_session_snapshots(
+    sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
+    session_id: &SessionId,
+) -> Result<Vec<NodeSnapshot>, EngineError> {
+    let mut sessions = sessions
+        .lock()
+        .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?;
+    let session = sessions
+        .get_mut(session_id)
+        .ok_or(EngineError::SessionNotActive)?;
+    Ok(session.refresh())
+}
+
+fn stop_run_session(
+    sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
+    session_id: &SessionId,
+) -> Result<(), EngineError> {
+    let mut session = sessions
+        .lock()
+        .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?
+        .remove(session_id)
+        .ok_or(EngineError::SessionNotActive)?;
+    session
+        .stop(Duration::from_secs(5))
+        .map_err(EngineError::Launch)
+}
+
+fn restart_run_node(
+    sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
+    session_id: &SessionId,
+    node_id: &str,
+) -> Result<Vec<NodeSnapshot>, EngineError> {
+    let mut sessions = sessions
+        .lock()
+        .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?;
+    let session = sessions
+        .get_mut(session_id)
+        .ok_or(EngineError::SessionNotActive)?;
+    session.restart_node(node_id).map_err(EngineError::Launch)?;
+    Ok(session.refresh())
+}
+
+fn run_session_logs(
+    sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
+    session_id: &SessionId,
+    node_id: &str,
+) -> Result<Vec<String>, EngineError> {
+    let sessions = sessions
+        .lock()
+        .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?;
+    let session = sessions
+        .get(session_id)
+        .ok_or(EngineError::SessionNotActive)?;
+    Ok(session.logs(node_id))
+}
+
 fn handle_connection(
     mut stream: UnixStream,
     expected_token: &str,
     terminals: &Arc<TerminalManager>,
     events: &Arc<EventHub>,
     shutdown: &Arc<AtomicBool>,
+    sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
     data_dir: &Path,
 ) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
@@ -571,7 +672,7 @@ fn handle_connection(
         handle_subscription(stream, request, Arc::clone(events), Arc::clone(shutdown));
         return;
     }
-    let response = handle_daemon_command(request, terminals, events, data_dir);
+    let response = handle_daemon_command(request, terminals, events, sessions, data_dir);
     write_response(&mut stream, response);
 }
 
@@ -621,6 +722,7 @@ fn handle_daemon_command(
     request: DaemonRequest,
     terminals: &Arc<TerminalManager>,
     events: &Arc<EventHub>,
+    sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
     data_dir: &Path,
 ) -> DaemonResponse {
     match request.command.as_str() {
@@ -679,6 +781,79 @@ fn handle_daemon_command(
                 return DaemonResponse::failure("invalid_payload");
             };
             match terminals.close(&payload.terminal_id) {
+                Ok(()) => DaemonResponse::success(serde_json::Value::Null),
+                Err(error) => DaemonResponse::failure(error.to_string()),
+            }
+        }
+        "startRunSession" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<RunSessionStartPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            match start_run_session(
+                sessions,
+                data_dir,
+                &payload.plan,
+                &payload.root,
+                &payload.session_id,
+                payload.extra_env,
+            ) {
+                Ok(()) => DaemonResponse::success(serde_json::json!({
+                    "sessionId": payload.session_id.to_string(),
+                })),
+                Err(error) => DaemonResponse::failure(error.to_string()),
+            }
+        }
+        "runSessionSnapshots" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<RunSessionIdPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            match run_session_snapshots(sessions, &payload.session_id) {
+                Ok(snapshots) => DaemonResponse::success(
+                    serde_json::to_value(snapshots).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(error) => DaemonResponse::failure(error.to_string()),
+            }
+        }
+        "runSessionLogs" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<RunNodePayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            match run_session_logs(sessions, &payload.session_id, &payload.node_id) {
+                Ok(logs) => DaemonResponse::success(serde_json::json!({ "logs": logs })),
+                Err(error) => DaemonResponse::failure(error.to_string()),
+            }
+        }
+        "restartRunNode" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<RunNodePayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            match restart_run_node(sessions, &payload.session_id, &payload.node_id) {
+                Ok(snapshots) => DaemonResponse::success(
+                    serde_json::to_value(snapshots).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(error) => DaemonResponse::failure(error.to_string()),
+            }
+        }
+        "stopRunSession" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<RunSessionIdPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            match stop_run_session(sessions, &payload.session_id) {
                 Ok(()) => DaemonResponse::success(serde_json::Value::Null),
                 Err(error) => DaemonResponse::failure(error.to_string()),
             }

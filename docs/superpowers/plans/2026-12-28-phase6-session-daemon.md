@@ -29,7 +29,9 @@ feasible. The current in-process Engine remains the compatibility path.
 - [x] Daemon-owned `SupervisedSession` start, snapshots and stop with process
   cleanup tests; gateway, Store and evidence ownership remain unchanged.
 
-- [ ] Move supervised run sessions/preview behind the daemon transport.
+- [x] Expose supervised run session start, snapshots, logs, restart and stop
+  over authenticated daemon IPC; gateway, Store and evidence ownership remain
+  unchanged pending the next migration step.
 - [ ] Keep exactly one SQLite/evidence writer and preserve continuous evidence.
 - [ ] Test crash/restart, stale-process cleanup and window-close recovery.
 
