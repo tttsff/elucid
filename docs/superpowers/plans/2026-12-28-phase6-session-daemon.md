@@ -40,7 +40,7 @@ feasible. The current in-process Engine remains the compatibility path.
 
 - [ ] Authenticated local IPC permission tests and wrong-peer tests.
 - [ ] Explicit daemon shutdown/restart and owned-process-tree cleanup.
-- [ ] Cross-window live checks and optional at-login startup decision.
+- [x] Cross-client shared terminal state and reconnect checks; optional at-login startup remains a separate decision.
 - [ ] Full Rust/UI/typecheck/lint gates, real-window verification, SBOM/notices,
   release notes and package/clean-install evidence.
 

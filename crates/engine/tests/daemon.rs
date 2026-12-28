@@ -566,3 +566,50 @@ fn daemon_ipc_supports_remote_pairing() {
     assert_eq!(status.result["paired"], false);
     daemon.stop().unwrap();
 }
+
+#[test]
+fn daemon_clients_share_terminal_state() {
+    use engine::DaemonClient;
+    use engine::TerminalInfo;
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+
+    let dir = tempdir().unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let first = DaemonClient::connect(dir.path()).unwrap();
+    let second = DaemonClient::connect(dir.path()).unwrap();
+    let opened = first
+        .request(
+            "openTerminal",
+            Some(json!({
+                "root": dir.path(),
+                "request": { "shell": "/bin/sh", "shellIntegration": false }
+            })),
+        )
+        .unwrap();
+    let info: TerminalInfo = serde_json::from_value(opened.result).unwrap();
+    second
+        .request(
+            "writeTerminal",
+            Some(json!({ "terminalId": info.id, "data": "printf 'SHARED_CLIENT_OK\\n'\n" })),
+        )
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let subscription = first.subscribe_terminal(&info.id).unwrap();
+        if subscription.buffered.iter().any(|envelope| {
+            matches!(&envelope.event, engine::TerminalEvent::Output { data } if data.contains("SHARED_CLIENT_OK"))
+        }) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "shared terminal output was not visible"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    second
+        .request("closeTerminal", Some(json!({ "terminalId": info.id })))
+        .unwrap();
+    daemon.stop().unwrap();
+}
