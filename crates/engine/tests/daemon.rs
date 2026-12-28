@@ -43,3 +43,58 @@ fn daemon_is_single_instance_and_restarts_after_stop() {
     assert!(second.request("ping").unwrap().ok);
     second.stop().unwrap();
 }
+
+#[test]
+fn daemon_terminal_operations_use_the_daemon_owned_manager() {
+    use engine::{EngineError, TerminalEvent, TerminalOpenRequest};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let dir = tempdir().unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let info = daemon
+        .open_terminal(
+            dir.path(),
+            TerminalOpenRequest {
+                cols: Some(80),
+                rows: Some(24),
+                shell: Some("/bin/sh".into()),
+                cwd: None,
+                shell_integration: false,
+            },
+            move |event| {
+                let _ = sender.send(event);
+            },
+        )
+        .unwrap();
+    daemon
+        .write_terminal(&info.id, "printf 'DAEMON_TERMINAL_OK\\n'\n")
+        .unwrap();
+    daemon.resize_terminal(&info.id, 100, 30).unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut output = String::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            remaining > Duration::ZERO,
+            "daemon terminal output timed out"
+        );
+        match receiver.recv_timeout(remaining).unwrap() {
+            TerminalEvent::Output { data } => {
+                output.push_str(&data);
+                if output.contains("DAEMON_TERMINAL_OK") {
+                    break;
+                }
+            }
+            TerminalEvent::Exit { .. } => panic!("terminal exited before the marker"),
+        }
+    }
+    daemon.close_terminal(&info.id).unwrap();
+    assert!(matches!(
+        daemon.write_terminal(&info.id, "echo after-close\n"),
+        Err(EngineError::TerminalNotFound(_))
+    ));
+    daemon.stop().unwrap();
+}

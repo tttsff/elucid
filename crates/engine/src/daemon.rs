@@ -1,6 +1,7 @@
 //! Local single-instance session daemon and authenticated Unix-socket IPC.
 
 use crate::error::EngineError;
+use crate::pty::{TerminalEvent, TerminalInfo, TerminalManager, TerminalOpenRequest};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -54,6 +55,8 @@ pub struct SessionDaemon {
     socket_path: PathBuf,
     token_path: PathBuf,
     token: String,
+    data_dir: PathBuf,
+    terminals: Arc<TerminalManager>,
     _lock_file: File,
     shutdown: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
@@ -115,6 +118,8 @@ impl SessionDaemon {
             socket_path,
             token_path,
             token,
+            data_dir: data_dir.to_path_buf(),
+            terminals: Arc::new(TerminalManager::default()),
             _lock_file: lock_file,
             shutdown,
             thread: Some(thread),
@@ -141,12 +146,42 @@ impl SessionDaemon {
         request_on_socket(&self.socket_path, token, command)
     }
 
+    pub fn open_terminal<F>(
+        &self,
+        root: &Path,
+        request: TerminalOpenRequest,
+        on_event: F,
+    ) -> Result<TerminalInfo, EngineError>
+    where
+        F: Fn(TerminalEvent) + Send + 'static,
+    {
+        self.terminals.open(root, &self.data_dir, request, on_event)
+    }
+
+    pub fn write_terminal(&self, terminal_id: &str, data: &str) -> Result<(), EngineError> {
+        self.terminals.write(terminal_id, data)
+    }
+
+    pub fn resize_terminal(
+        &self,
+        terminal_id: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), EngineError> {
+        self.terminals.resize(terminal_id, cols, rows)
+    }
+
+    pub fn close_terminal(&self, terminal_id: &str) -> Result<(), EngineError> {
+        self.terminals.close(terminal_id)
+    }
+
     pub fn stop(mut self) -> Result<(), EngineError> {
         self.shutdown();
         Ok(())
     }
 
     fn shutdown(&mut self) {
+        self.terminals.close_all();
         self.shutdown.store(true, Ordering::SeqCst);
         let _ = UnixStream::connect(&self.socket_path);
         if let Some(thread) = self.thread.take() {
