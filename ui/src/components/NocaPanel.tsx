@@ -1,0 +1,157 @@
+import { useEffect, useState } from 'react'
+import { tauriNocaApi } from '../noca/api'
+import { NocaController } from '../noca/controller'
+import type {
+  NocaApproval,
+  NocaAuditEntry,
+  NocaTarget,
+  NocaTargetProvider,
+  NocaTask,
+} from '../noca/types'
+import { Button } from './ui/button'
+
+const controller = new NocaController(tauriNocaApi)
+
+export function NocaPanel() {
+  const [targets, setTargets] = useState<NocaTarget[]>([])
+  const [tasks, setTasks] = useState<NocaTask[]>([])
+  const [approvals, setApprovals] = useState<NocaApproval[]>([])
+  const [audit, setAudit] = useState<NocaAuditEntry[]>([])
+  const [targetId, setTargetId] = useState('isolated')
+  const [provider, setProvider] = useState<NocaTargetProvider>('ssh')
+  const [prompt, setPrompt] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  const refresh = async () => {
+    try {
+      const [nextTargets, nextTasks, nextApprovals, nextAudit] = await Promise.all([
+        controller.listTargets(),
+        controller.listTasks(),
+        controller.listApprovals(),
+        controller.audit(),
+      ])
+      setTargets(nextTargets)
+      setTasks(nextTasks)
+      setApprovals(nextApprovals)
+      setAudit(nextAudit)
+      setError(null)
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  useEffect(() => {
+    void refresh()
+  }, [])
+
+  const register = async () => {
+    try {
+      await controller.registerTarget(targetId, provider, true)
+      await refresh()
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  const create = async () => {
+    try {
+      await controller.createTask(targetId, prompt)
+      setPrompt('')
+      await refresh()
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  const decide = async (taskId: string, action: string, approved: boolean) => {
+    try {
+      await controller.decideApproval(taskId, action, approved)
+      await refresh()
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  return (
+    <details className="noca-panel" aria-label="Computer Use NOCA">
+      <summary>Computer Use (NOCA)</summary>
+      <div className="noca-panel-body">
+        <p className="agent-hint">
+          Optional external runtime. Isolated targets and explicit approvals only.
+        </p>
+        <label>
+          Target id
+          <input value={targetId} onChange={(event) => setTargetId(event.target.value)} />
+        </label>
+        <label>
+          Provider
+          <select
+            value={provider}
+            onChange={(event) => setProvider(event.target.value as NocaTargetProvider)}
+          >
+            <option value="ssh">SSH</option>
+            <option value="multipass">Multipass</option>
+            <option value="external">External</option>
+          </select>
+        </label>
+        <Button type="button" size="sm" onClick={() => void register()}>
+          Register isolated target
+        </Button>
+        <label>
+          Task prompt
+          <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+        </label>
+        <Button type="button" size="sm" disabled={!prompt.trim()} onClick={() => void create()}>
+          Create task
+        </Button>
+        {error ? <p role="alert">{error}</p> : null}
+        <h4>Targets</h4>
+        <ul>
+          {targets.map((target) => (
+            <li key={target.id}>{target.id} · {target.provider} · isolated</li>
+          ))}
+        </ul>
+        <h4>Tasks</h4>
+        <ul>
+          {tasks.map((task) => (
+            <li key={task.id}>
+              {task.id} · {task.state} · {task.prompt}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void controller.cancelTask(task.id).then(refresh)}
+              >
+                Cancel
+              </Button>
+            </li>
+          ))}
+        </ul>
+        <h4>Approvals</h4>
+        <ul>
+          {approvals.map((approval) => (
+            <li key={`${approval.taskId}:${approval.action}`}>
+              {approval.action} · {approval.decision}
+              {approval.decision === 'pending' ? (
+                <>
+                  <Button type="button" size="sm" onClick={() => void decide(approval.taskId, approval.action, true)}>
+                    Approve
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void decide(approval.taskId, approval.action, false)}>
+                    Deny
+                  </Button>
+                </>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        <h4>Audit</h4>
+        <ol>
+          {audit.map((entry) => (
+            <li key={entry.sequence}>{entry.kind}: {entry.detail}</li>
+          ))}
+        </ol>
+      </div>
+    </details>
+  )
+}

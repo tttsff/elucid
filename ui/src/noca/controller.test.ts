@@ -1,0 +1,32 @@
+import { describe, expect, it, vi } from 'vitest'
+import { NocaController } from './controller'
+import type { NocaApi } from './types'
+
+function api(): NocaApi {
+  return {
+    registerTarget: vi.fn().mockImplementation((id, _provider, isolated) =>
+      Promise.resolve({ id, provider: 'ssh', isolated }),
+    ),
+    createTask: vi.fn().mockResolvedValue({ id: 'task', targetId: 'isolated', prompt: 'inspect', state: 'pending' }),
+    requestApproval: vi.fn().mockResolvedValue({ taskId: 'task', action: 'screen', decision: 'pending' }),
+    decideApproval: vi.fn().mockResolvedValue(undefined),
+    cancelTask: vi.fn().mockResolvedValue(undefined),
+    listTargets: vi.fn().mockResolvedValue([]),
+    listTasks: vi.fn().mockResolvedValue([]),
+    listApprovals: vi.fn().mockResolvedValue([]),
+    audit: vi.fn().mockResolvedValue([]),
+  }
+}
+
+describe('NocaController', () => {
+  it('rejects non-isolated targets and forwards approval decisions', async () => {
+    const pluginApi = api()
+    const controller = new NocaController(pluginApi)
+    await expect(controller.registerTarget('host', 'ssh', false)).rejects.toThrow('isolated')
+    await controller.registerTarget('isolated', 'ssh', true)
+    await controller.createTask('isolated', 'inspect')
+    await controller.requestApproval('task', 'screen')
+    await controller.decideApproval('task', 'screen', true)
+    expect(pluginApi.decideApproval).toHaveBeenCalledWith('task', 'screen', true)
+  })
+})

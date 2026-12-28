@@ -74,6 +74,7 @@ import { VoiceSettingsDialog } from './VoiceSettingsDialog'
 import { WebAccessDialog } from './WebAccessDialog'
 import { SkillPicker } from './SkillPicker'
 import { AgentTurnEvidence } from './AgentTurnEvidence'
+import { NocaPanel } from './NocaPanel'
 import { contextExtensions } from '../agent/contextExtensions'
 
 export type AgentPanelProps = {
@@ -2518,6 +2519,7 @@ export function AgentPanel({
           </p>
         )}
       </footer>
+      <NocaPanel />
     </section>
   )
 }
