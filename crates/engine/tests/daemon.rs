@@ -240,3 +240,75 @@ fn daemon_client_connects_to_a_running_daemon() {
     assert!(client.request("ping", None).unwrap().ok);
     daemon.stop().unwrap();
 }
+
+#[test]
+fn daemon_owns_supervised_run_sessions() {
+    use engine_domain::SessionId;
+    use engine_launch::{
+        NodeKind, Ownership, PlanSource, RUN_PLAN_SCHEMA_VERSION, ReadinessCheck, RunCommand,
+        RunNode, RunPlan,
+    };
+    use std::collections::BTreeMap;
+    use std::process::Command;
+
+    fn process_exists(pid: u32) -> bool {
+        Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    fs::create_dir_all(&root).unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let plan = RunPlan {
+        schema_version: RUN_PLAN_SCHEMA_VERSION,
+        title: "daemon session".into(),
+        source: PlanSource::GenericLauncher,
+        preview: None,
+        prep: Vec::new(),
+        nodes: vec![RunNode {
+            id: "app".into(),
+            label: "app".into(),
+            kind: NodeKind::App,
+            command: RunCommand {
+                program: "sh".into(),
+                args: vec!["-c".into(), "echo ready; sleep 60".into()],
+            },
+            cwd: ".".into(),
+            env: BTreeMap::new(),
+            ports: Vec::new(),
+            readiness: vec![ReadinessCheck::Log {
+                pattern: "ready".into(),
+                timeout_ms: 8_000,
+            }],
+            depends_on: Vec::new(),
+            ownership: Ownership::EngineOwned,
+            evidence: Vec::new(),
+        }],
+        detected_fingerprint: None,
+        confirmed_fingerprint: None,
+        created_at_ms: 1,
+        updated_at_ms: 2,
+    };
+    let session_id = SessionId::generate();
+    daemon
+        .start_run_session(&plan, &root, &session_id, BTreeMap::new())
+        .unwrap();
+    let snapshots = daemon.run_session_snapshots(&session_id).unwrap();
+    let pid = snapshots[0].pid.unwrap();
+    assert!(process_exists(pid));
+    daemon.stop_run_session(&session_id).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while process_exists(pid) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "session process survived stop"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    daemon.stop().unwrap();
+}

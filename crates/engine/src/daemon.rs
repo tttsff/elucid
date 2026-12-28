@@ -4,8 +4,10 @@ use crate::error::EngineError;
 use crate::pty::{
     TerminalEvent, TerminalEventEnvelope, TerminalInfo, TerminalManager, TerminalOpenRequest,
 };
+use engine_domain::SessionId;
+use engine_launch::{NodeSnapshot, RunPlan, SupervisedSession};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -200,6 +202,7 @@ pub struct SessionDaemon {
     data_dir: PathBuf,
     terminals: Arc<TerminalManager>,
     events: Arc<EventHub>,
+    sessions: Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
     _lock_file: File,
     shutdown: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
@@ -244,6 +247,7 @@ impl SessionDaemon {
         let thread_token = token.clone();
         let terminals = Arc::new(TerminalManager::default());
         let events = Arc::new(EventHub::default());
+        let sessions = Arc::new(Mutex::new(HashMap::new()));
         let thread_terminals = Arc::clone(&terminals);
         let thread_events = Arc::clone(&events);
         let thread_data_dir = data_dir.to_path_buf();
@@ -276,6 +280,7 @@ impl SessionDaemon {
             data_dir: data_dir.to_path_buf(),
             terminals,
             events,
+            sessions,
             _lock_file: lock_file,
             shutdown,
             thread: Some(thread),
@@ -348,12 +353,63 @@ impl SessionDaemon {
         self.terminals.close(terminal_id)
     }
 
+    pub fn start_run_session(
+        &self,
+        plan: &RunPlan,
+        root: &Path,
+        session_id: &SessionId,
+        extra_env: BTreeMap<String, String>,
+    ) -> Result<(), EngineError> {
+        let mut sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?;
+        if sessions.contains_key(session_id) {
+            return Err(EngineError::SessionActive);
+        }
+        let session = SupervisedSession::start(plan, root, session_id, &self.data_dir, extra_env)
+            .map_err(EngineError::Launch)?;
+        sessions.insert(session_id.clone(), session);
+        Ok(())
+    }
+
+    pub fn run_session_snapshots(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Vec<NodeSnapshot>, EngineError> {
+        let mut sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?;
+        let session = sessions
+            .get_mut(session_id)
+            .ok_or(EngineError::SessionNotActive)?;
+        Ok(session.refresh())
+    }
+
+    pub fn stop_run_session(&self, session_id: &SessionId) -> Result<(), EngineError> {
+        let mut session = self
+            .sessions
+            .lock()
+            .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?
+            .remove(session_id)
+            .ok_or(EngineError::SessionNotActive)?;
+        session
+            .stop(Duration::from_secs(5))
+            .map_err(EngineError::Launch)
+    }
+
     pub fn stop(mut self) -> Result<(), EngineError> {
         self.shutdown();
         Ok(())
     }
 
     fn shutdown(&mut self) {
+        if let Ok(mut sessions) = self.sessions.lock() {
+            for (_, mut session) in sessions.drain() {
+                let _ = session.stop(Duration::from_secs(2));
+            }
+        }
         self.terminals.close_all();
         self.shutdown.store(true, Ordering::SeqCst);
         let _ = UnixStream::connect(&self.socket_path);
@@ -417,7 +473,7 @@ fn subscribe_terminal_on_socket(
     token: &str,
     terminal_id: &str,
 ) -> Result<DaemonSubscription, EngineError> {
-    let stream = UnixStream::connect(&socket_path)?;
+    let stream = UnixStream::connect(socket_path)?;
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
     let request = DaemonRequest {
