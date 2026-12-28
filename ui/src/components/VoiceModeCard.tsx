@@ -1,7 +1,13 @@
 import { Mic, Play, ShieldCheck, Sparkles } from 'lucide-react'
 import { Button } from './ui/button'
 
-export function VoiceModeCard({ onOpen }: { onOpen: () => void }) {
+export function VoiceModeCard({
+  onOpen,
+  onConfigure,
+}: {
+  onOpen: () => void
+  onConfigure?: () => void
+}) {
   return (
     <section className="voice-onboarding-card" aria-labelledby="voice-onboarding-title">
       <div className="onboarding-intro">
@@ -19,6 +25,11 @@ export function VoiceModeCard({ onOpen }: { onOpen: () => void }) {
             <Mic size={14} aria-hidden="true" />
             Open voice mode
           </Button>
+          {onConfigure ? (
+            <Button type="button" variant="ghost" size="sm" className="voice-configure-button" onClick={onConfigure}>
+              Configure voice
+            </Button>
+          ) : null}
         </div>
         <p className="onboarding-hint">
           Paid APIs or local models · local or remote speech · approvals and undo.

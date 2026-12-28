@@ -146,6 +146,7 @@ pub fn run() -> tauri::Result<()> {
             commands::resize_terminal,
             commands::close_terminal,
             commands::startup_status,
+            commands::voice_window_mode,
             commands::list_actions,
             commands::get_story,
             commands::read_source,

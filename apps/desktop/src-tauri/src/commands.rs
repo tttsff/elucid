@@ -38,7 +38,8 @@ use engine_workspace::write_guard::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
-use tauri::State;
+use std::sync::Mutex;
+use tauri::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, State};
 use tauri::ipc::Channel;
 use tauri_plugin_dialog::DialogExt;
 use url::Url;
@@ -94,6 +95,85 @@ where
 {
     let url = validate_preview_url(raw)?;
     open(url.as_str()).map_err(|error| format!("could not open the preview in a browser: {error}"))
+}
+
+
+static VOICE_WINDOW_GEOMETRY: Mutex<Option<(PhysicalSize<u32>, PhysicalPosition<i32>)>> =
+    Mutex::new(None);
+
+#[tauri::command]
+pub fn voice_window_mode(window: tauri::Window, active: bool) -> Result<(), String> {
+    if active {
+        let size = window.inner_size().map_err(|error| error.to_string())?;
+        let position = window.outer_position().map_err(|error| error.to_string())?;
+        let mut saved = VOICE_WINDOW_GEOMETRY
+            .lock()
+            .map_err(|error| error.to_string())?;
+        if saved.is_none() {
+            *saved = Some((size, position));
+        }
+        drop(saved);
+
+        window
+            .set_min_size(Some(LogicalSize::new(360.0, 56.0)))
+            .map_err(|error| error.to_string())?;
+        window
+            .set_size(LogicalSize::new(680.0, 56.0))
+            .map_err(|error| error.to_string())?;
+        let x = window
+            .current_monitor()
+            .ok()
+            .flatten()
+            .map(|monitor| {
+                let scale = monitor.scale_factor();
+                (monitor.position().x as f64
+                    + (monitor.size().width as f64 - 680.0 * scale) / 2.0)
+                    / scale
+            })
+            .unwrap_or(24.0);
+        window
+            .set_position(LogicalPosition::new(x.max(0.0), 16.0))
+            .map_err(|error| error.to_string())?;
+        window
+            .set_always_on_top(true)
+            .map_err(|error| error.to_string())?;
+        window
+            .set_decorations(false)
+            .map_err(|error| error.to_string())?;
+        window
+            .set_skip_taskbar(true)
+            .map_err(|error| error.to_string())?;
+        eprintln!("Elucid voice window: compact mode enabled");
+        return Ok(());
+    }
+
+    let geometry = VOICE_WINDOW_GEOMETRY
+        .lock()
+        .map_err(|error| error.to_string())?
+        .take();
+    let Some((size, position)) = geometry else {
+        return Ok(());
+    };
+    window
+        .set_min_size(Some(LogicalSize::new(900.0, 600.0)))
+        .map_err(|error| error.to_string())?;
+    window
+        .set_size(size)
+        .map_err(|error| error.to_string())?;
+    window
+        .set_position(position)
+        .map_err(|error| error.to_string())?;
+    window
+        .set_decorations(true)
+        .map_err(|error| error.to_string())?;
+    window
+        .set_always_on_top(false)
+        .map_err(|error| error.to_string())?;
+    window
+        .set_skip_taskbar(false)
+        .map_err(|error| error.to_string())?;
+    eprintln!("Elucid voice window: workspace geometry restored");
+    Ok(())
 }
 
 #[derive(Debug, Clone, serde::Serialize)]

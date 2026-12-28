@@ -2381,6 +2381,7 @@ export function AgentPanel({
                 <Button
                   type="button"
                   size="sm"
+                  className="agent-send-button"
                   disabled={sendDisabled}
                   aria-label="Send message"
                   onClick={() => void sendPrompt()}

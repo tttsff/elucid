@@ -13150,3 +13150,176 @@
 .voice-mode-section .section-head {
   margin-bottom: 0;
 }
+
+/* Compact voice mode: only a native topbar remains above the desktop. */
+html:has(.app-shell.is-voice-mode),
+body:has(.app-shell.is-voice-mode),
+#root:has(.app-shell.is-voice-mode),
+.app-shell.is-voice-mode {
+  background: transparent;
+}
+.voice-topbar {
+  position: relative;
+  flex: 0 0 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 12px;
+  border: 1px solid var(--chrome-hairline);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--chrome-bg) 94%, transparent);
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.28);
+}
+.voice-topbar-identity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.voice-topbar-identity > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.voice-topbar-identity strong {
+  color: var(--ink-primary);
+  font-size: 0.75rem;
+  font-weight: 620;
+  line-height: 1.1;
+}
+.voice-topbar-identity span:not(.voice-status-dot) {
+  overflow: hidden;
+  max-width: 190px;
+  color: var(--ink-muted);
+  font-size: 0.625rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.voice-status-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--ink-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-success) 12%, transparent);
+}
+.voice-status-dot.is-recording {
+  background: var(--ink-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-danger) 14%, transparent);
+  animation: breathe 1.2s ease-in-out infinite;
+}
+.voice-topbar-state {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.voice-topbar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+}
+.voice-topbar-actions .topbar-action {
+  width: 30px;
+  height: 30px;
+}
+.voice-topbar-approval {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-warning);
+  font-size: 0.625rem;
+}
+.voice-topbar-approval button {
+  padding: 3px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--ink-primary);
+  font-size: 0.625rem;
+}
+.voice-topbar-error {
+  max-width: 180px;
+  overflow: hidden;
+  color: var(--ink-danger);
+  font-size: 0.625rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.voice-setup-hint {
+  margin: 5px 0 0;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+}
+.voice-mode-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Keep the two start choices balanced and quieter than the workspace. */
+.start-mode-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: stretch;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px;
+}
+.start-mode-grid .workspace-onboarding {
+  display: flex;
+  min-height: 100%;
+}
+.start-mode-grid .onboarding-card,
+.voice-onboarding-card {
+  height: 100%;
+  border-radius: 14px;
+  box-shadow: none;
+}
+.voice-onboarding-card {
+  padding: 28px;
+}
+.voice-configure-button {
+  color: var(--ink-muted);
+}
+@media (max-width: 1100px) {
+  .start-mode-grid {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 760px;
+  }
+}
+
+/* Send stays a compact action, not a second headline. */
+.agent-composer-actions .agent-send-button,
+.voice-send-button {
+  height: 28px;
+  gap: 4px;
+  padding: 0 9px;
+  font-size: 0.68rem;
+  line-height: 1;
+}
+.agent-composer-actions .agent-send-button svg,
+.voice-send-button svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* Let the desktop receive input outside the compact voice topbar. */
+.app-shell.is-voice-mode {
+  pointer-events: none;
+}
+.app-shell.is-voice-mode > .voice-topbar {
+  pointer-events: auto;
+}
+.voice-send-button {
+  align-self: flex-end;
+  width: auto;
+  min-width: 64px;
+}

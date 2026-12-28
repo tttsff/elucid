@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Mic, Settings, Square, X } from 'lucide-react'
 import {
   cancelAi,
   cancelVoiceRecording,
@@ -21,7 +22,17 @@ import { Button } from '../components/ui/button'
 import { stopActiveSpeech } from '../voice'
 import { classifyVoiceCommand, defaultProvider, providerLabel, wakeWordMatches } from './runtime'
 
-export function VoiceMode({ onExit }: { onExit: () => void }) {
+export function VoiceMode({
+  onExit,
+  compact = false,
+  onSetup,
+  onStart,
+}: {
+  onExit: () => void
+  compact?: boolean
+  onSetup?: () => void
+  onStart?: () => void
+}) {
   const [providers, setProviders] = useState<AiProvider[]>([])
   const [providerId, setProviderId] = useState<string | null>(null)
   const [models, setModels] = useState<string[]>([])
@@ -189,11 +200,94 @@ export function VoiceMode({ onExit }: { onExit: () => void }) {
     }
   }
 
+  if (compact) {
+    const ready = Boolean(provider && status?.sttConfigured)
+    return (
+      <header className="topbar voice-topbar" aria-label="Voice mode">
+        <div className="voice-topbar-identity">
+          <span
+            className={`voice-status-dot${recording ? ' is-recording' : ''}`}
+            aria-hidden="true"
+          />
+          <div>
+            <strong>Voice mode</strong>
+            <span>
+              {provider ? `${provider.name} · ${provider.model}` : 'Voice setup required'}
+            </span>
+          </div>
+        </div>
+        <div className="voice-topbar-state" role="status">
+          {recording
+            ? 'Listening… say “Elucid”'
+            : ready
+              ? 'Ready · microphone'
+              : 'Configure provider and speech'}
+        </div>
+        <div className="voice-topbar-actions">
+          <button
+            type="button"
+            className="topbar-action"
+            onClick={() => void record()}
+            aria-label={recording ? 'Stop recording' : 'Start voice recording'}
+            title={recording ? 'Stop recording and send command' : 'Start voice recording'}
+          >
+            {recording ? <Square size={14} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            className="topbar-action"
+            onClick={() => void stop()}
+            aria-label="Stop agent"
+            title="Stop agent and speech"
+          >
+            <Square size={14} aria-hidden="true" />
+          </button>
+          {onSetup ? (
+            <button
+              type="button"
+              className="topbar-action"
+              onClick={onSetup}
+              aria-label="Voice settings"
+              title="Voice settings"
+            >
+              <Settings size={16} aria-hidden="true" />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="topbar-action"
+            onClick={onExit}
+            aria-label="Exit voice mode"
+            title="Exit voice mode"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+        {pendingApproval ? (
+          <div className="voice-topbar-approval" role="alertdialog" aria-label="Approval required">
+            <span>Approve action?</span>
+            <button type="button" onClick={() => void runAssistant(pendingApproval, true)}>Approve</button>
+            <button type="button" onClick={() => setPendingApproval(null)}>Deny</button>
+          </div>
+        ) : null}
+        {error ? <span className="voice-topbar-error" role="alert">{error}</span> : null}
+      </header>
+    )
+  }
+
   return (
     <section className="voice-mode" aria-label="Voice assistant">
       <header className="voice-mode-header">
-        <h1>Voice mode</h1>
-        <Button type="button" variant="outline" onClick={onExit}>Project mode</Button>
+        <div>
+          <h1>Voice setup</h1>
+          <p className="voice-setup-hint">Configure provider and local speech before starting the compact voice mode.</p>
+        </div>
+        <div className="voice-mode-header-actions">
+          {onStart ? (
+            <Button type="button" onClick={onStart} disabled={!provider}>Start voice mode</Button>
+          ) : null}
+          <Button type="button" variant="outline" onClick={onExit}>Project mode</Button>
+        </div>
       </header>
       <div className="voice-mode-section">
         <div className="section-head">
@@ -257,7 +351,7 @@ export function VoiceMode({ onExit }: { onExit: () => void }) {
           }}
         />
       </label>
-        <Button type="button" onClick={() => void runAssistant(transcript)}>Send</Button>
+        <Button type="button" className="voice-send-button" onClick={() => void runAssistant(transcript)}>Send</Button>
       </div>
       {pendingApproval ? (
         <div className="voice-approval" role="alertdialog" aria-label="Approval required">

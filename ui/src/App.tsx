@@ -61,6 +61,7 @@ import { CollapsedPaneStrip } from './components/PaneChrome'
 import { StoryPane } from './components/StoryPane'
 import { WorkspaceOnboarding } from './components/WorkspaceOnboarding'
 import { VoiceModeCard } from './components/VoiceModeCard'
+import { enterVoiceWindowMode, exitVoiceWindowMode } from './voice/voiceWindow'
 import { ResumeCard } from './components/ResumeCard'
 import { WorkspaceSession } from './workspace/session'
 import { StructurePane } from './components/StructurePane'
@@ -237,6 +238,7 @@ export default function App() {
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [voiceMode, setVoiceMode] = useState(false)
+  const [voiceSetup, setVoiceSetup] = useState(false)
   const [searchMode, setSearchMode] = useState<'hybrid' | 'literal' | 'regex'>('hybrid')
   const [aiOpen, setAiOpen] = useState(false)
   const [agentProviderRevision, setAgentProviderRevision] = useState(0)
@@ -363,6 +365,14 @@ export default function App() {
       mounted = false
     }
   }, [])
+
+  useEffect(() => {
+    if (!voiceMode) return
+    void enterVoiceWindowMode()
+    return () => {
+      void exitVoiceWindowMode()
+    }
+  }, [voiceMode])
 
   useEffect(() => {
     let disposed = false
@@ -1911,8 +1921,8 @@ export default function App() {
   }
 
   return (
-    <div className={`app-shell${zen ? ' is-zen' : ''}`}>
-      <header
+    <div className={`app-shell${zen ? ' is-zen' : ''}${voiceMode ? ' is-voice-mode' : ''}`}>
+      {!voiceMode ? <header
         className="topbar"
         aria-label="Elucid workspace"
         hidden={zen}
@@ -1976,7 +1986,10 @@ export default function App() {
             <button
               type="button"
               className="topbar-action"
-              onClick={() => setVoiceMode((current) => !current)}
+              onClick={() => {
+                setVoiceSetup(false)
+                setVoiceMode(true)
+              }}
               aria-label={voiceMode ? 'Project mode' : 'Voice mode'}
               title={voiceMode ? 'Project mode' : 'Voice mode'}
             >
@@ -2060,10 +2073,28 @@ export default function App() {
             />
           </div>
         </div>
-      </header>
+      </header> : null}
 
-      {voiceMode ? <VoiceMode onExit={() => setVoiceMode(false)} /> : null}
-      {!voiceMode ? <main
+      {voiceMode ? (
+        <VoiceMode
+          compact
+          onExit={() => setVoiceMode(false)}
+          onSetup={() => {
+            setVoiceMode(false)
+            setVoiceSetup(true)
+          }}
+        />
+      ) : null}
+      {voiceSetup ? (
+        <VoiceMode
+          onExit={() => setVoiceSetup(false)}
+          onStart={() => {
+            setVoiceSetup(false)
+            setVoiceMode(true)
+          }}
+        />
+      ) : null}
+      {!voiceMode && !voiceSetup ? <main
         className={workspaceClassName}
         style={{ '--workspace-columns': columns } as CSSProperties}
       >
@@ -2183,7 +2214,13 @@ export default function App() {
                   document.getElementById('project-path')?.focus()
                 }
               />
-              <VoiceModeCard onOpen={() => setVoiceMode(true)} />
+              <VoiceModeCard
+                onOpen={() => {
+                  setVoiceSetup(false)
+                  setVoiceMode(true)
+                }}
+                onConfigure={() => setVoiceSetup(true)}
+              />
             </div>
             <ResumeCard onResume={handleResumeWorkspace} />
           </>
@@ -2393,7 +2430,7 @@ export default function App() {
             .catch((error) => setCapabilitiesError(errorMessage(error)))
         }}
       />
-      <footer className="statusbar" aria-label="Status bar" hidden={zen}>
+      <footer className="statusbar" aria-label="Status bar" hidden={zen || voiceMode || voiceSetup}>
         <span className={`status-mode${insertMode ? ' is-insert' : ''}`}>
           {insertMode ? 'INSERT' : 'NAVIGATE'}
         </span>

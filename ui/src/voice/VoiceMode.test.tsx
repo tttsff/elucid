@@ -37,6 +37,14 @@ vi.mock('../noca/api', () => ({
 }))
 
 describe('VoiceMode', () => {
+  it('renders only the compact topbar in active voice mode', async () => {
+    render(<VoiceMode compact onExit={() => undefined} onSetup={() => undefined} />)
+    expect(await screen.findByRole('button', { name: 'Start voice recording' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Exit voice mode' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Transcript or type a command')).not.toBeInTheDocument()
+    expect(screen.queryByText('Voice setup')).not.toBeInTheDocument()
+  })
+
   it('loads providers and asks for approval before a risky command', async () => {
     render(<VoiceMode onExit={() => undefined} />)
     expect(await screen.findByText('Local · local model · qwen')).toBeInTheDocument()
