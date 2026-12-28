@@ -771,16 +771,7 @@ fn handle_connection(mut stream: UnixStream, expected_token: &str, context: &Dae
         );
         return;
     }
-    let response = handle_daemon_command(
-        request,
-        &context.terminals,
-        &context.events,
-        &context.sessions,
-        &context.plugins,
-        &context.noca,
-        &context.remote,
-        &context.data_dir,
-    );
+    let response = handle_daemon_command(request, context);
     write_response(&mut stream, response);
 }
 
@@ -826,16 +817,7 @@ fn handle_subscription(
         });
 }
 
-fn handle_daemon_command(
-    request: DaemonRequest,
-    terminals: &Arc<TerminalManager>,
-    events: &Arc<EventHub>,
-    sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
-    plugins: &Arc<Mutex<PluginRegistry>>,
-    noca: &Arc<Mutex<NocaControlPlane>>,
-    remote: &Arc<Mutex<RemotePairing>>,
-    data_dir: &Path,
-) -> DaemonResponse {
+fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> DaemonResponse {
     match request.command.as_str() {
         "ping" => DaemonResponse::success(serde_json::json!({ "status": "ready" })),
         "openTerminal" => {
@@ -845,10 +827,10 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let events = Arc::clone(events);
-            match terminals.open_with_events(
+            let events = Arc::clone(&context.events);
+            match context.terminals.open_with_events(
                 &payload.root,
-                data_dir,
+                &context.data_dir,
                 payload.request,
                 move |envelope| {
                     events.publish(envelope);
@@ -867,7 +849,7 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            match terminals.write(&payload.terminal_id, &payload.data) {
+            match context.terminals.write(&payload.terminal_id, &payload.data) {
                 Ok(()) => DaemonResponse::success(serde_json::Value::Null),
                 Err(error) => DaemonResponse::failure(error.to_string()),
             }
@@ -879,7 +861,10 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            match terminals.resize(&payload.terminal_id, payload.cols, payload.rows) {
+            match context
+                .terminals
+                .resize(&payload.terminal_id, payload.cols, payload.rows)
+            {
                 Ok(()) => DaemonResponse::success(serde_json::Value::Null),
                 Err(error) => DaemonResponse::failure(error.to_string()),
             }
@@ -891,7 +876,7 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            match terminals.close(&payload.terminal_id) {
+            match context.terminals.close(&payload.terminal_id) {
                 Ok(()) => DaemonResponse::success(serde_json::Value::Null),
                 Err(error) => DaemonResponse::failure(error.to_string()),
             }
@@ -904,8 +889,8 @@ fn handle_daemon_command(
                 return DaemonResponse::failure("invalid_payload");
             };
             match start_run_session(
-                sessions,
-                data_dir,
+                &context.sessions,
+                &context.data_dir,
                 &payload.plan,
                 &payload.root,
                 &payload.session_id,
@@ -925,7 +910,7 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            match run_session_snapshots(sessions, &payload.session_id) {
+            match run_session_snapshots(&context.sessions, &payload.session_id) {
                 Ok(snapshots) => DaemonResponse::success(
                     serde_json::to_value(snapshots).unwrap_or(serde_json::Value::Null),
                 ),
@@ -939,7 +924,7 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            match run_session_logs(sessions, &payload.session_id, &payload.node_id) {
+            match run_session_logs(&context.sessions, &payload.session_id, &payload.node_id) {
                 Ok(logs) => DaemonResponse::success(serde_json::json!({ "logs": logs })),
                 Err(error) => DaemonResponse::failure(error.to_string()),
             }
@@ -951,7 +936,7 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            match restart_run_node(sessions, &payload.session_id, &payload.node_id) {
+            match restart_run_node(&context.sessions, &payload.session_id, &payload.node_id) {
                 Ok(snapshots) => DaemonResponse::success(
                     serde_json::to_value(snapshots).unwrap_or(serde_json::Value::Null),
                 ),
@@ -965,7 +950,7 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            match stop_run_session(sessions, &payload.session_id) {
+            match stop_run_session(&context.sessions, &payload.session_id) {
                 Ok(()) => DaemonResponse::success(serde_json::Value::Null),
                 Err(error) => DaemonResponse::failure(error.to_string()),
             }
@@ -977,7 +962,8 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = plugins
+            let result = context
+                .plugins
                 .lock()
                 .map_err(|_| "plugin registry unavailable".to_owned())
                 .and_then(|mut registry| {
@@ -997,7 +983,8 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = plugins
+            let result = context
+                .plugins
                 .lock()
                 .map_err(|_| "plugin registry unavailable".to_owned())
                 .and_then(|mut registry| {
@@ -1017,7 +1004,8 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = plugins
+            let result = context
+                .plugins
                 .lock()
                 .map_err(|_| "plugin registry unavailable".to_owned())
                 .and_then(|mut registry| {
@@ -1039,7 +1027,8 @@ fn handle_daemon_command(
             }) else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = plugins
+            let result = context
+                .plugins
                 .lock()
                 .map_err(|_| "plugin registry unavailable".to_owned())
                 .and_then(|registry| {
@@ -1077,7 +1066,8 @@ fn handle_daemon_command(
             }
         }
         "listPlugins" => {
-            let result = plugins
+            let result = context
+                .plugins
                 .lock()
                 .map_err(|_| "plugin registry unavailable".to_owned())
                 .and_then(|registry| {
@@ -1096,7 +1086,8 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let allowed = plugins
+            let allowed = context
+                .plugins
                 .lock()
                 .map(|registry| registry.can(&payload.id, payload.capability))
                 .unwrap_or(false);
@@ -1109,7 +1100,8 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = noca
+            let result = context
+                .noca
                 .lock()
                 .map_err(|_| "NOCA control plane unavailable".to_owned())
                 .and_then(|mut control| {
@@ -1131,7 +1123,8 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = noca
+            let result = context
+                .noca
                 .lock()
                 .map_err(|_| "NOCA control plane unavailable".to_owned())
                 .and_then(|mut control| {
@@ -1153,7 +1146,8 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = noca
+            let result = context
+                .noca
                 .lock()
                 .map_err(|_| "NOCA control plane unavailable".to_owned())
                 .and_then(|mut control| {
@@ -1174,7 +1168,8 @@ fn handle_daemon_command(
             }) else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = noca
+            let result = context
+                .noca
                 .lock()
                 .map_err(|_| "NOCA control plane unavailable".to_owned())
                 .and_then(|mut control| {
@@ -1194,7 +1189,8 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = noca
+            let result = context
+                .noca
                 .lock()
                 .map_err(|_| "NOCA control plane unavailable".to_owned())
                 .and_then(|mut control| {
@@ -1208,7 +1204,8 @@ fn handle_daemon_command(
             }
         }
         "listNocaTargets" | "listNocaTasks" | "listNocaApprovals" | "nocaAudit" => {
-            let result = noca
+            let result = context
+                .noca
                 .lock()
                 .map_err(|_| "NOCA control plane unavailable".to_owned())
                 .and_then(|control| {
@@ -1235,7 +1232,8 @@ fn handle_daemon_command(
             let result = HostKeyPin::new(payload.algorithm, payload.key)
                 .map_err(|error| error.to_string())
                 .and_then(|pin| {
-                    remote
+                    context
+                        .remote
                         .lock()
                         .map_err(|_| "remote pairing unavailable".to_owned())
                         .and_then(|mut pairing| {
@@ -1256,7 +1254,8 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = remote
+            let result = context
+                .remote
                 .lock()
                 .map_err(|_| "remote pairing unavailable".to_owned())
                 .and_then(|mut pairing| {
@@ -1276,7 +1275,8 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = remote
+            let result = context
+                .remote
                 .lock()
                 .map_err(|_| "remote pairing unavailable".to_owned())
                 .and_then(|pairing| {
@@ -1286,8 +1286,10 @@ fn handle_daemon_command(
                     let ssh_binary = std::env::var_os("REMOTE_SSH_BIN")
                         .map(PathBuf::from)
                         .unwrap_or_else(|| PathBuf::from("ssh"));
-                    let transport =
-                        SshClientTransport::new(ssh_binary, data_dir.join("remote_known_hosts"));
+                    let transport = SshClientTransport::new(
+                        ssh_binary,
+                        context.data_dir.join("remote_known_hosts"),
+                    );
                     pairing
                         .connect(&payload.host, &transport)
                         .map_err(|error| error.to_string())
@@ -1304,7 +1306,8 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let paired = remote
+            let paired = context
+                .remote
                 .lock()
                 .map(|pairing| pairing.is_paired(&payload.host))
                 .unwrap_or(false);
