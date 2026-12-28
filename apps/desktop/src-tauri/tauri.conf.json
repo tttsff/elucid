@@ -36,6 +36,7 @@
       "icons/icon.ico"
     ],
     "resources": {
+      "../../../target/release/engine-daemon": "bin/engine-daemon",
       "../../../agents/jvm/target/otel/opentelemetry-javaagent.jar": "agents/opentelemetry-javaagent.jar",
       "../../../agents/jvm/target/engine-jvm-agent.jar": "agents/engine-jvm-agent.jar",
       "../../../docs/release/third-party-notices.md": "notices/third-party-notices.md",

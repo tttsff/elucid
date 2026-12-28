@@ -51,13 +51,12 @@ pub fn redact_mutating_tool_metadata(metadata: &mut Value) -> Result<(), EngineE
     let Some(object) = metadata.as_object_mut() else {
         return Ok(());
     };
-    if let Some(call) = object.get_mut("toolCall") {
-        if let Some(name) = call.get("name").and_then(Value::as_str).map(str::to_owned) {
-            if let Some(arguments) = call.get("arguments").cloned() {
-                let redacted = redact_mutating_arguments(&name, &arguments)?;
-                call["arguments"] = redacted;
-            }
-        }
+    if let Some(call) = object.get_mut("toolCall")
+        && let Some(name) = call.get("name").and_then(Value::as_str).map(str::to_owned)
+        && let Some(arguments) = call.get("arguments").cloned()
+    {
+        let redacted = redact_mutating_arguments(&name, &arguments)?;
+        call["arguments"] = redacted;
     }
     if let Some(name) = object
         .get("toolName")

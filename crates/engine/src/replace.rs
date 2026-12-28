@@ -124,7 +124,7 @@ impl Engine {
         dirty_paths: PathSet,
     ) -> Result<ReplaceOutcome, EngineError> {
         let (root, active_generation) = self.workspace_active().await?;
-        if generation != active_generation || dirty_paths.len() > 0 {
+        if generation != active_generation || !dirty_paths.is_empty() {
             return Err(EngineError::Workspace("replace target is dirty".into()));
         }
         let pending = self

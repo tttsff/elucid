@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:85c9cae6-3950-4b48-9166-6e767cbc9f9d",
+  "serialNumber": "urn:uuid:06b486a1-b08b-4a88-8d84-460a6e60e7ea",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-27T13:04:31Z",
+    "timestamp": "2026-12-28T14:10:05Z",
     "tools": [
       {
         "vendor": "npm",
@@ -119,6 +119,22 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:pkg:cargo/engine-noca@0.1.0",
+          "name": "engine-noca",
+          "version": "0.1.0",
+          "scope": "required",
+          "purl": "pkg:cargo/engine-noca@0.1.0"
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:pkg:cargo/engine-plugin@0.1.0",
+          "name": "engine-plugin",
+          "version": "0.1.0",
+          "scope": "required",
+          "purl": "pkg:cargo/engine-plugin@0.1.0"
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:pkg:cargo/engine-search@0.1.0",
           "name": "engine-search",
           "version": "0.1.0",
@@ -172,6 +188,14 @@
           "version": "0.1.0",
           "scope": "required",
           "purl": "pkg:cargo/engine-ucm@0.1.0"
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:pkg:cargo/engine-workspace@0.1.0",
+          "name": "engine-workspace",
+          "version": "0.1.0",
+          "scope": "required",
+          "purl": "pkg:cargo/engine-workspace@0.1.0"
         },
         {
           "type": "library",
@@ -16449,6 +16473,46 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#signal-hook@0.3.18",
+          "authors": [
+            {
+              "name": "Michal \u0027vorner\u0027 Vaner",
+              "email": "vorner@vorner.cz"
+            },
+            {
+              "name": "Thomas Himmelstoss",
+              "email": "thimm@posteo.de"
+            }
+          ],
+          "name": "signal-hook",
+          "version": "0.3.18",
+          "description": "Unix signal handling",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+            }
+          ],
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "purl": "pkg:cargo/signal-hook@0.3.18",
+          "externalReferences": [
+            {
+              "url": "https://docs.rs/signal-hook",
+              "type": "documentation"
+            },
+            {
+              "url": "https://github.com/vorner/signal-hook",
+              "type": "vcs"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#simd-adler32@0.3.10",
           "authors": [
             {
@@ -26826,6 +26890,60 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-ui@0.1.0:@types/debug@4.1.13",
+          "name": "@types/debug",
+          "version": "4.1.13",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2925609909b33303e59ad9633a899aca847cf56e05ca70808b713c3cfb3bbe60d53def38853faf18f2a425f4e19265ecd31d2301a6bd53cb96f1b6dfc92d9f5b"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40types/debug@4.1.13",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@types/debug/-/debug-4.1.13.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:@types/estree-jsx@1.0.5",
+          "name": "@types/estree-jsx",
+          "version": "1.0.5",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e7609c515345c9f6f503600ba1c430fc377505014d992764b82dc1919ea2aa174c7d0cfb25638546e2459683b38e4fba5a28d4e7a9bda0a5c501773ba374e8c2"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40types/estree-jsx@1.0.5",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@types/estree-jsx/-/estree-jsx-1.0.5.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-ui@0.1.0:@types/hast@3.0.5",
           "name": "@types/hast",
           "version": "3.0.5",
@@ -26874,6 +26992,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/@types/mdast/-/mdast-4.0.4.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:@types/ms@2.1.0",
+          "name": "@types/ms",
+          "version": "2.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1ac0822190c4fe9de2f7abed12ac7eedd054197adcef37922b7c303c721a453852fbd3a15885d1ab3b3877a93549553c83dd43acd456c56506869e4a5d06f654"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40types/ms@2.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@types/ms/-/ms-2.1.0.tgz",
               "type": "distribution"
             }
           ]
@@ -27009,6 +27154,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/@xterm/addon-search/-/addon-search-0.16.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:@xterm/addon-serialize@0.14.0",
+          "name": "@xterm/addon-serialize",
+          "version": "0.14.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "bad7b24d4d4492b41ad94c7a3ffb859767f3997238ea3cb9ba840c28438cd1f293ca25bb7129f45ab15e9c79b9bcee6e1175ff1a9c16fc58082efbf7af459b90"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40xterm/addon-serialize@0.14.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@xterm/addon-serialize/-/addon-serialize-0.14.0.tgz",
               "type": "distribution"
             }
           ]
@@ -27198,6 +27370,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/atomically/-/atomically-1.7.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:bail@2.0.2",
+          "name": "bail",
+          "version": "2.0.2",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d313ba99877b241d987acc432a995a7d1a6c88eccfb7d574d9d74f08b6d8d716063ce5f6e0d4f2379d2a9d4c6008f712a183212a902e0538d0a1164202450347"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/bail@2.0.2",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/bail/-/bail-2.0.2.tgz",
               "type": "distribution"
             }
           ]
@@ -27495,6 +27694,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/character-entities-legacy/-/character-entities-legacy-3.0.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:character-reference-invalid@2.0.1",
+          "name": "character-reference-invalid",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "881678178c116f239156cbb48cf57b81790eb066231873e6032bfe1e21c6f208b93ed0bd288da3d7ebfcfed9626d1be3a165f4dbbca9986fe7d07b4ee6deee9f"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/character-reference-invalid@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/character-reference-invalid/-/character-reference-invalid-2.0.1.tgz",
               "type": "distribution"
             }
           ]
@@ -27987,6 +28213,33 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-ui@0.1.0:decode-named-character-reference@1.3.0",
+          "name": "decode-named-character-reference",
+          "version": "1.3.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1ada50601dbcdcaacfa7a9d1c39d2add4f7f55f3aeb5939ed74dea94dec13cfe80776ef16273885afe253f3a3c1c200bfa6319a1f27d284cb7d1faba31f68ae9"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/decode-named-character-reference@1.3.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/decode-named-character-reference/-/decode-named-character-reference-1.3.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-ui@0.1.0:dedent@1.7.2",
           "name": "dedent",
           "version": "1.7.2",
@@ -28365,6 +28618,33 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-ui@0.1.0:escape-string-regexp@5.0.0",
+          "name": "escape-string-regexp",
+          "version": "5.0.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "fef798ef925b30ae23d728efb94c6e56c892fe1affe221ecf454d3e9c8137b1c5d1342f2fe095c7010249681ff0e87e48d16d95376e7a23dfc98e9a1919d251f"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/escape-string-regexp@5.0.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-5.0.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-ui@0.1.0:esprima@4.0.1",
           "name": "esprima",
           "version": "4.0.1",
@@ -28392,6 +28672,33 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-ui@0.1.0:estree-util-is-identifier-name@3.0.0",
+          "name": "estree-util-is-identifier-name",
+          "version": "3.0.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "845b6a20365321467d0572dbf32e29606ca4ebec1e9088af3554dc9af93c3683a1f957919f9cba7041f36d446b59b7e9d5f22a7558a98a5ce3fa57da69d3599a"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/estree-util-is-identifier-name@3.0.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/estree-util-is-identifier-name/-/estree-util-is-identifier-name-3.0.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-ui@0.1.0:execa@9.6.1",
           "name": "execa",
           "version": "9.6.1",
@@ -28413,6 +28720,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/execa/-/execa-9.6.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:extend@3.0.2",
+          "name": "extend",
+          "version": "3.0.2",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "7e3aae0b9f5c0fb0b25babab3572b4141b9f9197288861bcd304ee3ee8d7e7dd1c0794ed967db4136501e12fd601156a8577df665d8b3604be81074f2088a6fe"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/extend@3.0.2",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/extend/-/extend-3.0.2.tgz",
               "type": "distribution"
             }
           ]
@@ -28824,6 +29158,33 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-ui@0.1.0:hast-util-to-jsx-runtime@2.3.7",
+          "name": "hast-util-to-jsx-runtime",
+          "version": "2.3.7",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "17b0cd57634c713c40e06a8f5479d7cd7fa6a683c700863dac90151f7099d4574164e7015048d4baf3243291d5b3fb22704b739e1f6d3068f959447d4b8136ae"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/hast-util-to-jsx-runtime@2.3.7",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/hast-util-to-jsx-runtime/-/hast-util-to-jsx-runtime-2.3.7.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-ui@0.1.0:hast-util-whitespace@3.0.0",
           "name": "hast-util-whitespace",
           "version": "3.0.0",
@@ -28845,6 +29206,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/hast-util-whitespace/-/hast-util-whitespace-3.0.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:html-url-attributes@3.0.1",
+          "name": "html-url-attributes",
+          "version": "3.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a25e943f2056aacacee8427248fcf63bb652afce7a583ac4ccce7332aa7e14924b18c5b7e5c2d89a6667974bf3b40671454a0d6491530a885f8ee209f08e1005"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/html-url-attributes@3.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/html-url-attributes/-/html-url-attributes-3.0.1.tgz",
               "type": "distribution"
             }
           ]
@@ -28926,6 +29314,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/ignore/-/ignore-5.3.2.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:inline-style-parser@0.2.11",
+          "name": "inline-style-parser",
+          "version": "0.2.11",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "dff9db1c5cdfd6636f34518d1d345c07335fa160a7ea6dfcf231550c89f77254a9d3d35186f379d6c91767b127e0214bd95b8940eb1eb811e259d9bc247b9ac3"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/inline-style-parser@0.2.11",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/inline-style-parser/-/inline-style-parser-0.2.11.tgz",
               "type": "distribution"
             }
           ]
@@ -29034,6 +29449,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/is-glob/-/is-glob-4.0.3.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:is-hexadecimal@2.0.1",
+          "name": "is-hexadecimal",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0e0650a76e3573ca0ee9c03549b4c45a25dea31578daf95c271807f81de18b5022aaa2abb9947764617c227ddf8f8fbfcbfeeb1ef94e64b66d809ff8b6d60666"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/is-hexadecimal@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/is-hexadecimal/-/is-hexadecimal-2.0.1.tgz",
               "type": "distribution"
             }
           ]
@@ -29580,6 +30022,33 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-ui@0.1.0:longest-streak@3.1.0",
+          "name": "longest-streak",
+          "version": "3.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f518bea3425881e8536950410e832a225f065ed6d683bd753b7b2b7ed707859d1daa7113a8b6a820ad31d7b7d4c3dac54a52bfd0d96c29ed00861ca5e695c4da"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/longest-streak@3.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/longest-streak/-/longest-streak-3.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-ui@0.1.0:lucide-react@1.96.0",
           "name": "lucide-react",
           "version": "1.96.0",
@@ -29607,6 +30076,357 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-ui@0.1.0:markdown-table@3.1.0",
+          "name": "markdown-table",
+          "version": "3.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "c6979209d33e07ee8fde771f81a07b1680dbb49df4c407ba675f13193ec081726c1ea084942202668bd0a9d44c9bb9078294f262fdfa12ea6a7b0a0515207cbf"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/markdown-table@3.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/markdown-table/-/markdown-table-3.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-find-and-replace@3.0.5",
+          "name": "mdast-util-find-and-replace",
+          "version": "3.0.5",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a1fdf064b1015a92bc992632f3098a9f0cb17d42a3842917c462f3e390d506a7dc6a14cfdfb2ec7022bed2801987e45e6793ae9cf0e4076cdd18c231ae88cb87"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-find-and-replace@3.0.5",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-find-and-replace/-/mdast-util-find-and-replace-3.0.5.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-from-markdown@2.1.0",
+          "name": "mdast-util-from-markdown",
+          "version": "2.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2912e098f68fd87d6e9766e9a0990e4bef6901c0c0023f4dbb59aa2e787c34b7891b9b65be3e364c7f343c8181a513969515cb934943ad636e642172fedb01e0"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-from-markdown@2.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-from-markdown/-/mdast-util-from-markdown-2.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-gfm@3.1.0",
+          "name": "mdast-util-gfm",
+          "version": "3.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d2e95f75038cdf2b07842275a74ea5d1bd152a5854d30b90b37b61c5941a8237233eb94546a636d79b991871c96a7f461005ddf4c6df3e3149cfea8c91547acd"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-gfm@3.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-gfm/-/mdast-util-gfm-3.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-gfm-autolink-literal@2.1.2",
+          "name": "mdast-util-gfm-autolink-literal",
+          "version": "2.1.2",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "ac095b6411997efd9846bea54851874cddf4e4a90d6b039845195b95d1723c79d3947259c2519dcd5c32203bebddfc5b8516e624e499734e9cf07e4581fbbc36"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-gfm-autolink-literal@2.1.2",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-gfm-autolink-literal/-/mdast-util-gfm-autolink-literal-2.1.2.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-gfm-footnote@2.1.0",
+          "name": "mdast-util-gfm-footnote",
+          "version": "2.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "b2aa435a5b079fb01cf4635940c794ccf41233347a5afd1629136f4118342aa1e1d367e94f3ebd41cd504ac78d5f6f5b873d51388c8dcb11317dac152939b519"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-gfm-footnote@2.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-gfm-footnote/-/mdast-util-gfm-footnote-2.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-gfm-strikethrough@2.0.1",
+          "name": "mdast-util-gfm-strikethrough",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3ae247aafaf8e79a70bb639a3ab8abedd6f3aace2395628eb65bbd2fa1a37088e3430372c34d959ed42caff124ebf035def8275df52105e9164543f53a4362bf"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-gfm-strikethrough@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-gfm-strikethrough/-/mdast-util-gfm-strikethrough-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-gfm-table@2.0.1",
+          "name": "mdast-util-gfm-table",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "7e22233eb032e24cfaf3f7856cf1e1b2258318786a5125685355ec7cb3390ec10f5f0eccc60895572ba552080545c91559e4f5297417920e6f9b792fe2831238"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-gfm-table@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-gfm-table/-/mdast-util-gfm-table-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-gfm-task-list-item@2.0.1",
+          "name": "mdast-util-gfm-task-list-item",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "8d754ed61bc1da1b3cda0d5eb22ec8f672090ea8a28db40b2321f68c351be6cee320064caffefd8745474aaed71ca4eaa4b011466f830cd8ddb81ed2f7ee9764"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-gfm-task-list-item@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-gfm-task-list-item/-/mdast-util-gfm-task-list-item-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-mdx-expression@2.0.1",
+          "name": "mdast-util-mdx-expression",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "27a7fef61529fa575366a2914a0ed5c3957a32a8c04dcfb713881fdc214d72e64d583f1777223acd0f06a87edff35ebd30ce8fee13014435469e7ee81c1f645d"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-mdx-expression@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-mdx-expression/-/mdast-util-mdx-expression-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-mdx-jsx@3.2.2",
+          "name": "mdast-util-mdx-jsx",
+          "version": "3.2.2",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "ff414769932fd9f4a320bdf3fcd6265e741349dcd8c9a98fa48d415e94829e04d4aa94af30d2251116b6e80073f99e941506eb877239621ce9e38f1666c3df30"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-mdx-jsx@3.2.2",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-mdx-jsx/-/mdast-util-mdx-jsx-3.2.2.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-mdxjs-esm@2.0.1",
+          "name": "mdast-util-mdxjs-esm",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "11c98ea71b19f7a0af94fd3736086d1f512c2edaf49fd4e6e253d425405c715f51c143a77aa4b2720d7d9f91c6cc27fed742e8ccc45239bb55af779ed56a07b6"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-mdxjs-esm@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-mdxjs-esm/-/mdast-util-mdxjs-esm-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-phrasing@4.1.0",
+          "name": "mdast-util-phrasing",
+          "version": "4.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "4ea202c32bc9269070bc600c6638f82769f45fc416a76d5bf65d28ede5f2549db960d5986c90d52320f56d95c4e96b55e9198a2556264002966b4cd6380073db"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-phrasing@4.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-phrasing/-/mdast-util-phrasing-4.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-ui@0.1.0:mdast-util-to-hast@13.2.2",
           "name": "mdast-util-to-hast",
           "version": "13.2.2",
@@ -29628,6 +30448,60 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/mdast-util-to-hast/-/mdast-util-to-hast-13.2.2.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-to-markdown@2.2.6",
+          "name": "mdast-util-to-markdown",
+          "version": "2.2.6",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1836f20b869f3f6693fc71238b4c42670d840b7af1dfcb583173cf33d9cc3c455df55175f3be868eac712209dee88c2b9b2c0345b32fe29d7eb8136b9a601138"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-to-markdown@2.2.6",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-to-markdown/-/mdast-util-to-markdown-2.2.6.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:mdast-util-to-string@4.0.0",
+          "name": "mdast-util-to-string",
+          "version": "4.0.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d07e38bc38a69f9d45d18c2fc522529b47820ce25346598dd11d72061e072e3f70895d439f44285c66ef1405a3da1488b554e50a6045d61a8a948c9405514b3e"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/mdast-util-to-string@4.0.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/mdast-util-to-string/-/mdast-util-to-string-4.0.0.tgz",
               "type": "distribution"
             }
           ]
@@ -29688,6 +30562,384 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark@4.0.3",
+          "name": "micromark",
+          "version": "4.0.3",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a0661f4331d21b974e328bd0709ddfc93999956016a62d17034b09c09b3e8ba393f3ca35f89b70ffccf40a6768c122f11a18452bcf6b43fa17a61ff0374d8f37"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark@4.0.3",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark/-/micromark-4.0.3.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-core-commonmark@2.0.4",
+          "name": "micromark-core-commonmark",
+          "version": "2.0.4",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "c3111e13cbfc5d5bceaf19f54d98fbe2a62102d4d0b12aae7c7552dee355c93d4cba95f187268793cffdc4334f87d0662fbed03438164e467746c607076af2ef"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-core-commonmark@2.0.4",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-core-commonmark/-/micromark-core-commonmark-2.0.4.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-extension-gfm@3.0.0",
+          "name": "micromark-extension-gfm",
+          "version": "3.0.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "bec280ad0b22726eedd33d86ba09022ad65e86a526df5a1e18157f2954a8ad64b2f1994d02fef2b63161bdaaf2522094258aacf8da04e80161a50bc14cce90e3"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-extension-gfm@3.0.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-extension-gfm/-/micromark-extension-gfm-3.0.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-extension-gfm-autolink-literal@2.1.0",
+          "name": "micromark-extension-gfm-autolink-literal",
+          "version": "2.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a0e83b927ce189c810dede100a309681399f361bd06c30e725e56ef6ff35afb365b4d0959a13f2d5f2515f6ee921269f7632fe495738777978f066faa5b472a7"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-extension-gfm-autolink-literal@2.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-extension-gfm-autolink-literal/-/micromark-extension-gfm-autolink-literal-2.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-extension-gfm-footnote@2.1.0",
+          "name": "micromark-extension-gfm-footnote",
+          "version": "2.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "ff23e1c48d67b670cdb221edccb2989c4def7fd259e9c022b2a5436ae869e02107c656f8ba8393c4e089fbdb39d5b201f14d4dd4527545738a4c8943e41fe0ab"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-extension-gfm-footnote@2.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-extension-gfm-footnote/-/micromark-extension-gfm-footnote-2.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-extension-gfm-strikethrough@2.1.0",
+          "name": "micromark-extension-gfm-strikethrough",
+          "version": "2.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "003563a4e3a48f3d6186464b94189803d711d809dff05e07a9950ee9ee5e0dc3d07744f1c397f12f3cf19c491291f9c3d30ce24868afeec62193f92dbdb7f5bb"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-extension-gfm-strikethrough@2.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-extension-gfm-strikethrough/-/micromark-extension-gfm-strikethrough-2.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-extension-gfm-table@2.1.2",
+          "name": "micromark-extension-gfm-table",
+          "version": "2.1.2",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a51ce6e240d3bb4323966064c664bdc98870eb49e771f704c2ef4d35d3c54901055d2f7964ac882324d21eefe8dd178152b2ca604abeed86970919ff6cf07830"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-extension-gfm-table@2.1.2",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-extension-gfm-table/-/micromark-extension-gfm-table-2.1.2.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-extension-gfm-tagfilter@2.0.0",
+          "name": "micromark-extension-gfm-tagfilter",
+          "version": "2.0.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "c479533a6b824a8b4803c4d6d660c833a5f63b54a25f93fd22e0eda86a2716110ad2a811238c9e0babccc44576760cabd93883fb63d0d74a3e70e85d5407307e"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-extension-gfm-tagfilter@2.0.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-extension-gfm-tagfilter/-/micromark-extension-gfm-tagfilter-2.0.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-extension-gfm-task-list-item@2.1.0",
+          "name": "micromark-extension-gfm-task-list-item",
+          "version": "2.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a8805986ac6a23a7e32c36054c121ae1e8af0cc9cff8e66ab0dc26437c4d2c4e02c7073ecdf4047dbb3ab73028d878eaf9b87aab917e67cfdc92cacb15859043"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-extension-gfm-task-list-item@2.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-extension-gfm-task-list-item/-/micromark-extension-gfm-task-list-item-2.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-factory-destination@2.0.1",
+          "name": "micromark-factory-destination",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5deeab0dd2659266c5444c694ce9918fd37731a5a66c081da52ac142f085aa17b3527e001ea2476da1277db5586227b1552b3ffeda8e758fc3c618dd0a226720"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-factory-destination@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-factory-destination/-/micromark-factory-destination-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-factory-label@2.0.1",
+          "name": "micromark-factory-label",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "54531e932404c6a216ef120285c5e7e28936f58137ae7bb2bde5b7c194165aa17836ff56939ae027df4accfbc78e498f5c5f7715721b069e98756dedef5ffb56"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-factory-label@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-factory-label/-/micromark-factory-label-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-factory-space@2.1.0",
+          "name": "micromark-factory-space",
+          "version": "2.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "7d2f219cb2239e3bdd4088f7f467ae83cc16b11d07ad8678dca4a12b135fc13eedd8b387a3f2db59913311a48e8f0b63742b23a04eacc878689c4cd6d33bf4f9"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-factory-space@2.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-factory-space/-/micromark-factory-space-2.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-factory-title@2.0.1",
+          "name": "micromark-factory-title",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e5b67edc28e101df5e0a16131ec8f2e931b1a4e1522a028a24f271af6f778d36dfaf2d8a0e85a48416fa4dc3d5078366cda3e132cd45ae6f40647ece0f80a3cf"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-factory-title@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-factory-title/-/micromark-factory-title-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-factory-whitespace@2.0.1",
+          "name": "micromark-factory-whitespace",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "39bd27b99dcf2adfe7d213911f2be80fdb9986bf996bcb05a0ff8e9cc72758ae659e04b300b81060a32bf512553962ea418bb29faba5a865925ddc1fe85f3495"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-factory-whitespace@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-factory-whitespace/-/micromark-factory-whitespace-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-ui@0.1.0:micromark-util-character@2.1.1",
           "name": "micromark-util-character",
           "version": "2.1.1",
@@ -29709,6 +30961,168 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/micromark-util-character/-/micromark-util-character-2.1.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-util-chunked@2.0.1",
+          "name": "micromark-util-chunked",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "41434510e3c42df9afbfee3188d836b1161e4bf3fce294d6d130a03f9cdcf45a577ad1d8d1a6fb4b12b201008d09cd5e2b4e39f6ea0b235cb9a0ee5573575b84"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-util-chunked@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-util-chunked/-/micromark-util-chunked-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-util-classify-character@2.0.1",
+          "name": "micromark-util-classify-character",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "2b4907ccce9a7d6fcc6de59858b8e81d0bf5b2083643d11c707103cd293188ffc469a80dcc29bb4ff58c299deb8cc6ef229bc189983047774a33282d038986d5"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-util-classify-character@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-util-classify-character/-/micromark-util-classify-character-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-util-combine-extensions@2.0.1",
+          "name": "micromark-util-combine-extensions",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3a70271fc5239b2e7d25cc99c3c2526caf5c1a9755638e0d2a048cec4f4487b0e22d2d84f513507f474e35a183cc41bdca3125e6172a788b23e217d190b1ff06"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-util-combine-extensions@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-util-combine-extensions/-/micromark-util-combine-extensions-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-util-decode-numeric-character-reference@2.0.2",
+          "name": "micromark-util-decode-numeric-character-reference",
+          "version": "2.0.2",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "71c51b624e82c1576498240ccabeb8757cf8d847c71a43d09418f9a7b6151b3abc23b0ad8d7649aee6c061ecdfed1a7e6e33ec7a244ea9eec6e9fa0577e944bb"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-util-decode-numeric-character-reference@2.0.2",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-util-decode-numeric-character-reference/-/micromark-util-decode-numeric-character-reference-2.0.2.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-util-decode-string@2.0.1",
+          "name": "micromark-util-decode-string",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "9c357fefb163e9e1f5ca7c2c7184ceb1b2bbad1fff523d1b65707025945f68b109d6218147a9087cd9a536a6aa25feb8f443f417735635d7898b4dde96594d51"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-util-decode-string@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-util-decode-string/-/micromark-util-decode-string-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-util-edit-map@1.0.0",
+          "name": "micromark-util-edit-map",
+          "version": "1.0.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "3dada58e5b042fab15c056987b2ace2d261b42def726f19b3ce605abef401255e24a77c8e50e38eb9451675b07bfb9438c33a71910c36aa3d7a8296a58afead5"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-util-edit-map@1.0.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-util-edit-map/-/micromark-util-edit-map-1.0.0.tgz",
               "type": "distribution"
             }
           ]
@@ -29742,6 +31156,87 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-util-html-tag-name@2.0.1",
+          "name": "micromark-util-html-tag-name",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d9c3448980e1096288f86b3d4f44e2cac935dfa4a7475de184ef325ba04637284e0b8a98167c05d6729f0f71c50085c0e5ce3946b206d6e6f5d46897798775c4"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-util-html-tag-name@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-util-html-tag-name/-/micromark-util-html-tag-name-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-util-normalize-identifier@2.0.1",
+          "name": "micromark-util-normalize-identifier",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "b313ea9a8ef42f201126cd30d947250023d4504aa5b42909e8f84a74c203b89de049ffd0fbf1887b758a9742236ff1b21fd94ea5491100edb0a7419590bbd2f5"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-util-normalize-identifier@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-util-normalize-identifier/-/micromark-util-normalize-identifier-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-util-resolve-all@2.0.1",
+          "name": "micromark-util-resolve-all",
+          "version": "2.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "55d432c455854f6fc51898304272586ded638d0a0d4d2e118e09664a34d496950c6bde47b71f4d1de616e2b1832736e3bc2b25f5e2e3310c0678496caa6cdc1e"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-util-resolve-all@2.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-util-resolve-all/-/micromark-util-resolve-all-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-ui@0.1.0:micromark-util-sanitize-uri@2.0.1",
           "name": "micromark-util-sanitize-uri",
           "version": "2.0.1",
@@ -29763,6 +31258,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/micromark-util-sanitize-uri/-/micromark-util-sanitize-uri-2.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:micromark-util-subtokenize@2.1.0",
+          "name": "micromark-util-subtokenize",
+          "version": "2.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5d02eee79da249cb6f9c47205f0ebe4b1ef919f9403cd103d6ac7b78127ec327416f62826d165ef8dc2f20410c33cdee9a5d7ed96497a4101ca7d2140a009858"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/micromark-util-subtokenize@2.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/micromark-util-subtokenize/-/micromark-util-subtokenize-2.1.0.tgz",
               "type": "distribution"
             }
           ]
@@ -30417,6 +31939,60 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-ui@0.1.0:parse-entities@4.0.2",
+          "name": "parse-entities",
+          "version": "4.0.2",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "186d804185a82e02fcefb81020a7913c63b5c45f7e786d6e8c86f9b284b980fbcb435cb6a3c14bf74c3641635d7fd237eb5329a7bef6e9cfa58f7534a8ad6e1b"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/parse-entities@4.0.2",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/parse-entities/-/parse-entities-4.0.2.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:@types/unist@2.0.11",
+          "name": "@types/unist",
+          "version": "2.0.11",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0a604a88be8d368fceaa098c9fde4593d5a1969da6b6f22ff8a36940a3761784a3beb11eb2e6d34561984a0f819d664e9e509a493535b0ca6c04ece06d8867b0"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/%40types/unist@2.0.11",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/@types/unist/-/unist-2.0.11.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-ui@0.1.0:parse-ms@4.0.0",
           "name": "parse-ms",
           "version": "4.0.0",
@@ -30768,6 +32344,33 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-ui@0.1.0:react-markdown@10.1.0",
+          "name": "react-markdown",
+          "version": "10.1.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a8ac55a292d3fd3c80e815f751ee4dc1a6ceb00ce6d10ee400fc2ae8bfb0583c22b18b3b47cbd9d27457aaaeab92e79ba31a648ef2c653d7d689f897fd9645c5"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/react-markdown@10.1.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/react-markdown/-/react-markdown-10.1.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-ui@0.1.0:recast@0.23.21",
           "name": "recast",
           "version": "0.23.21",
@@ -30870,6 +32473,114 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/regex-utilities/-/regex-utilities-2.3.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:remark-gfm@4.0.1",
+          "name": "remark-gfm",
+          "version": "4.0.1",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d6aba87d9d9143d11675e377e12efdf8a131575efae3ec02506a29e423cbd5619d0f4a1c3e9bbdd65ccf19bc163040a9129778da4246430cd17f2a2ff63e3236"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/remark-gfm@4.0.1",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/remark-gfm/-/remark-gfm-4.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:remark-parse@11.0.0",
+          "name": "remark-parse",
+          "version": "11.0.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "142c6528b3469274b96daff5966a588a3314cd7d9eb315b9c50aa35b1c3678715f4b631275a1d520d166863a3ea8dd5685984d8a6ab475901337da47d080eba4"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/remark-parse@11.0.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/remark-parse/-/remark-parse-11.0.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:remark-rehype@11.1.2",
+          "name": "remark-rehype",
+          "version": "11.1.2",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0e1ee5e7b89a9da128229cdba743c2f542807424959250fc139469c3b1137db4e5dc5a9c38e82ae6ad8b54386018291a06fee9db82578a43ddbe18661ef28cb3"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/remark-rehype@11.1.2",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/remark-rehype/-/remark-rehype-11.1.2.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:remark-stringify@11.0.0",
+          "name": "remark-stringify",
+          "version": "11.0.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d4e4a62ddddac01fedf2a76810e31acd990db1f553798e1f4ec83371015d5cdabc4e84cde191b0acc9e575ae0aeac99314a0fe19157a3b8f22e99e222a03cfa7"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/remark-stringify@11.0.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/remark-stringify/-/remark-stringify-11.0.0.tgz",
               "type": "distribution"
             }
           ]
@@ -31605,6 +33316,33 @@
         },
         {
           "type": "library",
+          "bom-ref": "engine-ui@0.1.0:style-to-object@2.0.4",
+          "name": "style-to-object",
+          "version": "2.0.4",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "65959ef3a75d22025f059e9e6e7e2d7b6021cfdda54a4b95f14cad89c2d9234383b5a3ba7c623f758f689e82d64fd61b77a4d57d31d4b43a3e792da5d4ae6f6b"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/style-to-object@2.0.4",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/style-to-object/-/style-to-object-2.0.4.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
           "bom-ref": "engine-ui@0.1.0:systeminformation@5.33.41",
           "name": "systeminformation",
           "version": "5.33.41",
@@ -31707,6 +33445,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/trim-lines/-/trim-lines-3.0.1.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:trough@2.2.0",
+          "name": "trough",
+          "version": "2.2.0",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "b663292b4d018d9894c95cafac12bb9277ab3609a0bdc57f28b572ba66bf482f9340dd7aec6acc45c880353cf4f7e937cd6f0bf2deb48d63b51a97e465d8d36b"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/trough@2.2.0",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/trough/-/trough-2.2.0.tgz",
               "type": "distribution"
             }
           ]
@@ -31867,6 +33632,33 @@
           "externalReferences": [
             {
               "url": "https://registry.npmjs.org/unicorn-magic/-/unicorn-magic-0.3.0.tgz",
+              "type": "distribution"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "bom-ref": "engine-ui@0.1.0:unified@11.0.5",
+          "name": "unified",
+          "version": "11.0.5",
+          "scope": "required",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "c4abc684f5b0de4f3842387c6c8dd97898ea9f269d2be18416d6b349f66ffeb29e4e44e3389868ea616a87648cf7a888719a24c623a983bf066b34d283cf8a1c"
+            }
+          ],
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "purl": "pkg:npm/unified@11.0.5",
+          "externalReferences": [
+            {
+              "url": "https://registry.npmjs.org/unified/-/unified-11.0.5.tgz",
               "type": "distribution"
             }
           ]
@@ -34575,6 +36367,9 @@
         "engine-desktop@0.1.0:pkg:cargo/engine@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-adapters@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-domain@0.1.0",
+        "engine-desktop@0.1.0:pkg:cargo/engine-noca@0.1.0",
+        "engine-desktop@0.1.0:pkg:cargo/engine-plugin@0.1.0",
+        "engine-desktop@0.1.0:pkg:cargo/engine-workspace@0.1.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#open@5.4.5",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
@@ -34661,6 +36456,8 @@
         "engine-desktop@0.1.0:pkg:cargo/engine-http@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-languages@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-launch@0.1.0",
+        "engine-desktop@0.1.0:pkg:cargo/engine-noca@0.1.0",
+        "engine-desktop@0.1.0:pkg:cargo/engine-plugin@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-search@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-secrets@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-skills@0.1.0",
@@ -34668,6 +36465,7 @@
         "engine-desktop@0.1.0:pkg:cargo/engine-store@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-testing@0.1.0",
         "engine-desktop@0.1.0:pkg:cargo/engine-ucm@0.1.0",
+        "engine-desktop@0.1.0:pkg:cargo/engine-workspace@0.1.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#keyring@3.6.3",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nix@0.32.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#portable-pty@0.9.0",
@@ -34676,6 +36474,7 @@
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_yaml@0.9.34\u002Bdeprecated",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sha2@0.11.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#signal-hook@0.3.18",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#similar@3.3.0",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sysinfo@0.40.5",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#thiserror@2.0.24",
@@ -34784,6 +36583,22 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:pkg:cargo/engine-noca@0.1.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#thiserror@2.0.24",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#uuid@1.30.0"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:pkg:cargo/engine-plugin@0.1.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#thiserror@2.0.24"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:pkg:cargo/engine-search@0.1.0",
       "dependsOn": [
         "engine-desktop@0.1.0:pkg:cargo/engine-ucm@0.1.0",
@@ -34860,6 +36675,16 @@
       "dependsOn": [
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157"
+      ]
+    },
+    {
+      "ref": "engine-desktop@0.1.0:pkg:cargo/engine-workspace@0.1.0",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#nix@0.32.0",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#sha2@0.11.3",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#thiserror@2.0.24"
       ]
     },
     {
@@ -38304,6 +40129,13 @@
       ]
     },
     {
+      "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#signal-hook@0.3.18",
+      "dependsOn": [
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#libc@0.2.192",
+        "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#signal-hook-registry@1.4.9"
+      ]
+    },
+    {
       "ref": "engine-desktop@0.1.0:registry\u002Bhttps://github.com/rust-lang/crates.io-index#simd-adler32@0.3.10"
     },
     {
@@ -40007,6 +41839,7 @@
         "engine-ui@0.1.0:@tauri-apps/plugin-dialog@2.9.0",
         "engine-ui@0.1.0:@xterm/addon-fit@0.11.0",
         "engine-ui@0.1.0:@xterm/addon-search@0.16.0",
+        "engine-ui@0.1.0:@xterm/addon-serialize@0.14.0",
         "engine-ui@0.1.0:@xterm/addon-web-links@0.12.0",
         "engine-ui@0.1.0:@xterm/xterm@6.0.0",
         "engine-ui@0.1.0:class-variance-authority@0.7.1",
@@ -40014,6 +41847,8 @@
         "engine-ui@0.1.0:codemirror@6.0.2",
         "engine-ui@0.1.0:lucide-react@1.96.0",
         "engine-ui@0.1.0:rapidoc@16.0.2",
+        "engine-ui@0.1.0:react-markdown@10.1.0",
+        "engine-ui@0.1.0:remark-gfm@4.0.1",
         "engine-ui@0.1.0:shadcn@4.24.1",
         "engine-ui@0.1.0:shiki@4.8.2",
         "engine-ui@0.1.0:tw-animate-css@1.5.0"
@@ -40768,6 +42603,15 @@
       ]
     },
     {
+      "ref": "engine-ui@0.1.0:@types/debug@4.1.13",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/ms@2.1.0"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:@types/estree-jsx@1.0.5"
+    },
+    {
       "ref": "engine-ui@0.1.0:@types/hast@3.0.5",
       "dependsOn": [
         "engine-ui@0.1.0:@types/unist@3.0.3"
@@ -40778,6 +42622,9 @@
       "dependsOn": [
         "engine-ui@0.1.0:@types/unist@3.0.3"
       ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:@types/ms@2.1.0"
     },
     {
       "ref": "engine-ui@0.1.0:@types/unist@3.0.3"
@@ -40793,6 +42640,9 @@
     },
     {
       "ref": "engine-ui@0.1.0:@xterm/addon-search@0.16.0"
+    },
+    {
+      "ref": "engine-ui@0.1.0:@xterm/addon-serialize@0.14.0"
     },
     {
       "ref": "engine-ui@0.1.0:@xterm/addon-web-links@0.12.0"
@@ -40826,6 +42676,9 @@
     },
     {
       "ref": "engine-ui@0.1.0:atomically@1.7.0"
+    },
+    {
+      "ref": "engine-ui@0.1.0:bail@2.0.2"
     },
     {
       "ref": "engine-ui@0.1.0:balanced-match@4.0.4"
@@ -40875,6 +42728,9 @@
     },
     {
       "ref": "engine-ui@0.1.0:character-entities-legacy@3.0.0"
+    },
+    {
+      "ref": "engine-ui@0.1.0:character-reference-invalid@2.0.1"
     },
     {
       "ref": "engine-ui@0.1.0:class-variance-authority@0.7.1",
@@ -40972,6 +42828,9 @@
       ]
     },
     {
+      "ref": "engine-ui@0.1.0:decode-named-character-reference@1.3.0"
+    },
+    {
       "ref": "engine-ui@0.1.0:dedent@1.7.2"
     },
     {
@@ -41025,7 +42884,13 @@
       "ref": "engine-ui@0.1.0:escalade@3.2.0"
     },
     {
+      "ref": "engine-ui@0.1.0:escape-string-regexp@5.0.0"
+    },
+    {
       "ref": "engine-ui@0.1.0:esprima@4.0.1"
+    },
+    {
+      "ref": "engine-ui@0.1.0:estree-util-is-identifier-name@3.0.0"
     },
     {
       "ref": "engine-ui@0.1.0:execa@9.6.1",
@@ -41043,6 +42908,9 @@
         "engine-ui@0.1.0:strip-final-newline@4.0.0",
         "engine-ui@0.1.0:yoctocolors@2.2.0"
       ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:extend@3.0.2"
     },
     {
       "ref": "engine-ui@0.1.0:fast-deep-equal@3.1.5"
@@ -41133,10 +43001,32 @@
       ]
     },
     {
+      "ref": "engine-ui@0.1.0:hast-util-to-jsx-runtime@2.3.7",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/hast@3.0.5",
+        "engine-ui@0.1.0:@types/unist@3.0.3",
+        "engine-ui@0.1.0:comma-separated-tokens@2.0.3",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:estree-util-is-identifier-name@3.0.0",
+        "engine-ui@0.1.0:hast-util-whitespace@3.0.0",
+        "engine-ui@0.1.0:mdast-util-mdx-expression@2.0.1",
+        "engine-ui@0.1.0:mdast-util-mdx-jsx@3.2.2",
+        "engine-ui@0.1.0:mdast-util-mdxjs-esm@2.0.1",
+        "engine-ui@0.1.0:property-information@7.2.0",
+        "engine-ui@0.1.0:space-separated-tokens@2.0.2",
+        "engine-ui@0.1.0:style-to-object@2.0.4",
+        "engine-ui@0.1.0:unist-util-position@5.0.0",
+        "engine-ui@0.1.0:vfile-message@4.0.4"
+      ]
+    },
+    {
       "ref": "engine-ui@0.1.0:hast-util-whitespace@3.0.0",
       "dependsOn": [
         "engine-ui@0.1.0:@types/hast@3.0.5"
       ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:html-url-attributes@3.0.1"
     },
     {
       "ref": "engine-ui@0.1.0:html-void-elements@3.0.0"
@@ -41146,6 +43036,9 @@
     },
     {
       "ref": "engine-ui@0.1.0:ignore@5.3.2"
+    },
+    {
+      "ref": "engine-ui@0.1.0:inline-style-parser@0.2.11"
     },
     {
       "ref": "engine-ui@0.1.0:ip-address@10.7.8"
@@ -41161,6 +43054,9 @@
       "dependsOn": [
         "engine-ui@0.1.0:is-extglob@2.1.1"
       ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:is-hexadecimal@2.0.1"
     },
     {
       "ref": "engine-ui@0.1.0:is-in-ssh@1.0.0"
@@ -41240,7 +43136,146 @@
       "ref": "engine-ui@0.1.0:is-unicode-supported@1.3.0"
     },
     {
+      "ref": "engine-ui@0.1.0:longest-streak@3.1.0"
+    },
+    {
       "ref": "engine-ui@0.1.0:lucide-react@1.96.0"
+    },
+    {
+      "ref": "engine-ui@0.1.0:markdown-table@3.1.0"
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-find-and-replace@3.0.5",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:escape-string-regexp@5.0.0",
+        "engine-ui@0.1.0:unist-util-is@6.0.1",
+        "engine-ui@0.1.0:unist-util-visit-parents@6.1.0"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-from-markdown@2.1.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:@types/unist@3.0.3",
+        "engine-ui@0.1.0:decode-named-character-reference@1.3.0",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:mdast-util-to-string@4.0.0",
+        "engine-ui@0.1.0:micromark@4.0.3",
+        "engine-ui@0.1.0:micromark-util-decode-numeric-character-reference@2.0.2",
+        "engine-ui@0.1.0:micromark-util-decode-string@2.0.1",
+        "engine-ui@0.1.0:micromark-util-normalize-identifier@2.0.1",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3",
+        "engine-ui@0.1.0:unist-util-stringify-position@4.0.0"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-gfm@3.1.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:mdast-util-from-markdown@2.1.0",
+        "engine-ui@0.1.0:mdast-util-gfm-autolink-literal@2.1.2",
+        "engine-ui@0.1.0:mdast-util-gfm-footnote@2.1.0",
+        "engine-ui@0.1.0:mdast-util-gfm-strikethrough@2.0.1",
+        "engine-ui@0.1.0:mdast-util-gfm-table@2.0.1",
+        "engine-ui@0.1.0:mdast-util-gfm-task-list-item@2.0.1",
+        "engine-ui@0.1.0:mdast-util-to-markdown@2.2.6"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-gfm-autolink-literal@2.1.2",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:ccount@2.0.1",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:mdast-util-find-and-replace@3.0.5",
+        "engine-ui@0.1.0:micromark-util-character@2.1.1"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-gfm-footnote@2.1.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:mdast-util-from-markdown@2.1.0",
+        "engine-ui@0.1.0:mdast-util-to-markdown@2.2.6",
+        "engine-ui@0.1.0:micromark-util-normalize-identifier@2.0.1"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-gfm-strikethrough@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:mdast-util-from-markdown@2.1.0",
+        "engine-ui@0.1.0:mdast-util-to-markdown@2.2.6"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-gfm-table@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:markdown-table@3.1.0",
+        "engine-ui@0.1.0:mdast-util-from-markdown@2.1.0",
+        "engine-ui@0.1.0:mdast-util-to-markdown@2.2.6",
+        "engine-ui@0.1.0:mdast-util-to-string@4.0.0",
+        "engine-ui@0.1.0:unist-util-visit@5.2.0"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-gfm-task-list-item@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:mdast-util-from-markdown@2.1.0",
+        "engine-ui@0.1.0:mdast-util-to-markdown@2.2.6"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-mdx-expression@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/estree-jsx@1.0.5",
+        "engine-ui@0.1.0:@types/hast@3.0.5",
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:mdast-util-from-markdown@2.1.0",
+        "engine-ui@0.1.0:mdast-util-to-markdown@2.2.6"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-mdx-jsx@3.2.2",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/estree-jsx@1.0.5",
+        "engine-ui@0.1.0:@types/hast@3.0.5",
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:@types/unist@3.0.3",
+        "engine-ui@0.1.0:ccount@2.0.1",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:mdast-util-from-markdown@2.1.0",
+        "engine-ui@0.1.0:mdast-util-to-markdown@2.2.6",
+        "engine-ui@0.1.0:parse-entities@4.0.2",
+        "engine-ui@0.1.0:stringify-entities@4.0.5",
+        "engine-ui@0.1.0:unist-util-stringify-position@4.0.0",
+        "engine-ui@0.1.0:vfile-message@4.0.4"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-mdxjs-esm@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/estree-jsx@1.0.5",
+        "engine-ui@0.1.0:@types/hast@3.0.5",
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:mdast-util-from-markdown@2.1.0",
+        "engine-ui@0.1.0:mdast-util-to-markdown@2.2.6"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-phrasing@4.1.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:unist-util-is@6.0.1"
+      ]
     },
     {
       "ref": "engine-ui@0.1.0:mdast-util-to-hast@13.2.2",
@@ -41257,10 +43292,191 @@
       ]
     },
     {
+      "ref": "engine-ui@0.1.0:mdast-util-to-markdown@2.2.6",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:@types/unist@3.0.3",
+        "engine-ui@0.1.0:longest-streak@3.1.0",
+        "engine-ui@0.1.0:mdast-util-phrasing@4.1.0",
+        "engine-ui@0.1.0:mdast-util-to-string@4.0.0",
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-classify-character@2.0.1",
+        "engine-ui@0.1.0:micromark-util-decode-string@2.0.1",
+        "engine-ui@0.1.0:micromark-util-html-tag-name@2.0.1",
+        "engine-ui@0.1.0:unist-util-visit@5.2.0",
+        "engine-ui@0.1.0:zwitch@2.0.4"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:mdast-util-to-string@4.0.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4"
+      ]
+    },
+    {
       "ref": "engine-ui@0.1.0:merge-stream@2.0.0"
     },
     {
       "ref": "engine-ui@0.1.0:merge2@1.4.1"
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark@4.0.3",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/debug@4.1.13",
+        "engine-ui@0.1.0:debug@4.4.3",
+        "engine-ui@0.1.0:decode-named-character-reference@1.3.0",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:micromark-core-commonmark@2.0.4",
+        "engine-ui@0.1.0:micromark-factory-space@2.1.0",
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-chunked@2.0.1",
+        "engine-ui@0.1.0:micromark-util-combine-extensions@2.0.1",
+        "engine-ui@0.1.0:micromark-util-decode-numeric-character-reference@2.0.2",
+        "engine-ui@0.1.0:micromark-util-edit-map@1.0.0",
+        "engine-ui@0.1.0:micromark-util-encode@2.0.1",
+        "engine-ui@0.1.0:micromark-util-normalize-identifier@2.0.1",
+        "engine-ui@0.1.0:micromark-util-resolve-all@2.0.1",
+        "engine-ui@0.1.0:micromark-util-sanitize-uri@2.0.1",
+        "engine-ui@0.1.0:micromark-util-subtokenize@2.1.0",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-core-commonmark@2.0.4",
+      "dependsOn": [
+        "engine-ui@0.1.0:decode-named-character-reference@1.3.0",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:micromark-factory-destination@2.0.1",
+        "engine-ui@0.1.0:micromark-factory-label@2.0.1",
+        "engine-ui@0.1.0:micromark-factory-space@2.1.0",
+        "engine-ui@0.1.0:micromark-factory-title@2.0.1",
+        "engine-ui@0.1.0:micromark-factory-whitespace@2.0.1",
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-chunked@2.0.1",
+        "engine-ui@0.1.0:micromark-util-classify-character@2.0.1",
+        "engine-ui@0.1.0:micromark-util-edit-map@1.0.0",
+        "engine-ui@0.1.0:micromark-util-html-tag-name@2.0.1",
+        "engine-ui@0.1.0:micromark-util-normalize-identifier@2.0.1",
+        "engine-ui@0.1.0:micromark-util-resolve-all@2.0.1",
+        "engine-ui@0.1.0:micromark-util-subtokenize@2.1.0",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-extension-gfm@3.0.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-extension-gfm-autolink-literal@2.1.0",
+        "engine-ui@0.1.0:micromark-extension-gfm-footnote@2.1.0",
+        "engine-ui@0.1.0:micromark-extension-gfm-strikethrough@2.1.0",
+        "engine-ui@0.1.0:micromark-extension-gfm-table@2.1.2",
+        "engine-ui@0.1.0:micromark-extension-gfm-tagfilter@2.0.0",
+        "engine-ui@0.1.0:micromark-extension-gfm-task-list-item@2.1.0",
+        "engine-ui@0.1.0:micromark-util-combine-extensions@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-extension-gfm-autolink-literal@2.1.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-sanitize-uri@2.0.1",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-extension-gfm-footnote@2.1.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:micromark-core-commonmark@2.0.4",
+        "engine-ui@0.1.0:micromark-factory-space@2.1.0",
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-normalize-identifier@2.0.1",
+        "engine-ui@0.1.0:micromark-util-sanitize-uri@2.0.1",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-extension-gfm-strikethrough@2.1.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:micromark-util-chunked@2.0.1",
+        "engine-ui@0.1.0:micromark-util-classify-character@2.0.1",
+        "engine-ui@0.1.0:micromark-util-resolve-all@2.0.1",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-extension-gfm-table@2.1.2",
+      "dependsOn": [
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:micromark-factory-space@2.1.0",
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-extension-gfm-tagfilter@2.0.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-extension-gfm-task-list-item@2.1.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:micromark-factory-space@2.1.0",
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-factory-destination@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-factory-label@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-factory-space@2.1.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-factory-title@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-factory-space@2.1.0",
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-factory-whitespace@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-factory-space@2.1.0",
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
     },
     {
       "ref": "engine-ui@0.1.0:micromark-util-character@2.1.1",
@@ -41270,7 +43486,64 @@
       ]
     },
     {
+      "ref": "engine-ui@0.1.0:micromark-util-chunked@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-util-classify-character@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-util-combine-extensions@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-util-chunked@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-util-decode-numeric-character-reference@2.0.2",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-util-decode-string@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:decode-named-character-reference@1.3.0",
+        "engine-ui@0.1.0:micromark-util-character@2.1.1",
+        "engine-ui@0.1.0:micromark-util-decode-numeric-character-reference@2.0.2",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-util-edit-map@1.0.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
+    },
+    {
       "ref": "engine-ui@0.1.0:micromark-util-encode@2.0.1"
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-util-html-tag-name@2.0.1"
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-util-normalize-identifier@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-util-resolve-all@2.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
+      ]
     },
     {
       "ref": "engine-ui@0.1.0:micromark-util-sanitize-uri@2.0.1",
@@ -41278,6 +43551,15 @@
         "engine-ui@0.1.0:micromark-util-character@2.1.1",
         "engine-ui@0.1.0:micromark-util-encode@2.0.1",
         "engine-ui@0.1.0:micromark-util-symbol@2.0.1"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:micromark-util-subtokenize@2.1.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:micromark-util-chunked@2.0.1",
+        "engine-ui@0.1.0:micromark-util-symbol@2.0.1",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3"
       ]
     },
     {
@@ -41401,6 +43683,19 @@
       "ref": "engine-ui@0.1.0:p-try@2.2.0"
     },
     {
+      "ref": "engine-ui@0.1.0:parse-entities@4.0.2",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/unist@2.0.11",
+        "engine-ui@0.1.0:character-entities-legacy@3.0.0",
+        "engine-ui@0.1.0:character-reference-invalid@2.0.1",
+        "engine-ui@0.1.0:decode-named-character-reference@1.3.0",
+        "engine-ui@0.1.0:is-hexadecimal@2.0.1"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:@types/unist@2.0.11"
+    },
+    {
       "ref": "engine-ui@0.1.0:parse-ms@4.0.0"
     },
     {
@@ -41453,6 +43748,22 @@
       "ref": "engine-ui@0.1.0:rapidoc@16.0.2"
     },
     {
+      "ref": "engine-ui@0.1.0:react-markdown@10.1.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/hast@3.0.5",
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:hast-util-to-jsx-runtime@2.3.7",
+        "engine-ui@0.1.0:html-url-attributes@3.0.1",
+        "engine-ui@0.1.0:mdast-util-to-hast@13.2.2",
+        "engine-ui@0.1.0:remark-parse@11.0.0",
+        "engine-ui@0.1.0:remark-rehype@11.1.2",
+        "engine-ui@0.1.0:unified@11.0.5",
+        "engine-ui@0.1.0:unist-util-visit@5.2.0",
+        "engine-ui@0.1.0:vfile@6.0.3"
+      ]
+    },
+    {
       "ref": "engine-ui@0.1.0:recast@0.23.21",
       "dependsOn": [
         "engine-ui@0.1.0:ast-types@0.16.3",
@@ -41476,6 +43787,44 @@
     },
     {
       "ref": "engine-ui@0.1.0:regex-utilities@2.3.0"
+    },
+    {
+      "ref": "engine-ui@0.1.0:remark-gfm@4.0.1",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:mdast-util-gfm@3.1.0",
+        "engine-ui@0.1.0:micromark-extension-gfm@3.0.0",
+        "engine-ui@0.1.0:remark-parse@11.0.0",
+        "engine-ui@0.1.0:remark-stringify@11.0.0",
+        "engine-ui@0.1.0:unified@11.0.5"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:remark-parse@11.0.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:mdast-util-from-markdown@2.1.0",
+        "engine-ui@0.1.0:micromark-util-types@2.0.3",
+        "engine-ui@0.1.0:unified@11.0.5"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:remark-rehype@11.1.2",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/hast@3.0.5",
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:mdast-util-to-hast@13.2.2",
+        "engine-ui@0.1.0:unified@11.0.5",
+        "engine-ui@0.1.0:vfile@6.0.3"
+      ]
+    },
+    {
+      "ref": "engine-ui@0.1.0:remark-stringify@11.0.0",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/mdast@4.0.4",
+        "engine-ui@0.1.0:mdast-util-to-markdown@2.2.6",
+        "engine-ui@0.1.0:unified@11.0.5"
+      ]
     },
     {
       "ref": "engine-ui@0.1.0:require-from-string@2.0.2"
@@ -41633,6 +43982,12 @@
       "ref": "engine-ui@0.1.0:style-mod@4.1.5"
     },
     {
+      "ref": "engine-ui@0.1.0:style-to-object@2.0.4",
+      "dependsOn": [
+        "engine-ui@0.1.0:inline-style-parser@0.2.11"
+      ]
+    },
+    {
       "ref": "engine-ui@0.1.0:systeminformation@5.33.41"
     },
     {
@@ -41646,6 +44001,9 @@
     },
     {
       "ref": "engine-ui@0.1.0:trim-lines@3.0.1"
+    },
+    {
+      "ref": "engine-ui@0.1.0:trough@2.2.0"
     },
     {
       "ref": "engine-ui@0.1.0:ts-morph@28.0.0",
@@ -41673,6 +44031,18 @@
     },
     {
       "ref": "engine-ui@0.1.0:unicorn-magic@0.3.0"
+    },
+    {
+      "ref": "engine-ui@0.1.0:unified@11.0.5",
+      "dependsOn": [
+        "engine-ui@0.1.0:@types/unist@3.0.3",
+        "engine-ui@0.1.0:bail@2.0.2",
+        "engine-ui@0.1.0:devlop@1.1.0",
+        "engine-ui@0.1.0:extend@3.0.2",
+        "engine-ui@0.1.0:is-plain-obj@4.1.0",
+        "engine-ui@0.1.0:trough@2.2.0",
+        "engine-ui@0.1.0:vfile@6.0.3"
+      ]
     },
     {
       "ref": "engine-ui@0.1.0:unist-util-is@6.0.1",

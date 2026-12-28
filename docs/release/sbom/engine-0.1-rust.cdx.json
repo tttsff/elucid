@@ -3,7 +3,7 @@
   "specVersion": "1.6",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-27T12:59:52.000000000Z",
+    "timestamp": "2026-12-28T13:59:16.000000000Z",
     "tools": [
       {
         "vendor": "CycloneDX",
@@ -118,6 +118,22 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:cargo/engine-noca@0.1.0",
+      "name": "engine-noca",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:cargo/engine-noca@0.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/engine-plugin@0.1.0",
+      "name": "engine-plugin",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:cargo/engine-plugin@0.1.0"
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:cargo/engine-search@0.1.0",
       "name": "engine-search",
       "version": "0.1.0",
@@ -171,6 +187,14 @@
       "version": "0.1.0",
       "scope": "required",
       "purl": "pkg:cargo/engine-ucm@0.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/engine-workspace@0.1.0",
+      "name": "engine-workspace",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:cargo/engine-workspace@0.1.0"
     },
     {
       "type": "library",
@@ -16448,6 +16472,46 @@
     },
     {
       "type": "library",
+      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#signal-hook@0.3.18",
+      "name": "signal-hook",
+      "version": "0.3.18",
+      "description": "Unix signal handling",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0 OR MIT"
+        }
+      ],
+      "purl": "pkg:cargo/signal-hook@0.3.18",
+      "externalReferences": [
+        {
+          "type": "documentation",
+          "url": "https://docs.rs/signal-hook"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/vorner/signal-hook"
+        }
+      ],
+      "authors": [
+        {
+          "name": "Michal 'vorner' Vaner",
+          "email": "vorner@vorner.cz"
+        },
+        {
+          "name": "Thomas Himmelstoss",
+          "email": "thimm@posteo.de"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#simd-adler32@0.3.10",
       "name": "simd-adler32",
       "version": "0.3.10",
@@ -23984,6 +24048,9 @@
         "pkg:cargo/engine@0.1.0",
         "pkg:cargo/engine-adapters@0.1.0",
         "pkg:cargo/engine-domain@0.1.0",
+        "pkg:cargo/engine-noca@0.1.0",
+        "pkg:cargo/engine-plugin@0.1.0",
+        "pkg:cargo/engine-workspace@0.1.0",
         "registry+https://github.com/rust-lang/crates.io-index#open@5.4.5",
         "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
@@ -24070,6 +24137,8 @@
         "pkg:cargo/engine-http@0.1.0",
         "pkg:cargo/engine-languages@0.1.0",
         "pkg:cargo/engine-launch@0.1.0",
+        "pkg:cargo/engine-noca@0.1.0",
+        "pkg:cargo/engine-plugin@0.1.0",
         "pkg:cargo/engine-search@0.1.0",
         "pkg:cargo/engine-secrets@0.1.0",
         "pkg:cargo/engine-skills@0.1.0",
@@ -24077,6 +24146,7 @@
         "pkg:cargo/engine-store@0.1.0",
         "pkg:cargo/engine-testing@0.1.0",
         "pkg:cargo/engine-ucm@0.1.0",
+        "pkg:cargo/engine-workspace@0.1.0",
         "registry+https://github.com/rust-lang/crates.io-index#keyring@3.6.3",
         "registry+https://github.com/rust-lang/crates.io-index#nix@0.32.0",
         "registry+https://github.com/rust-lang/crates.io-index#portable-pty@0.9.0",
@@ -24085,6 +24155,7 @@
         "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
         "registry+https://github.com/rust-lang/crates.io-index#serde_yaml@0.9.34+deprecated",
         "registry+https://github.com/rust-lang/crates.io-index#sha2@0.11.3",
+        "registry+https://github.com/rust-lang/crates.io-index#signal-hook@0.3.18",
         "registry+https://github.com/rust-lang/crates.io-index#similar@3.3.0",
         "registry+https://github.com/rust-lang/crates.io-index#sysinfo@0.40.5",
         "registry+https://github.com/rust-lang/crates.io-index#thiserror@2.0.24",
@@ -24193,6 +24264,22 @@
       ]
     },
     {
+      "ref": "pkg:cargo/engine-noca@0.1.0",
+      "dependsOn": [
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "registry+https://github.com/rust-lang/crates.io-index#thiserror@2.0.24",
+        "registry+https://github.com/rust-lang/crates.io-index#uuid@1.30.0"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/engine-plugin@0.1.0",
+      "dependsOn": [
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
+        "registry+https://github.com/rust-lang/crates.io-index#thiserror@2.0.24"
+      ]
+    },
+    {
       "ref": "pkg:cargo/engine-search@0.1.0",
       "dependsOn": [
         "pkg:cargo/engine-ucm@0.1.0",
@@ -24269,6 +24356,16 @@
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/engine-workspace@0.1.0",
+      "dependsOn": [
+        "registry+https://github.com/rust-lang/crates.io-index#nix@0.32.0",
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
+        "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
+        "registry+https://github.com/rust-lang/crates.io-index#sha2@0.11.3",
+        "registry+https://github.com/rust-lang/crates.io-index#thiserror@2.0.24"
       ]
     },
     {
@@ -27829,6 +27926,13 @@
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#errno@0.3.15",
         "registry+https://github.com/rust-lang/crates.io-index#libc@0.2.192"
+      ]
+    },
+    {
+      "ref": "registry+https://github.com/rust-lang/crates.io-index#signal-hook@0.3.18",
+      "dependsOn": [
+        "registry+https://github.com/rust-lang/crates.io-index#libc@0.2.192",
+        "registry+https://github.com/rust-lang/crates.io-index#signal-hook-registry@1.4.9"
       ]
     },
     {

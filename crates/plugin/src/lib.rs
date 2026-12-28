@@ -150,12 +150,12 @@ impl PluginManifest {
                     "command id/title is invalid".into(),
                 ));
             }
-            if let Some(program) = &command.program {
-                if program.trim().is_empty() || program.chars().any(char::is_control) {
-                    return Err(PluginError::InvalidManifest(
-                        "command program is invalid".into(),
-                    ));
-                }
+            if let Some(program) = &command.program
+                && (program.trim().is_empty() || program.chars().any(char::is_control))
+            {
+                return Err(PluginError::InvalidManifest(
+                    "command program is invalid".into(),
+                ));
             }
             if !command_ids.insert(command.id.clone()) {
                 return Err(PluginError::InvalidManifest(format!(

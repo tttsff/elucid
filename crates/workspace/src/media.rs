@@ -48,6 +48,7 @@ pub struct MediaRegistry {
 }
 
 impl MediaRegistry {
+    #[allow(clippy::too_many_arguments)]
     pub fn insert(
         &self,
         project_root: &Path,
@@ -114,6 +115,10 @@ impl MediaRegistry {
 
     pub fn len(&self) -> usize {
         self.entries.lock().unwrap_or_else(|p| p.into_inner()).len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 }
 

@@ -132,7 +132,7 @@ impl Engine {
                 request.create,
                 format.clone(),
                 &document,
-                &replacement,
+                replacement,
             )?
         } else {
             ProposedChangeSet::new(
