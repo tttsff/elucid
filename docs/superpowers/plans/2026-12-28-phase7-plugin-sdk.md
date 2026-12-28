@@ -1,0 +1,14 @@
+# Phase 7 implementation plan — plugin SDK
+
+Baseline: phase 6 daemon and existing command/registry infrastructure.
+
+- [ ] P7-1: JSON manifest schema, validation and limits with Rust tests.
+- [ ] P7-2: install/trust/enable/revoke registry and capability grants with tests.
+- [ ] P7-3: daemon catalog IPC and Tauri commands.
+- [ ] P7-4: TypeScript window host for commands, keybindings, status, custom
+  views and terminal/test/editor hooks.
+- [ ] P7-5: live example plugin, wrong-capability/security tests, full Rust/UI
+  gates, SBOM/notices and package evidence.
+
+Phase 8 NOCA and phase 9 final hardening/package follow. Phase 10 remote access
+remains separately specified and deferred.
