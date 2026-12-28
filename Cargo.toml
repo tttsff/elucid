@@ -19,6 +19,7 @@ members = [
     "crates/http",
     "crates/launch",
     "crates/plugin",
+    "crates/noca",
     "crates/store",
     "crates/testing",
     "crates/ucm",

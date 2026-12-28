@@ -6,6 +6,7 @@ use crate::pty::{
 };
 use engine_domain::SessionId;
 use engine_launch::{NodeSnapshot, RunPlan, SupervisedSession};
+use engine_noca::{NocaControlPlane, NocaTargetProvider};
 use engine_plugin::{PluginCapability, PluginManifest, PluginRegistration, PluginRegistry};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -250,11 +251,47 @@ impl DaemonClient {
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct NocaTargetPayload {
+    id: String,
+    provider: NocaTargetProvider,
+    isolated: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct NocaTaskPayload {
+    #[serde(rename = "targetId")]
+    target_id: String,
+    prompt: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct NocaTaskIdPayload {
+    #[serde(rename = "taskId")]
+    task_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct NocaApprovalRequestPayload {
+    #[serde(rename = "taskId")]
+    task_id: String,
+    action: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct NocaApprovalDecisionPayload {
+    #[serde(rename = "taskId")]
+    task_id: String,
+    action: String,
+    approved: bool,
+}
+
 struct DaemonContext {
     terminals: Arc<TerminalManager>,
     events: Arc<EventHub>,
     sessions: Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
     plugins: Arc<Mutex<PluginRegistry>>,
+    noca: Arc<Mutex<NocaControlPlane>>,
     shutdown: Arc<AtomicBool>,
     data_dir: PathBuf,
 }
@@ -314,11 +351,13 @@ impl SessionDaemon {
         let events = Arc::new(EventHub::default());
         let sessions = Arc::new(Mutex::new(HashMap::new()));
         let plugins = Arc::new(Mutex::new(PluginRegistry::new()));
+        let noca = Arc::new(Mutex::new(NocaControlPlane::new()));
         let context = DaemonContext {
             terminals: Arc::clone(&terminals),
             events: Arc::clone(&events),
             sessions: Arc::clone(&sessions),
             plugins: Arc::clone(&plugins),
+            noca: Arc::clone(&noca),
             shutdown: Arc::clone(&shutdown),
             data_dir: data_dir.to_path_buf(),
         };
@@ -722,6 +761,7 @@ fn handle_connection(mut stream: UnixStream, expected_token: &str, context: &Dae
         &context.events,
         &context.sessions,
         &context.plugins,
+        &context.noca,
         &context.data_dir,
     );
     write_response(&mut stream, response);
@@ -775,6 +815,7 @@ fn handle_daemon_command(
     events: &Arc<EventHub>,
     sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
     plugins: &Arc<Mutex<PluginRegistry>>,
+    noca: &Arc<Mutex<NocaControlPlane>>,
     data_dir: &Path,
 ) -> DaemonResponse {
     match request.command.as_str() {
@@ -1042,6 +1083,129 @@ fn handle_daemon_command(
                 .map(|registry| registry.can(&payload.id, payload.capability))
                 .unwrap_or(false);
             DaemonResponse::success(serde_json::json!({ "allowed": allowed }))
+        }
+        "registerNocaTarget" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<NocaTargetPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = noca
+                .lock()
+                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .and_then(|mut control| {
+                    control
+                        .register_target(payload.id, payload.provider, payload.isolated)
+                        .map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(target) => DaemonResponse::success(
+                    serde_json::to_value(target).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "createNocaTask" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<NocaTaskPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = noca
+                .lock()
+                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .and_then(|mut control| {
+                    control
+                        .create_task(&payload.target_id, payload.prompt)
+                        .map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(task) => DaemonResponse::success(
+                    serde_json::to_value(task).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "requestNocaApproval" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<NocaApprovalRequestPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = noca
+                .lock()
+                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .and_then(|mut control| {
+                    control
+                        .request_approval(&payload.task_id, payload.action)
+                        .map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(approval) => DaemonResponse::success(
+                    serde_json::to_value(approval).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "decideNocaApproval" => {
+            let Some(payload) = request.payload.and_then(|value| {
+                serde_json::from_value::<NocaApprovalDecisionPayload>(value).ok()
+            }) else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = noca
+                .lock()
+                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .and_then(|mut control| {
+                    control
+                        .decide_approval(&payload.task_id, &payload.action, payload.approved)
+                        .map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(()) => DaemonResponse::success(serde_json::Value::Null),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "cancelNocaTask" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<NocaTaskIdPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = noca
+                .lock()
+                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .and_then(|mut control| {
+                    control
+                        .cancel_task(&payload.task_id)
+                        .map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(()) => DaemonResponse::success(serde_json::Value::Null),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "listNocaTargets" | "listNocaTasks" | "listNocaApprovals" | "nocaAudit" => {
+            let result = noca
+                .lock()
+                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .and_then(|control| {
+                    let result = match request.command.as_str() {
+                        "listNocaTargets" => serde_json::to_value(control.targets()),
+                        "listNocaTasks" => serde_json::to_value(control.tasks()),
+                        "listNocaApprovals" => serde_json::to_value(control.approvals()),
+                        _ => serde_json::to_value(control.audit()),
+                    };
+                    result.map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(value) => DaemonResponse::success(value),
+                Err(error) => DaemonResponse::failure(error),
+            }
         }
         _ => DaemonResponse::failure("unknown_command"),
     }

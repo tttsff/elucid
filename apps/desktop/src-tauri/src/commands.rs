@@ -29,6 +29,7 @@ use engine::{
     WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
+use engine_noca::{NocaApproval, NocaAuditEntry, NocaTarget, NocaTargetProvider, NocaTask};
 use engine_plugin::{PluginCapability, PluginManifest, PluginRegistration};
 use engine_workspace::snapshot::{SnapshotId, WorkspaceSnapshotSummary, WorkspaceSnapshotV1};
 use engine_workspace::write_guard::{
@@ -319,6 +320,142 @@ pub async fn close_terminal(
         .close_terminal(&terminal_id)
         .await
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn register_noca_target(
+    state: State<'_, DaemonTerminalState>,
+    id: String,
+    provider: NocaTargetProvider,
+    isolated: bool,
+) -> Result<NocaTarget, String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "registerNocaTarget",
+            Some(serde_json::json!({ "id": id, "provider": provider, "isolated": isolated })),
+        )
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    serde_json::from_value(response.result).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn create_noca_task(
+    state: State<'_, DaemonTerminalState>,
+    target_id: String,
+    prompt: String,
+) -> Result<NocaTask, String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "createNocaTask",
+            Some(serde_json::json!({ "targetId": target_id, "prompt": prompt })),
+        )
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    serde_json::from_value(response.result).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn request_noca_approval(
+    state: State<'_, DaemonTerminalState>,
+    task_id: String,
+    action: String,
+) -> Result<NocaApproval, String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "requestNocaApproval",
+            Some(serde_json::json!({ "taskId": task_id, "action": action })),
+        )
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    serde_json::from_value(response.result).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn decide_noca_approval(
+    state: State<'_, DaemonTerminalState>,
+    task_id: String,
+    action: String,
+    approved: bool,
+) -> Result<(), String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "decideNocaApproval",
+            Some(serde_json::json!({
+                "taskId": task_id,
+                "action": action,
+                "approved": approved,
+            })),
+        )
+        .map_err(|error| error.to_string())?;
+    plugin_unit_response(response)
+}
+
+#[tauri::command]
+pub async fn cancel_noca_task(
+    state: State<'_, DaemonTerminalState>,
+    task_id: String,
+) -> Result<(), String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "cancelNocaTask",
+            Some(serde_json::json!({ "taskId": task_id })),
+        )
+        .map_err(|error| error.to_string())?;
+    plugin_unit_response(response)
+}
+
+#[tauri::command]
+pub async fn list_noca_targets(
+    state: State<'_, DaemonTerminalState>,
+) -> Result<Vec<NocaTarget>, String> {
+    noca_list(state, "listNocaTargets").await
+}
+
+#[tauri::command]
+pub async fn list_noca_tasks(
+    state: State<'_, DaemonTerminalState>,
+) -> Result<Vec<NocaTask>, String> {
+    noca_list(state, "listNocaTasks").await
+}
+
+#[tauri::command]
+pub async fn list_noca_approvals(
+    state: State<'_, DaemonTerminalState>,
+) -> Result<Vec<NocaApproval>, String> {
+    noca_list(state, "listNocaApprovals").await
+}
+
+#[tauri::command]
+pub async fn noca_audit(
+    state: State<'_, DaemonTerminalState>,
+) -> Result<Vec<NocaAuditEntry>, String> {
+    noca_list(state, "nocaAudit").await
+}
+
+async fn noca_list<T: serde::de::DeserializeOwned>(
+    state: State<'_, DaemonTerminalState>,
+    command: &str,
+) -> Result<Vec<T>, String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(command, None)
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    serde_json::from_value(response.result).map_err(|error| error.to_string())
 }
 
 #[tauri::command]

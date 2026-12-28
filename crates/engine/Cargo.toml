@@ -14,6 +14,8 @@ engine-gateway = { path = "../gateway" }
 engine-http = { path = "../http" }
 engine-languages = { path = "../languages" }
 engine-launch = { path = "../launch" }
+engine-plugin = { path = "../plugin" }
+engine-noca = { path = "../noca" }
 engine-search = { path = "../search", default-features = false, features = ["embeddinggemma"] }
 engine-secrets = { path = "../secrets" }
 engine-skills = { path = "../skills" }

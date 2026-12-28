@@ -497,3 +497,44 @@ fn daemon_executes_only_granted_plugin_commands() {
     assert_eq!(result.result["stdout"], "plugin-ok");
     daemon.stop().unwrap();
 }
+
+#[test]
+fn daemon_ipc_supports_noca_control_plane() {
+    use serde_json::json;
+
+    let dir = tempdir().unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let target = daemon
+        .request_payload(
+            "registerNocaTarget",
+            json!({ "id": "isolated", "provider": "ssh", "isolated": true }),
+        )
+        .unwrap();
+    assert!(target.ok, "target failed: {:?}", target.error);
+    let task = daemon
+        .request_payload(
+            "createNocaTask",
+            json!({ "targetId": "isolated", "prompt": "inspect" }),
+        )
+        .unwrap();
+    assert!(task.ok, "task failed: {:?}", task.error);
+    let task_id = task.result["id"].as_str().unwrap().to_owned();
+    let approval = daemon
+        .request_payload(
+            "requestNocaApproval",
+            json!({ "taskId": task_id, "action": "screen" }),
+        )
+        .unwrap();
+    assert!(approval.ok, "approval failed: {:?}", approval.error);
+    let decided = daemon
+        .request_payload(
+            "decideNocaApproval",
+            json!({ "taskId": task_id, "action": "screen", "approved": true }),
+        )
+        .unwrap();
+    assert!(decided.ok, "decision failed: {:?}", decided.error);
+    let audit = daemon.request_payload("nocaAudit", json!({})).unwrap();
+    assert!(audit.ok);
+    assert!(audit.result.as_array().unwrap().len() >= 3);
+    daemon.stop().unwrap();
+}
