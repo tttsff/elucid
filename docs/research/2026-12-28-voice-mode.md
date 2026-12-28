@@ -27,3 +27,12 @@ Voice runtime and component tests, the complete UI suite (863 tests), production
 build and accessibility checks pass. Live start-screen and voice-mode checks were
 also performed through AT-SPI and screenshots. Full Rust workspace tests and workspace clippy also
 pass. No model, speech runtime or API credential is bundled.
+
+## Design review
+
+Reviewed `popular-web-designs` and `claude-design`, plus Vercel/Geist's public
+design guidance. Kept the top bar icon-only as before, moved the prominent
+choice to the start screen, and split voice mode into provider/speech and
+command sections using the app's existing section, panel, field and focus
+tokens. Live AT-SPI checks opened both the start card and voice mode; the full
+UI suite and production/package builds pass.
