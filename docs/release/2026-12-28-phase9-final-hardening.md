@@ -21,9 +21,9 @@ Built with `tauri build --ci --bundles deb,rpm,appimage,pacman` in
 - `appimage/Engine_0.1.0_amd64.AppImage`
 - `pacman/Engine_0.1.0_x86_64.tar.gz`, `PKGBUILD`, `.SRCINFO`
 
-The Pacman payload contains `data/usr/lib/Engine/bin/engine-daemon` and
-`data/usr/bin/engine-desktop`. An isolated extracted-payload launch opened the
-Elucid window and started the daemon; ping, `listPlugins` and `listNocaTargets`
+The final Pacman payload contains `data/usr/lib/Engine/bin/engine-daemon` and
+`data/usr/bin/engine-desktop`, including the phase 10 SSH transport. An isolated extracted-payload launch opened the
+Elucid window and started the daemon; ping, `listPlugins`, `listNocaTargets` and `remoteStatus`
 returned successful IPC responses.
 
 ## Boundaries

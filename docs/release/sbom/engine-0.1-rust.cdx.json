@@ -3,7 +3,7 @@
   "specVersion": "1.6",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-28T13:59:16.000000000Z",
+    "timestamp": "2026-12-28T14:55:35.000000000Z",
     "tools": [
       {
         "vendor": "CycloneDX",
@@ -131,6 +131,14 @@
       "version": "0.1.0",
       "scope": "required",
       "purl": "pkg:cargo/engine-plugin@0.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/engine-remote@0.1.0",
+      "name": "engine-remote",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:cargo/engine-remote@0.1.0"
     },
     {
       "type": "library",
@@ -24050,6 +24058,7 @@
         "pkg:cargo/engine-domain@0.1.0",
         "pkg:cargo/engine-noca@0.1.0",
         "pkg:cargo/engine-plugin@0.1.0",
+        "pkg:cargo/engine-remote@0.1.0",
         "pkg:cargo/engine-workspace@0.1.0",
         "registry+https://github.com/rust-lang/crates.io-index#open@5.4.5",
         "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
@@ -24139,6 +24148,7 @@
         "pkg:cargo/engine-launch@0.1.0",
         "pkg:cargo/engine-noca@0.1.0",
         "pkg:cargo/engine-plugin@0.1.0",
+        "pkg:cargo/engine-remote@0.1.0",
         "pkg:cargo/engine-search@0.1.0",
         "pkg:cargo/engine-secrets@0.1.0",
         "pkg:cargo/engine-skills@0.1.0",
@@ -24276,6 +24286,13 @@
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
+        "registry+https://github.com/rust-lang/crates.io-index#thiserror@2.0.24"
+      ]
+    },
+    {
+      "ref": "pkg:cargo/engine-remote@0.1.0",
+      "dependsOn": [
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "registry+https://github.com/rust-lang/crates.io-index#thiserror@2.0.24"
       ]
     },
