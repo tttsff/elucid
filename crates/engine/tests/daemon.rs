@@ -98,3 +98,48 @@ fn daemon_terminal_operations_use_the_daemon_owned_manager() {
     ));
     daemon.stop().unwrap();
 }
+
+#[test]
+fn daemon_ipc_supports_terminal_lifecycle() {
+    use engine::TerminalInfo;
+    use serde_json::json;
+
+    let dir = tempdir().unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let opened = daemon
+        .request_payload(
+            "openTerminal",
+            json!({
+                "root": dir.path(),
+                "request": {
+                    "cols": 80,
+                    "rows": 24,
+                    "shell": "/bin/sh",
+                    "shellIntegration": false
+                }
+            }),
+        )
+        .unwrap();
+    assert!(opened.ok, "open failed: {:?}", opened.error);
+    let info: TerminalInfo = serde_json::from_value(opened.result).unwrap();
+
+    let written = daemon
+        .request_payload(
+            "writeTerminal",
+            json!({ "terminalId": info.id, "data": "printf 'IPC_OK\\n'\n" }),
+        )
+        .unwrap();
+    assert!(written.ok, "write failed: {:?}", written.error);
+    let resized = daemon
+        .request_payload(
+            "resizeTerminal",
+            json!({ "terminalId": info.id, "cols": 100, "rows": 30 }),
+        )
+        .unwrap();
+    assert!(resized.ok, "resize failed: {:?}", resized.error);
+    let closed = daemon
+        .request_payload("closeTerminal", json!({ "terminalId": info.id }))
+        .unwrap();
+    assert!(closed.ok, "close failed: {:?}", closed.error);
+    daemon.stop().unwrap();
+}

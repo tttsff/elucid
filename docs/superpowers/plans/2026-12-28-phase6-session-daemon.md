@@ -14,8 +14,9 @@ feasible. The current in-process Engine remains the compatibility path.
 
 ## P6-2 — persistent terminals
 
-- [ ] Make the terminal manager daemon-owned without changing the existing
-  `TerminalClient` contract.
+- [x] Make the terminal manager daemon-owned and expose open/write/resize/close
+  over authenticated daemon IPC; the existing `TerminalClient` contract remains
+  the compatibility path.
 - [ ] Preserve open/write/resize/close and output/exit events when a window
   disconnects or reconnects.
 - [ ] Restore terminal tabs, cwd, titles and bounded scrollback without starting

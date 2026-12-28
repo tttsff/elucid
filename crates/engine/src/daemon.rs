@@ -20,6 +20,35 @@ const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub struct DaemonRequest {
     pub token: String,
     pub command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TerminalOpenPayload {
+    root: PathBuf,
+    request: TerminalOpenRequest,
+}
+
+#[derive(Debug, Deserialize)]
+struct TerminalDataPayload {
+    #[serde(rename = "terminalId")]
+    terminal_id: String,
+    data: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct TerminalResizePayload {
+    #[serde(rename = "terminalId")]
+    terminal_id: String,
+    cols: u16,
+    rows: u16,
+}
+
+#[derive(Debug, Deserialize)]
+struct TerminalIdPayload {
+    #[serde(rename = "terminalId")]
+    terminal_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -99,12 +128,20 @@ impl SessionDaemon {
         let shutdown = Arc::new(AtomicBool::new(false));
         let thread_shutdown = Arc::clone(&shutdown);
         let thread_token = token.clone();
+        let terminals = Arc::new(TerminalManager::default());
+        let thread_terminals = Arc::clone(&terminals);
+        let thread_data_dir = data_dir.to_path_buf();
         let thread = thread::Builder::new()
             .name("elucid-session-daemon".into())
             .spawn(move || {
                 while !thread_shutdown.load(Ordering::SeqCst) {
                     match listener.accept() {
-                        Ok((stream, _)) => handle_connection(stream, &thread_token),
+                        Ok((stream, _)) => handle_connection(
+                            stream,
+                            &thread_token,
+                            &thread_terminals,
+                            &thread_data_dir,
+                        ),
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                             thread::sleep(Duration::from_millis(10));
                         }
@@ -119,7 +156,7 @@ impl SessionDaemon {
             token_path,
             token,
             data_dir: data_dir.to_path_buf(),
-            terminals: Arc::new(TerminalManager::default()),
+            terminals,
             _lock_file: lock_file,
             shutdown,
             thread: Some(thread),
@@ -143,7 +180,15 @@ impl SessionDaemon {
         token: &str,
         command: &str,
     ) -> Result<DaemonResponse, EngineError> {
-        request_on_socket(&self.socket_path, token, command)
+        request_on_socket(&self.socket_path, token, command, None)
+    }
+
+    pub fn request_payload(
+        &self,
+        command: &str,
+        payload: serde_json::Value,
+    ) -> Result<DaemonResponse, EngineError> {
+        request_on_socket(&self.socket_path, &self.token, command, Some(payload))
     }
 
     pub fn open_terminal<F>(
@@ -214,6 +259,7 @@ fn request_on_socket(
     socket_path: &Path,
     token: &str,
     command: &str,
+    payload: Option<serde_json::Value>,
 ) -> Result<DaemonResponse, EngineError> {
     let stream = UnixStream::connect(socket_path)?;
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
@@ -221,6 +267,7 @@ fn request_on_socket(
     let request = DaemonRequest {
         token: token.into(),
         command: command.into(),
+        payload,
     };
     let mut writer = stream.try_clone()?;
     serde_json::to_writer(&mut writer, &request)
@@ -237,7 +284,12 @@ fn request_on_socket(
     serde_json::from_str(&line).map_err(|error| EngineError::Daemon(error.to_string()))
 }
 
-fn handle_connection(mut stream: UnixStream, expected_token: &str) {
+fn handle_connection(
+    mut stream: UnixStream,
+    expected_token: &str,
+    terminals: &Arc<TerminalManager>,
+    data_dir: &Path,
+) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     if !peer_is_owner(&stream) {
@@ -255,13 +307,73 @@ fn handle_connection(mut stream: UnixStream, expected_token: &str) {
     }
     let response = match serde_json::from_str::<DaemonRequest>(&line) {
         Ok(request) if request.token != expected_token => DaemonResponse::failure("unauthorized"),
-        Ok(request) if request.command == "ping" => {
-            DaemonResponse::success(serde_json::json!({ "status": "ready" }))
-        }
-        Ok(_) => DaemonResponse::failure("unknown_command"),
+        Ok(request) => handle_daemon_command(request, terminals, data_dir),
         Err(_) => DaemonResponse::failure("invalid_request"),
     };
     write_response(&mut stream, response);
+}
+
+fn handle_daemon_command(
+    request: DaemonRequest,
+    terminals: &Arc<TerminalManager>,
+    data_dir: &Path,
+) -> DaemonResponse {
+    match request.command.as_str() {
+        "ping" => DaemonResponse::success(serde_json::json!({ "status": "ready" })),
+        "openTerminal" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<TerminalOpenPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            // Event streaming/reconnect is the next P6-2 increment; the
+            // lifecycle itself is already daemon-owned.
+            match terminals.open(&payload.root, data_dir, payload.request, |_| {}) {
+                Ok(info) => DaemonResponse::success(
+                    serde_json::to_value(info).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(error) => DaemonResponse::failure(error.to_string()),
+            }
+        }
+        "writeTerminal" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<TerminalDataPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            match terminals.write(&payload.terminal_id, &payload.data) {
+                Ok(()) => DaemonResponse::success(serde_json::Value::Null),
+                Err(error) => DaemonResponse::failure(error.to_string()),
+            }
+        }
+        "resizeTerminal" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<TerminalResizePayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            match terminals.resize(&payload.terminal_id, payload.cols, payload.rows) {
+                Ok(()) => DaemonResponse::success(serde_json::Value::Null),
+                Err(error) => DaemonResponse::failure(error.to_string()),
+            }
+        }
+        "closeTerminal" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<TerminalIdPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            match terminals.close(&payload.terminal_id) {
+                Ok(()) => DaemonResponse::success(serde_json::Value::Null),
+                Err(error) => DaemonResponse::failure(error.to_string()),
+            }
+        }
+        _ => DaemonResponse::failure("unknown_command"),
+    }
 }
 
 fn write_response(stream: &mut UnixStream, response: DaemonResponse) {
