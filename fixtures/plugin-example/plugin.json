@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "example.hello",
+  "version": "1.0.0",
+  "entry": "src/main.js",
+  "capabilities": ["commands"],
+  "commands": [
+    {
+      "id": "hello",
+      "title": "Hello from plugin",
+      "program": "/bin/sh",
+      "args": ["-c", "printf hello-from-plugin"]
+    }
+  ]
+}
