@@ -10,6 +10,7 @@ feasible. The current in-process Engine remains the compatibility path.
 - [x] Owner-only Unix socket and token file (mode 0600).
 - [x] Linux `SO_PEERCRED` UID check plus token authentication.
 - [x] Ping request/response and wrong-token regression tests.
+- [x] Standalone `engine-daemon` binary with safe SIGINT/SIGTERM shutdown.
 - [x] Single-instance and clean-restart tests.
 
 ## P6-2 — persistent terminals
