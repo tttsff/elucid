@@ -1,13 +1,14 @@
 mod commands;
 mod url_guard;
 
-use engine::{AdapterRegistry, Engine};
+use engine::{AdapterRegistry, DaemonClient, Engine};
 use engine_adapters::{JvmAdapter, JvmAgentPaths, ReactAdapter, SpringBootAdapter};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{Manager, RunEvent};
 
 static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -18,6 +19,13 @@ pub fn run() -> tauri::Result<()> {
         .setup(|app| {
             match initialize_engine(app) {
                 Ok(engine) => {
+                    if let Ok(data_dir) = app.path().app_data_dir() {
+                        let daemon = configure_daemon(app, &data_dir);
+                        app.manage(commands::DaemonTerminalState {
+                            engine: engine.clone(),
+                            daemon,
+                        });
+                    }
                     app.manage(engine);
                     app.manage(commands::StartupStatus { error: None });
                 }
@@ -265,6 +273,63 @@ fn initialize_engine<R: tauri::Runtime>(app: &tauri::App<R>) -> io::Result<Engin
         engine.set_bundled_skills_root(Some(resource_dir.join("skills")));
     }
     Ok(engine)
+}
+
+fn configure_daemon<R: tauri::Runtime>(
+    app: &tauri::App<R>,
+    data_dir: &Path,
+) -> Option<DaemonClient> {
+    if let Ok(client) = DaemonClient::connect(data_dir) {
+        if client
+            .request("ping", None)
+            .map(|response| response.ok)
+            .unwrap_or(false)
+        {
+            return Some(client);
+        }
+    }
+    let binary = std::env::var_os("ELUCID_DAEMON_BIN")
+        .map(PathBuf::from)
+        .or_else(|| {
+            app.path()
+                .resource_dir()
+                .ok()
+                .map(|directory| directory.join("bin/engine-daemon"))
+                .filter(|path| path.is_file())
+        })
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|executable| {
+                    executable
+                        .parent()
+                        .map(|directory| directory.join("engine-daemon"))
+                })
+                .filter(|path| path.is_file())
+        })?;
+    let mut child = Command::new(binary)
+        .arg(data_dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if let Ok(client) = DaemonClient::connect(data_dir) {
+            if client
+                .request("ping", None)
+                .map(|response| response.ok)
+                .unwrap_or(false)
+            {
+                return Some(client);
+            }
+        }
+        if child.try_wait().ok().flatten().is_some() {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    None
 }
 
 fn workspace_root() -> PathBuf {

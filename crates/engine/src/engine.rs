@@ -597,7 +597,7 @@ impl Engine {
         Arc::clone(&self.inner.api)
     }
 
-    pub(crate) async fn active_project_root(&self) -> Option<PathBuf> {
+    pub async fn active_project_root(&self) -> Option<PathBuf> {
         self.inner
             .state
             .lock()

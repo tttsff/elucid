@@ -6,26 +6,27 @@ use engine::{
     AgentSessionView, AgentStreamEvent, AiExplainRequest, AiPreview, AiPreviewRequest,
     AiProviderInput, AiProviderView, AiStreamEvent, ApiHttpResponse, ApiOpenApiImport,
     ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView,
-    ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, EditorLspDiagnosticSnapshot,
-    EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent, Engine, FileWriteRequest,
-    GitCommandOutput, GitGutterView, GitTrustPreview, GitTrustRecord, IndexReport, IndexStatus,
-    LanguageServerStatus, LanguageServerUpdate, LocalDataStatus, LspTrustDecision, ManualStart,
-    MediaOpenResult, MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord,
-    MemoryEntryView, MemoryExportResult, MemoryImportBatchView, MemoryImportOptions,
-    MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview,
-    MemoryPatch, MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope,
-    MemorySettings, MemorySettingsUpdate, PatchFileRequest, PathSelectionToken, Payload,
-    ProjectSummary, ReplacePrepareRequest, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
-    SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
-    SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
-    SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
-    SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
-    SkillsOverview, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
-    TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult,
-    TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent,
-    TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode, VoiceAudio, VoiceCaptureInfo,
-    VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings,
-    WebStatus, WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
+    ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, DaemonClient, DaemonResponse,
+    EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent,
+    Engine, FileWriteRequest, GitCommandOutput, GitGutterView, GitTrustPreview, GitTrustRecord,
+    IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, LocalDataStatus,
+    LspTrustDecision, ManualStart, MediaOpenResult, MemoryClear, MemoryClearReport,
+    MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
+    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
+    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
+    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
+    PatchFileRequest, PathSelectionToken, Payload, ProjectSummary, ReplacePrepareRequest,
+    RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus,
+    SessionInfo, SessionRead, SessionSearchResponse, SkillCreateRequest, SkillCreateScope,
+    SkillDeleteRequest, SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination,
+    SkillImportPreview, SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest,
+    SkillTrustCurrentEntry, SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview,
+    SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
+    TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord,
+    TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode,
+    VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
+    VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope,
+    WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
 use engine_workspace::snapshot::{SnapshotId, WorkspaceSnapshotSummary, WorkspaceSnapshotV1};
@@ -39,6 +40,17 @@ use tauri::State;
 use tauri::ipc::Channel;
 use tauri_plugin_dialog::DialogExt;
 use url::Url;
+
+pub struct DaemonTerminalState {
+    pub engine: Engine,
+    pub daemon: Option<DaemonClient>,
+}
+
+fn daemon_error(response: DaemonResponse) -> String {
+    response
+        .error
+        .unwrap_or_else(|| "daemon request failed".into())
+}
 
 fn validate_preview_url(raw: &str) -> Result<Url, String> {
     let url = Url::parse(raw).map_err(|error| format!("invalid preview URL: {error}"))?;
@@ -155,10 +167,51 @@ pub async fn run_terminal_command(
 
 #[tauri::command]
 pub async fn open_terminal(
-    engine: State<'_, Engine>,
+    state: State<'_, DaemonTerminalState>,
     request: TerminalOpenRequest,
     channel: Channel<TerminalEvent>,
 ) -> Result<TerminalInfo, String> {
+    if let Some(client) = state.daemon.clone() {
+        let root = state
+            .engine
+            .active_project_root()
+            .await
+            .ok_or_else(|| "no project open".to_owned())?;
+        let response = client
+            .request(
+                "openTerminal",
+                Some(serde_json::json!({
+                    "root": root,
+                    "request": request.clone(),
+                })),
+            )
+            .map_err(|error| error.to_string())?;
+        if !response.ok {
+            return Err(daemon_error(response));
+        }
+        let info: TerminalInfo =
+            serde_json::from_value(response.result).map_err(|error| error.to_string())?;
+        let subscription = client
+            .subscribe_terminal(&info.id)
+            .map_err(|error| error.to_string())?;
+        for envelope in subscription.buffered {
+            let _ = channel.send(envelope.event);
+        }
+        let channel = channel.clone();
+        std::thread::Builder::new()
+            .name("elucid-tauri-terminal-events".into())
+            .spawn(move || {
+                for envelope in subscription.receiver {
+                    if channel.send(envelope.event).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|error| error.to_string())?;
+        return Ok(info);
+    }
+
+    let engine = state.engine.clone();
     engine
         .open_terminal(request, move |event| {
             let _ = channel.send(event);
@@ -169,10 +222,27 @@ pub async fn open_terminal(
 
 #[tauri::command]
 pub async fn write_terminal(
-    engine: State<'_, Engine>,
+    state: State<'_, DaemonTerminalState>,
     terminal_id: String,
     data: String,
 ) -> Result<(), String> {
+    if let Some(client) = state.daemon.clone() {
+        let response = client
+            .request(
+                "writeTerminal",
+                Some(serde_json::json!({
+                    "terminalId": terminal_id.clone(),
+                    "data": data.clone(),
+                })),
+            )
+            .map_err(|error| error.to_string())?;
+        return if response.ok {
+            Ok(())
+        } else {
+            Err(daemon_error(response))
+        };
+    }
+    let engine = state.engine.clone();
     engine
         .write_terminal(&terminal_id, &data)
         .await
@@ -181,11 +251,29 @@ pub async fn write_terminal(
 
 #[tauri::command]
 pub async fn resize_terminal(
-    engine: State<'_, Engine>,
+    state: State<'_, DaemonTerminalState>,
     terminal_id: String,
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
+    if let Some(client) = state.daemon.clone() {
+        let response = client
+            .request(
+                "resizeTerminal",
+                Some(serde_json::json!({
+                    "terminalId": terminal_id.clone(),
+                    "cols": cols,
+                    "rows": rows,
+                })),
+            )
+            .map_err(|error| error.to_string())?;
+        return if response.ok {
+            Ok(())
+        } else {
+            Err(daemon_error(response))
+        };
+    }
+    let engine = state.engine.clone();
     engine
         .resize_terminal(&terminal_id, cols, rows)
         .await
@@ -193,7 +281,24 @@ pub async fn resize_terminal(
 }
 
 #[tauri::command]
-pub async fn close_terminal(engine: State<'_, Engine>, terminal_id: String) -> Result<(), String> {
+pub async fn close_terminal(
+    state: State<'_, DaemonTerminalState>,
+    terminal_id: String,
+) -> Result<(), String> {
+    if let Some(client) = state.daemon.clone() {
+        let response = client
+            .request(
+                "closeTerminal",
+                Some(serde_json::json!({ "terminalId": terminal_id.clone() })),
+            )
+            .map_err(|error| error.to_string())?;
+        return if response.ok {
+            Ok(())
+        } else {
+            Err(daemon_error(response))
+        };
+    }
+    let engine = state.engine.clone();
     engine
         .close_terminal(&terminal_id)
         .await
