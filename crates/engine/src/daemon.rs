@@ -6,7 +6,10 @@ use crate::pty::{
 };
 use engine_domain::SessionId;
 use engine_launch::{NodeSnapshot, RunPlan, SupervisedSession};
-use engine_noca::{NocaControlPlane, NocaTargetProvider};
+use engine_noca::computer_use::{
+    NocaOperation, NocaOperationRequest, NocaRuntime, TerpPilotRuntime,
+};
+use engine_noca::{NocaControlPlane, NocaMcpServer, NocaTargetProvider};
 use engine_plugin::{PluginCapability, PluginManifest, PluginRegistration, PluginRegistry};
 use engine_remote::{HostKeyPin, RemotePairing, SshClientTransport};
 use serde::{Deserialize, Serialize};
@@ -299,12 +302,25 @@ struct RemoteHostPayload {
     host: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct NocaOperationPayload {
+    #[serde(rename = "taskId")]
+    task_id: String,
+    payload: serde_json::Value,
+}
+
+#[derive(Debug, Deserialize)]
+struct NocaMcpPayload {
+    request: serde_json::Value,
+}
+
 struct DaemonContext {
     terminals: Arc<TerminalManager>,
     events: Arc<EventHub>,
     sessions: Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
     plugins: Arc<Mutex<PluginRegistry>>,
     noca: Arc<Mutex<NocaControlPlane>>,
+    noca_runtime: Arc<dyn NocaRuntime>,
     remote: Arc<Mutex<RemotePairing>>,
     shutdown: Arc<AtomicBool>,
     data_dir: PathBuf,
@@ -366,6 +382,7 @@ impl SessionDaemon {
         let sessions = Arc::new(Mutex::new(HashMap::new()));
         let plugins = Arc::new(Mutex::new(PluginRegistry::new()));
         let noca = Arc::new(Mutex::new(NocaControlPlane::new()));
+        let noca_runtime: Arc<dyn NocaRuntime> = Arc::new(TerpPilotRuntime::from_env());
         let remote = Arc::new(Mutex::new(RemotePairing::new()));
         let context = DaemonContext {
             terminals: Arc::clone(&terminals),
@@ -373,6 +390,7 @@ impl SessionDaemon {
             sessions: Arc::clone(&sessions),
             plugins: Arc::clone(&plugins),
             noca: Arc::clone(&noca),
+            noca_runtime: Arc::clone(&noca_runtime),
             remote: Arc::clone(&remote),
             shutdown: Arc::clone(&shutdown),
             data_dir: data_dir.to_path_buf(),
@@ -815,6 +833,53 @@ fn handle_subscription(
                 }
             }
         });
+}
+
+fn execute_noca_operation(
+    context: &DaemonContext,
+    operation: NocaOperation,
+    payload: NocaOperationPayload,
+) -> DaemonResponse {
+    let result = context
+        .noca
+        .lock()
+        .map_err(|_| "NOCA control plane unavailable".to_owned())
+        .and_then(|mut control| {
+            control
+                .execute_computer_use(
+                    &payload.task_id,
+                    NocaOperationRequest {
+                        operation,
+                        payload: payload.payload,
+                    },
+                    context.noca_runtime.as_ref(),
+                )
+                .map_err(|error| error.to_string())
+        });
+    match result {
+        Ok(result) => {
+            DaemonResponse::success(serde_json::to_value(result).unwrap_or(serde_json::Value::Null))
+        }
+        Err(error) => DaemonResponse::failure(error),
+    }
+}
+
+fn noca_mcp(context: &DaemonContext, payload: NocaMcpPayload) -> DaemonResponse {
+    let result = context
+        .noca
+        .lock()
+        .map_err(|_| "NOCA control plane unavailable".to_owned())
+        .map(|mut control| {
+            NocaMcpServer::handle_json_rpc(
+                &payload.request,
+                &mut control,
+                context.noca_runtime.as_ref(),
+            )
+        });
+    match result {
+        Ok(response) => DaemonResponse::success(response),
+        Err(error) => DaemonResponse::failure(error),
+    }
 }
 
 fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> DaemonResponse {
@@ -1312,6 +1377,65 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 .map(|pairing| pairing.is_paired(&payload.host))
                 .unwrap_or(false);
             DaemonResponse::success(serde_json::json!({ "paired": paired }))
+        }
+        "nocaLook" | "nocaAct" | "nocaCheck" | "nocaTask" | "nocaStop" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<NocaOperationPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let operation = match request.command.as_str() {
+                "nocaLook" => NocaOperation::Look,
+                "nocaAct" => NocaOperation::Act,
+                "nocaCheck" => NocaOperation::Check,
+                "nocaTask" => NocaOperation::Task,
+                _ => NocaOperation::Stop,
+            };
+            execute_noca_operation(context, operation, payload)
+        }
+        "nocaUndo" => {
+            let result = context
+                .noca
+                .lock()
+                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .map(|mut control| control.undo_last());
+            match result {
+                Ok(snapshot) => DaemonResponse::success(
+                    serde_json::to_value(snapshot).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "nocaComplete" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<NocaTaskIdPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = context
+                .noca
+                .lock()
+                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .and_then(|mut control| {
+                    control
+                        .complete_task(&payload.task_id)
+                        .map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(summary) => DaemonResponse::success(serde_json::json!({ "summary": summary })),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "nocaMcp" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<NocaMcpPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            noca_mcp(context, payload)
         }
         _ => DaemonResponse::failure("unknown_command"),
     }

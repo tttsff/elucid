@@ -5,6 +5,19 @@ use std::collections::BTreeMap;
 use thiserror::Error;
 use uuid::Uuid;
 
+pub mod computer_use;
+pub mod journal;
+pub mod mcp;
+pub mod privacy;
+pub mod safety;
+pub use computer_use::{
+    NocaOperation, NocaOperationRequest, NocaOperationResult, NocaRuntime, TerpPilotRuntime,
+};
+pub use journal::{NocaActionJournal, NocaJournalEntry, NocaTaskSnapshot};
+pub use mcp::NocaMcpServer;
+pub use privacy::NocaPrivacyRedactor;
+pub use safety::{NocaSafetyGate, NocaSafetyRisk};
+
 #[derive(Debug, Error)]
 pub enum NocaError {
     #[error("computer-use targets must be isolated")]
@@ -15,6 +28,14 @@ pub enum NocaError {
     InvalidState(String),
     #[error("NOCA object already exists: {0}")]
     Duplicate(String),
+    #[error("NOCA runtime failed: {0}")]
+    Runtime(String),
+    #[error("invalid NOCA runtime response: {0}")]
+    InvalidResponse(String),
+    #[error("NOCA i/o failed: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("NOCA safety gate blocked the action: {0}")]
+    SafetyBlocked(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +105,7 @@ pub struct NocaControlPlane {
     tasks: BTreeMap<String, NocaTask>,
     approvals: BTreeMap<(String, String), NocaApproval>,
     audit: Vec<NocaAuditEntry>,
+    journal: NocaActionJournal,
 }
 
 impl NocaControlPlane {
@@ -125,10 +147,12 @@ impl NocaControlPlane {
         if !target.isolated {
             return Err(NocaError::IsolationRequired);
         }
+        let prompt = prompt.into();
+        self.journal.begin_task(prompt.clone());
         let task = NocaTask {
             id: Uuid::new_v4().simple().to_string(),
             target_id: target_id.to_owned(),
-            prompt: prompt.into(),
+            prompt,
             state: NocaTaskState::Pending,
         };
         self.audit.push(NocaAuditEntry {

@@ -1,4 +1,4 @@
-import type { NocaApi, NocaTargetProvider } from './types'
+import type { NocaApi, NocaOperation, NocaTargetProvider } from './types'
 
 export class NocaController {
   private readonly api: NocaApi
@@ -32,4 +32,24 @@ export class NocaController {
   listTasks() { return this.api.listTasks() }
   listApprovals() { return this.api.listApprovals() }
   audit() { return this.api.audit() }
+
+  computerUse(taskId: string, operation: NocaOperation, payload: unknown) {
+    if (!this.api.computerUse) return Promise.reject(new Error('NOCA computer use is unavailable'))
+    return this.api.computerUse(taskId, operation, payload)
+  }
+
+  undo() {
+    if (!this.api.undo) return Promise.reject(new Error('NOCA undo is unavailable'))
+    return this.api.undo()
+  }
+
+  complete(taskId: string) {
+    if (!this.api.complete) return Promise.reject(new Error('NOCA complete is unavailable'))
+    return this.api.complete(taskId)
+  }
+
+  mcp(request: unknown) {
+    if (!this.api.mcp) return Promise.reject(new Error('NOCA MCP is unavailable'))
+    return this.api.mcp(request)
+  }
 }

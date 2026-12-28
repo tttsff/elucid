@@ -21,4 +21,9 @@ export const tauriNocaApi: NocaApi = {
   listTasks: () => invoke<NocaTask[]>('list_noca_tasks'),
   listApprovals: () => invoke<NocaApproval[]>('list_noca_approvals'),
   audit: () => invoke<NocaAuditEntry[]>('noca_audit'),
+  computerUse: (taskId, operation, payload) =>
+    invoke<unknown>('noca_computer_use', { taskId, operation, payload }),
+  undo: () => invoke<unknown>('noca_undo'),
+  complete: (taskId) => invoke<unknown>('noca_complete', { taskId }),
+  mcp: (request) => invoke<unknown>('noca_mcp', { request }),
 }

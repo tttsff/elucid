@@ -15,6 +15,10 @@ function api(): NocaApi {
     listTasks: vi.fn().mockResolvedValue([]),
     listApprovals: vi.fn().mockResolvedValue([]),
     audit: vi.fn().mockResolvedValue([]),
+    computerUse: vi.fn().mockResolvedValue({ ok: true }),
+    undo: vi.fn().mockResolvedValue(null),
+    complete: vi.fn().mockResolvedValue({ summary: 'done' }),
+    mcp: vi.fn().mockResolvedValue({ ok: true }),
   }
 }
 
@@ -27,6 +31,8 @@ describe('NocaController', () => {
     await controller.createTask('isolated', 'inspect')
     await controller.requestApproval('task', 'screen')
     await controller.decideApproval('task', 'screen', true)
+    await controller.computerUse('task', 'act', { action: 'screen' })
     expect(pluginApi.decideApproval).toHaveBeenCalledWith('task', 'screen', true)
+    expect(pluginApi.computerUse).toHaveBeenCalledWith('task', 'act', { action: 'screen' })
   })
 })

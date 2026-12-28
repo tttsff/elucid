@@ -21,6 +21,7 @@ export function NocaPanel() {
   const [provider, setProvider] = useState<NocaTargetProvider>('ssh')
   const [prompt, setPrompt] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [operationResult, setOperationResult] = useState<unknown>(null)
 
   const refresh = async () => {
     try {
@@ -57,6 +58,16 @@ export function NocaPanel() {
     try {
       await controller.createTask(targetId, prompt)
       setPrompt('')
+      await refresh()
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  const runOperation = async (taskId: string, operation: 'look' | 'act' | 'check' | 'stop') => {
+    try {
+      const result = await controller.computerUse(taskId, operation, { action: operation })
+      setOperationResult(result)
       await refresh()
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -116,6 +127,10 @@ export function NocaPanel() {
           {tasks.map((task) => (
             <li key={task.id}>
               {task.id} · {task.state} · {task.prompt}
+              <Button type="button" size="sm" variant="outline" onClick={() => void runOperation(task.id, 'look')}>Look</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void runOperation(task.id, 'act')}>Act</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void runOperation(task.id, 'check')}>Check</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void runOperation(task.id, 'stop')}>Stop</Button>
               <Button
                 type="button"
                 size="sm"
@@ -145,6 +160,8 @@ export function NocaPanel() {
             </li>
           ))}
         </ul>
+        {operationResult !== null ? <pre>{JSON.stringify(operationResult, null, 2)}</pre> : null}
+        <Button type="button" size="sm" variant="outline" onClick={() => void controller.undo().then(refresh)}>Undo last</Button>
         <h4>Audit</h4>
         <ol>
           {audit.map((entry) => (

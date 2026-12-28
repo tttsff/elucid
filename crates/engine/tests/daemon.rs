@@ -613,3 +613,35 @@ fn daemon_clients_share_terminal_state() {
         .unwrap();
     daemon.stop().unwrap();
 }
+
+#[test]
+fn daemon_ipc_supports_noca_mcp() {
+    use serde_json::json;
+
+    let dir = tempdir().unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let initialized = daemon
+        .request_payload(
+            "nocaMcp",
+            json!({ "request": { "jsonrpc": "2.0", "id": 1, "method": "initialize" } }),
+        )
+        .unwrap();
+    assert!(
+        initialized.ok,
+        "MCP initialize failed: {:?}",
+        initialized.error
+    );
+    assert_eq!(
+        initialized.result["result"]["protocolVersion"],
+        "2024-11-05"
+    );
+    let tools = daemon
+        .request_payload(
+            "nocaMcp",
+            json!({ "request": { "jsonrpc": "2.0", "id": 2, "method": "tools/list" } }),
+        )
+        .unwrap();
+    assert!(tools.ok);
+    assert!(tools.result["result"]["tools"].as_array().unwrap().len() >= 5);
+    daemon.stop().unwrap();
+}

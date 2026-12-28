@@ -389,6 +389,79 @@ pub async fn remote_status(
 }
 
 #[tauri::command]
+pub async fn noca_computer_use(
+    state: State<'_, DaemonTerminalState>,
+    task_id: String,
+    operation: String,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let command = match operation.as_str() {
+        "look" => "nocaLook",
+        "act" => "nocaAct",
+        "check" => "nocaCheck",
+        "task" => "nocaTask",
+        "stop" => "nocaStop",
+        _ => return Err("unknown NOCA operation".into()),
+    };
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            command,
+            Some(serde_json::json!({ "taskId": task_id, "payload": payload })),
+        )
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    Ok(response.result)
+}
+
+#[tauri::command]
+pub async fn noca_undo(state: State<'_, DaemonTerminalState>) -> Result<serde_json::Value, String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request("nocaUndo", None)
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    Ok(response.result)
+}
+
+#[tauri::command]
+pub async fn noca_complete(
+    state: State<'_, DaemonTerminalState>,
+    task_id: String,
+) -> Result<serde_json::Value, String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "nocaComplete",
+            Some(serde_json::json!({ "taskId": task_id })),
+        )
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    Ok(response.result)
+}
+
+#[tauri::command]
+pub async fn noca_mcp(
+    state: State<'_, DaemonTerminalState>,
+    request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request("nocaMcp", Some(serde_json::json!({ "request": request })))
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    Ok(response.result)
+}
+
+#[tauri::command]
 pub async fn register_noca_target(
     state: State<'_, DaemonTerminalState>,
     id: String,
