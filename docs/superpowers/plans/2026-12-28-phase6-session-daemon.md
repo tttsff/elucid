@@ -17,8 +17,8 @@ feasible. The current in-process Engine remains the compatibility path.
 - [x] Make the terminal manager daemon-owned and expose open/write/resize/close
   over authenticated daemon IPC; the existing `TerminalClient` contract remains
   the compatibility path.
-- [ ] Preserve open/write/resize/close and output/exit events when a window
-  disconnects or reconnects.
+- [x] Preserve open/write/resize/close and output/exit events with bounded
+  buffering, live subscription and reconnect without duplicate shells.
 - [ ] Restore terminal tabs, cwd, titles and bounded scrollback without starting
   duplicate shells.
 - [ ] Add lifecycle, background-process cleanup and disconnect/reconnect tests.

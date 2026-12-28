@@ -1,20 +1,25 @@
 //! Local single-instance session daemon and authenticated Unix-socket IPC.
 
 use crate::error::EngineError;
-use crate::pty::{TerminalEvent, TerminalInfo, TerminalManager, TerminalOpenRequest};
+use crate::pty::{
+    TerminalEvent, TerminalEventEnvelope, TerminalInfo, TerminalManager, TerminalOpenRequest,
+};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 use uuid::Uuid;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
+const MAX_BUFFERED_EVENTS: usize = 512;
+const MAX_BUFFERED_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DaemonRequest {
@@ -78,6 +83,80 @@ impl DaemonResponse {
     }
 }
 
+pub struct DaemonSubscription {
+    pub buffered: Vec<TerminalEventEnvelope>,
+    pub receiver: mpsc::Receiver<TerminalEventEnvelope>,
+}
+
+#[derive(Default)]
+struct EventBuffer {
+    events: VecDeque<TerminalEventEnvelope>,
+    bytes: usize,
+}
+
+#[derive(Default)]
+struct EventHub {
+    buffers: Mutex<HashMap<String, EventBuffer>>,
+    subscribers: Mutex<HashMap<String, Vec<mpsc::Sender<TerminalEventEnvelope>>>>,
+}
+
+impl EventHub {
+    fn publish(&self, envelope: TerminalEventEnvelope) {
+        let event_bytes = match &envelope.event {
+            TerminalEvent::Output { data } => data.len(),
+            TerminalEvent::Exit { .. } => 0,
+        };
+        if let Ok(mut buffers) = self.buffers.lock() {
+            let buffer = buffers.entry(envelope.terminal_id.clone()).or_default();
+            while !buffer.events.is_empty()
+                && (buffer.events.len() >= MAX_BUFFERED_EVENTS
+                    || buffer.bytes + event_bytes > MAX_BUFFERED_BYTES)
+            {
+                if let Some(removed) = buffer.events.pop_front() {
+                    buffer.bytes = buffer.bytes.saturating_sub(match &removed.event {
+                        TerminalEvent::Output { data } => data.len(),
+                        TerminalEvent::Exit { .. } => 0,
+                    });
+                }
+            }
+            buffer.bytes += event_bytes;
+            buffer.events.push_back(envelope.clone());
+        }
+        if let Ok(mut subscribers) = self.subscribers.lock() {
+            if let Some(senders) = subscribers.get_mut(&envelope.terminal_id) {
+                senders.retain(|sender| sender.send(envelope.clone()).is_ok());
+            }
+        }
+    }
+
+    fn subscribe(
+        &self,
+        terminal_id: &str,
+    ) -> (
+        Vec<TerminalEventEnvelope>,
+        mpsc::Receiver<TerminalEventEnvelope>,
+    ) {
+        let (sender, receiver) = mpsc::channel();
+        let buffers = self
+            .buffers
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let mut subscribers = self
+            .subscribers
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let buffered = buffers
+            .get(terminal_id)
+            .map(|buffer| buffer.events.iter().cloned().collect())
+            .unwrap_or_default();
+        subscribers
+            .entry(terminal_id.to_owned())
+            .or_default()
+            .push(sender);
+        (buffered, receiver)
+    }
+}
+
 /// A running local daemon. The lock file keeps one daemon per data directory;
 /// the socket and token files are owner-only.
 pub struct SessionDaemon {
@@ -86,6 +165,7 @@ pub struct SessionDaemon {
     token: String,
     data_dir: PathBuf,
     terminals: Arc<TerminalManager>,
+    events: Arc<EventHub>,
     _lock_file: File,
     shutdown: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
@@ -129,7 +209,9 @@ impl SessionDaemon {
         let thread_shutdown = Arc::clone(&shutdown);
         let thread_token = token.clone();
         let terminals = Arc::new(TerminalManager::default());
+        let events = Arc::new(EventHub::default());
         let thread_terminals = Arc::clone(&terminals);
+        let thread_events = Arc::clone(&events);
         let thread_data_dir = data_dir.to_path_buf();
         let thread = thread::Builder::new()
             .name("elucid-session-daemon".into())
@@ -140,6 +222,8 @@ impl SessionDaemon {
                             stream,
                             &thread_token,
                             &thread_terminals,
+                            &thread_events,
+                            &thread_shutdown,
                             &thread_data_dir,
                         ),
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -157,6 +241,7 @@ impl SessionDaemon {
             token,
             data_dir: data_dir.to_path_buf(),
             terminals,
+            events,
             _lock_file: lock_file,
             shutdown,
             thread: Some(thread),
@@ -191,6 +276,69 @@ impl SessionDaemon {
         request_on_socket(&self.socket_path, &self.token, command, Some(payload))
     }
 
+    pub fn subscribe_terminal(&self, terminal_id: &str) -> Result<DaemonSubscription, EngineError> {
+        let stream = UnixStream::connect(&self.socket_path)?;
+        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+        let request = DaemonRequest {
+            token: self.token.clone(),
+            command: "subscribeTerminal".into(),
+            payload: Some(serde_json::json!({ "terminalId": terminal_id })),
+        };
+        let mut writer = stream.try_clone()?;
+        serde_json::to_writer(&mut writer, &request)
+            .map_err(|error| EngineError::Daemon(error.to_string()))?;
+        writer.write_all(b"\n")?;
+        writer.flush()?;
+
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        reader.read_line(&mut line)?;
+        let response: DaemonResponse =
+            serde_json::from_str(&line).map_err(|error| EngineError::Daemon(error.to_string()))?;
+        if !response.ok {
+            return Err(EngineError::Daemon(
+                response
+                    .error
+                    .unwrap_or_else(|| "subscription failed".into()),
+            ));
+        }
+        let buffered = serde_json::from_value(
+            response
+                .result
+                .get("buffered")
+                .cloned()
+                .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
+        )
+        .map_err(|error| EngineError::Daemon(error.to_string()))?;
+        let (sender, receiver) = mpsc::channel();
+        thread::Builder::new()
+            .name("elucid-daemon-subscription".into())
+            .spawn(move || {
+                let mut reader = reader;
+                loop {
+                    let mut line = String::new();
+                    match reader.read_line(&mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {
+                            if line.len() > MAX_REQUEST_BYTES {
+                                break;
+                            }
+                            if let Ok(envelope) =
+                                serde_json::from_str::<TerminalEventEnvelope>(&line)
+                            {
+                                if sender.send(envelope).is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            })
+            .map_err(|error| EngineError::Daemon(error.to_string()))?;
+        Ok(DaemonSubscription { buffered, receiver })
+    }
+
     pub fn open_terminal<F>(
         &self,
         root: &Path,
@@ -200,7 +348,12 @@ impl SessionDaemon {
     where
         F: Fn(TerminalEvent) + Send + 'static,
     {
-        self.terminals.open(root, &self.data_dir, request, on_event)
+        let events = Arc::clone(&self.events);
+        self.terminals
+            .open_with_events(root, &self.data_dir, request, move |envelope| {
+                events.publish(envelope.clone());
+                on_event(envelope.event);
+            })
     }
 
     pub fn write_terminal(&self, terminal_id: &str, data: &str) -> Result<(), EngineError> {
@@ -288,6 +441,8 @@ fn handle_connection(
     mut stream: UnixStream,
     expected_token: &str,
     terminals: &Arc<TerminalManager>,
+    events: &Arc<EventHub>,
+    shutdown: &Arc<AtomicBool>,
     data_dir: &Path,
 ) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
@@ -305,17 +460,71 @@ fn handle_connection(
         write_response(&mut stream, DaemonResponse::failure("invalid_request"));
         return;
     }
-    let response = match serde_json::from_str::<DaemonRequest>(&line) {
-        Ok(request) if request.token != expected_token => DaemonResponse::failure("unauthorized"),
-        Ok(request) => handle_daemon_command(request, terminals, data_dir),
-        Err(_) => DaemonResponse::failure("invalid_request"),
+    let request = match serde_json::from_str::<DaemonRequest>(&line) {
+        Ok(request) => request,
+        Err(_) => {
+            write_response(&mut stream, DaemonResponse::failure("invalid_request"));
+            return;
+        }
     };
+    if request.token != expected_token {
+        write_response(&mut stream, DaemonResponse::failure("unauthorized"));
+        return;
+    }
+    if request.command == "subscribeTerminal" {
+        handle_subscription(stream, request, Arc::clone(events), Arc::clone(shutdown));
+        return;
+    }
+    let response = handle_daemon_command(request, terminals, events, data_dir);
     write_response(&mut stream, response);
+}
+
+fn handle_subscription(
+    mut stream: UnixStream,
+    request: DaemonRequest,
+    events: Arc<EventHub>,
+    shutdown: Arc<AtomicBool>,
+) {
+    let Some(payload) = request
+        .payload
+        .and_then(|value| serde_json::from_value::<TerminalIdPayload>(value).ok())
+    else {
+        write_response(&mut stream, DaemonResponse::failure("invalid_payload"));
+        return;
+    };
+    let (buffered, receiver) = events.subscribe(&payload.terminal_id);
+    write_response(
+        &mut stream,
+        DaemonResponse::success(serde_json::json!({
+            "terminalId": payload.terminal_id,
+            "buffered": buffered,
+        })),
+    );
+    let _ = thread::Builder::new()
+        .name("elucid-daemon-event-stream".into())
+        .spawn(move || {
+            while !shutdown.load(Ordering::SeqCst) {
+                match receiver.recv_timeout(Duration::from_millis(100)) {
+                    Ok(envelope) => {
+                        let Ok(mut line) = serde_json::to_vec(&envelope) else {
+                            break;
+                        };
+                        line.push(b'\n');
+                        if stream.write_all(&line).is_err() || stream.flush().is_err() {
+                            break;
+                        }
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        });
 }
 
 fn handle_daemon_command(
     request: DaemonRequest,
     terminals: &Arc<TerminalManager>,
+    events: &Arc<EventHub>,
     data_dir: &Path,
 ) -> DaemonResponse {
     match request.command.as_str() {
@@ -327,9 +536,15 @@ fn handle_daemon_command(
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            // Event streaming/reconnect is the next P6-2 increment; the
-            // lifecycle itself is already daemon-owned.
-            match terminals.open(&payload.root, data_dir, payload.request, |_| {}) {
+            let events = Arc::clone(events);
+            match terminals.open_with_events(
+                &payload.root,
+                data_dir,
+                payload.request,
+                move |envelope| {
+                    events.publish(envelope);
+                },
+            ) {
                 Ok(info) => DaemonResponse::success(
                     serde_json::to_value(info).unwrap_or(serde_json::Value::Null),
                 ),

@@ -56,7 +56,7 @@ pub use attachments::{
     AgentAttachmentRequest, AttachmentKind, AttachmentLimits, AttachmentRange, ResolvedAttachment,
 };
 #[cfg(unix)]
-pub use daemon::{DaemonRequest, DaemonResponse, SessionDaemon};
+pub use daemon::{DaemonRequest, DaemonResponse, DaemonSubscription, SessionDaemon};
 pub use editor_lsp::{
     EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorLspService, EditorLspSubscription,
 };
@@ -115,7 +115,7 @@ pub use patching::{
     AgentChangeSetDecision, AgentChangeSetDecisionOutcome, AgentChangeSetResult,
     AgentChangeSetView, ChangeHunkView, PatchFileRequest, TextEditInput,
 };
-pub use pty::{TerminalEvent, TerminalInfo, TerminalOpenRequest};
+pub use pty::{TerminalEvent, TerminalEventEnvelope, TerminalInfo, TerminalOpenRequest};
 pub use recall::{
     MEMORY_CROSS_PROJECT_RECALL_SETTING_KEY, MemorySettings, MemorySettingsUpdate, RecallError,
     RecallService, SESSION_READ_LIMIT_DEFAULT, SESSION_READ_LIMIT_MAX,

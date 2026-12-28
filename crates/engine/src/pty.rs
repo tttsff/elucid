@@ -50,6 +50,13 @@ pub enum TerminalEvent {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalEventEnvelope {
+    pub terminal_id: String,
+    pub event: TerminalEvent,
+}
+
 pub(crate) struct TerminalManager {
     sessions: Arc<Mutex<HashMap<String, TerminalSession>>>,
 }
@@ -85,6 +92,34 @@ impl TerminalManager {
     ) -> Result<TerminalInfo, EngineError>
     where
         F: Fn(TerminalEvent) + Send + 'static,
+    {
+        self.open_impl(root, data_dir, request, move |envelope| {
+            on_event(envelope.event);
+        })
+    }
+
+    pub(crate) fn open_with_events<F>(
+        &self,
+        root: &Path,
+        data_dir: &Path,
+        request: TerminalOpenRequest,
+        on_event: F,
+    ) -> Result<TerminalInfo, EngineError>
+    where
+        F: Fn(TerminalEventEnvelope) + Send + 'static,
+    {
+        self.open_impl(root, data_dir, request, on_event)
+    }
+
+    fn open_impl<F>(
+        &self,
+        root: &Path,
+        data_dir: &Path,
+        request: TerminalOpenRequest,
+        on_event: F,
+    ) -> Result<TerminalInfo, EngineError>
+    where
+        F: Fn(TerminalEventEnvelope) + Send + 'static,
     {
         let shell = request
             .shell
@@ -206,7 +241,10 @@ impl TerminalManager {
                         Ok(read) => {
                             let data = decoder.push(&buffer[..read]);
                             if !data.is_empty() {
-                                on_event(TerminalEvent::Output { data });
+                                on_event(TerminalEventEnvelope {
+                                    terminal_id: read_thread_id.clone(),
+                                    event: TerminalEvent::Output { data },
+                                });
                             }
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
@@ -215,10 +253,16 @@ impl TerminalManager {
                 }
                 let remaining = decoder.finish();
                 if !remaining.is_empty() {
-                    on_event(TerminalEvent::Output { data: remaining });
+                    on_event(TerminalEventEnvelope {
+                        terminal_id: read_thread_id.clone(),
+                        event: TerminalEvent::Output { data: remaining },
+                    });
                 }
                 let (code, signal) = status_receiver.recv().unwrap_or((None, None));
-                on_event(TerminalEvent::Exit { code, signal });
+                on_event(TerminalEventEnvelope {
+                    terminal_id: read_thread_id.clone(),
+                    event: TerminalEvent::Exit { code, signal },
+                });
             });
         if let Err(error) = spawned_reader {
             self.discard_session(&id);

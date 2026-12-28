@@ -143,3 +143,89 @@ fn daemon_ipc_supports_terminal_lifecycle() {
     assert!(closed.ok, "close failed: {:?}", closed.error);
     daemon.stop().unwrap();
 }
+
+#[test]
+fn daemon_terminal_events_survive_client_reconnect() {
+    use engine::{TerminalEvent, TerminalInfo};
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+
+    fn contains(events: &[engine::TerminalEventEnvelope], marker: &str) -> bool {
+        events.iter().any(|envelope| {
+            matches!(&envelope.event, TerminalEvent::Output { data } if data.contains(marker))
+        })
+    }
+
+    let dir = tempdir().unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let opened = daemon
+        .request_payload(
+            "openTerminal",
+            json!({
+                "root": dir.path(),
+                "request": { "shell": "/bin/sh", "shellIntegration": false }
+            }),
+        )
+        .unwrap();
+    let info: TerminalInfo = serde_json::from_value(opened.result).unwrap();
+    daemon
+        .request_payload(
+            "writeTerminal",
+            json!({ "terminalId": info.id, "data": "printf 'BEFORE_RECONNECT\\n'\n" }),
+        )
+        .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let subscription = loop {
+        let candidate = daemon.subscribe_terminal(&info.id).unwrap();
+        if contains(&candidate.buffered, "BEFORE_RECONNECT") {
+            break candidate;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "initial terminal output was not buffered"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+
+    daemon
+        .request_payload(
+            "writeTerminal",
+            json!({ "terminalId": info.id, "data": "printf 'AFTER_SUBSCRIBE\\n'\n" }),
+        )
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(remaining > Duration::ZERO, "live terminal output timed out");
+        let envelope = subscription.receiver.recv_timeout(remaining).unwrap();
+        if matches!(&envelope.event, TerminalEvent::Output { data } if data.contains("AFTER_SUBSCRIBE"))
+        {
+            break;
+        }
+    }
+    drop(subscription);
+
+    daemon
+        .request_payload(
+            "writeTerminal",
+            json!({ "terminalId": info.id, "data": "printf 'DURING_DISCONNECT\\n'\n" }),
+        )
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let reconnected = loop {
+        let candidate = daemon.subscribe_terminal(&info.id).unwrap();
+        if contains(&candidate.buffered, "DURING_DISCONNECT") {
+            break candidate;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "reconnect buffer did not advance"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(contains(&reconnected.buffered, "BEFORE_RECONNECT"));
+    assert!(contains(&reconnected.buffered, "AFTER_SUBSCRIBE"));
+    daemon.close_terminal(&info.id).unwrap();
+    daemon.stop().unwrap();
+}
