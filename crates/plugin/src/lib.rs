@@ -20,7 +20,8 @@ pub enum PluginError {
     Io(#[from] std::io::Error),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum PluginCapability {
     Commands,
     Keybindings,
@@ -66,6 +67,10 @@ impl PluginCapability {
 pub struct PluginCommand {
     pub id: String,
     pub title: String,
+    #[serde(default)]
+    pub program: Option<String>,
+    #[serde(default)]
+    pub args: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +150,13 @@ impl PluginManifest {
                     "command id/title is invalid".into(),
                 ));
             }
+            if let Some(program) = &command.program {
+                if program.trim().is_empty() || program.chars().any(char::is_control) {
+                    return Err(PluginError::InvalidManifest(
+                        "command program is invalid".into(),
+                    ));
+                }
+            }
             if !command_ids.insert(command.id.clone()) {
                 return Err(PluginError::InvalidManifest(format!(
                     "duplicate command {}",
@@ -201,18 +213,22 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<PluginManifest, PluginError> {
     Ok(manifest)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum PluginState {
     Disabled,
     Trusted,
     Enabled,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PluginRegistration {
     pub manifest: PluginManifest,
     pub state: PluginState,
     pub granted: BTreeSet<PluginCapability>,
+    #[serde(default)]
+    pub root: std::path::PathBuf,
 }
 
 #[derive(Debug, Default)]
@@ -226,6 +242,14 @@ impl PluginRegistry {
     }
 
     pub fn register(&mut self, manifest: PluginManifest) -> Result<(), PluginError> {
+        self.register_at(manifest, std::path::PathBuf::from("."))
+    }
+
+    pub fn register_at(
+        &mut self,
+        manifest: PluginManifest,
+        root: std::path::PathBuf,
+    ) -> Result<(), PluginError> {
         manifest.validate()?;
         if self.plugins.contains_key(&manifest.id) {
             return Err(PluginError::Registry(format!(
@@ -239,6 +263,7 @@ impl PluginRegistry {
                 manifest,
                 state: PluginState::Disabled,
                 granted: BTreeSet::new(),
+                root,
             },
         );
         Ok(())

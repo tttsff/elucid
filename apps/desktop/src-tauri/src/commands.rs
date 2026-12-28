@@ -29,11 +29,12 @@ use engine::{
     WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
+use engine_plugin::{PluginCapability, PluginManifest, PluginRegistration};
 use engine_workspace::snapshot::{SnapshotId, WorkspaceSnapshotSummary, WorkspaceSnapshotV1};
 use engine_workspace::write_guard::{
     ApplyCommitRequest, DirtyProbe, DirtyProbeResponse, PathSet, ProjectGeneration,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
 use tauri::State;
@@ -50,6 +51,21 @@ fn daemon_error(response: DaemonResponse) -> String {
     response
         .error
         .unwrap_or_else(|| "daemon request failed".into())
+}
+
+fn plugin_client(state: &DaemonTerminalState) -> Result<DaemonClient, String> {
+    state
+        .daemon
+        .clone()
+        .ok_or_else(|| "session daemon is not configured".to_owned())
+}
+
+fn plugin_unit_response(response: DaemonResponse) -> Result<(), String> {
+    if response.ok {
+        Ok(())
+    } else {
+        Err(daemon_error(response))
+    }
 }
 
 fn validate_preview_url(raw: &str) -> Result<Url, String> {
@@ -303,6 +319,129 @@ pub async fn close_terminal(
         .close_terminal(&terminal_id)
         .await
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn execute_plugin_command(
+    state: State<'_, DaemonTerminalState>,
+    id: String,
+    command: String,
+) -> Result<serde_json::Value, String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "executePluginCommand",
+            Some(serde_json::json!({ "id": id, "command": command })),
+        )
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    Ok(response.result)
+}
+
+#[tauri::command]
+pub async fn list_plugins(
+    state: State<'_, DaemonTerminalState>,
+) -> Result<Vec<PluginRegistration>, String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request("listPlugins", None)
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    serde_json::from_value(response.result).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn register_plugin(
+    state: State<'_, DaemonTerminalState>,
+    manifest: PluginManifest,
+) -> Result<(), String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "registerPlugin",
+            Some(serde_json::json!({ "manifest": manifest })),
+        )
+        .map_err(|error| error.to_string())?;
+    plugin_unit_response(response)
+}
+
+#[tauri::command]
+pub async fn trust_plugin(
+    state: State<'_, DaemonTerminalState>,
+    id: String,
+    capabilities: BTreeSet<PluginCapability>,
+) -> Result<(), String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "trustPlugin",
+            Some(serde_json::json!({ "id": id, "capabilities": capabilities })),
+        )
+        .map_err(|error| error.to_string())?;
+    plugin_unit_response(response)
+}
+
+#[tauri::command]
+pub async fn enable_plugin(
+    state: State<'_, DaemonTerminalState>,
+    id: String,
+) -> Result<(), String> {
+    plugin_state_command(state, "enablePlugin", id).await
+}
+
+#[tauri::command]
+pub async fn disable_plugin(
+    state: State<'_, DaemonTerminalState>,
+    id: String,
+) -> Result<(), String> {
+    plugin_state_command(state, "disablePlugin", id).await
+}
+
+#[tauri::command]
+pub async fn revoke_plugin(
+    state: State<'_, DaemonTerminalState>,
+    id: String,
+) -> Result<(), String> {
+    plugin_state_command(state, "revokePlugin", id).await
+}
+
+async fn plugin_state_command(
+    state: State<'_, DaemonTerminalState>,
+    command: &str,
+    id: String,
+) -> Result<(), String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(command, Some(serde_json::json!({ "id": id })))
+        .map_err(|error| error.to_string())?;
+    plugin_unit_response(response)
+}
+
+#[tauri::command]
+pub async fn plugin_can(
+    state: State<'_, DaemonTerminalState>,
+    id: String,
+    capability: PluginCapability,
+) -> Result<bool, String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "pluginCan",
+            Some(serde_json::json!({ "id": id, "capability": capability })),
+        )
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    response
+        .result
+        .get("allowed")
+        .and_then(serde_json::Value::as_bool)
+        .ok_or_else(|| "daemon returned an invalid capability response".to_owned())
 }
 
 #[tauri::command]

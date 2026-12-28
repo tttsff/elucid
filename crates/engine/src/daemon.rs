@@ -14,6 +14,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::process::Command as ProcessCommand;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -62,6 +63,8 @@ struct TerminalIdPayload {
 #[derive(Debug, Deserialize)]
 struct PluginRegisterPayload {
     manifest: PluginManifest,
+    #[serde(default)]
+    root: PathBuf,
 }
 
 #[derive(Debug, Deserialize)]
@@ -80,6 +83,12 @@ struct PluginTrustPayload {
 struct PluginCanPayload {
     id: String,
     capability: PluginCapability,
+}
+
+#[derive(Debug, Deserialize)]
+struct PluginCommandExecutionPayload {
+    id: String,
+    command: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -664,6 +673,13 @@ fn run_session_logs(
     Ok(session.logs(node_id))
 }
 
+fn bounded_plugin_output(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .chars()
+        .take(64 * 1024)
+        .collect()
+}
+
 fn handle_connection(mut stream: UnixStream, expected_token: &str, context: &DaemonContext) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
@@ -907,7 +923,7 @@ fn handle_daemon_command(
                 .map_err(|_| "plugin registry unavailable".to_owned())
                 .and_then(|mut registry| {
                     registry
-                        .register(payload.manifest)
+                        .register_at(payload.manifest, payload.root)
                         .map_err(|error| error.to_string())
                 });
             match result {
@@ -955,6 +971,49 @@ fn handle_daemon_command(
                 });
             match result {
                 Ok(()) => DaemonResponse::success(serde_json::json!({ "updated": true })),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "executePluginCommand" => {
+            let Some(payload) = request.payload.and_then(|value| {
+                serde_json::from_value::<PluginCommandExecutionPayload>(value).ok()
+            }) else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = plugins
+                .lock()
+                .map_err(|_| "plugin registry unavailable".to_owned())
+                .and_then(|registry| {
+                    let registration = registry
+                        .get(&payload.id)
+                        .cloned()
+                        .ok_or_else(|| format!("unknown plugin {}", payload.id))?;
+                    if !registry.can(&payload.id, PluginCapability::Commands) {
+                        return Err("plugin commands capability is not granted".to_owned());
+                    }
+                    let command = registration
+                        .manifest
+                        .commands
+                        .iter()
+                        .find(|command| command.id == payload.command)
+                        .cloned()
+                        .ok_or_else(|| format!("unknown plugin command {}", payload.command))?;
+                    let program = command
+                        .program
+                        .ok_or_else(|| "plugin command has no executable".to_owned())?;
+                    let output = ProcessCommand::new(program)
+                        .args(&command.args)
+                        .current_dir(&registration.root)
+                        .output()
+                        .map_err(|error| error.to_string())?;
+                    Ok(serde_json::json!({
+                        "exitCode": output.status.code(),
+                        "stdout": bounded_plugin_output(&output.stdout),
+                        "stderr": bounded_plugin_output(&output.stderr),
+                    }))
+                });
+            match result {
+                Ok(result) => DaemonResponse::success(result),
                 Err(error) => DaemonResponse::failure(error),
             }
         }

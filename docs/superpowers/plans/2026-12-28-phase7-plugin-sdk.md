@@ -4,9 +4,9 @@ Baseline: phase 6 daemon and existing command/registry infrastructure.
 
 - [x] P7-1: JSON manifest schema, validation and limits with Rust tests.
 - [x] P7-2: install/trust/enable/revoke registry and capability grants with tests.
-- [x] P7-3: daemon catalog IPC and shared `DaemonContext`; Tauri commands follow.
-- [ ] P7-4: TypeScript window host for commands, keybindings, status, custom
-  views and terminal/test/editor hooks.
+- [x] P7-3: daemon catalog IPC, shared `DaemonContext` and Tauri catalog/execution commands.
+- [x] P7-4: TypeScript window host for commands, keybindings, status, custom
+  views and terminal/test/editor hooks with capability tests.
 - [ ] P7-5: live example plugin, wrong-capability/security tests, full Rust/UI
   gates, SBOM/notices and package evidence.
 

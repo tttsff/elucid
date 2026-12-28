@@ -396,3 +396,104 @@ fn daemon_ipc_supports_run_session_lifecycle() {
     assert!(stopped.ok, "stop failed: {:?}", stopped.error);
     daemon.stop().unwrap();
 }
+
+#[test]
+fn daemon_ipc_supports_plugin_trust_and_capabilities() {
+    use serde_json::json;
+
+    let dir = tempdir().unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let manifest: engine_plugin::PluginManifest = serde_json::from_str(
+        r#"{
+            "schemaVersion": 1,
+            "id": "example.plugin",
+            "version": "1.0.0",
+            "entry": "src/main.js",
+            "capabilities": ["commands", "customViews"],
+            "commands": [{"id": "hello", "title": "Hello"}]
+        }"#,
+    )
+    .unwrap();
+    let registered = daemon
+        .request_payload("registerPlugin", json!({ "manifest": manifest }))
+        .unwrap();
+    assert!(registered.ok, "register failed: {:?}", registered.error);
+    let premature = daemon
+        .request_payload("enablePlugin", json!({ "id": "example.plugin" }))
+        .unwrap();
+    assert!(!premature.ok);
+    let trusted = daemon
+        .request_payload(
+            "trustPlugin",
+            json!({ "id": "example.plugin", "capabilities": ["commands"] }),
+        )
+        .unwrap();
+    assert!(trusted.ok, "trust failed: {:?}", trusted.error);
+    let enabled = daemon
+        .request_payload("enablePlugin", json!({ "id": "example.plugin" }))
+        .unwrap();
+    assert!(enabled.ok, "enable failed: {:?}", enabled.error);
+    let allowed = daemon
+        .request_payload(
+            "pluginCan",
+            json!({ "id": "example.plugin", "capability": "commands" }),
+        )
+        .unwrap();
+    assert_eq!(allowed.result["allowed"], true);
+    let denied = daemon
+        .request_payload(
+            "pluginCan",
+            json!({ "id": "example.plugin", "capability": "customViews" }),
+        )
+        .unwrap();
+    assert_eq!(denied.result["allowed"], false);
+    daemon.stop().unwrap();
+}
+
+#[test]
+fn daemon_executes_only_granted_plugin_commands() {
+    use serde_json::json;
+
+    let dir = tempdir().unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let manifest: engine_plugin::PluginManifest = serde_json::from_str(
+        r#"{
+            "schemaVersion": 1,
+            "id": "example.plugin",
+            "version": "1.0.0",
+            "entry": "src/main.js",
+            "capabilities": ["commands"],
+            "commands": [{
+                "id": "hello",
+                "title": "Hello",
+                "program": "/bin/sh",
+                "args": ["-c", "printf plugin-ok"]
+            }]
+        }"#,
+    )
+    .unwrap();
+    daemon
+        .request_payload(
+            "registerPlugin",
+            json!({ "manifest": manifest, "root": dir.path() }),
+        )
+        .unwrap();
+    daemon
+        .request_payload(
+            "trustPlugin",
+            json!({ "id": "example.plugin", "capabilities": ["commands"] }),
+        )
+        .unwrap();
+    daemon
+        .request_payload("enablePlugin", json!({ "id": "example.plugin" }))
+        .unwrap();
+    let result = daemon
+        .request_payload(
+            "executePluginCommand",
+            json!({ "id": "example.plugin", "command": "hello" }),
+        )
+        .unwrap();
+    assert!(result.ok, "execute failed: {:?}", result.error);
+    assert_eq!(result.result["stdout"], "plugin-ok");
+    daemon.stop().unwrap();
+}
