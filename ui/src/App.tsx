@@ -19,6 +19,7 @@ import {
   Database,
   FolderClosed,
   Maximize2,
+  Mic,
   Moon,
   PanelLeftOpen,
   PanelRightOpen,
@@ -104,6 +105,12 @@ import {
   type WorkspaceLayout,
   type WorkspacePane,
 } from './workspaceLayout'
+
+const VoiceMode = lazy(() =>
+  import('./voice/VoiceMode').then((module) => ({
+    default: module.VoiceMode,
+  })),
+)
 
 const DataDialog = lazy(() =>
   import('./components/DataDialog').then((module) => ({
@@ -228,6 +235,7 @@ export default function App() {
   const [workspaceSession, setWorkspaceSession] = useState<WorkspaceSession | null>(null)
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [voiceMode, setVoiceMode] = useState(false)
   const [searchMode, setSearchMode] = useState<'hybrid' | 'literal' | 'regex'>('hybrid')
   const [aiOpen, setAiOpen] = useState(false)
   const [agentProviderRevision, setAgentProviderRevision] = useState(0)
@@ -1967,6 +1975,15 @@ export default function App() {
             <button
               type="button"
               className="topbar-action"
+              onClick={() => setVoiceMode((current) => !current)}
+              aria-label={voiceMode ? 'Project mode' : 'Voice mode'}
+              title={voiceMode ? 'Project mode' : 'Voice mode'}
+            >
+              <Mic size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="topbar-action"
               onClick={() => {
                 setAiTarget(null)
                 setAiOpen(true)
@@ -2044,7 +2061,8 @@ export default function App() {
         </div>
       </header>
 
-      <main
+      {voiceMode ? <VoiceMode onExit={() => setVoiceMode(false)} /> : null}
+      {!voiceMode ? <main
         className={workspaceClassName}
         style={{ '--workspace-columns': columns } as CSSProperties}
       >
@@ -2303,7 +2321,7 @@ export default function App() {
             </div>
           </>
         )}
-      </main>
+      </main> : null}
       <LaunchSettingsDialog
         open={launchSettingsOpen}
         onOpenChange={setLaunchSettingsOpen}

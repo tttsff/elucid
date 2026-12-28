@@ -1,0 +1,262 @@
+import { useEffect, useState } from 'react'
+import {
+  cancelAi,
+  cancelVoiceRecording,
+  explainWithAi,
+  getAiProviders,
+  getVoiceStatus,
+  listAiModels,
+  saveAiProvider,
+  startVoiceRecording,
+  stopVoiceRecording,
+  speakText,
+} from '../api'
+import { tauriNocaApi } from '../noca/api'
+import type {
+  AiProvider,
+  AiStreamEvent,
+  VoiceStatus,
+} from '../types'
+import { Button } from '../components/ui/button'
+import { stopActiveSpeech } from '../voice'
+import { classifyVoiceCommand, defaultProvider, providerLabel, wakeWordMatches } from './runtime'
+
+export function VoiceMode({ onExit }: { onExit: () => void }) {
+  const [providers, setProviders] = useState<AiProvider[]>([])
+  const [providerId, setProviderId] = useState<string | null>(null)
+  const [models, setModels] = useState<string[]>([])
+  const [model, setModel] = useState('')
+  const [status, setStatus] = useState<VoiceStatus | null>(null)
+  const [transcript, setTranscript] = useState('')
+  const [lastTranscript, setLastTranscript] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [recording, setRecording] = useState(false)
+  const [consentRemote, setConsentRemote] = useState(false)
+  const [localSpeech, setLocalSpeech] = useState(true)
+  const [speakEnabled, setSpeakEnabled] = useState(true)
+  const [pendingApproval, setPendingApproval] = useState<string | null>(null)
+  const [approvedText, setApprovedText] = useState<string | null>(null)
+  const [history, setHistory] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([])
+
+  const provider = providers.find((item) => item.id === providerId) ?? null
+
+  useEffect(() => {
+    let cancelled = false
+    void Promise.all([getAiProviders(), getVoiceStatus()])
+      .then(([nextProviders, nextStatus]) => {
+        if (cancelled) return
+        setProviders(nextProviders)
+        setStatus(nextStatus)
+        const initial = defaultProvider(nextProviders)
+        setProviderId(initial?.id ?? null)
+        setLocalSpeech(nextStatus.sttLocal)
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!providerId) {
+      setModels([])
+      setModel('')
+      return
+    }
+    const selected = providers.find((item) => item.id === providerId)
+    setModel(selected?.model ?? '')
+    void listAiModels(providerId)
+      .then(setModels)
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
+  }, [providerId, providers])
+
+  const runAssistant = async (text: string, approved = false) => {
+    const clean = text.trim()
+    if (!clean) return
+    const risk = classifyVoiceCommand(clean)
+    if (risk === 'blocked') {
+      setError('This command is hard blocked by the safety gate.')
+      return
+    }
+    if (risk === 'approval' && !approved && approvedText !== clean) {
+      setPendingApproval(clean)
+      return
+    }
+    if (!provider) {
+      setError('Choose an AI provider first.')
+      return
+    }
+    if (!provider.local && !consentRemote) {
+      setError('Remote AI requires your consent.')
+      return
+    }
+    if (!localSpeech && !consentRemote) {
+      setError('Remote speech requires your consent.')
+      return
+    }
+    setPendingApproval(null)
+    setApprovedText(clean)
+    setLastTranscript(clean)
+    setError(null)
+    setAnswer('')
+    const nextHistory = [...history, { role: 'user' as const, content: clean }]
+    setHistory(nextHistory)
+    try {
+      await explainWithAi(
+        {
+          target: { kind: 'search', query: clean },
+          question: clean,
+          profileId: provider.id,
+          includeValues: false,
+          consentRemote,
+          history,
+        },
+        (event: AiStreamEvent) => {
+          if (event.type === 'delta') {
+            setAnswer((current) => current + event.text)
+          } else if (event.type === 'done') {
+            setAnswer(event.answer)
+            setHistory((current) => [...current, { role: 'assistant', content: event.answer }])
+            if (speakEnabled) {
+              void speakText({ text: event.answer, consentRemote }).catch((reason: unknown) => {
+                setError(reason instanceof Error ? reason.message : String(reason))
+              })
+            }
+          } else {
+            setError(event.message)
+          }
+        },
+      )
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  const record = async () => {
+    if (recording) {
+      try {
+        const result = await stopVoiceRecording()
+        setRecording(false)
+        setTranscript(result.text)
+        if (!wakeWordMatches(result.text, 'elucid') && !wakeWordMatches(result.text, 'hey elucid')) {
+          setError('Say “Elucid” before your command.')
+          return
+        }
+        await runAssistant(result.text)
+      } catch (reason: unknown) {
+        setRecording(false)
+        setError(reason instanceof Error ? reason.message : String(reason))
+      }
+      return
+    }
+    try {
+      await startVoiceRecording(consentRemote)
+      setRecording(true)
+      setError(null)
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  const stop = async () => {
+    await cancelAi()
+    stopActiveSpeech()
+    await cancelVoiceRecording().catch(() => undefined)
+    setRecording(false)
+    setError(null)
+  }
+
+  const changeModel = async (nextModel: string) => {
+    setModel(nextModel)
+    if (!provider) return
+    try {
+      const updated = await saveAiProvider({
+        id: provider.id,
+        name: provider.name,
+        kind: provider.kind,
+        baseUrl: provider.baseUrl,
+        model: nextModel,
+        timeoutMs: provider.timeoutMs,
+        contextTokens: provider.contextTokens,
+        isDefault: provider.isDefault,
+      })
+      setProviders((current) => current.map((item) => item.id === updated.id ? updated : item))
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  return (
+    <section className="voice-mode" aria-label="Voice assistant">
+      <header className="voice-mode-header">
+        <h1>Voice mode</h1>
+        <Button type="button" variant="outline" onClick={onExit}>Project mode</Button>
+      </header>
+      <div className="voice-mode-grid">
+        <label>
+          AI provider
+          <select value={providerId ?? ''} onChange={(event) => setProviderId(event.target.value || null)}>
+            <option value="">Choose provider</option>
+            {providers.map((item) => (
+              <option key={item.id} value={item.id}>{providerLabel(item)}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Model
+          <select value={model} onChange={(event) => void changeModel(event.target.value)} disabled={!provider}>
+            {models.length > 0 ? models.map((item) => <option key={item} value={item}>{item}</option>) : <option value={model}>{model || 'Default'}</option>}
+          </select>
+        </label>
+        <label>
+          <input type="checkbox" checked={localSpeech} onChange={(event) => setLocalSpeech(event.target.checked)} />
+          Local speech.cpp (STT/TTS)
+        </label>
+        <label>
+          <input type="checkbox" checked={consentRemote} onChange={(event) => setConsentRemote(event.target.checked)} />
+          Allow remote speech and AI APIs
+        </label>
+        <label>
+          <input type="checkbox" checked={speakEnabled} onChange={(event) => setSpeakEnabled(event.target.checked)} />
+          Speak answers
+        </label>
+      </div>
+      <div className="voice-mode-controls">
+        <Button type="button" onClick={() => void record()}>
+          {recording ? 'Stop recording' : 'Start recording'}
+        </Button>
+        <Button type="button" variant="outline" onClick={() => void stop()}>Stop</Button>
+        <Button type="button" variant="outline" onClick={() => void tauriNocaApi.undo?.()}>Undo last</Button>
+        <Button type="button" variant="outline" disabled={!lastTranscript} onClick={() => void runAssistant(lastTranscript)}>Repeat last</Button>
+      </div>
+      <label>
+        Transcript or type a command
+        <textarea
+          value={transcript}
+          onChange={(event) => setTranscript(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault()
+              void runAssistant(transcript)
+            }
+          }}
+        />
+      </label>
+      <Button type="button" onClick={() => void runAssistant(transcript)}>Send</Button>
+      {pendingApproval ? (
+        <div className="voice-approval" role="alertdialog" aria-label="Approval required">
+          <p>Approve this action: <strong>{pendingApproval}</strong></p>
+          <Button type="button" onClick={() => void runAssistant(pendingApproval, true)}>Approve</Button>
+          <Button type="button" variant="outline" onClick={() => setPendingApproval(null)}>Deny</Button>
+        </div>
+      ) : null}
+      {error ? <p role="alert">{error}</p> : null}
+      {answer ? <div className="voice-answer" aria-live="polite"><h2>Answer</h2><p>{answer}</p></div> : null}
+      {status ? <p className="agent-hint">Speech: {status.sttLocal ? 'local' : 'remote'} · {status.recording ? 'recording' : 'idle'}</p> : null}
+      <p className="agent-hint">Wake word: “Elucid” · Stop: “stop” or Esc twice · Undo is available after actions.</p>
+    </section>
+  )
+}
