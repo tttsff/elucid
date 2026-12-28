@@ -229,3 +229,14 @@ fn daemon_terminal_events_survive_client_reconnect() {
     daemon.close_terminal(&info.id).unwrap();
     daemon.stop().unwrap();
 }
+
+#[test]
+fn daemon_client_connects_to_a_running_daemon() {
+    use engine::DaemonClient;
+
+    let dir = tempdir().unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let client = DaemonClient::connect(dir.path()).unwrap();
+    assert!(client.request("ping", None).unwrap().ok);
+    daemon.stop().unwrap();
+}

@@ -157,6 +157,40 @@ impl EventHub {
     }
 }
 
+#[derive(Clone)]
+pub struct DaemonClient {
+    socket_path: PathBuf,
+    token: String,
+}
+
+impl DaemonClient {
+    pub fn connect(data_dir: &Path) -> Result<Self, EngineError> {
+        let socket_path = data_dir.join("session-daemon.sock");
+        if !socket_path.exists() {
+            return Err(EngineError::Daemon("session daemon is not running".into()));
+        }
+        let token = fs::read_to_string(data_dir.join("session-daemon.token"))?
+            .trim()
+            .to_owned();
+        if token.is_empty() {
+            return Err(EngineError::Daemon("session daemon token is empty".into()));
+        }
+        Ok(Self { socket_path, token })
+    }
+
+    pub fn request(
+        &self,
+        command: &str,
+        payload: Option<serde_json::Value>,
+    ) -> Result<DaemonResponse, EngineError> {
+        request_on_socket(&self.socket_path, &self.token, command, payload)
+    }
+
+    pub fn subscribe_terminal(&self, terminal_id: &str) -> Result<DaemonSubscription, EngineError> {
+        subscribe_terminal_on_socket(&self.socket_path, &self.token, terminal_id)
+    }
+}
+
 /// A running local daemon. The lock file keeps one daemon per data directory;
 /// the socket and token files are owner-only.
 pub struct SessionDaemon {
@@ -277,66 +311,7 @@ impl SessionDaemon {
     }
 
     pub fn subscribe_terminal(&self, terminal_id: &str) -> Result<DaemonSubscription, EngineError> {
-        let stream = UnixStream::connect(&self.socket_path)?;
-        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-        let request = DaemonRequest {
-            token: self.token.clone(),
-            command: "subscribeTerminal".into(),
-            payload: Some(serde_json::json!({ "terminalId": terminal_id })),
-        };
-        let mut writer = stream.try_clone()?;
-        serde_json::to_writer(&mut writer, &request)
-            .map_err(|error| EngineError::Daemon(error.to_string()))?;
-        writer.write_all(b"\n")?;
-        writer.flush()?;
-
-        let mut reader = BufReader::new(stream);
-        let mut line = String::new();
-        reader.read_line(&mut line)?;
-        let response: DaemonResponse =
-            serde_json::from_str(&line).map_err(|error| EngineError::Daemon(error.to_string()))?;
-        if !response.ok {
-            return Err(EngineError::Daemon(
-                response
-                    .error
-                    .unwrap_or_else(|| "subscription failed".into()),
-            ));
-        }
-        let buffered = serde_json::from_value(
-            response
-                .result
-                .get("buffered")
-                .cloned()
-                .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
-        )
-        .map_err(|error| EngineError::Daemon(error.to_string()))?;
-        let (sender, receiver) = mpsc::channel();
-        thread::Builder::new()
-            .name("elucid-daemon-subscription".into())
-            .spawn(move || {
-                let mut reader = reader;
-                loop {
-                    let mut line = String::new();
-                    match reader.read_line(&mut line) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {
-                            if line.len() > MAX_REQUEST_BYTES {
-                                break;
-                            }
-                            if let Ok(envelope) =
-                                serde_json::from_str::<TerminalEventEnvelope>(&line)
-                            {
-                                if sender.send(envelope).is_err() {
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            })
-            .map_err(|error| EngineError::Daemon(error.to_string()))?;
-        Ok(DaemonSubscription { buffered, receiver })
+        subscribe_terminal_on_socket(&self.socket_path, &self.token, terminal_id)
     }
 
     pub fn open_terminal<F>(
@@ -435,6 +410,71 @@ fn request_on_socket(
         return Err(EngineError::Daemon("daemon response is too large".into()));
     }
     serde_json::from_str(&line).map_err(|error| EngineError::Daemon(error.to_string()))
+}
+
+fn subscribe_terminal_on_socket(
+    socket_path: &Path,
+    token: &str,
+    terminal_id: &str,
+) -> Result<DaemonSubscription, EngineError> {
+    let stream = UnixStream::connect(&socket_path)?;
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+    let request = DaemonRequest {
+        token: token.to_owned(),
+        command: "subscribeTerminal".into(),
+        payload: Some(serde_json::json!({ "terminalId": terminal_id })),
+    };
+    let mut writer = stream.try_clone()?;
+    serde_json::to_writer(&mut writer, &request)
+        .map_err(|error| EngineError::Daemon(error.to_string()))?;
+    writer.write_all(b"\n")?;
+    writer.flush()?;
+
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    let response: DaemonResponse =
+        serde_json::from_str(&line).map_err(|error| EngineError::Daemon(error.to_string()))?;
+    if !response.ok {
+        return Err(EngineError::Daemon(
+            response
+                .error
+                .unwrap_or_else(|| "subscription failed".into()),
+        ));
+    }
+    let buffered = serde_json::from_value(
+        response
+            .result
+            .get("buffered")
+            .cloned()
+            .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
+    )
+    .map_err(|error| EngineError::Daemon(error.to_string()))?;
+    let (sender, receiver) = mpsc::channel();
+    thread::Builder::new()
+        .name("elucid-daemon-subscription".into())
+        .spawn(move || {
+            let mut reader = reader;
+            loop {
+                let mut line = String::new();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if line.len() > MAX_REQUEST_BYTES {
+                            break;
+                        }
+                        if let Ok(envelope) = serde_json::from_str::<TerminalEventEnvelope>(&line) {
+                            if sender.send(envelope).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        })
+        .map_err(|error| EngineError::Daemon(error.to_string()))?;
+    Ok(DaemonSubscription { buffered, receiver })
 }
 
 fn handle_connection(
