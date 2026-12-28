@@ -118,6 +118,7 @@ pub fn run() -> tauri::Result<()> {
             commands::agent_cancel,
             commands::pin_remote_host,
             commands::revoke_remote_host,
+            commands::connect_remote_host,
             commands::remote_status,
             commands::register_noca_target,
             commands::create_noca_task,

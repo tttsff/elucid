@@ -355,6 +355,21 @@ pub async fn revoke_remote_host(
 }
 
 #[tauri::command]
+pub async fn connect_remote_host(
+    state: State<'_, DaemonTerminalState>,
+    host: String,
+) -> Result<(), String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "connectRemoteHost",
+            Some(serde_json::json!({ "host": host })),
+        )
+        .map_err(|error| error.to_string())?;
+    plugin_unit_response(response)
+}
+
+#[tauri::command]
 pub async fn remote_status(
     state: State<'_, DaemonTerminalState>,
     host: String,

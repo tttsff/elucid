@@ -18,4 +18,8 @@ export class RemoteController {
   status(host: string) {
     return this.api.status(host)
   }
+
+  connect(host: string) {
+    return this.api.connect(host)
+  }
 }

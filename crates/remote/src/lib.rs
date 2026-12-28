@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::process::Command;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -16,6 +18,8 @@ pub enum RemoteError {
     NotPinned(String),
     #[error("SSH transport failed: {0}")]
     Transport(String),
+    #[error("remote i/o failed: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +47,53 @@ impl HostKeyPin {
 
 pub trait SshTransport {
     fn verify_host_key(&self, host: &str, pin: &HostKeyPin) -> Result<(), RemoteError>;
+}
+
+pub struct SshClientTransport {
+    ssh_binary: PathBuf,
+    known_hosts: PathBuf,
+}
+
+impl SshClientTransport {
+    pub fn new(ssh_binary: impl Into<PathBuf>, known_hosts: impl Into<PathBuf>) -> Self {
+        Self {
+            ssh_binary: ssh_binary.into(),
+            known_hosts: known_hosts.into(),
+        }
+    }
+}
+
+impl SshTransport for SshClientTransport {
+    fn verify_host_key(&self, host: &str, pin: &HostKeyPin) -> Result<(), RemoteError> {
+        if let Some(parent) = self.known_hosts.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let entry = format!("{} {} {}\n", host, pin.algorithm, pin.key);
+        std::fs::write(&self.known_hosts, entry)?;
+        let output = Command::new(&self.ssh_binary)
+            .args([
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "StrictHostKeyChecking=yes",
+                "-o",
+                &format!("UserKnownHostsFile={}", self.known_hosts.display()),
+                "-o",
+                "ConnectTimeout=5",
+                host,
+                "true",
+            ])
+            .output()
+            .map_err(|error| RemoteError::Transport(error.to_string()))?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(RemoteError::Transport(format!(
+                "ssh exited with status {}",
+                output.status
+            )))
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -89,6 +140,10 @@ impl RemotePairing {
         }
         self.revoked.insert(host.to_owned());
         Ok(())
+    }
+
+    pub fn pin(&self, host: &str) -> Option<&HostKeyPin> {
+        self.pins.get(host)
     }
 
     pub fn is_paired(&self, host: &str) -> bool {

@@ -2000,7 +2000,7 @@ async fn memory_engine_blocks_destructive_calls_during_an_active_turn() {
             kind: ProviderKind::OpenAiCompatible,
             base_url: stub.base_url.clone(),
             model: "memory-test-model".to_owned(),
-            timeout_ms: 5_000,
+            timeout_ms: 30_000,
             context_tokens: 32_000,
             is_default: true,
         })
@@ -2053,7 +2053,7 @@ async fn memory_engine_blocks_destructive_calls_during_an_active_turn() {
             .await
     });
     let seen = stub.seen.take().unwrap();
-    timeout(Duration::from_secs(20), seen)
+    timeout(Duration::from_secs(60), seen)
         .await
         .expect("provider request timed out")
         .expect("provider request was observed");
@@ -3994,7 +3994,7 @@ async fn memory_import_and_undo_respect_the_active_turn_guard() {
             kind: ProviderKind::OpenAiCompatible,
             base_url: stub.base_url.clone(),
             model: "memory-import-turn-model".to_owned(),
-            timeout_ms: 5_000,
+            timeout_ms: 30_000,
             context_tokens: 32_000,
             is_default: true,
         })
@@ -4024,7 +4024,7 @@ async fn memory_import_and_undo_respect_the_active_turn_guard() {
             .await
     });
     let seen = stub.seen.take().unwrap();
-    timeout(Duration::from_secs(20), seen)
+    timeout(Duration::from_secs(60), seen)
         .await
         .expect("provider request timed out")
         .expect("provider request was observed");
@@ -5889,7 +5889,7 @@ async fn admin_wipes_refuse_during_an_active_turn_and_leave_data_and_staging() {
             kind: ProviderKind::OpenAiCompatible,
             base_url: stub.base_url.clone(),
             model: "admin-guard-model".to_owned(),
-            timeout_ms: 5_000,
+            timeout_ms: 30_000,
             context_tokens: 32_000,
             is_default: true,
         })
@@ -5919,7 +5919,7 @@ async fn admin_wipes_refuse_during_an_active_turn_and_leave_data_and_staging() {
             .await
     });
     let seen = stub.seen.take().unwrap();
-    timeout(Duration::from_secs(20), seen)
+    timeout(Duration::from_secs(60), seen)
         .await
         .expect("provider request timed out")
         .expect("provider request was observed");

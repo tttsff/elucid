@@ -8,7 +8,7 @@ use engine_domain::SessionId;
 use engine_launch::{NodeSnapshot, RunPlan, SupervisedSession};
 use engine_noca::{NocaControlPlane, NocaTargetProvider};
 use engine_plugin::{PluginCapability, PluginManifest, PluginRegistration, PluginRegistry};
-use engine_remote::{HostKeyPin, RemotePairing};
+use engine_remote::{HostKeyPin, RemotePairing, SshClientTransport};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
@@ -1266,6 +1266,34 @@ fn handle_daemon_command(
                 });
             match result {
                 Ok(()) => DaemonResponse::success(serde_json::json!({ "revoked": true })),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "connectRemoteHost" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<RemoteHostPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = remote
+                .lock()
+                .map_err(|_| "remote pairing unavailable".to_owned())
+                .and_then(|pairing| {
+                    if pairing.pin(&payload.host).is_none() {
+                        return Err(format!("no host key is pinned for {}", payload.host));
+                    }
+                    let ssh_binary = std::env::var_os("REMOTE_SSH_BIN")
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| PathBuf::from("ssh"));
+                    let transport =
+                        SshClientTransport::new(ssh_binary, data_dir.join("remote_known_hosts"));
+                    pairing
+                        .connect(&payload.host, &transport)
+                        .map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(()) => DaemonResponse::success(serde_json::json!({ "connected": true })),
                 Err(error) => DaemonResponse::failure(error),
             }
         }

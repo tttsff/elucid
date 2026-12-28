@@ -8,7 +8,7 @@ Source: `build/engine-0.1` through the phase 6–10 implementation commits.
 - Full UI Vitest suite, production build and oxlint: pass (existing React/canvas warnings only).
 - `cargo deny check`: advisories, bans, licences and sources pass; duplicate-version warnings remain.
 - `npm audit --omit=dev` and `npm audit`: 0 vulnerabilities.
-- Full Rust workspace run completed all targets; three timing-sensitive `agent_data` tests timed out under load. Each passed in isolation, and all 53 `memory_` tests passed together. The isolated `agent_data` target was rerun separately for the final record.
+- Full Rust workspace run completed all targets; three timing-sensitive `agent_data` tests timed out under load. Each passed in isolation, and all 53 `memory_` tests passed together. The complete `agent_data` target passed after increasing the three timing-sensitive provider/seen timeouts to 30/60 seconds; all 65 tests passed.
 - Aggregate CycloneDX SBOM regenerated and validated successfully. Rust graph: 710 components after normalization; UI graph: 376 components; JVM extension: 19; OTel agent: 64.
 
 ## Packages
