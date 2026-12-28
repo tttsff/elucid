@@ -5,6 +5,8 @@ mod agent_skills;
 mod ai;
 mod api;
 mod attachments;
+#[cfg(unix)]
+mod daemon;
 mod editor_lsp;
 mod engine;
 mod error;
@@ -53,6 +55,8 @@ pub use api::{
 pub use attachments::{
     AgentAttachmentRequest, AttachmentKind, AttachmentLimits, AttachmentRange, ResolvedAttachment,
 };
+#[cfg(unix)]
+pub use daemon::{DaemonRequest, DaemonResponse, SessionDaemon};
 pub use editor_lsp::{
     EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorLspService, EditorLspSubscription,
 };

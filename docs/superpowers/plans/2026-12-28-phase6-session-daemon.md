@@ -1,0 +1,40 @@
+# Phase 6 implementation plan — session daemon
+
+Baseline: `dcc810f` plus the first daemon authentication slice. The approved
+order is terminals first, then run sessions/preview, then agent work where
+feasible. The current in-process Engine remains the compatibility path.
+
+## P6-1 — local daemon core (implemented)
+
+- [x] Single-instance lock file per Engine data directory.
+- [x] Owner-only Unix socket and token file (mode 0600).
+- [x] Linux `SO_PEERCRED` UID check plus token authentication.
+- [x] Ping request/response and wrong-token regression tests.
+- [x] Single-instance and clean-restart tests.
+
+## P6-2 — persistent terminals
+
+- [ ] Make the terminal manager daemon-owned without changing the existing
+  `TerminalClient` contract.
+- [ ] Preserve open/write/resize/close and output/exit events when a window
+  disconnects or reconnects.
+- [ ] Restore terminal tabs, cwd, titles and bounded scrollback without starting
+  duplicate shells.
+- [ ] Add lifecycle, background-process cleanup and disconnect/reconnect tests.
+
+## P6-3 — run sessions and evidence ownership
+
+- [ ] Move supervised run sessions/preview behind the daemon transport.
+- [ ] Keep exactly one SQLite/evidence writer and preserve continuous evidence.
+- [ ] Test crash/restart, stale-process cleanup and window-close recovery.
+
+## P6-4 — reconnect and security acceptance
+
+- [ ] Authenticated local IPC permission tests and wrong-peer tests.
+- [ ] Explicit daemon shutdown/restart and owned-process-tree cleanup.
+- [ ] Cross-window live checks and optional at-login startup decision.
+- [ ] Full Rust/UI/typecheck/lint gates, real-window verification, SBOM/notices,
+  release notes and package/clean-install evidence.
+
+Phase 7 plugin SDK, phase 8 NOCA, phase 9 final hardening/package and the
+user-deferred phase 10 remote access remain separate gates.

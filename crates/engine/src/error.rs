@@ -89,6 +89,8 @@ pub enum EngineError {
     TerminalNotFound(String),
     #[error("terminal failed: {0}")]
     Terminal(String),
+    #[error("session daemon: {0}")]
+    Daemon(String),
     #[error("agent: {0}")]
     Agent(String),
     #[error("memory: {0}")]

@@ -34,7 +34,7 @@ uuid = { version = "1", features = ["v4"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 nix = { version = "0.32", features = ["signal"] }
 portable-pty = "0.9"
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "net", "process"] }
 similar = "3"
 sysinfo = "0.40"
 
