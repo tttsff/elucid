@@ -60,6 +60,7 @@ import { StartForm } from './components/StartForm'
 import { CollapsedPaneStrip } from './components/PaneChrome'
 import { StoryPane } from './components/StoryPane'
 import { WorkspaceOnboarding } from './components/WorkspaceOnboarding'
+import { VoiceModeCard } from './components/VoiceModeCard'
 import { ResumeCard } from './components/ResumeCard'
 import { WorkspaceSession } from './workspace/session'
 import { StructurePane } from './components/StructurePane'
@@ -1974,12 +1975,13 @@ export default function App() {
           <div className="topbar-actions-group">
             <button
               type="button"
-              className="topbar-action"
+              className="topbar-action topbar-mode-action"
               onClick={() => setVoiceMode((current) => !current)}
               aria-label={voiceMode ? 'Project mode' : 'Voice mode'}
               title={voiceMode ? 'Project mode' : 'Voice mode'}
             >
               <Mic size={16} aria-hidden="true" />
+              <span className="topbar-mode-label">Voice</span>
             </button>
             <button
               type="button"
@@ -2173,14 +2175,17 @@ export default function App() {
 
         {summary === null ? (
           <>
-            <WorkspaceOnboarding
-              projectPath={projectPath}
-              busy={busy !== null}
-              onChooseProject={() => void handleChooseProjectFolder()}
-              onFocusProject={() =>
-                document.getElementById('project-path')?.focus()
-              }
-            />
+            <div className="start-mode-grid">
+              <WorkspaceOnboarding
+                projectPath={projectPath}
+                busy={busy !== null}
+                onChooseProject={() => void handleChooseProjectFolder()}
+                onFocusProject={() =>
+                  document.getElementById('project-path')?.focus()
+                }
+              />
+              <VoiceModeCard onOpen={() => setVoiceMode(true)} />
+            </div>
             <ResumeCard onResume={handleResumeWorkspace} />
           </>
         ) : (

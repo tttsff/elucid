@@ -198,7 +198,7 @@ export function VoiceMode({ onExit }: { onExit: () => void }) {
       <div className="voice-mode-grid">
         <label>
           AI provider
-          <select value={providerId ?? ''} onChange={(event) => setProviderId(event.target.value || null)}>
+          <select className="control-input" value={providerId ?? ''} onChange={(event) => setProviderId(event.target.value || null)}>
             <option value="">Choose provider</option>
             {providers.map((item) => (
               <option key={item.id} value={item.id}>{providerLabel(item)}</option>
@@ -207,7 +207,7 @@ export function VoiceMode({ onExit }: { onExit: () => void }) {
         </label>
         <label>
           Model
-          <select value={model} onChange={(event) => void changeModel(event.target.value)} disabled={!provider}>
+          <select className="control-input" value={model} onChange={(event) => void changeModel(event.target.value)} disabled={!provider}>
             {models.length > 0 ? models.map((item) => <option key={item} value={item}>{item}</option>) : <option value={model}>{model || 'Default'}</option>}
           </select>
         </label>
@@ -235,6 +235,7 @@ export function VoiceMode({ onExit }: { onExit: () => void }) {
       <label>
         Transcript or type a command
         <textarea
+          className="control-input"
           value={transcript}
           onChange={(event) => setTranscript(event.target.value)}
           onKeyDown={(event) => {

@@ -3,7 +3,8 @@
 ## User flow
 
 The app keeps the existing project workspace and adds a **Voice mode** switch in
-the top bar. Voice mode provides:
+the top bar plus a **Talk to Elucid** card next to project onboarding on the
+start screen. Voice mode provides:
 
 - AI provider selection from the existing paid/local provider registry.
 - Model selection with provider updates through the existing save-provider API.
@@ -22,6 +23,7 @@ infrastructure rather than introducing a second runtime.
 
 ## Verification
 
-Voice runtime tests, the complete UI suite (861 tests), production build and
-accessibility checks pass. Full Rust workspace tests and workspace clippy also
+Voice runtime and component tests, the complete UI suite (863 tests), production
+build and accessibility checks pass. Live start-screen and voice-mode checks were
+also performed through AT-SPI and screenshots. Full Rust workspace tests and workspace clippy also
 pass. No model, speech runtime or API credential is bundled.

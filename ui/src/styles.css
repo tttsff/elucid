@@ -12962,3 +12962,193 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Start mode choices and voice workspace */
+.start-mode-grid {
+  grid-area: onboarding;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+  padding: 28px;
+  overflow: auto;
+  background:
+    radial-gradient(circle at 52% 22%, var(--signal-soft), transparent 42%),
+    var(--background);
+}
+.start-mode-grid .workspace-onboarding {
+  grid-area: auto;
+  padding: 0;
+  background: transparent;
+}
+.start-mode-grid .onboarding-card {
+  width: 100%;
+}
+.voice-onboarding-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.28);
+}
+.voice-onboarding-card .onboarding-intro {
+  gap: 0;
+}
+.voice-onboarding-card .onboarding-mark {
+  margin-bottom: 12px;
+}
+.voice-onboarding-card .onboarding-lead {
+  margin-top: 10px;
+}
+.voice-onboarding-card .onboarding-actions {
+  margin-top: 16px;
+}
+.voice-onboarding-steps {
+  gap: 6px;
+}
+.voice-onboarding-steps .onboarding-step {
+  padding: 9px 10px;
+}
+.topbar-mode-action {
+  width: auto;
+  padding: 0 10px;
+  gap: 6px;
+}
+.topbar-mode-label {
+  color: var(--ink-primary);
+  font-size: 0.68rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.voice-mode {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 24px;
+  overflow: auto;
+  color: var(--ink-body);
+  background: var(--background);
+}
+.voice-mode-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.voice-mode-header h1 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.voice-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.voice-mode-grid label,
+.voice-mode > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink-muted);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+.voice-mode-grid label:has(input[type='checkbox']) {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.voice-mode-grid input[type='checkbox'] {
+  accent-color: var(--signal);
+}
+.voice-mode .control-input {
+  width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+}
+.voice-mode textarea.control-input {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.voice-mode .control-input:focus-visible {
+  border-color: color-mix(in srgb, var(--ring) 55%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 18%, transparent);
+}
+.voice-mode-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.voice-approval {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--ring);
+  border-radius: 12px;
+  background: var(--signal-soft);
+}
+.voice-approval p {
+  flex: 1 1 240px;
+  margin: 0;
+  color: var(--ink-primary);
+  font-size: 0.78rem;
+}
+.voice-answer {
+  padding: 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.voice-answer h2 {
+  margin: 0 0 8px;
+  color: var(--foreground);
+  font-size: 0.82rem;
+  font-weight: 620;
+}
+.voice-answer p {
+  margin: 0;
+  color: var(--ink-body);
+  font-size: 0.78rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.voice-mode [role='alert'] {
+  color: var(--ink-danger);
+  font-size: 0.72rem;
+}
+@media (max-width: 900px) {
+  .start-mode-grid,
+  .voice-mode-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .start-mode-grid {
+    padding: 18px;
+  }
+  .voice-mode {
+    padding: 18px;
+  }
+}
