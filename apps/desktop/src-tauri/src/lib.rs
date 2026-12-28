@@ -116,6 +116,9 @@ pub fn run() -> tauri::Result<()> {
             commands::agent_restore_file_change,
             commands::agent_restore_session_changes,
             commands::agent_cancel,
+            commands::pin_remote_host,
+            commands::revoke_remote_host,
+            commands::remote_status,
             commands::register_noca_target,
             commands::create_noca_task,
             commands::request_noca_approval,
@@ -297,14 +300,13 @@ fn configure_daemon<R: tauri::Runtime>(
     app: &tauri::App<R>,
     data_dir: &Path,
 ) -> Option<DaemonClient> {
-    if let Ok(client) = DaemonClient::connect(data_dir) {
-        if client
+    if let Ok(client) = DaemonClient::connect(data_dir)
+        && client
             .request("ping", None)
             .map(|response| response.ok)
             .unwrap_or(false)
-        {
-            return Some(client);
-        }
+    {
+        return Some(client);
     }
     let binary = std::env::var_os("ELUCID_DAEMON_BIN")
         .map(PathBuf::from)
@@ -333,14 +335,13 @@ fn configure_daemon<R: tauri::Runtime>(
         .ok()?;
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
-        if let Ok(client) = DaemonClient::connect(data_dir) {
-            if client
+        if let Ok(client) = DaemonClient::connect(data_dir)
+            && client
                 .request("ping", None)
                 .map(|response| response.ok)
                 .unwrap_or(false)
-            {
-                return Some(client);
-            }
+        {
+            return Some(client);
         }
         if child.try_wait().ok().flatten().is_some() {
             return None;

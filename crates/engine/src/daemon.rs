@@ -8,6 +8,7 @@ use engine_domain::SessionId;
 use engine_launch::{NodeSnapshot, RunPlan, SupervisedSession};
 use engine_noca::{NocaControlPlane, NocaTargetProvider};
 use engine_plugin::{PluginCapability, PluginManifest, PluginRegistration, PluginRegistry};
+use engine_remote::{HostKeyPin, RemotePairing};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
@@ -182,10 +183,10 @@ impl EventHub {
             buffer.bytes += event_bytes;
             buffer.events.push_back(envelope.clone());
         }
-        if let Ok(mut subscribers) = self.subscribers.lock() {
-            if let Some(senders) = subscribers.get_mut(&envelope.terminal_id) {
-                senders.retain(|sender| sender.send(envelope.clone()).is_ok());
-            }
+        if let Ok(mut subscribers) = self.subscribers.lock()
+            && let Some(senders) = subscribers.get_mut(&envelope.terminal_id)
+        {
+            senders.retain(|sender| sender.send(envelope.clone()).is_ok());
         }
     }
 
@@ -286,12 +287,25 @@ struct NocaApprovalDecisionPayload {
     approved: bool,
 }
 
+#[derive(Debug, Deserialize)]
+struct RemotePinPayload {
+    host: String,
+    algorithm: String,
+    key: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RemoteHostPayload {
+    host: String,
+}
+
 struct DaemonContext {
     terminals: Arc<TerminalManager>,
     events: Arc<EventHub>,
     sessions: Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
     plugins: Arc<Mutex<PluginRegistry>>,
     noca: Arc<Mutex<NocaControlPlane>>,
+    remote: Arc<Mutex<RemotePairing>>,
     shutdown: Arc<AtomicBool>,
     data_dir: PathBuf,
 }
@@ -352,12 +366,14 @@ impl SessionDaemon {
         let sessions = Arc::new(Mutex::new(HashMap::new()));
         let plugins = Arc::new(Mutex::new(PluginRegistry::new()));
         let noca = Arc::new(Mutex::new(NocaControlPlane::new()));
+        let remote = Arc::new(Mutex::new(RemotePairing::new()));
         let context = DaemonContext {
             terminals: Arc::clone(&terminals),
             events: Arc::clone(&events),
             sessions: Arc::clone(&sessions),
             plugins: Arc::clone(&plugins),
             noca: Arc::clone(&noca),
+            remote: Arc::clone(&remote),
             shutdown: Arc::clone(&shutdown),
             data_dir: data_dir.to_path_buf(),
         };
@@ -622,10 +638,10 @@ fn subscribe_terminal_on_socket(
                         if line.len() > MAX_REQUEST_BYTES {
                             break;
                         }
-                        if let Ok(envelope) = serde_json::from_str::<TerminalEventEnvelope>(&line) {
-                            if sender.send(envelope).is_err() {
-                                break;
-                            }
+                        if let Ok(envelope) = serde_json::from_str::<TerminalEventEnvelope>(&line)
+                            && sender.send(envelope).is_err()
+                        {
+                            break;
                         }
                     }
                 }
@@ -762,6 +778,7 @@ fn handle_connection(mut stream: UnixStream, expected_token: &str, context: &Dae
         &context.sessions,
         &context.plugins,
         &context.noca,
+        &context.remote,
         &context.data_dir,
     );
     write_response(&mut stream, response);
@@ -816,6 +833,7 @@ fn handle_daemon_command(
     sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
     plugins: &Arc<Mutex<PluginRegistry>>,
     noca: &Arc<Mutex<NocaControlPlane>>,
+    remote: &Arc<Mutex<RemotePairing>>,
     data_dir: &Path,
 ) -> DaemonResponse {
     match request.command.as_str() {
@@ -1206,6 +1224,63 @@ fn handle_daemon_command(
                 Ok(value) => DaemonResponse::success(value),
                 Err(error) => DaemonResponse::failure(error),
             }
+        }
+        "pinRemoteHost" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<RemotePinPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = HostKeyPin::new(payload.algorithm, payload.key)
+                .map_err(|error| error.to_string())
+                .and_then(|pin| {
+                    remote
+                        .lock()
+                        .map_err(|_| "remote pairing unavailable".to_owned())
+                        .and_then(|mut pairing| {
+                            pairing
+                                .pin_host(&payload.host, pin)
+                                .map_err(|error| error.to_string())
+                        })
+                });
+            match result {
+                Ok(()) => DaemonResponse::success(serde_json::json!({ "pinned": true })),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "revokeRemoteHost" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<RemoteHostPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let result = remote
+                .lock()
+                .map_err(|_| "remote pairing unavailable".to_owned())
+                .and_then(|mut pairing| {
+                    pairing
+                        .revoke(&payload.host)
+                        .map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(()) => DaemonResponse::success(serde_json::json!({ "revoked": true })),
+                Err(error) => DaemonResponse::failure(error),
+            }
+        }
+        "remoteStatus" => {
+            let Some(payload) = request
+                .payload
+                .and_then(|value| serde_json::from_value::<RemoteHostPayload>(value).ok())
+            else {
+                return DaemonResponse::failure("invalid_payload");
+            };
+            let paired = remote
+                .lock()
+                .map(|pairing| pairing.is_paired(&payload.host))
+                .unwrap_or(false);
+            DaemonResponse::success(serde_json::json!({ "paired": paired }))
         }
         _ => DaemonResponse::failure("unknown_command"),
     }

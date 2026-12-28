@@ -323,6 +323,57 @@ pub async fn close_terminal(
 }
 
 #[tauri::command]
+pub async fn pin_remote_host(
+    state: State<'_, DaemonTerminalState>,
+    host: String,
+    algorithm: String,
+    key: String,
+) -> Result<(), String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "pinRemoteHost",
+            Some(serde_json::json!({ "host": host, "algorithm": algorithm, "key": key })),
+        )
+        .map_err(|error| error.to_string())?;
+    plugin_unit_response(response)
+}
+
+#[tauri::command]
+pub async fn revoke_remote_host(
+    state: State<'_, DaemonTerminalState>,
+    host: String,
+) -> Result<(), String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request(
+            "revokeRemoteHost",
+            Some(serde_json::json!({ "host": host })),
+        )
+        .map_err(|error| error.to_string())?;
+    plugin_unit_response(response)
+}
+
+#[tauri::command]
+pub async fn remote_status(
+    state: State<'_, DaemonTerminalState>,
+    host: String,
+) -> Result<bool, String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request("remoteStatus", Some(serde_json::json!({ "host": host })))
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    response
+        .result
+        .get("paired")
+        .and_then(serde_json::Value::as_bool)
+        .ok_or_else(|| "daemon returned an invalid remote status".to_owned())
+}
+
+#[tauri::command]
 pub async fn register_noca_target(
     state: State<'_, DaemonTerminalState>,
     id: String,

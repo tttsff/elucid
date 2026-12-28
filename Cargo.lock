@@ -1426,6 +1426,9 @@ dependencies = [
  "engine-http",
  "engine-languages",
  "engine-launch",
+ "engine-noca",
+ "engine-plugin",
+ "engine-remote",
  "engine-search",
  "engine-secrets",
  "engine-skills",
@@ -1523,6 +1526,9 @@ dependencies = [
  "engine",
  "engine-adapters",
  "engine-domain",
+ "engine-noca",
+ "engine-plugin",
+ "engine-remote",
  "engine-search",
  "engine-workspace",
  "open",
@@ -1660,6 +1666,32 @@ dependencies = [
  "serde_json",
  "tempfile",
  "url",
+]
+
+[[package]]
+name = "engine-noca"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.24",
+ "uuid",
+]
+
+[[package]]
+name = "engine-plugin"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
+name = "engine-remote"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

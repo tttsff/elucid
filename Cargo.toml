@@ -20,6 +20,7 @@ members = [
     "crates/launch",
     "crates/plugin",
     "crates/noca",
+    "crates/remote",
     "crates/store",
     "crates/testing",
     "crates/ucm",

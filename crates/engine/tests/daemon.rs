@@ -538,3 +538,31 @@ fn daemon_ipc_supports_noca_control_plane() {
     assert!(audit.result.as_array().unwrap().len() >= 3);
     daemon.stop().unwrap();
 }
+
+#[test]
+fn daemon_ipc_supports_remote_pairing() {
+    use serde_json::json;
+
+    let dir = tempdir().unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let pinned = daemon
+        .request_payload(
+            "pinRemoteHost",
+            json!({ "host": "example.test", "algorithm": "ssh-ed25519", "key": "expected-key" }),
+        )
+        .unwrap();
+    assert!(pinned.ok, "pin failed: {:?}", pinned.error);
+    let status = daemon
+        .request_payload("remoteStatus", json!({ "host": "example.test" }))
+        .unwrap();
+    assert_eq!(status.result["paired"], true);
+    let revoked = daemon
+        .request_payload("revokeRemoteHost", json!({ "host": "example.test" }))
+        .unwrap();
+    assert!(revoked.ok);
+    let status = daemon
+        .request_payload("remoteStatus", json!({ "host": "example.test" }))
+        .unwrap();
+    assert_eq!(status.result["paired"], false);
+    daemon.stop().unwrap();
+}
