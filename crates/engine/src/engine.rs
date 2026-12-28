@@ -2,6 +2,8 @@ use crate::agent::AgentRuntime;
 use crate::ai::AiRuntime;
 use crate::api::ApiRuntime;
 use crate::attachments::AttachmentCache;
+#[cfg(unix)]
+use crate::daemon::DaemonClient;
 use crate::editor_lsp::EditorLspService;
 use crate::error::EngineError;
 use crate::git::EngineGitService;
@@ -57,8 +59,9 @@ use engine_languages::lsp::{
     LspTimeouts, descriptor, parse_command_line, resolve_program,
 };
 use engine_launch::{
-    ProcessSpec, RUN_PLAN_SCHEMA_VERSION, RunPlan, SupervisedSession, cleanup_stale_session,
-    cleanup_stale_sessions, plan_fingerprint, start_node_process, validate_plan,
+    LaunchError, NodeSnapshot, ProcessSpec, RUN_PLAN_SCHEMA_VERSION, RunPlan, SupervisedSession,
+    cleanup_stale_session, cleanup_stale_sessions, plan_fingerprint, start_node_process,
+    validate_plan,
 };
 use engine_search::{
     DEFAULT_SEARCH_LIMIT, Embedder, EmbeddingInput, ExactVectorIndex, LexicalCandidate,
@@ -192,6 +195,8 @@ pub(crate) struct EngineInner {
     search: Arc<SearchRuntime>,
     ai: Arc<AiRuntime>,
     terminals: TerminalManager,
+    #[cfg(unix)]
+    daemon: StdMutex<Option<DaemonClient>>,
     agent: Arc<AgentRuntime>,
     voice: Arc<VoiceRuntime>,
     api: Arc<ApiRuntime>,
@@ -354,11 +359,136 @@ impl Drop for EngineInner {
     }
 }
 
+enum SessionSupervisor {
+    Local(SupervisedSession),
+    #[cfg(unix)]
+    Daemon {
+        client: DaemonClient,
+        session_id: SessionId,
+        preview_target: Option<(u16, String)>,
+    },
+}
+
+impl SessionSupervisor {
+    fn preview_target(&self) -> Option<(u16, String)> {
+        match self {
+            Self::Local(session) => session.preview_target(),
+            #[cfg(unix)]
+            Self::Daemon { preview_target, .. } => preview_target.clone(),
+        }
+    }
+
+    fn refresh(&mut self) -> Vec<NodeSnapshot> {
+        match self {
+            Self::Local(session) => session.refresh(),
+            #[cfg(unix)]
+            Self::Daemon {
+                client, session_id, ..
+            } => client
+                .request(
+                    "runSessionSnapshots",
+                    Some(serde_json::json!({ "sessionId": session_id.to_string() })),
+                )
+                .ok()
+                .filter(|response| response.ok)
+                .and_then(|response| serde_json::from_value(response.result).ok())
+                .unwrap_or_default(),
+        }
+    }
+
+    fn prep_logs(&self) -> Vec<String> {
+        match self {
+            Self::Local(session) => session.prep_logs(),
+            #[cfg(unix)]
+            Self::Daemon { .. } => Vec::new(),
+        }
+    }
+
+    fn stop(&mut self, grace: Duration) -> Result<(), LaunchError> {
+        match self {
+            Self::Local(session) => session.stop(grace),
+            #[cfg(unix)]
+            Self::Daemon {
+                client, session_id, ..
+            } => {
+                let _ = grace;
+                let response = client
+                    .request(
+                        "stopRunSession",
+                        Some(serde_json::json!({ "sessionId": session_id.to_string() })),
+                    )
+                    .map_err(|error| LaunchError::Record(error.to_string()))?;
+                if response.ok {
+                    Ok(())
+                } else {
+                    Err(LaunchError::Record(
+                        response
+                            .error
+                            .unwrap_or_else(|| "daemon stop failed".into()),
+                    ))
+                }
+            }
+        }
+    }
+
+    fn restart_node(&mut self, node_id: &str) -> Result<(), LaunchError> {
+        match self {
+            Self::Local(session) => session.restart_node(node_id),
+            #[cfg(unix)]
+            Self::Daemon {
+                client, session_id, ..
+            } => {
+                let response = client
+                    .request(
+                        "restartRunNode",
+                        Some(serde_json::json!({
+                            "sessionId": session_id.to_string(),
+                            "nodeId": node_id,
+                        })),
+                    )
+                    .map_err(|error| LaunchError::Record(error.to_string()))?;
+                if response.ok {
+                    Ok(())
+                } else {
+                    Err(LaunchError::Node {
+                        node: node_id.to_owned(),
+                        message: response
+                            .error
+                            .unwrap_or_else(|| "daemon restart failed".into()),
+                    })
+                }
+            }
+        }
+    }
+
+    fn logs(&self, node_id: &str) -> Vec<String> {
+        match self {
+            Self::Local(session) => session.logs(node_id),
+            #[cfg(unix)]
+            Self::Daemon {
+                client, session_id, ..
+            } => client
+                .request(
+                    "runSessionLogs",
+                    Some(serde_json::json!({
+                        "sessionId": session_id.to_string(),
+                        "nodeId": node_id,
+                    })),
+                )
+                .ok()
+                .filter(|response| response.ok)
+                .and_then(|response| response.result.get("logs").cloned())
+                .and_then(|value| serde_json::from_value(value).ok())
+                .unwrap_or_default(),
+        }
+    }
+}
+
 struct ActiveSession {
     session_id: SessionId,
     agents: Arc<StdMutex<Vec<AgentSummary>>>,
     plan_fingerprint: String,
-    supervisor: SupervisedSession,
+    supervisor: SessionSupervisor,
     gateway: GatewayHandle,
     pipeline: JoinHandle<()>,
     preview_url: String,
@@ -487,6 +617,8 @@ impl Engine {
                 search,
                 ai,
                 terminals: TerminalManager::default(),
+                #[cfg(unix)]
+                daemon: StdMutex::new(None),
                 agent: Arc::new(AgentRuntime::default()),
                 voice: Arc::new(VoiceRuntime::default()),
                 api: Arc::new(ApiRuntime::default()),
@@ -517,6 +649,13 @@ impl Engine {
                 scan_gate: StdMutex::new(None),
             }),
         })
+    }
+
+    #[cfg(unix)]
+    pub fn set_daemon_client(&self, client: Option<DaemonClient>) {
+        if let Ok(mut daemon) = self.inner.daemon.lock() {
+            *daemon = client;
+        }
     }
 
     pub(crate) fn retention_store(&self) -> Arc<Store> {
@@ -1516,19 +1655,100 @@ impl Engine {
         let root_for_start = project_root.clone();
         let data_dir = self.inner.data_dir.clone();
         let session_for_start = session_id.clone();
-        let started = tokio::task::spawn_blocking(move || {
-            SupervisedSession::start(
-                &plan_for_start,
-                &root_for_start,
-                &session_for_start,
-                &data_dir,
-                extra_env,
-            )
-        })
-        .await;
+        #[cfg(unix)]
+        let daemon_client = self
+            .inner
+            .daemon
+            .lock()
+            .ok()
+            .and_then(|daemon| daemon.clone());
+
+        let started: Result<SessionSupervisor, EngineError> = {
+            #[cfg(unix)]
+            if let Some(client) = daemon_client {
+                let request_client = client.clone();
+                let plan_for_start = plan_for_start.clone();
+                let root_for_start = root_for_start.clone();
+                let session_for_start = session_for_start.clone();
+                let extra_env_for_start = extra_env.clone();
+                let session_id_for_response = session_for_start.clone();
+                tokio::task::spawn_blocking(move || {
+                    request_client.request(
+                        "startRunSession",
+                        Some(serde_json::json!({
+                            "plan": plan_for_start,
+                            "root": root_for_start,
+                            "sessionId": session_for_start.to_string(),
+                            "extraEnv": extra_env_for_start,
+                        })),
+                    )
+                })
+                .await
+                .map_err(EngineError::Task)
+                .and_then(|response| {
+                    let response = response?;
+                    if !response.ok {
+                        return Err(EngineError::Daemon(
+                            response
+                                .error
+                                .unwrap_or_else(|| "daemon session start failed".into()),
+                        ));
+                    }
+                    let preview_target = response
+                        .result
+                        .get("previewTarget")
+                        .cloned()
+                        .unwrap_or(serde_json::Value::Null);
+                    let preview_target =
+                        serde_json::from_value::<Option<(u16, String)>>(preview_target)
+                            .unwrap_or(None);
+                    Ok(SessionSupervisor::Daemon {
+                        client,
+                        session_id: session_id_for_response,
+                        preview_target,
+                    })
+                })
+            } else {
+                tokio::task::spawn_blocking(move || {
+                    SupervisedSession::start(
+                        &plan_for_start,
+                        &root_for_start,
+                        &session_for_start,
+                        &data_dir,
+                        extra_env,
+                    )
+                })
+                .await
+                .map_err(EngineError::Task)
+                .and_then(|result| {
+                    result
+                        .map(SessionSupervisor::Local)
+                        .map_err(EngineError::Launch)
+                })
+            }
+            #[cfg(not(unix))]
+            {
+                tokio::task::spawn_blocking(move || {
+                    SupervisedSession::start(
+                        &plan_for_start,
+                        &root_for_start,
+                        &session_for_start,
+                        &data_dir,
+                        extra_env,
+                    )
+                })
+                .await
+                .map_err(EngineError::Task)
+                .and_then(|result| {
+                    result
+                        .map(SessionSupervisor::Local)
+                        .map_err(EngineError::Launch)
+                })
+            }
+        };
         let mut supervisor = match started {
-            Ok(Ok(supervisor)) => supervisor,
-            Ok(Err(error)) => {
+            Ok(supervisor) => supervisor,
+            Err(error) => {
                 if let Err(shutdown_error) = gateway.shutdown().await {
                     eprintln!(
                         "engine: gateway shutdown after failed plan start failed: {shutdown_error}"
@@ -1539,20 +1759,7 @@ impl Engine {
                         "engine: pipeline shutdown after failed plan start failed: {pipeline_error}"
                     );
                 }
-                return Err(EngineError::Launch(error));
-            }
-            Err(error) => {
-                if let Err(shutdown_error) = gateway.shutdown().await {
-                    eprintln!(
-                        "engine: gateway shutdown after failed plan task failed: {shutdown_error}"
-                    );
-                }
-                if let Err(pipeline_error) = finish_pipeline(pipeline).await {
-                    eprintln!(
-                        "engine: pipeline shutdown after failed plan task failed: {pipeline_error}"
-                    );
-                }
-                return Err(EngineError::Task(error));
+                return Err(error);
             }
         };
 

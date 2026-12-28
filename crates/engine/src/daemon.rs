@@ -394,6 +394,7 @@ impl SessionDaemon {
             session_id,
             extra_env,
         )
+        .map(|_| ())
     }
 
     pub fn run_session_snapshots(
@@ -564,7 +565,7 @@ fn start_run_session(
     root: &Path,
     session_id: &SessionId,
     extra_env: BTreeMap<String, String>,
-) -> Result<(), EngineError> {
+) -> Result<Option<(u16, String)>, EngineError> {
     let mut sessions = sessions
         .lock()
         .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?;
@@ -573,8 +574,9 @@ fn start_run_session(
     }
     let session = SupervisedSession::start(plan, root, session_id, data_dir, extra_env)
         .map_err(EngineError::Launch)?;
+    let preview_target = session.preview_target();
     sessions.insert(session_id.clone(), session);
-    Ok(())
+    Ok(preview_target)
 }
 
 fn run_session_snapshots(
@@ -800,8 +802,9 @@ fn handle_daemon_command(
                 &payload.session_id,
                 payload.extra_env,
             ) {
-                Ok(()) => DaemonResponse::success(serde_json::json!({
+                Ok(preview_target) => DaemonResponse::success(serde_json::json!({
                     "sessionId": payload.session_id.to_string(),
+                    "previewTarget": preview_target,
                 })),
                 Err(error) => DaemonResponse::failure(error.to_string()),
             }

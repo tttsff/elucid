@@ -21,6 +21,7 @@ pub fn run() -> tauri::Result<()> {
                 Ok(engine) => {
                     if let Ok(data_dir) = app.path().app_data_dir() {
                         let daemon = configure_daemon(app, &data_dir);
+                        engine.set_daemon_client(daemon.clone());
                         app.manage(commands::DaemonTerminalState {
                             engine: engine.clone(),
                             daemon,

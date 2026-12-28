@@ -30,8 +30,9 @@ feasible. The current in-process Engine remains the compatibility path.
   cleanup tests; gateway, Store and evidence ownership remain unchanged.
 
 - [x] Expose supervised run session start, snapshots, logs, restart and stop
-  over authenticated daemon IPC; gateway, Store and evidence ownership remain
-  unchanged pending the next migration step.
+  over authenticated daemon IPC and route Engine session start/stop through
+  `DaemonClient` when configured. Engine retains the single gateway/Store/
+  evidence writer; the daemon owns the supervised processes.
 - [ ] Keep exactly one SQLite/evidence writer and preserve continuous evidence.
 - [ ] Test crash/restart, stale-process cleanup and window-close recovery.
 
