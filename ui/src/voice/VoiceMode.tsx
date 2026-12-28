@@ -195,7 +195,12 @@ export function VoiceMode({ onExit }: { onExit: () => void }) {
         <h1>Voice mode</h1>
         <Button type="button" variant="outline" onClick={onExit}>Project mode</Button>
       </header>
-      <div className="voice-mode-grid">
+      <div className="voice-mode-section">
+        <div className="section-head">
+          <p className="section-kicker">Provider & speech</p>
+          <h2 className="section-title">Choose how Elucid listens and thinks</h2>
+        </div>
+        <div className="voice-mode-grid">
         <label>
           AI provider
           <select className="control-input" value={providerId ?? ''} onChange={(event) => setProviderId(event.target.value || null)}>
@@ -223,8 +228,14 @@ export function VoiceMode({ onExit }: { onExit: () => void }) {
           <input type="checkbox" checked={speakEnabled} onChange={(event) => setSpeakEnabled(event.target.checked)} />
           Speak answers
         </label>
+        </div>
       </div>
-      <div className="voice-mode-controls">
+      <div className="voice-mode-section">
+        <div className="section-head">
+          <p className="section-kicker">Command</p>
+          <h2 className="section-title">What should Elucid do?</h2>
+        </div>
+        <div className="voice-mode-controls">
         <Button type="button" onClick={() => void record()}>
           {recording ? 'Stop recording' : 'Start recording'}
         </Button>
@@ -246,7 +257,8 @@ export function VoiceMode({ onExit }: { onExit: () => void }) {
           }}
         />
       </label>
-      <Button type="button" onClick={() => void runAssistant(transcript)}>Send</Button>
+        <Button type="button" onClick={() => void runAssistant(transcript)}>Send</Button>
+      </div>
       {pendingApproval ? (
         <div className="voice-approval" role="alertdialog" aria-label="Approval required">
           <p>Approve this action: <strong>{pendingApproval}</strong></p>

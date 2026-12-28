@@ -13013,17 +13013,6 @@
 .voice-onboarding-steps .onboarding-step {
   padding: 9px 10px;
 }
-.topbar-mode-action {
-  width: auto;
-  padding: 0 10px;
-  gap: 6px;
-}
-.topbar-mode-label {
-  color: var(--ink-primary);
-  font-size: 0.68rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
 .voice-mode {
   display: flex;
   flex: 1 1 auto;
@@ -13151,4 +13140,13 @@
   .voice-mode {
     padding: 18px;
   }
+}
+
+.voice-mode-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.voice-mode-section .section-head {
+  margin-bottom: 0;
 }

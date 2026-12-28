@@ -1975,13 +1975,12 @@ export default function App() {
           <div className="topbar-actions-group">
             <button
               type="button"
-              className="topbar-action topbar-mode-action"
+              className="topbar-action"
               onClick={() => setVoiceMode((current) => !current)}
               aria-label={voiceMode ? 'Project mode' : 'Voice mode'}
               title={voiceMode ? 'Project mode' : 'Voice mode'}
             >
               <Mic size={16} aria-hidden="true" />
-              <span className="topbar-mode-label">Voice</span>
             </button>
             <button
               type="button"
