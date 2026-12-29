@@ -32,6 +32,7 @@ mod source_fallback;
 mod staging;
 mod structure;
 mod testing;
+mod tinyasr;
 mod voice;
 mod web;
 mod workspace;
@@ -92,6 +93,7 @@ pub use engine_testing::{
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use engine_workspace::git::GitCommandOutput;
 pub use engine_workspace::git_trust::{GitTrustPreview, GitTrustRecord};
+pub use engine_speech::LanguageMode;
 pub use error::EngineError;
 pub use git::{EngineGitService, GitGutterView};
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
@@ -115,6 +117,7 @@ pub use memory_import::{
 pub use omni::{
     OmniModelState, OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, ScreenCapture,
 };
+pub use tinyasr::{TinyAsrPackStatus, TinyAsrState, TinyAsrStatus, TinyAsrTranscript};
 pub use patching::{
     AgentChangeSetDecision, AgentChangeSetDecisionOutcome, AgentChangeSetResult,
     AgentChangeSetView, ChangeHunkView, PatchFileRequest, TextEditInput,

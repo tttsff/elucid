@@ -22,6 +22,7 @@ const MAX_SPEAK_CHARS: usize = 8_000;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VoiceSettings {
+    pub stt_engine: String,
     pub stt_base_url: String,
     pub stt_model: String,
     pub stt_language_mode: LanguageMode,
@@ -38,6 +39,7 @@ pub struct VoiceSettings {
 impl Default for VoiceSettings {
     fn default() -> Self {
         Self {
+            stt_engine: "endpoint".to_owned(),
             stt_base_url: String::new(),
             stt_model: String::new(),
             stt_language_mode: LanguageMode::None,
@@ -133,6 +135,7 @@ struct ActiveVoiceCapture {
     session: CaptureSession,
     request: SttRequest,
     endpoint_local: bool,
+    tinyasr: bool,
 }
 
 pub(crate) struct VoiceRuntime {
@@ -162,7 +165,12 @@ impl Engine {
 
     pub fn voice_status(&self) -> Result<VoiceStatus, EngineError> {
         let settings = self.voice_settings()?;
-        let stt_configured = !settings.stt_base_url.trim().is_empty();
+        let stt_engine = if settings.stt_engine == "tinyasr" {
+            "tinyasr"
+        } else {
+            "endpoint"
+        };
+        let stt_configured = stt_engine == "tinyasr" || !settings.stt_base_url.trim().is_empty();
         let tts_configured = !settings.tts_base_url.trim().is_empty();
         let input_backends = engine_speech::capture_backends()
             .into_iter()
@@ -174,7 +182,8 @@ impl Engine {
         Ok(VoiceStatus {
             stt_configured,
             input_backends,
-            stt_local: stt_configured && is_loopback_url(&settings.stt_base_url),
+            stt_local: stt_engine == "tinyasr"
+                || (stt_configured && is_loopback_url(&settings.stt_base_url)),
             stt_has_key: env_secret("ENGINE_SPEECH_API_KEY").is_some(),
             tts_configured,
             tts_local: tts_configured && is_loopback_url(&settings.tts_base_url),
@@ -230,18 +239,25 @@ impl Engine {
             ));
         }
         let settings = self.voice_settings()?;
+        let tinyasr = settings.stt_engine == "tinyasr";
         let base_url = settings.stt_base_url.trim().to_owned();
-        if base_url.is_empty() {
-            return Err(EngineError::Voice(
-                "speech-to-text is not configured".to_owned(),
-            ));
-        }
-        validate_base_url(&base_url)?;
-        let endpoint_local = is_loopback_url(&base_url);
-        if !endpoint_local && !consent_remote {
-            return Err(EngineError::Voice(
-                "remote speech-to-text requires explicit consent".to_owned(),
-            ));
+        let endpoint_local;
+        if tinyasr {
+            self.tinyasr_runtime().ensure_ready()?;
+            endpoint_local = true;
+        } else {
+            if base_url.is_empty() {
+                return Err(EngineError::Voice(
+                    "speech-to-text is not configured".to_owned(),
+                ));
+            }
+            validate_base_url(&base_url)?;
+            endpoint_local = is_loopback_url(&base_url);
+            if !endpoint_local && !consent_remote {
+                return Err(EngineError::Voice(
+                    "remote speech-to-text requires explicit consent".to_owned(),
+                ));
+            }
         }
         if settings.stt_language_mode != LanguageMode::None
             && settings.stt_language.trim().is_empty()
@@ -275,6 +291,7 @@ impl Engine {
             session,
             request,
             endpoint_local,
+            tinyasr,
         });
         runtime.recording.store(true, Ordering::SeqCst);
         Ok(info)
@@ -318,6 +335,7 @@ impl Engine {
             session,
             request,
             endpoint_local,
+            tinyasr,
         } = active;
         let info = session.info().clone();
         let captured = tokio::task::spawn_blocking(move || session.stop()).await??;
@@ -328,7 +346,17 @@ impl Engine {
             prepare_for_stt(samples, sample_rate, MAX_VOICE_SECONDS)
         })
         .await??;
-        let text = engine_speech::transcribe(&request, wav).await?;
+        let text = if tinyasr {
+            let runtime = self.tinyasr_runtime();
+            let settings = self.voice_settings()?;
+            tokio::task::spawn_blocking(move || {
+                runtime.transcribe_wav(&wav, settings.stt_language_mode, &settings.stt_language)
+            })
+            .await??
+            .text
+        } else {
+            engine_speech::transcribe(&request, wav).await?
+        };
         Ok(VoiceTranscript {
             text,
             duration_ms,
@@ -396,6 +424,15 @@ impl Engine {
 }
 
 fn validate_voice_settings(mut settings: VoiceSettings) -> Result<VoiceSettings, EngineError> {
+    settings.stt_engine = settings.stt_engine.trim().to_ascii_lowercase();
+    if settings.stt_engine.is_empty() {
+        settings.stt_engine = "endpoint".to_owned();
+    }
+    if !matches!(settings.stt_engine.as_str(), "endpoint" | "tinyasr") {
+        return Err(EngineError::Voice(
+            "speech-to-text engine must be endpoint or tinyasr".to_owned(),
+        ));
+    }
     settings.stt_base_url = settings.stt_base_url.trim().to_owned();
     settings.stt_model = settings.stt_model.trim().to_owned();
     settings.stt_language = settings.stt_language.trim().to_owned();
@@ -530,6 +567,30 @@ mod tests {
     fn speakable_text_drops_fenced_code() {
         let text = speakable_text("First line.\n```rust\nfn main() {}\n```\nLast line.");
         assert_eq!(text, "First line.\nLast line.");
+    }
+
+    #[test]
+    fn voice_settings_validation_accepts_tinyasr_stt_engine() {
+        let base = VoiceSettings::default();
+        let status = validate_voice_settings(VoiceSettings {
+            stt_engine: " TinyASR ".to_owned(),
+            ..base.clone()
+        })
+        .unwrap();
+        assert_eq!(status.stt_engine, "tinyasr");
+        let defaulted = validate_voice_settings(VoiceSettings {
+            stt_engine: String::new(),
+            ..base.clone()
+        })
+        .unwrap();
+        assert_eq!(defaulted.stt_engine, "endpoint");
+        assert!(
+            validate_voice_settings(VoiceSettings {
+                stt_engine: "cloud".to_owned(),
+                ..base
+            })
+            .is_err()
+        );
     }
 
     #[test]

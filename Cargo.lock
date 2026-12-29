@@ -1437,6 +1437,7 @@ dependencies = [
  "engine-testing",
  "engine-ucm",
  "engine-workspace",
+ "flate2",
  "keyring",
  "nix 0.32.0",
  "portable-pty",
@@ -1452,6 +1453,7 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "thiserror 2.0.24",
+ "tinyasr",
  "tokio",
  "url",
  "uuid",
@@ -6157,6 +6159,10 @@ dependencies = [
  "num-conv",
  "time-core",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
 
 [[package]]
 name = "tinystr"

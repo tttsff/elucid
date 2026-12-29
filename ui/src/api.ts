@@ -150,6 +150,7 @@ import type {
   VoiceSettings,
   VoiceSpeakRequest,
   VoiceStatus,
+  TinyAsrStatus,
   VoiceTranscript,
   WebSettings,
   WebStatus,
@@ -600,6 +601,18 @@ export function stopOmniRuntime(): Promise<OmniRuntimeStatus> {
 
 export function applyOmniForVoice(): Promise<VoiceStatus> {
   return invoke<VoiceStatus>('omni_use_for_voice')
+}
+
+export function getTinyAsrStatus(): Promise<TinyAsrStatus> {
+  return invoke<TinyAsrStatus>('tinyasr_status')
+}
+
+export function prepareTinyAsrModel(pack?: string | null): Promise<TinyAsrStatus> {
+  return invoke<TinyAsrStatus>('prepare_tinyasr_model', { pack: pack ?? null })
+}
+
+export function applyTinyAsrForVoice(): Promise<VoiceStatus> {
+  return invoke<VoiceStatus>('tinyasr_use_for_voice')
 }
 
 export function captureScreen(): Promise<ScreenCapture> {

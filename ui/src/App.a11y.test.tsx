@@ -132,6 +132,9 @@ vi.mock('./api', () => ({
   testResults: vi.fn().mockResolvedValue(null),
 }))
 
+// Keep the first-run Models & AI dialog out of the base shell accessibility runs.
+window.localStorage.setItem('elucid.models.intro.v1', '1')
+
 describe('full App accessibility', () => {
   it('has no axe violations on the first-run shell', async () => {
     render(<App />)

@@ -146,7 +146,7 @@ impl Default for OmniRuntimeSettings {
             bridge_port: DEFAULT_BRIDGE_PORT,
             omni_port: DEFAULT_OMNI_PORT,
             threads: 8,
-            context_size: 32768,
+            context_size: 65536,
             gpu_layers: 99,
         }
     }
@@ -336,6 +336,11 @@ fn detect_engine_binary() -> String {
         ] {
             candidates.push(home.join(relative));
         }
+    }
+    // GUI apps on macOS start with a minimal PATH, so check the Homebrew and
+    // manual install prefixes explicitly.
+    for prefix in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        candidates.push(PathBuf::from(prefix).join("llama-omni-server"));
     }
     if let Ok(path) = std::env::var("PATH") {
         for dir in std::env::split_paths(&path) {
@@ -643,13 +648,30 @@ impl OmniRuntime {
     }
 
     pub fn settings(&self) -> OmniRuntimeSettings {
-        let mut settings = self
+        let raw = self
             .store
             .app_setting(OMNI_RUNTIME_SETTINGS_KEY)
             .ok()
-            .flatten()
-            .and_then(|raw| serde_json::from_str::<OmniRuntimeSettings>(&raw).ok())
+            .flatten();
+        let mut settings = raw
+            .as_deref()
+            .and_then(|raw| serde_json::from_str::<OmniRuntimeSettings>(raw).ok())
             .unwrap_or_default();
+        // Older builds defaulted to a 32k (or 16k) voice context and the voice
+        // model cut long sentences off. Raise the stored value once, keeping
+        // larger or later user-chosen values untouched.
+        let migrated_key = "voice.omni.context.v2";
+        if self.store.app_setting(migrated_key).ok().flatten().is_none() {
+            if raw.is_some() && settings.context_size <= 32_768 {
+                settings.context_size = 65_536;
+                if let Ok(encoded) = serde_json::to_string(&settings) {
+                    let _ = self
+                        .store
+                        .set_app_setting(OMNI_RUNTIME_SETTINGS_KEY, &encoded);
+                }
+            }
+            let _ = self.store.set_app_setting(migrated_key, "1");
+        }
         if settings.binary_path.trim().is_empty() {
             settings.binary_path = detect_engine_binary();
         }
@@ -859,6 +881,38 @@ impl OmniRuntime {
 
 fn capture_screen() -> Result<ScreenCapture, EngineError> {
     use base64::Engine as _;
+    #[cfg(target_os = "macos")]
+    {
+        let temp = std::env::temp_dir().join(format!(
+            "elucid-screen-{}-{}.png",
+            std::process::id(),
+            Instant::now().elapsed().as_nanos()
+        ));
+        let output = Command::new("screencapture")
+            .args(["-x", "-t", "png"])
+            .arg(&temp)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        if let Ok(output) = output
+            && output.status.success()
+        {
+            let bytes = fs::read(&temp).unwrap_or_default();
+            let _ = fs::remove_file(&temp);
+            if bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.len() >= 24 {
+                let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+                let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+                let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                return Ok(ScreenCapture {
+                    data_url: format!("data:image/png;base64,{encoded}"),
+                    width,
+                    height,
+                    source: "screencapture -x -t png".to_owned(),
+                });
+            }
+        }
+        let _ = fs::remove_file(&temp);
+    }
     let attempts: &[(&str, &[&str])] = &[
         ("grim", &["-s", "1", "-t", "png", "-"]),
         ("grim", &["-t", "png", "-"]),
@@ -901,7 +955,7 @@ fn capture_screen() -> Result<ScreenCapture, EngineError> {
         });
     }
     Err(EngineError::Omni(
-        "no screen capture tool is available (tried grim, import, scrot)".to_owned(),
+        "no screen capture tool is available (tried screencapture, grim, import, scrot)".to_owned(),
     ))
 }
 
@@ -972,7 +1026,7 @@ impl Engine {
             base_url: endpoint.clone(),
             model: OMNI_MODEL_ID.to_owned(),
             timeout_ms: 600_000,
-            context_tokens: 32_768,
+            context_tokens: 65_536,
             is_default: true,
         })?;
         let mut settings: VoiceSettings = self.voice_settings()?;
@@ -980,6 +1034,9 @@ impl Engine {
         settings.stt_model = OMNI_MODEL_ID.to_owned();
         settings.stt_language_mode = LanguageMode::None;
         settings.stt_language = String::new();
+        if self.inner.tinyasr.ensure_ready().is_ok() {
+            settings.stt_engine = "tinyasr".to_owned();
+        }
         settings.tts_base_url = endpoint;
         settings.tts_model = OMNI_MODEL_ID.to_owned();
         settings.tts_voice = String::new();

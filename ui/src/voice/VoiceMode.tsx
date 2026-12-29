@@ -9,10 +9,12 @@ import {
   createAgentSession,
   explainWithAi,
   getAiProviders,
+  getOmniRuntimeStatus,
   getVoiceRecordingLevel,
   getVoiceStatus,
   listAiModels,
   saveAiProvider,
+  startOmniRuntime,
   sendAgentMessage,
   setVoiceSettings,
   startVoiceRecording,
@@ -28,6 +30,7 @@ import type {
 } from '../types'
 import { Button } from '../components/ui/button'
 import { OmniVoiceModelCard } from '../components/OmniVoiceModelCard'
+import { TinyAsrModelCard } from '../components/TinyAsrModelCard'
 import {
   STOP_SPEECH_EVENT,
   playVoiceAudio,
@@ -84,11 +87,13 @@ export function VoiceMode({
   compact = false,
   onSetup,
   onStart,
+  onOpenModels,
 }: {
   onExit: () => void
   compact?: boolean
   onSetup?: () => void
   onStart?: () => void
+  onOpenModels?: () => void
 }) {
   const [providers, setProviders] = useState<AiProvider[]>([])
   const [providerId, setProviderId] = useState<string | null>(null)
@@ -110,6 +115,7 @@ export function VoiceMode({
   const [speakEnabled, setSpeakEnabled] = useState(true)
   const [agentApproval, setAgentApproval] = useState<AgentApproval | null>(null)
   const [history, setHistory] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([])
+  const [enginePending, setEnginePending] = useState(false)
 
   const consentRemoteRef = useRef(consentRemote)
   consentRemoteRef.current = consentRemote
@@ -118,6 +124,7 @@ export function VoiceMode({
   const agentApprovalRef = useRef<AgentApproval | null>(null)
   const agentSessionRef = useRef<string | null>(null)
   const autoListenRef = useRef(false)
+  const autoStartRef = useRef(false)
 
   const provider = providers.find((item) => item.id === providerId) ?? null
   const lookEnabled = Boolean(status?.settings?.includeScreen)
@@ -163,11 +170,51 @@ export function VoiceMode({
     return () => window.removeEventListener(STOP_SPEECH_EVENT, onStop)
   }, [])
 
+  // Entering compact voice mode should be one click: when the selected provider
+  // is the local MiniCPM-o voice engine and it is not running yet, start it and
+  // wait until it is ready before listening.
   useEffect(() => {
-    if (!compact || !ready || autoListenRef.current) return
+    if (!compact || !provider || autoStartRef.current) return
+    const localOmni = provider.name === 'Local MiniCPM-o 5.5' || provider.model === 'minicpm-o-5.5'
+    if (!localOmni) return
+    autoStartRef.current = true
+    let cancelled = false
+    void (async () => {
+      try {
+        let runtime = await getOmniRuntimeStatus()
+        if (cancelled || runtime.ready) return
+        if (runtime.model.state !== 'ready') return
+        setEnginePending(true)
+        if (runtime.state !== 'starting') runtime = await startOmniRuntime()
+        let attempts = 0
+        while (!cancelled && !runtime.ready && runtime.state !== 'failed' && attempts < 240) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1500))
+          runtime = await getOmniRuntimeStatus()
+          attempts += 1
+        }
+        if (cancelled) return
+        if (!runtime.ready) {
+          setError(runtime.error || 'The local voice engine did not start.')
+        } else {
+          const nextStatus = await getVoiceStatus()
+          if (!cancelled) setStatus(nextStatus)
+        }
+      } catch (reason: unknown) {
+        if (!cancelled) setError(errorMessage(reason))
+      } finally {
+        if (!cancelled) setEnginePending(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [compact, provider])
+
+  useEffect(() => {
+    if (!compact || !ready || enginePending || autoListenRef.current) return
     autoListenRef.current = true
     setListening(true)
-  }, [compact, ready])
+  }, [compact, ready, enginePending])
 
   const speakAnswer = async (text: string) => {
     if (!speakEnabled || !text.trim()) return
@@ -588,21 +635,23 @@ export function VoiceMode({
   if (compact) {
     const statusLabel = error
       ? null
-      : speaking
-        ? 'Speaking…'
-        : agentApproval
-          ? 'Approval needed…'
-          : processing
-            ? 'Thinking…'
-            : recording
-              ? hearing
-                ? 'Hearing you…'
-                : 'Listening…'
-              : listening
-                ? 'Listening…'
-                : ready
-                  ? 'Paused · press the mic to listen'
-                  : 'Configure provider and speech'
+      : enginePending
+        ? 'Starting local voice…'
+        : speaking
+          ? 'Speaking…'
+          : agentApproval
+            ? 'Approval needed…'
+            : processing
+              ? 'Thinking…'
+              : recording
+                ? hearing
+                  ? 'Hearing you…'
+                  : 'Listening…'
+                : listening
+                  ? 'Listening…'
+                  : ready
+                    ? 'Paused · press the mic to listen'
+                    : 'Configure provider and speech'
     return (
       <header className="topbar voice-topbar" aria-label="Voice mode">
         <div className="voice-topbar-identity">
@@ -704,6 +753,11 @@ export function VoiceMode({
           <p className="voice-setup-hint">Configure provider and local speech before starting the compact voice mode.</p>
         </div>
         <div className="voice-mode-header-actions">
+          {onOpenModels ? (
+            <Button type="button" variant="outline" onClick={onOpenModels}>
+              Models &amp; AI
+            </Button>
+          ) : null}
           {onStart ? (
             <Button type="button" onClick={onStart} disabled={!provider}>Start voice mode</Button>
           ) : null}
@@ -724,6 +778,15 @@ export function VoiceMode({
               <option key={item.id} value={item.id}>{providerLabel(item)}</option>
             ))}
           </select>
+          {onOpenModels ? (
+            <button
+              type="button"
+              className="ai-inline-button"
+              onClick={onOpenModels}
+            >
+              Connect a paid API or local model…
+            </button>
+          ) : null}
         </label>
         <label>
           Model
@@ -769,6 +832,19 @@ export function VoiceMode({
       </div>
       <div className="voice-mode-section">
         <div className="section-head">
+          <p className="section-kicker">Speech input</p>
+          <h2 className="section-title">TinyASR — tiny, fast local speech-to-text</h2>
+        </div>
+        <TinyAsrModelCard
+          onApplied={(updated) => {
+            setStatus(updated)
+            setLocalSpeech(updated.sttLocal)
+            setError(null)
+          }}
+        />
+      </div>
+      <div className="voice-mode-section">
+        <div className="section-head">
           <p className="section-kicker">Command</p>
           <h2 className="section-title">What should Elucid do?</h2>
         </div>
@@ -806,7 +882,7 @@ export function VoiceMode({
       {error ? <p role="alert">{error}</p> : null}
       {answer ? <div className="voice-answer" aria-live="polite"><h2>Answer</h2><p>{answer}</p></div> : null}
       {status ? <p className="agent-hint">Speech: {status.sttLocal ? 'local' : 'remote'} · {speechStateLabel}</p> : null}
-      <p className="agent-hint">Speak naturally while voice mode is active — Elucid listens continuously, acts on this computer with your approval, and pauses while it thinks or speaks. Stop: button or Esc twice · Undo is available after actions.</p>
+      <p className="agent-hint">Speech input: TinyASR (local) when enabled, otherwise your configured STT endpoint. Speak naturally while voice mode is active — Elucid listens continuously, acts on this computer with your approval, and pauses while it thinks or speaks. Stop: button or Esc twice · Undo is available after actions.</p>
     </section>
   )
 }

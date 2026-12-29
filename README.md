@@ -16,6 +16,20 @@ Elucid is a local-first desktop tool for seeing what actually happens when you u
 
 The app now has the AI explanation layer, command palette/keymap/remapping, themes and local retention/diagnostics. M5 (release packaging, installers, release docs and final 0.1 acceptance) is complete to the extent available; tray and automatic updates were not part of the approved 0.1 scope, and macOS signing/notarization is an external credential dependency. Read the approved [M0 plan](docs/superpowers/plans/2026-12-19-m0-walking-skeleton.md), the [M1A code-understanding plan](docs/superpowers/plans/2026-12-19-m1a-code-understanding-foundation.md), the [M1B index-lifecycle plan](docs/superpowers/plans/2026-12-19-m1b-index-lifecycle-and-structure.md), the [M1C optional-LSP plan](docs/superpowers/plans/2026-12-19-m1c-optional-lsp-provider.md), the [M1D search plan](docs/superpowers/plans/2026-12-19-m1d-search-and-embeddings.md), the [M2 run-system and preview plan](docs/superpowers/plans/2026-12-19-m2-run-system-and-preview.md) and the [technology review](docs/research/2026-12-19-technology-review.md) for the reasoning and tradeoffs. Release status and limitations are in the [0.1 release notes](docs/release/2026-12-19-engine-0.1.md); the completed accessibility/layout and theme audit is in the [accessibility audit](docs/release/accessibility-audit.md); third-party notices, license reports and SBOMs are in [third-party notices](docs/release/third-party-notices.md).
 
+## Models, voice and AI providers
+
+Elucid runs on-device models for code search (EmbeddingGemma 2), local voice
+(MiniCPM-o 5.5: chat, speech, vision) and speech-to-text (TinyASR, 75 languages),
+and can also use any hosted API (Anthropic, OpenAI, Google Gemini, OpenRouter) or
+local OpenAI-compatible server (Ollama, LM Studio, llama.cpp/Strata). The
+**Models & AI** dialog opens on the first run (and from the start screen) with
+download buttons, model links and one-click local voice setup. Model download
+links and Linux/macOS notes are in [local omni voice](docs/local-omni-voice.md):
+
+- EmbeddingGemma 2: <https://huggingface.co/google/embeddinggemma-2>
+- MiniCPM-o 5.5: <https://huggingface.co/openbmb/MiniCPM-o-5_5-gguf>
+- TinyASR: <https://huggingface.co/TelegramMessenger/TinyASR>
+
 ## Post-0.1 workspace increments (phases 1, 2A and the final Task 10 Test Explorer build)
 
 Beyond the delivered 0.1 baseline, branch `build/engine-0.1` contains the

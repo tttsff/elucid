@@ -24,14 +24,20 @@ see the screen, listen, answer and speak through one model. The option lives in
    - `POST /v1/audio/speech` — `{"input": ...}` → 24 kHz mono WAV
    - `POST /shutdown` — stops the supervised engine and exits
    It drives the omni engine's `/backend` WebSocket in `turn_based` mode
-   (`llama-omni-server`, default port 19095, `-c 16384`, Vulkan GPU layers).
+   (`llama-omni-server`, default port 19095, `-c 65536` — raised from 32k so long
+   replies are never cut off — Vulkan/Metal GPU layers).
 4. **Use for voice**: creates/updates the AI provider **Local MiniCPM-o 5.5**
    (default) and points the voice STT/TTS settings at the bridge, so record →
    transcript → answer → spoken reply all run through MiniCPM-o.
 5. **Look at the screen**: a Voice setup checkbox and compact-topbar toggle. When
    enabled, each command captures the screen (`grim -s 1`, fallbacks `grim`,
-   `import`, `scrot`) and attaches it to the AI request, which the OpenAI request
-   encoder sends as an `image_url` content part.
+   `import`, `scrot` on Linux; `screencapture -x -t png` on macOS) and attaches it
+   to the AI request, which the OpenAI request encoder sends as an `image_url`
+   content part.
+6. **Long answers are spoken in full**: `/v1/audio/speech` splits long text into
+   sentence-sized chunks (<= 240 chars), synthesises each chunk and joins the PCM
+   with short pauses. Before this, a reply longer than the 2048-token turn budget
+   was cut off mid-sentence.
 
 ## Engine prerequisites
 
@@ -104,3 +110,67 @@ command can actually act on this computer and report back (and the reply is read
 - Verified live: “Open Livescore dot com in my browser” → agent requested `open_url` →
   spoken “yes” → LibreWolf opened https://livescore.com/ → answer “Livescore.com has been
   opened in your browser.” was spoken, with no clicks.
+
+## TinyASR speech-to-text (2026-12-30)
+
+Voice mode can hear you with **TinyASR** (`TelegramMessenger/TinyASR`, Apache-2.0),
+a collection of ~30–38 MiB INT4 Zipformer speech recognisers covering 75 languages,
+plus Silero VAD, a 78-language spoken-LID model (`tinylid`) and a paragraph model
+(`tinypar`).
+
+- **Model files** (`crates/engine/src/tinyasr.rs`): pinned to
+  `TelegramMessenger/TinyASR@0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239`.
+  The default download (≈78 MB) contains the shared runtime files and two language
+  packs: `nl-sv-no-da-is-af` (Swedish, Norwegian, Danish, Dutch, Icelandic,
+  Afrikaans) and `en-ru-uk` (English, Russian, Ukrainian). Any of the 38 packs can
+  be added later from the TinyASR card. Files are verified by sha256, decompressed
+  to `<app data>/models/tinyasr/` and executed in-process through the vendored
+  `tinyasr` Rust crate (`crates/tinyasr`, source-only copy of
+  <https://github.com/dkaraush/tinyasr>).
+- **Language**: uses the voice language hint when set (`sttLanguageMode` /
+  `sttLanguage`); otherwise `tinylid` identifies the spoken language among the
+  installed packs and falls back to English.
+- **Voice settings**: `sttEngine` is `endpoint` (default, OpenAI-compatible STT)
+  or `tinyasr` (local, no server needed). **Use TinyASR for speech input** in the
+  TinyASR card sets it; **Use for voice** / **Set up local voice** select it
+  automatically when TinyASR is ready.
+- **Hugging Face page**: <https://huggingface.co/TelegramMessenger/TinyASR>
+
+## Models & AI dialog and one-click voice (2026-12-30)
+
+The first time Elucid opens without any configured AI provider it shows **Models & AI**
+(also on the start screen as **Open Models & AI**, and in Voice setup):
+
+- **On-device models** with download buttons, progress, license and a **Model page**
+  link: EmbeddingGemma 2 (code search, <https://huggingface.co/google/embeddinggemma-2>),
+  MiniCPM-o 5.5 (<https://huggingface.co/openbmb/MiniCPM-o-5_5-gguf>) and TinyASR
+  (<https://huggingface.co/TelegramMessenger/TinyASR>).
+- **One-click local voice**: downloads the models if needed, starts the local voice
+  engine, applies **Use for voice** and **Use TinyASR for speech input**, then offers
+  **Start voice mode**.
+- **AI model — any provider**: presets for Anthropic, OpenAI, Google Gemini,
+  OpenRouter, Ollama, LM Studio, llama.cpp/Strata and a custom OpenAI-compatible
+  endpoint, with API-key entry (OS keychain), connection test and default selection.
+  Users can also pick any provider/model directly in Voice setup.
+- **Opening voice mode is one click**: entering compact voice mode with the local
+  MiniCPM-o provider starts the local engine automatically when it is stopped and
+  waits for it to be ready before listening.
+
+## Model download links (for people setting Elucid up)
+
+| Model | Size | Link |
+| --- | --- | --- |
+| EmbeddingGemma 2 (code search) | 314 MB | <https://huggingface.co/google/embeddinggemma-2> (ONNX: <https://huggingface.co/onnx-community/embeddinggemma-2-ONNX>) |
+| MiniCPM-o 5.5 (local voice: see, listen, speak) | 24.7 GB | <https://huggingface.co/openbmb/MiniCPM-o-5_5-gguf> |
+| TinyASR (local speech-to-text, 75 languages) | ≈78 MB default packs | <https://huggingface.co/TelegramMessenger/TinyASR> |
+
+## Linux and macOS
+
+- **Linux**: Vulkan build of `llama-omni-server` (see above); screen capture uses
+  `grim`/`import`/`scrot`; opening links/files uses `xdg-open`/`gio`.
+- **macOS**: build `llama-omni-server` with Metal
+  (`-DGGML_METAL=ON` in `llama.cpp-omni`), install `llama-omni-server` in PATH or
+  `/opt/homebrew/bin` (auto-detected), screen capture uses `screencapture`, and
+  opening links/files uses `open`. Search, TinyASR and MiniCPM-o models are the
+  same downloads on both platforms; provider presets work unchanged with any hosted
+  API key or local server (Ollama, LM Studio, llama.cpp, Strata).

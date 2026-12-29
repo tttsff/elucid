@@ -23,6 +23,7 @@ members = [
     "crates/remote",
     "crates/store",
     "crates/testing",
+    "crates/tinyasr",
     "crates/ucm",
     "crates/workspace",
 ]

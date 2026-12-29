@@ -2619,9 +2619,14 @@ impl Engine {
             return tool_cancelled(summary);
         }
         let mut candidates: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
-        for launcher in ["xdg-open", "gio"] {
+        let launchers: &[&str] = if cfg!(target_os = "macos") {
+            &["open"]
+        } else {
+            &["xdg-open", "gio"]
+        };
+        for launcher in launchers {
             if let Some(program) = find_agent_program_on_path(launcher) {
-                let args = if launcher == "gio" {
+                let args = if *launcher == "gio" {
                     vec!["open".to_owned(), url_text.clone()]
                 } else {
                     vec![url_text.clone()]
@@ -2722,11 +2727,17 @@ impl Engine {
             return tool_cancelled(summary);
         }
         let mut candidates: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
-        if let Some(program) = find_agent_program_on_path("xdg-open") {
-            candidates.push((program, vec![display.clone()]));
-        }
-        if let Some(program) = find_agent_program_on_path("gio") {
-            candidates.push((program, vec!["open".to_owned(), display.clone()]));
+        if cfg!(target_os = "macos") {
+            if let Some(program) = find_agent_program_on_path("open") {
+                candidates.push((program, vec![display.clone()]));
+            }
+        } else {
+            if let Some(program) = find_agent_program_on_path("xdg-open") {
+                candidates.push((program, vec![display.clone()]));
+            }
+            if let Some(program) = find_agent_program_on_path("gio") {
+                candidates.push((program, vec!["open".to_owned(), display.clone()]));
+            }
         }
         for (program, args) in candidates {
             if let Ok(pid) = spawn_agent_detached(&program, &args, context.project_root) {

@@ -46,6 +46,7 @@ import { EditorWorkspaceService } from './workspace/editorWorkspace'
 import { WorkspaceUiStateService } from './workspace/uiState'
 import { IndexDialog } from './components/IndexDialog'
 import { KeymapDialog } from './components/KeymapDialog'
+import { ModelsDialog } from './components/ModelsDialog'
 import { PreviewPane } from './components/PreviewPane'
 import { QuickOpen } from './components/QuickOpen'
 import { PreviewFocusDialog } from './components/PreviewFocusDialog'
@@ -67,6 +68,7 @@ import { WorkspaceSession } from './workspace/session'
 import { StructurePane } from './components/StructurePane'
 import {
   confirmRunPlan,
+  getAiProviders,
   getCapabilities,
   getIndexStatus,
   getRunPlan,
@@ -239,6 +241,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [voiceMode, setVoiceMode] = useState(false)
   const [voiceSetup, setVoiceSetup] = useState(false)
+  const [modelsOpen, setModelsOpen] = useState(false)
   const [searchMode, setSearchMode] = useState<'hybrid' | 'literal' | 'regex'>('hybrid')
   const [aiOpen, setAiOpen] = useState(false)
   const [agentProviderRevision, setAgentProviderRevision] = useState(0)
@@ -351,6 +354,25 @@ export default function App() {
   const operationRef = useRef(false)
   const stoppingRef = useRef(false)
   const terminalRunRef = useRef(0)
+
+  // First run: show the models & AI setup so a new user has the download links
+  // and provider presets ready immediately.
+  useEffect(() => {
+    const introKey = 'elucid.models.intro.v1'
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(introKey)) return
+    let cancelled = false
+    void Promise.resolve()
+      .then(() => getAiProviders())
+      .then((providers) => {
+        if (!cancelled && Array.isArray(providers) && providers.length === 0) {
+          setModelsOpen(true)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     let mounted = true
@@ -2083,11 +2105,13 @@ export default function App() {
             setVoiceMode(false)
             setVoiceSetup(true)
           }}
+          onOpenModels={() => setModelsOpen(true)}
         />
       ) : null}
       {voiceSetup ? (
         <VoiceMode
           onExit={() => setVoiceSetup(false)}
+          onOpenModels={() => setModelsOpen(true)}
           onStart={() => {
             setVoiceSetup(false)
             setVoiceMode(true)
@@ -2221,6 +2245,22 @@ export default function App() {
                 }}
                 onConfigure={() => setVoiceSetup(true)}
               />
+              <section className="models-launch-card" aria-label="Models and AI setup">
+                <div>
+                  <p className="pane-kicker">Models &amp; AI</p>
+                  <p className="models-launch-copy">
+                    Download the on-device models (code search, local voice, speech-to-text) or
+                    connect your own AI model — a paid API or a local server.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="models-launch-button"
+                  onClick={() => setModelsOpen(true)}
+                >
+                  Open Models &amp; AI
+                </button>
+              </section>
             </div>
             <ResumeCard onResume={handleResumeWorkspace} />
           </>
@@ -2494,6 +2534,25 @@ export default function App() {
           />
         </Suspense>
       ) : null}
+      <ModelsDialog
+        open={modelsOpen}
+        onOpenChange={(open) => {
+          setModelsOpen(open)
+          if (!open && typeof localStorage !== 'undefined') {
+            localStorage.setItem('elucid.models.intro.v1', '1')
+          }
+        }}
+        onStartVoice={() => {
+          setModelsOpen(false)
+          setVoiceSetup(false)
+          setVoiceMode(true)
+        }}
+        onOpenVoiceSetup={() => {
+          setModelsOpen(false)
+          setVoiceMode(false)
+          setVoiceSetup(true)
+        }}
+      />
       {keymapOpen ? (
         <KeymapDialog
           open

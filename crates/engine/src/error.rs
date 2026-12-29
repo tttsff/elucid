@@ -143,6 +143,8 @@ pub enum EngineError {
     Voice(String),
     #[error("{0}")]
     Omni(String),
+    #[error("TinyASR speech model: {0}")]
+    TinyAsr(String),
     #[error("API workspace: {0}")]
     Api(String),
     #[error("speech failed: {0}")]

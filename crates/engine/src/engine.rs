@@ -12,6 +12,7 @@ use crate::index::{
     build_index_report,
 };
 use crate::omni::OmniRuntime;
+use crate::tinyasr::TinyAsrRuntime;
 use crate::patching::{PatchProposal, PendingApply};
 use crate::pipeline::run_pipeline;
 use crate::pty::{TerminalEvent, TerminalInfo, TerminalManager, TerminalOpenRequest};
@@ -201,6 +202,7 @@ pub(crate) struct EngineInner {
     agent: Arc<AgentRuntime>,
     voice: Arc<VoiceRuntime>,
     pub(crate) omni: Arc<OmniRuntime>,
+    pub(crate) tinyasr: Arc<TinyAsrRuntime>,
     api: Arc<ApiRuntime>,
     commit_lock: tokio::sync::Mutex<()>,
     adapters: Arc<AdapterRegistry>,
@@ -605,6 +607,7 @@ impl Engine {
         let path_selection = Arc::new(crate::selection::PathSelectionService::new(data_dir));
         let _ = path_selection.sweep(now_ms());
         let omni = Arc::new(OmniRuntime::new(data_dir, Arc::clone(&store)));
+        let tinyasr = Arc::new(TinyAsrRuntime::new(data_dir));
         Ok(Self {
             inner: Arc::new(EngineInner {
                 _instance_lock: instance_lock,
@@ -625,6 +628,7 @@ impl Engine {
                 agent: Arc::new(AgentRuntime::default()),
                 voice: Arc::new(VoiceRuntime::default()),
                 omni,
+                tinyasr,
                 api: Arc::new(ApiRuntime::default()),
                 commit_lock: tokio::sync::Mutex::new(()),
                 adapters,

@@ -67,6 +67,17 @@ vi.mock('../api', () => ({
   startOmniRuntime: vi.fn(),
   stopOmniRuntime: vi.fn(),
   applyOmniForVoice: vi.fn(),
+  getTinyAsrStatus: vi.fn().mockResolvedValue({
+    state: 'missing', bytesDownloaded: 0, totalBytes: 78000000, error: null, directory: null,
+    modelId: 'tinyasr', name: 'TinyASR', license: 'Apache-2.0',
+    source: 'TelegramMessenger/TinyASR · INT4 Zipformer speech-to-text',
+    version: 'TelegramMessenger/TinyASR@0b8ad96c',
+    pageUrl: 'https://huggingface.co/TelegramMessenger/TinyASR',
+    installedPacks: [], packs: [], active: false,
+  }),
+  prepareTinyAsrModel: vi.fn(),
+  applyTinyAsrForVoice: vi.fn(),
+  openExternal: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('../noca/api', () => ({

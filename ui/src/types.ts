@@ -1298,6 +1298,7 @@ export type WebStatus = {
 export type VoiceLanguageMode = 'none' | 'language' | 'languages'
 
 export type VoiceSettings = {
+  sttEngine?: string
   sttBaseUrl: string
   sttModel: string
   sttLanguageMode: VoiceLanguageMode
@@ -2607,4 +2608,31 @@ export type ScreenCapture = {
   width: number
   height: number
   source: string
+}
+
+export type TinyAsrState = 'missing' | 'downloading' | 'verifying' | 'ready' | 'failed'
+
+export type TinyAsrPackStatus = {
+  id: string
+  languages: string[]
+  bytes: number
+  installed: boolean
+  default: boolean
+}
+
+export type TinyAsrStatus = {
+  state: TinyAsrState
+  bytesDownloaded: number
+  totalBytes: number
+  error: string | null
+  directory: string | null
+  modelId: string
+  name: string
+  license: string
+  source: string
+  version: string
+  pageUrl: string
+  installedPacks: string[]
+  packs: TinyAsrPackStatus[]
+  active: boolean
 }

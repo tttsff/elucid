@@ -24,7 +24,7 @@ use engine::{
     SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
     TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord,
     TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode,
-    ScreenCapture, VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest,
+    ScreenCapture, TinyAsrStatus, VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest,
     VoiceRecordingLevel, VoiceStatus, VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope,
     WorkspacePreferences, WorkspacePurgeReport,
 };
@@ -3407,6 +3407,29 @@ pub async fn omni_runtime_stop(engine: State<'_, Engine>) -> Result<OmniRuntimeS
 pub fn omni_use_for_voice(engine: State<'_, Engine>) -> Result<VoiceStatus, String> {
     engine
         .omni_use_for_voice()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn tinyasr_status(engine: State<'_, Engine>) -> Result<TinyAsrStatus, String> {
+    Ok(engine.tinyasr_status())
+}
+
+#[tauri::command]
+pub async fn prepare_tinyasr_model(
+    engine: State<'_, Engine>,
+    pack: Option<String>,
+) -> Result<TinyAsrStatus, String> {
+    engine
+        .prepare_tinyasr_model(pack)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn tinyasr_use_for_voice(engine: State<'_, Engine>) -> Result<VoiceStatus, String> {
+    engine
+        .tinyasr_use_for_voice()
         .map_err(|error| error.to_string())
 }
 

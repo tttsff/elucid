@@ -487,6 +487,107 @@ def omni_turn(
         ws.close()
 
 
+def split_speech_text(text: str, max_chars: int = 240) -> list:
+    """Split text into speakable chunks so long passages are never cut off.
+
+    The omni TTS turn re-reads the whole text through one token budget, so a
+    long reply used to be truncated. Sentence-sized chunks (<= max_chars) are
+    synthesised one after another and joined with a short pause instead.
+    """
+    text = " ".join(str(text or "").split())
+    if not text:
+        return []
+    if len(text) <= max_chars:
+        return [text]
+    sentences: list[str] = []
+    start = 0
+    for match in re.finditer(r"[.!?\u2026\u3002\uff01\uff1f]+[\"'\u201d\u2019)\]]*(?=\s|$)", text):
+        end = match.end()
+        if end > start and text[start:end].strip():
+            sentences.append(text[start:end].strip())
+            start = end
+    tail = text[start:].strip()
+    if tail:
+        sentences.append(tail)
+    chunks: list[str] = []
+    for sentence in sentences:
+        piece = sentence
+        while len(piece) > max_chars:
+            window = piece[: max_chars + 1]
+            cut = -1
+            for sep in [", ", "; ", ": ", " \u2014 ", " - ", " \u2013 ", "\uff0c", "\u3001"]:
+                index = window.rfind(sep)
+                if index >= 0 and index + len(sep) > cut:
+                    cut = index + len(sep)
+            if cut <= 0:
+                index = window.rfind(" ")
+                cut = index + 1 if index > 0 else max_chars
+            head = piece[:cut].strip()
+            if head:
+                chunks.append(head)
+            piece = piece[cut:].strip()
+        if piece:
+            chunks.append(piece)
+    merged: list[str] = []
+    for chunk in chunks:
+        if merged and len(merged[-1]) + 1 + len(chunk) <= max_chars:
+            merged[-1] = merged[-1] + " " + chunk
+        else:
+            merged.append(chunk)
+    return merged or [text[:max_chars]]
+
+
+def _sentence_candidates(text: str) -> list:
+    trimmed = text.rstrip()
+    if re.search(r"[.!?\u2026\u3002\uff01\uff1f:;][\"')]*$", trimmed):
+        return [trimmed, trimmed + "."]
+    return [trimmed, trimmed + "."]
+
+
+def speak_chunk(spoken: str) -> str:
+    """Synthesise one short text chunk; returns base64 float32 PCM or ""."""
+    candidates = _sentence_candidates(spoken)
+    result: dict = {}
+    for attempt in range(3):
+        text = candidates[min(attempt, len(candidates) - 1)]
+        messages = [
+            {
+                "role": "user",
+                "content": (
+                    "Read the following text aloud verbatim, in a natural voice, without adding, "
+                    "removing or changing any words:\n" + text
+                ),
+            }
+        ]
+        result = omni_turn(messages, max_new_tokens=1024, use_tts=True, stream=False)
+        if result.get("audio"):
+            return result["audio"]
+    return ""
+
+
+def _decode_audio_b64(audio_b64: str) -> list:
+    raw = base64.b64decode(audio_b64)
+    pcm = array.array("f")
+    pcm.frombytes(raw[: len(raw) - (len(raw) % 4)])
+    if sys.byteorder != "little":
+        pcm.byteswap()
+    return list(pcm)
+
+
+def join_speech_chunks(audio_parts: list) -> bytes:
+    """Join base64 float PCM chunks into one 24 kHz WAV with short pauses."""
+    if len(audio_parts) == 1:
+        return pcm_f32_b64_to_wav(audio_parts[0])
+    gap = [0.0] * int(TTS_SAMPLE_RATE * 0.14)
+    samples: list = []
+    for part in audio_parts:
+        chunk = _decode_audio_b64(part)
+        if samples and chunk:
+            samples.extend(gap)
+        samples.extend(chunk)
+    return pcm_f32_b64_to_wav(samples_to_f32_b64(samples))
+
+
 def omni_health() -> dict:
     try:
         request = urllib.request.Request(OMNI_URL.rstrip("/") + "/health", method="GET")
@@ -900,41 +1001,26 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, "'input' is required", "invalid_request_error")
             return
         fmt = str(request.get("response_format") or "wav").lower()
-        # The talker samples EOS on its first step (0 audio tokens) for bare
-        # tokens without terminal punctuation (e.g. "10"); a trailing period
-        # makes it speak the same words reliably.
-        trimmed = text.rstrip()
-        if re.search(r"[.!?\u2026\u3002\uff01\uff1f:;][\"')]*$", trimmed):
-            candidates = [trimmed]
-        else:
-            candidates = [trimmed, trimmed + "."]
-        result = {}
-        with LOCK:
-            for _attempt in range(3):
-                spoken = candidates[min(_attempt, len(candidates) - 1)]
-                messages = [
-                    {
-                        "role": "user",
-                        "content": (
-                            "Read the following text aloud verbatim, in a natural voice, without adding, "
-                            "removing or changing any words:\n" + spoken
-                        ),
-                    }
-                ]
-                result = omni_turn(messages, max_new_tokens=2048, use_tts=True, stream=False)
-                if result.get("audio"):
-                    break
-        audio_b64 = result.get("audio") or ""
-        if not audio_b64:
-            self._error(500, "the omni engine returned no speech audio", "server_error")
+        chunks = split_speech_text(text)
+        if not chunks:
+            self._error(400, "'input' is required", "invalid_request_error")
             return
-        wav = pcm_f32_b64_to_wav(audio_b64)
+        audio_parts: list[str] = []
+        with LOCK:
+            for chunk in chunks:
+                audio = speak_chunk(chunk)
+                if not audio:
+                    self._error(
+                        500, "the omni engine returned no speech audio", "server_error"
+                    )
+                    return
+                audio_parts.append(audio)
+        wav = join_speech_chunks(audio_parts)
         self.send_response(200)
         self.send_header("Content-Type", "audio/wav" if fmt == "wav" else "audio/wav")
         self.send_header("Content-Length", str(len(wav)))
         self.end_headers()
         self.wfile.write(wav)
-
 
 def main() -> None:
     global OMNI_URL, MODEL_ID

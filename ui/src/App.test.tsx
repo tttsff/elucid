@@ -260,6 +260,35 @@ vi.mock('./api', () => ({
   }),
   getVoiceDevices: vi.fn().mockResolvedValue([]),
   setVoiceSettings: vi.fn(),
+  getTinyAsrStatus: vi.fn().mockResolvedValue({
+    state: 'missing', bytesDownloaded: 0, totalBytes: 78000000, error: null, directory: null,
+    modelId: 'tinyasr', name: 'TinyASR', license: 'Apache-2.0',
+    source: 'TelegramMessenger/TinyASR · INT4 Zipformer speech-to-text',
+    version: 'TelegramMessenger/TinyASR@0b8ad96c',
+    pageUrl: 'https://huggingface.co/TelegramMessenger/TinyASR',
+    installedPacks: [], packs: [], active: false,
+  }),
+  prepareTinyAsrModel: vi.fn(),
+  applyTinyAsrForVoice: vi.fn(),
+  getOmniModelStatus: vi.fn().mockResolvedValue({
+    state: 'missing', bytesDownloaded: 0, totalBytes: 25000000000, error: null, directory: null,
+    modelId: 'minicpm-o-5.5', name: 'MiniCPM-o 5.5', license: 'Apache-2.0',
+    source: 'openbmb/MiniCPM-o-5_5-gguf · Q4_K_M + vision/audio/TTS', version: 'v',
+  }),
+  prepareOmniModel: vi.fn(),
+  applyOmniModelDirectory: vi.fn(),
+  getOmniRuntimeSettings: vi.fn().mockResolvedValue({
+    binaryPath: '', bridgePort: 8088, omniPort: 19095, threads: 8, contextSize: 65536, gpuLayers: 99,
+  }),
+  setOmniRuntimeSettings: vi.fn(),
+  getOmniRuntimeStatus: vi.fn().mockResolvedValue({
+    state: 'stopped', ready: false, endpoint: 'http://127.0.0.1:8088/v1', error: null,
+    binaryPath: '', bridgePort: 8088, omniPort: 19095,
+    model: { state: 'missing', bytesDownloaded: 0, totalBytes: 25000000000, error: null, directory: null, modelId: 'minicpm-o-5.5', name: 'MiniCPM-o 5.5', license: 'Apache-2.0', source: 'x', version: 'v' },
+  }),
+  startOmniRuntime: vi.fn(),
+  stopOmniRuntime: vi.fn(),
+  applyOmniForVoice: vi.fn(),
   startVoiceRecording: vi.fn(),
   stopVoiceRecording: vi.fn(),
   cancelVoiceRecording: vi.fn().mockResolvedValue(undefined),
@@ -698,6 +727,8 @@ beforeEach(() => {
   tauriClose.handlers.length = 0
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   window.localStorage.clear()
+  // Skip the first-run Models & AI dialog unless a test opts in.
+  window.localStorage.setItem('elucid.models.intro.v1', '1')
   ptySeq = 0
   mockOpenTerminal.mockImplementation(async () => ({
     id: `pty-${++ptySeq}`,
@@ -1441,6 +1472,19 @@ describe('clean first run', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Elucid')).toBeInTheDocument()
     expect(screen.getByText(/Elucid follows a real action/)).toBeInTheDocument()
+  })
+
+  it('opens Models & AI on the first run so download links are ready', async () => {
+    window.localStorage.removeItem('elucid.models.intro.v1')
+    mockGetAiProviders.mockResolvedValue([])
+    render(<App />)
+    expect(
+      await screen.findByRole('dialog', { name: /Models & AI/ }),
+    ).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Anthropic (Claude)' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Open Models & AI', hidden: true }),
+    ).toBeInTheDocument()
   })
 
   it('shows the unified project onboarding and opens the folder chooser', async () => {
