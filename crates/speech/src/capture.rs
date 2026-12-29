@@ -2,7 +2,7 @@ use crate::SpeechError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, SizedSample, Stream, StreamConfig};
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -39,10 +39,42 @@ pub struct CapturedAudio {
     pub dropped_frames: u64,
 }
 
+/// Live audio levels of an active capture (updated about every 50 ms).
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureLevels {
+    pub rms: f32,
+    pub peak: f32,
+    pub elapsed_ms: u64,
+}
+
+struct LevelShared {
+    rms: AtomicU32,
+    peak: AtomicU32,
+    samples: AtomicU64,
+}
+
+impl LevelShared {
+    fn new() -> Self {
+        Self {
+            rms: AtomicU32::new(0.0_f32.to_bits()),
+            peak: AtomicU32::new(0.0_f32.to_bits()),
+            samples: AtomicU64::new(0),
+        }
+    }
+
+    fn publish(&self, rms: f32, peak: f32, samples: u64) {
+        self.rms.store(rms.to_bits(), Ordering::Relaxed);
+        self.peak.store(peak.to_bits(), Ordering::Relaxed);
+        self.samples.store(samples, Ordering::Relaxed);
+    }
+}
+
 pub struct CaptureSession {
     stop: Arc<AtomicBool>,
     join: Option<JoinHandle<Result<CapturedAudio, SpeechError>>>,
     info: CaptureInfo,
+    levels: Arc<LevelShared>,
 }
 
 impl CaptureSession {
@@ -83,6 +115,8 @@ impl CaptureSession {
         let worker_dropped = Arc::clone(&dropped);
         let error = Arc::new(Mutex::new(None::<String>));
         let worker_error = Arc::clone(&error);
+        let levels = Arc::new(LevelShared::new());
+        let worker_levels = Arc::clone(&levels);
         let ready_info = info.clone();
         let join = std::thread::Builder::new()
             .name("engine-speech-capture".to_owned())
@@ -107,11 +141,27 @@ impl CaptureSession {
                 }
                 let started = Instant::now();
                 let mut samples = Vec::new();
+                let window_len = ((sample_rate as usize) / 20).max(1);
+                let mut window_sq = 0.0_f64;
+                let mut window_peak = 0.0_f32;
+                let mut window_count = 0_usize;
                 while !worker_stop.load(Ordering::SeqCst)
                     && started.elapsed() < Duration::from_secs(u64::from(max_seconds))
                 {
                     match sample_rx.recv_timeout(Duration::from_millis(25)) {
-                        Ok(sample) => samples.push(sample),
+                        Ok(sample) => {
+                            samples.push(sample);
+                            window_sq += f64::from(sample) * f64::from(sample);
+                            window_peak = window_peak.max(sample.abs());
+                            window_count += 1;
+                            if window_count >= window_len {
+                                let rms = (window_sq / window_count as f64).sqrt() as f32;
+                                worker_levels.publish(rms, window_peak, samples.len() as u64);
+                                window_sq = 0.0;
+                                window_peak = 0.0;
+                                window_count = 0;
+                            }
+                        }
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                     }
@@ -138,6 +188,7 @@ impl CaptureSession {
                 stop,
                 join: Some(join),
                 info,
+                levels,
             }),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 stop.store(true, Ordering::SeqCst);
@@ -163,6 +214,23 @@ impl CaptureSession {
 
     pub fn info(&self) -> &CaptureInfo {
         &self.info
+    }
+
+    /// Latest audio level window (~50 ms) and elapsed capture time.
+    pub fn levels(&self) -> CaptureLevels {
+        let rms = f32::from_bits(self.levels.rms.load(Ordering::Relaxed));
+        let peak = f32::from_bits(self.levels.peak.load(Ordering::Relaxed));
+        let samples = self.levels.samples.load(Ordering::Relaxed);
+        let elapsed_ms = if self.info.sample_rate > 0 {
+            samples.saturating_mul(1000) / u64::from(self.info.sample_rate)
+        } else {
+            0
+        };
+        CaptureLevels {
+            rms,
+            peak,
+            elapsed_ms,
+        }
     }
 
     pub fn stop(mut self) -> Result<CapturedAudio, SpeechError> {

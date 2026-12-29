@@ -59,3 +59,25 @@ Three local patches are required (they are committed on the local fork):
   described correctly.
 - TTS 24 kHz WAV; STT round-trip ~0.8 s; app voice mode answered `391` and spoke it.
 - UI tests 866 passed, lint 0 errors, `cargo test --workspace` exit 0 (1337 tests).
+
+## Hands-free continuous voice mode (2026-12-29)
+
+Voice mode (the compact floating topbar) is now hands-free and always listening:
+
+- Entering voice mode starts continuous listening automatically (the mic button pauses/resumes it).
+- `voice_recording_level` (engine) exposes the capture's live RMS/peak/elapsed time; the UI polls
+  every 100 ms and runs a VAD: speech starts after two voiced polls (~200 ms), an utterance ends
+  after 1.3 s of silence, and utterances shorter than 350 ms are ignored.
+- On utterance end the engine stops the capture, trims leading/trailing silence
+  (`prepare_for_stt`), transcribes and sends the transcript to the assistant — no wake word and
+  no button press per turn. While the assistant thinks or speaks the mic pauses, then listening
+  resumes automatically.
+- Replies are actually played: `playVoiceAudio` decodes the TTS WAV and plays it; `Stop` or
+  `stopActiveSpeech` cancels the answer and the playback, and the loop resumes listening.
+- `/v1/audio/transcriptions` in the bridge forwards to a local speech.cpp (Qwen3-ASR) server at
+  `127.0.0.1:8099/v1` when it is running (`ELUCID_OMNI_STT_URL` overrides; the omni audio model
+  is the fallback). Long audio is split into <=20 s chunks for the Whisper encoder (30 s table),
+  and the engine/server clamp/trim long audio so it can no longer crash the omni server.
+- `/v1/audio/speech` retries up to 3x and appends a period for bare tokens like `10` (the talker
+  otherwise samples EOS immediately). MiniCPM-o speaks English/Chinese best; no local engine has
+  Swedish synthesis yet.

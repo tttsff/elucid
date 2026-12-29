@@ -25,7 +25,7 @@ use engine::{
     TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord,
     TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode,
     ScreenCapture, VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest,
-    VoiceStatus, VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope,
+    VoiceRecordingLevel, VoiceStatus, VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope,
     WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
@@ -3305,6 +3305,16 @@ pub async fn voice_start_recording(
 ) -> Result<VoiceCaptureInfo, String> {
     engine
         .voice_start_recording(consent_remote)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_recording_level(
+    engine: State<'_, Engine>,
+) -> Result<VoiceRecordingLevel, String> {
+    engine
+        .voice_recording_level()
         .await
         .map_err(|error| error.to_string())
 }

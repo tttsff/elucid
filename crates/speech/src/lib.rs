@@ -9,8 +9,8 @@ mod client;
 
 pub use audio::{encode_wav_pcm16, prepare_for_stt, resample_mono};
 pub use capture::{
-    CaptureBackendInfo, CaptureInfo, CaptureSession, CapturedAudio, InputDevice, capture_backends,
-    list_input_devices,
+    CaptureBackendInfo, CaptureInfo, CaptureLevels, CaptureSession, CapturedAudio, InputDevice,
+    capture_backends, list_input_devices,
 };
 pub use client::{
     LanguageMode, SttRequest, SynthesizedAudio, TtsRequest, synthesize, transcribe,

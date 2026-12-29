@@ -70,6 +70,16 @@ pub struct VoiceStatus {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct VoiceRecordingLevel {
+    pub recording: bool,
+    pub rms: f32,
+    pub peak: f32,
+    pub elapsed_ms: u64,
+    pub device: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VoiceCaptureInfo {
     pub device: String,
     pub sample_rate: u32,
@@ -268,6 +278,30 @@ impl Engine {
         });
         runtime.recording.store(true, Ordering::SeqCst);
         Ok(info)
+    }
+
+    pub async fn voice_recording_level(&self) -> Result<VoiceRecordingLevel, EngineError> {
+        let runtime = self.inner_voice_runtime();
+        let active = runtime.active.lock().await;
+        match active.as_ref() {
+            Some(capture) => {
+                let levels = capture.session.levels();
+                Ok(VoiceRecordingLevel {
+                    recording: true,
+                    rms: levels.rms,
+                    peak: levels.peak,
+                    elapsed_ms: levels.elapsed_ms,
+                    device: Some(capture.session.info().device.clone()),
+                })
+            }
+            None => Ok(VoiceRecordingLevel {
+                recording: false,
+                rms: 0.0,
+                peak: 0.0,
+                elapsed_ms: 0,
+                device: None,
+            }),
+        }
     }
 
     pub async fn voice_stop_recording(&self) -> Result<VoiceTranscript, EngineError> {

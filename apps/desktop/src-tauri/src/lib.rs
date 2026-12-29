@@ -248,6 +248,7 @@ pub fn run() -> tauri::Result<()> {
             commands::voice_set_settings,
             commands::voice_devices,
             commands::voice_start_recording,
+            commands::voice_recording_level,
             commands::voice_stop_recording,
             commands::voice_cancel_recording,
             commands::voice_speak,

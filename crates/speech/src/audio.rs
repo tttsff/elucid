@@ -5,6 +5,49 @@ use std::io::Cursor;
 const STT_SAMPLE_RATE: u32 = 16_000;
 const MIN_RECORDING_SECONDS: f32 = 0.2;
 const SILENCE_PEAK: f32 = 0.0001;
+const TRIM_FRAME_SECONDS: f32 = 0.02;
+const TRIM_PAD_SECONDS: f32 = 0.12;
+
+/// Trim leading and trailing silence (20 ms RMS frames) with a short padding
+/// around the speech. Keeps long idle stretches out of the STT model, whose
+/// audio encoder only holds ~30 seconds of positions.
+fn trim_silence(samples: Vec<f32>, sample_rate: u32) -> Vec<f32> {
+    if samples.is_empty() || sample_rate == 0 {
+        return samples;
+    }
+    let frame = ((sample_rate as f32) * TRIM_FRAME_SECONDS)
+        .round()
+        .max(1.0) as usize;
+    let frames = samples.len() / frame;
+    if frames == 0 {
+        return samples;
+    }
+    let mut frame_rms = Vec::with_capacity(frames);
+    let mut peak_frame_rms = 0.0_f32;
+    for index in 0..frames {
+        let slice = &samples[index * frame..(index + 1) * frame];
+        let sum: f64 = slice
+            .iter()
+            .map(|sample| f64::from(*sample) * f64::from(*sample))
+            .sum();
+        let rms = (sum / frame as f64).sqrt() as f32;
+        peak_frame_rms = peak_frame_rms.max(rms);
+        frame_rms.push(rms);
+    }
+    let gate = (peak_frame_rms * 0.04).max(0.0015);
+    let Some(first) = frame_rms.iter().position(|rms| *rms >= gate) else {
+        return samples;
+    };
+    let Some(last) = frame_rms.iter().rposition(|rms| *rms >= gate) else {
+        return samples;
+    };
+    let pad_frames = ((sample_rate as f32 * TRIM_PAD_SECONDS) / frame as f32).ceil() as usize;
+    let start_frame = first.saturating_sub(pad_frames);
+    let end_frame = (last + 1 + pad_frames).min(frames);
+    let start = start_frame * frame;
+    let end = (end_frame * frame).min(samples.len());
+    samples[start..end].to_vec()
+}
 
 /// Downsampled-to-16-kHz mono WAV used for STT. The input is always mono, as
 /// mixed by the capture callback.
@@ -36,6 +79,11 @@ pub fn prepare_for_stt(
     if peak < SILENCE_PEAK {
         return Err(SpeechError::RecordingSilent);
     }
+    let samples = trim_silence(samples, sample_rate);
+    if (samples.len() as f32 / sample_rate as f32) < MIN_RECORDING_SECONDS {
+        return Err(SpeechError::RecordingTooShort);
+    }
+    let duration_seconds = samples.len() as f32 / sample_rate as f32;
     let resampled = if sample_rate == STT_SAMPLE_RATE {
         samples
     } else {
@@ -147,6 +195,22 @@ mod tests {
         assert_eq!(reader.spec().sample_rate, 16_000);
         assert_eq!(reader.spec().bits_per_sample, 16);
         assert_eq!(reader.len(), 16_000);
+    }
+
+    #[test]
+    fn leading_and_trailing_silence_is_trimmed_before_stt() {
+        let mut samples = vec![0.0_f32; 16_000 * 2];
+        for index in 0..16_000 {
+            samples[16_000 + index] =
+                (index as f32 / 16_000.0 * std::f32::consts::TAU * 220.0).sin() * 0.4;
+        }
+        samples.extend(std::iter::repeat_n(0.0_f32, 16_000));
+        let (wav, duration) = prepare_for_stt(samples, 16_000, 60).unwrap();
+        let reader = hound::WavReader::new(Cursor::new(wav)).unwrap();
+        let frames = reader.len();
+        assert!(frames >= 16_000, "speech is kept: {frames}");
+        assert!(frames < 16_000 * 2, "idle stretches are trimmed: {frames}");
+        assert!(duration < 1500);
     }
 
     #[test]

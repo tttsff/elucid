@@ -1,7 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { VoiceMode } from './VoiceMode'
-import { explainWithAi } from '../api'
+import {
+  explainWithAi,
+  getVoiceRecordingLevel,
+  speakText,
+  startVoiceRecording,
+  stopVoiceRecording,
+} from '../api'
 import type { AiProvider, VoiceStatus } from '../types'
 
 const { provider, status } = vi.hoisted(() => {
@@ -26,7 +32,10 @@ vi.mock('../api', () => ({
   saveAiProvider: vi.fn().mockResolvedValue(provider),
   startVoiceRecording: vi.fn().mockResolvedValue({}),
   stopVoiceRecording: vi.fn().mockResolvedValue({ text: 'delete this file' }),
-  speakText: vi.fn().mockResolvedValue({}),
+  getVoiceRecordingLevel: vi.fn().mockResolvedValue({
+    recording: true, rms: 0.001, peak: 0.002, elapsedMs: 0, device: 'mock',
+  }),
+  speakText: vi.fn().mockResolvedValue({ dataBase64: 'AAAA', mime: 'audio/wav' }),
   explainWithAi: vi.fn().mockResolvedValue(undefined),
   cancelAi: vi.fn().mockResolvedValue(undefined),
   cancelVoiceRecording: vi.fn().mockResolvedValue(undefined),
@@ -54,13 +63,89 @@ vi.mock('../noca/api', () => ({
   tauriNocaApi: { undo: vi.fn().mockResolvedValue(null) },
 }))
 
+class MockAudio {
+  src: string
+  onended: (() => void) | null = null
+  onerror: (() => void) | null = null
+  play = vi.fn(async () => {
+    window.setTimeout(() => this.onended?.(), 0)
+  })
+  pause = vi.fn()
+  constructor(src = '') {
+    this.src = src
+  }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.stubGlobal('Audio', MockAudio)
+  Object.defineProperty(URL, 'createObjectURL', {
+    value: vi.fn(() => 'blob:mock'),
+    configurable: true,
+  })
+  Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true })
+  vi.mocked(getVoiceRecordingLevel).mockResolvedValue({
+    recording: true, rms: 0.001, peak: 0.002, elapsedMs: 0, device: 'mock',
+  })
+  vi.mocked(startVoiceRecording).mockResolvedValue({} as never)
+  vi.mocked(stopVoiceRecording).mockResolvedValue({
+    text: 'delete this file', durationMs: 1200, device: 'mock', endpointLocal: true, droppedFrames: 0,
+  })
+  vi.mocked(speakText).mockResolvedValue({ dataBase64: 'AAAA', mime: 'audio/wav' })
+  vi.mocked(explainWithAi).mockResolvedValue(undefined)
+})
+
 describe('VoiceMode', () => {
-  it('renders only the compact topbar in active voice mode', async () => {
+  it('renders only the compact topbar and starts hands-free listening', async () => {
     render(<VoiceMode compact onExit={() => undefined} onSetup={() => undefined} />)
-    expect(await screen.findByRole('button', { name: 'Start voice recording' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Pause listening' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Exit voice mode' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Transcript or type a command')).not.toBeInTheDocument()
     expect(screen.queryByText('Voice setup')).not.toBeInTheDocument()
+    await waitFor(() => expect(startVoiceRecording).toHaveBeenCalled())
+  })
+
+  it('listens continuously, answers without a wake word and speaks the reply', async () => {
+    const levels = [
+      { recording: true, rms: 0.25, peak: 0.5, elapsedMs: 100, device: 'mock' },
+      { recording: true, rms: 0.25, peak: 0.5, elapsedMs: 200, device: 'mock' },
+      { recording: true, rms: 0.25, peak: 0.5, elapsedMs: 300, device: 'mock' },
+      { recording: true, rms: 0.25, peak: 0.5, elapsedMs: 400, device: 'mock' },
+      { recording: true, rms: 0.25, peak: 0.5, elapsedMs: 500, device: 'mock' },
+      { recording: true, rms: 0.001, peak: 0.002, elapsedMs: 700, device: 'mock' },
+      { recording: true, rms: 0.001, peak: 0.002, elapsedMs: 1900, device: 'mock' },
+    ]
+    vi.mocked(getVoiceRecordingLevel).mockImplementation(async () => {
+      const next = levels.shift()
+      return next ?? { recording: true, rms: 0.001, peak: 0.002, elapsedMs: 6000, device: 'mock' }
+    })
+    vi.mocked(stopVoiceRecording).mockResolvedValue({
+      text: 'Vad är klockan?', durationMs: 1300, device: 'mock', endpointLocal: true, droppedFrames: 0,
+    })
+    vi.mocked(explainWithAi).mockImplementation(async (_request, onEvent) => {
+      onEvent({
+        type: 'done', answerId: 'a1', answer: 'Klockan är tolv.',
+        citations: [], unmatched: [], provider: 'Local', model: 'qwen',
+      })
+    })
+    render(<VoiceMode compact onExit={() => undefined} />)
+    await waitFor(
+      () => expect(explainWithAi).toHaveBeenCalledWith(
+        expect.objectContaining({ question: 'Vad är klockan?' }),
+        expect.any(Function),
+      ),
+      { timeout: 4000 },
+    )
+    await waitFor(
+      () => expect(speakText).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Klockan är tolv.' }),
+      ),
+      { timeout: 4000 },
+    )
+    // Listening resumes automatically after the reply has been spoken.
+    await waitFor(() => expect(vi.mocked(startVoiceRecording).mock.calls.length).toBeGreaterThanOrEqual(2), {
+      timeout: 4000,
+    })
   })
 
   it('loads providers and asks for approval before a risky command', async () => {

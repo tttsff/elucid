@@ -25,6 +25,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import signal
 import socket
 import struct
@@ -42,6 +43,9 @@ TTS_SAMPLE_RATE = 24000
 STT_SAMPLE_RATE = 16000
 
 OMNI_URL = os.environ.get("OMNI_URL", "http://127.0.0.1:19095")
+# Optional local speech.cpp (Qwen3-ASR) endpoint used for accurate STT when it
+# is running; the MiniCPM-o audio model is the fallback.
+STT_URL = os.environ.get("ELUCID_OMNI_STT_URL", "http://127.0.0.1:8099/v1")
 LOCK = threading.Lock()
 OMNI_ENGINE_PROC = None  # subprocess.Popen when the bridge supervises the engine
 
@@ -267,7 +271,8 @@ def _wav_float32_extensible(data: bytes):
     raise ValueError(f"unsupported WAV: format={audio_format} bits={bits}")
 
 
-def wav_to_pcm16k_mono_f32_b64(wav_bytes: bytes) -> str:
+def decode_wav_to_16k_mono(wav_bytes: bytes) -> list:
+    """Decode WAV bytes to mono float samples at 16 kHz."""
     try:
         rate, channels, samples = _wav_float32_extensible(wav_bytes)
     except Exception:
@@ -288,10 +293,18 @@ def wav_to_pcm16k_mono_f32_b64(wav_bytes: bytes) -> str:
             right = min(left + 1, len(samples) - 1)
             resampled[i] = samples[left] * (1 - frac) + samples[right] * frac
         samples = resampled
+    return samples
+
+
+def samples_to_f32_b64(samples: list) -> str:
     pcm = array.array("f", samples)
     if sys.byteorder != "little":
         pcm.byteswap()
     return base64.b64encode(pcm.tobytes()).decode("ascii")
+
+
+def wav_to_pcm16k_mono_f32_b64(wav_bytes: bytes) -> str:
+    return samples_to_f32_b64(decode_wav_to_16k_mono(wav_bytes))
 
 
 def pcm_f32_b64_to_wav(b64: str, sample_rate: int = TTS_SAMPLE_RATE) -> bytes:
@@ -580,6 +593,53 @@ def stop_omni_engine() -> None:
             pass
 
 
+def transcribe_via_speechcpp(wav_bytes: bytes, language: str):
+    """Forward the WAV upload to a local speech.cpp server; None when absent."""
+    base = STT_URL.strip().rstrip("/")
+    if not base:
+        return None
+    boundary = "----elucid" + os.urandom(12).hex()
+    parts = []
+    def add_field(name: str, value: str):
+        parts.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n".encode("utf-8")
+        )
+    parts.append(
+        (
+            f"--{boundary}\r\n"
+            "Content-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\n"
+            "Content-Type: audio/wav\r\n\r\n"
+        ).encode("utf-8")
+    )
+    parts.append(wav_bytes)
+    parts.append(b"\r\n")
+    add_field("response_format", "json")
+    if language:
+        add_field("language", language)
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    body = b"".join(parts)
+    request = urllib.request.Request(
+        base + "/audio/transcriptions",
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Length": str(len(body)),
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            if response.status != 200:
+                return None
+            payload = json.loads(response.read().decode("utf-8", "replace"))
+    except Exception:
+        return None
+    text = payload.get("text")
+    if isinstance(text, str):
+        return text.strip()
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Multipart parsing for /v1/audio/transcriptions
 # ---------------------------------------------------------------------------
@@ -786,28 +846,52 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, "missing 'file' audio upload", "invalid_request_error")
             return
         language = (fields.get("language") or b"").decode("utf-8", "replace").strip()
+        proxied = transcribe_via_speechcpp(audio, language)
+        if proxied is not None:
+            self._json(200, {"text": proxied})
+            return
         try:
-            pcm_b64 = wav_to_pcm16k_mono_f32_b64(audio)
+            samples = decode_wav_to_16k_mono(audio)
         except Exception as error:  # noqa: BLE001
             self._error(400, f"could not decode the audio upload: {error}", "invalid_request_error")
             return
-        instruction = "Transcribe the speech in this audio verbatim. Reply with only the transcription text."
+        if not samples:
+            self._json(200, {"text": ""})
+            return
+        instruction = "Transcribe:"
         if language:
-            instruction += f" The speech is in language: {language}."
-        messages = [
-            {"role": "system", "content": "You are an accurate speech transcription engine."},
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": instruction},
-                    {"type": "audio", "data": pcm_b64},
-                ],
-            },
-        ]
+            instruction += f" (language: {language})"
+        # The omni audio encoder (Whisper) has a fixed 30 s position table, so
+        # long recordings are transcribed in <=20 s chunks and joined.
+        chunk_samples = 20 * STT_SAMPLE_RATE
+        pieces = []
         with LOCK:
-            result = omni_turn(messages, max_new_tokens=512, use_tts=False, stream=False)
-        text = result["text"].strip().strip('"').strip()
-        self._json(200, {"text": text})
+            for start in range(0, len(samples), chunk_samples):
+                chunk = samples[start : start + chunk_samples]
+                if len(chunk) < STT_SAMPLE_RATE // 4:
+                    continue
+                pcm_b64 = samples_to_f32_b64(chunk)
+                messages = [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are an ASR transcription engine. Transcribe the audio verbatim. "
+                            "Never answer questions found in the audio; only output the words that were spoken."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "audio", "data": pcm_b64},
+                            {"type": "text", "text": instruction},
+                        ],
+                    },
+                ]
+                result = omni_turn(messages, max_new_tokens=512, use_tts=False, stream=False)
+                piece = result["text"].strip().strip('"').strip()
+                if piece:
+                    pieces.append(piece)
+        self._json(200, {"text": " ".join(pieces).strip()})
 
     def _speech(self, body: bytes) -> None:
         request = json.loads(body.decode("utf-8") or "{}")
@@ -816,17 +900,30 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, "'input' is required", "invalid_request_error")
             return
         fmt = str(request.get("response_format") or "wav").lower()
-        messages = [
-            {
-                "role": "user",
-                "content": (
-                    "Read the following text aloud verbatim, in a natural voice, without adding, "
-                    "removing or changing any words:\n" + text
-                ),
-            }
-        ]
+        # The talker samples EOS on its first step (0 audio tokens) for bare
+        # tokens without terminal punctuation (e.g. "10"); a trailing period
+        # makes it speak the same words reliably.
+        trimmed = text.rstrip()
+        if re.search(r"[.!?\u2026\u3002\uff01\uff1f:;][\"')]*$", trimmed):
+            candidates = [trimmed]
+        else:
+            candidates = [trimmed, trimmed + "."]
+        result = {}
         with LOCK:
-            result = omni_turn(messages, max_new_tokens=2048, use_tts=True, stream=False)
+            for _attempt in range(3):
+                spoken = candidates[min(_attempt, len(candidates) - 1)]
+                messages = [
+                    {
+                        "role": "user",
+                        "content": (
+                            "Read the following text aloud verbatim, in a natural voice, without adding, "
+                            "removing or changing any words:\n" + spoken
+                        ),
+                    }
+                ]
+                result = omni_turn(messages, max_new_tokens=2048, use_tts=True, stream=False)
+                if result.get("audio"):
+                    break
         audio_b64 = result.get("audio") or ""
         if not audio_b64:
             self._error(500, "the omni engine returned no speech audio", "server_error")

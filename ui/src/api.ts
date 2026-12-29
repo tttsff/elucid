@@ -146,6 +146,7 @@ import type {
   VoiceAudio,
   VoiceCaptureInfo,
   VoiceInputDevice,
+  VoiceRecordingLevel,
   VoiceSettings,
   VoiceSpeakRequest,
   VoiceStatus,
@@ -549,6 +550,10 @@ export function startVoiceRecording(
 
 export function stopVoiceRecording(): Promise<VoiceTranscript> {
   return invoke<VoiceTranscript>('voice_stop_recording')
+}
+
+export function getVoiceRecordingLevel(): Promise<VoiceRecordingLevel> {
+  return invoke<VoiceRecordingLevel>('voice_recording_level')
 }
 
 export function cancelVoiceRecording(): Promise<void> {

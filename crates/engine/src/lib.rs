@@ -164,8 +164,8 @@ pub use testing::{
     TestWatchId, TestWatchInfo, TestWatchState, TestWatchStopResult, TestWatchTrigger,
 };
 pub use voice::{
-    VoiceAudio, VoiceCaptureInfo, VoiceInputBackend, VoiceInputDevice, VoiceSettings,
-    VoiceSpeakRequest, VoiceStatus, VoiceTranscript,
+    VoiceAudio, VoiceCaptureInfo, VoiceInputBackend, VoiceInputDevice, VoiceRecordingLevel,
+    VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript,
 };
 pub use web::{WebSettings, WebStatus};
 pub use workspace::{

@@ -1325,6 +1325,14 @@ export type VoiceStatus = {
   maxSeconds: number
 }
 
+export type VoiceRecordingLevel = {
+  recording: boolean
+  rms: number
+  peak: number
+  elapsedMs: number
+  device: string | null
+}
+
 export type VoiceCaptureInfo = {
   device: string
   sampleRate: number
