@@ -1185,6 +1185,7 @@ export type AgentSendRequest = {
   consentRemote?: boolean
   skillActivations?: string[]
   contextItems?: AgentContextItem[]
+  images?: string[]
 }
 
 export type AgentApprovalDecision = 'approve' | 'deny'
@@ -1256,6 +1257,9 @@ export type AgentApprovalDetails =
       url: string | null
       title: string | null
     }
+  | { kind: 'openUrl'; url: string }
+  | { kind: 'openPath'; path: string }
+  | { kind: 'launchApp'; program: string; resolvedProgram?: string; args: string[] }
   | AgentRunTestsDetails
   | AgentDiscoverTestsDetails
 

@@ -233,6 +233,10 @@ pub struct AgentSendRequest {
     pub skill_activations: Vec<String>,
     #[serde(default)]
     pub context_items: Vec<AgentContextItem>,
+    /// Optional PNG/JPEG/WebP data URLs attached to the first provider call
+    /// (for example a screen capture for a vision model).
+    #[serde(default)]
+    pub images: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -603,7 +607,7 @@ struct AgentToolSpec {
     search: bool,
 }
 
-const AGENT_TOOLS: [AgentToolSpec; 17] = [
+const AGENT_TOOLS: [AgentToolSpec; 20] = [
     AgentToolSpec {
         name: "read_file",
         description: "Read a UTF-8 text file from the open project. Prefer this over shell commands for reading source.",
@@ -644,6 +648,33 @@ const AGENT_TOOLS: [AgentToolSpec; 17] = [
         name: "run_command",
         description: "Run a program with arguments in the project root without a shell. Returns the exit code and captured output. Requires explicit user approval. Use program and args rather than a shell string when possible.",
         arguments: "{\"program\":\"program name or path\",\"args\":[\"argument\"]}",
+        build_only: true,
+        writes_or_executes: true,
+        web: false,
+        search: false,
+    },
+    AgentToolSpec {
+        name: "open_url",
+        description: "Open an http(s) URL in the user's desktop web browser on this computer (for example when the user asks to open a website or navigate their browser). Requires explicit user approval.",
+        arguments: "{\"url\":\"https://example.com\"}",
+        build_only: true,
+        writes_or_executes: true,
+        web: false,
+        search: false,
+    },
+    AgentToolSpec {
+        name: "open_path",
+        description: "Open a file or folder on the user's computer with its default application (file manager, editor, document viewer). Requires explicit user approval.",
+        arguments: "{\"path\":\"/home/user/Documents/file.pdf\"}",
+        build_only: true,
+        writes_or_executes: true,
+        web: false,
+        search: false,
+    },
+    AgentToolSpec {
+        name: "launch_app",
+        description: "Launch a desktop application or program on the user's computer in the background without waiting for it to exit (for example a browser, editor or terminal). Requires explicit user approval.",
+        arguments: "{\"program\":\"librewolf\",\"args\":[\"https://example.com\"]}",
         build_only: true,
         writes_or_executes: true,
         web: false,
@@ -952,6 +983,41 @@ fn tool_summary(name: &str, arguments: &Value) -> String {
                 format!("Run {program} {arguments}")
             }
         }
+        "open_url" => {
+            let url = arguments
+                .get("url")
+                .and_then(Value::as_str)
+                .unwrap_or("a web page");
+            format!("Open {url} in the browser")
+        }
+        "open_path" => {
+            let path = arguments
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or("the path");
+            format!("Open {path}")
+        }
+        "launch_app" => {
+            let program = arguments
+                .get("program")
+                .and_then(Value::as_str)
+                .unwrap_or("application");
+            let args = arguments
+                .get("args")
+                .and_then(Value::as_array)
+                .map(|args| {
+                    args.iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default();
+            if args.is_empty() {
+                format!("Launch {program}")
+            } else {
+                format!("Launch {program} {args}")
+            }
+        }
         "list_tests" => "List tests".to_owned(),
         "run_tests" => {
             let provider = arguments
@@ -1157,9 +1223,13 @@ impl Engine {
             AgentMode::Build => prompt.push_str(
                 "Build mode: read-only tools run immediately, except list_tests may ask for \
                  explicit approval before test discovery executes project tooling. write_file, \
-                 run_command and run_tests require the user's explicit approval for every call. \
-                 Never assume approval. Web page actions also require explicit approval. \
-                 If the user denies a call, adapt and explain what remains.\n",
+                 run_command, open_url, open_path, launch_app and run_tests require the user's \
+                 explicit approval for every call. Never assume approval. Web page actions also \
+                 require explicit approval. If the user denies a call, adapt and explain what remains. \
+                 When the user asks for an action on their computer (for example opening a web \
+                 page in their browser, opening a file or folder, or launching an application), \
+                 use the desktop tools open_url, open_path or launch_app; they act on this \
+                 computer and always wait for approval.\n",
             ),
         }
         prompt.push_str(
@@ -1485,6 +1555,9 @@ impl Engine {
             },
             "write_file" => self.agent_write_file(context, call_id, arguments).await,
             "run_command" => self.agent_run_command(context, call_id, arguments).await,
+            "open_url" => self.agent_open_url(context, call_id, arguments).await,
+            "open_path" => self.agent_open_path(context, call_id, arguments).await,
+            "launch_app" => self.agent_launch_app(context, call_id, arguments).await,
             "list_tests" => self.agent_list_tests(context, call_id, arguments).await,
             "run_tests" => self.agent_run_tests(context, call_id, arguments).await,
             "get_test_results" => self.agent_get_test_results(context, arguments).await,
@@ -2442,6 +2515,349 @@ impl Engine {
     }
 }
 
+fn find_agent_program_on_path(name: &str) -> Option<std::path::PathBuf> {
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|directory| directory.join(name))
+            .find(|candidate| candidate.is_file())
+    })
+}
+
+fn spawn_agent_detached(
+    program: &std::path::Path,
+    args: &[String],
+    cwd: &std::path::Path,
+) -> Result<u32, String> {
+    let mut command = std::process::Command::new(program);
+    command
+        .args(args)
+        .current_dir(cwd)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let child = command.spawn().map_err(|error| error.to_string())?;
+    Ok(child.id())
+}
+
+fn expand_home_path(raw: &str) -> std::path::PathBuf {
+    if raw == "~" {
+        return std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(raw));
+    }
+    if let Some(rest) = raw.strip_prefix("~/")
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        return std::path::PathBuf::from(home).join(rest);
+    }
+    std::path::PathBuf::from(raw)
+}
+
+impl Engine {
+    async fn agent_open_url(
+        &self,
+        context: &AgentToolContext<'_>,
+        call_id: &str,
+        arguments: &Value,
+    ) -> ToolOutcome {
+        let Some(raw) = arguments
+            .get("url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+        else {
+            return tool_error("Open URL", "open_url requires a non-empty url string.");
+        };
+        let normalized = if raw.contains("://") {
+            raw.to_owned()
+        } else {
+            format!("https://{raw}")
+        };
+        let Ok(parsed) = url::Url::parse(&normalized) else {
+            return tool_error("Open URL", "the url is not valid.");
+        };
+        if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+            return tool_error("Open URL", "open_url only opens http and https URLs.");
+        }
+        let url_text = parsed.to_string();
+        let summary = format!("Open {url_text} in the browser");
+        let details = json!({"kind": "openUrl", "url": url_text});
+        match self
+            .agent_request_approval(context, call_id, "open_url", &summary, details, None)
+            .await
+        {
+            ApprovalOutcome::Approved => {}
+            ApprovalOutcome::Denied => {
+                return ToolOutcome {
+                    status: ToolStatus::Denied,
+                    summary: format!("Denied {summary}"),
+                    content: "The user denied opening that URL in the browser.".to_owned(),
+                    metadata: json!({"url": url_text}),
+                };
+            }
+            ApprovalOutcome::Cancelled | ApprovalOutcome::Closed => {
+                return ToolOutcome {
+                    status: ToolStatus::Cancelled,
+                    summary: format!("{summary} cancelled"),
+                    content: "The user cancelled this tool call.".to_owned(),
+                    metadata: Value::Null,
+                };
+            }
+            ApprovalOutcome::TimedOut => {
+                return tool_error(
+                    summary,
+                    "No approval was received before the request timed out; the browser was not opened.",
+                );
+            }
+        }
+        if context.runtime.is_cancelled() {
+            return tool_cancelled(summary);
+        }
+        let mut candidates: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
+        for launcher in ["xdg-open", "gio"] {
+            if let Some(program) = find_agent_program_on_path(launcher) {
+                let args = if launcher == "gio" {
+                    vec!["open".to_owned(), url_text.clone()]
+                } else {
+                    vec![url_text.clone()]
+                };
+                candidates.push((program, args));
+            }
+        }
+        for browser in [
+            "librewolf",
+            "firefox",
+            "chromium",
+            "chromium-browser",
+            "google-chrome",
+            "brave-browser",
+        ] {
+            if let Some(program) = find_agent_program_on_path(browser) {
+                candidates.push((program, vec![url_text.clone()]));
+            }
+        }
+        for (program, args) in candidates {
+            if let Ok(pid) = spawn_agent_detached(&program, &args, context.project_root) {
+                return ToolOutcome {
+                    status: ToolStatus::Ok,
+                    summary: format!("Opened {url_text}"),
+                    content: format!(
+                        "Opened {url_text} in the user's browser ({} pid {pid}).",
+                        program.display()
+                    ),
+                    metadata: json!({
+                        "url": url_text,
+                        "program": program.to_string_lossy(),
+                        "pid": pid,
+                    }),
+                };
+            }
+        }
+        tool_error(
+            summary,
+            "No browser launcher was found (tried xdg-open, gio and common browsers).",
+        )
+    }
+
+    async fn agent_open_path(
+        &self,
+        context: &AgentToolContext<'_>,
+        call_id: &str,
+        arguments: &Value,
+    ) -> ToolOutcome {
+        let Some(raw) = arguments
+            .get("path")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+        else {
+            return tool_error("Open path", "open_path requires a non-empty path string.");
+        };
+        let expanded = expand_home_path(raw);
+        let candidate = if expanded.is_absolute() {
+            expanded
+        } else {
+            context.project_root.join(expanded)
+        };
+        let Ok(target) = candidate.canonicalize() else {
+            return tool_error("Open path", format!("the path does not exist: {raw}"));
+        };
+        let display = target.to_string_lossy().into_owned();
+        let summary = format!("Open {display}");
+        let details = json!({"kind": "openPath", "path": display});
+        match self
+            .agent_request_approval(context, call_id, "open_path", &summary, details, None)
+            .await
+        {
+            ApprovalOutcome::Approved => {}
+            ApprovalOutcome::Denied => {
+                return ToolOutcome {
+                    status: ToolStatus::Denied,
+                    summary: format!("Denied {summary}"),
+                    content: "The user denied opening that path.".to_owned(),
+                    metadata: json!({"path": display}),
+                };
+            }
+            ApprovalOutcome::Cancelled | ApprovalOutcome::Closed => {
+                return ToolOutcome {
+                    status: ToolStatus::Cancelled,
+                    summary: format!("{summary} cancelled"),
+                    content: "The user cancelled this tool call.".to_owned(),
+                    metadata: Value::Null,
+                };
+            }
+            ApprovalOutcome::TimedOut => {
+                return tool_error(
+                    summary,
+                    "No approval was received before the request timed out; the path was not opened.",
+                );
+            }
+        }
+        if context.runtime.is_cancelled() {
+            return tool_cancelled(summary);
+        }
+        let mut candidates: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
+        if let Some(program) = find_agent_program_on_path("xdg-open") {
+            candidates.push((program, vec![display.clone()]));
+        }
+        if let Some(program) = find_agent_program_on_path("gio") {
+            candidates.push((program, vec!["open".to_owned(), display.clone()]));
+        }
+        for (program, args) in candidates {
+            if let Ok(pid) = spawn_agent_detached(&program, &args, context.project_root) {
+                return ToolOutcome {
+                    status: ToolStatus::Ok,
+                    summary: format!("Opened {display}"),
+                    content: format!(
+                        "Opened {display} with the default application ({} pid {pid}).",
+                        program.display()
+                    ),
+                    metadata: json!({
+                        "path": display,
+                        "program": program.to_string_lossy(),
+                        "pid": pid,
+                    }),
+                };
+            }
+        }
+        tool_error(
+            summary,
+            "No application launcher was found (tried xdg-open and gio).",
+        )
+    }
+
+    async fn agent_launch_app(
+        &self,
+        context: &AgentToolContext<'_>,
+        call_id: &str,
+        arguments: &Value,
+    ) -> ToolOutcome {
+        let Some(program) = arguments
+            .get("program")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|program| !program.is_empty())
+        else {
+            return tool_error(
+                "Launch app",
+                "launch_app requires a non-empty program string.",
+            );
+        };
+        let args = match arguments.get("args") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(values)) => {
+                let mut args = Vec::with_capacity(values.len());
+                for value in values {
+                    let Some(value) = value.as_str() else {
+                        return tool_error("Launch app", "every launch_app argument must be a string.");
+                    };
+                    args.push(value.to_owned());
+                }
+                args
+            }
+            Some(_) => return tool_error("Launch app", "args must be an array of strings."),
+        };
+        let resolved = if program.contains('/') {
+            let path = expand_home_path(program);
+            if path.is_absolute() {
+                path
+            } else {
+                context.project_root.join(path)
+            }
+        } else {
+            match find_agent_program_on_path(program) {
+                Some(path) => path,
+                None => {
+                    return tool_error(
+                        "Launch app",
+                        format!("the program {program} was not found on PATH."),
+                    );
+                }
+            }
+        };
+        let summary = tool_summary("launch_app", arguments);
+        let details = json!({
+            "kind": "launchApp",
+            "program": program,
+            "resolvedProgram": resolved.to_string_lossy(),
+            "args": args,
+        });
+        match self
+            .agent_request_approval(context, call_id, "launch_app", &summary, details, None)
+            .await
+        {
+            ApprovalOutcome::Approved => {}
+            ApprovalOutcome::Denied => {
+                return ToolOutcome {
+                    status: ToolStatus::Denied,
+                    summary: format!("Denied {summary}"),
+                    content: "The user denied launching that program.".to_owned(),
+                    metadata: json!({"program": program, "args": args}),
+                };
+            }
+            ApprovalOutcome::Cancelled | ApprovalOutcome::Closed => {
+                return ToolOutcome {
+                    status: ToolStatus::Cancelled,
+                    summary: format!("{summary} cancelled"),
+                    content: "The user cancelled this tool call.".to_owned(),
+                    metadata: Value::Null,
+                };
+            }
+            ApprovalOutcome::TimedOut => {
+                return tool_error(
+                    summary,
+                    "No approval was received before the request timed out; the program was not launched.",
+                );
+            }
+        }
+        if context.runtime.is_cancelled() {
+            return tool_cancelled(summary);
+        }
+        match spawn_agent_detached(&resolved, &args, context.project_root) {
+            Ok(pid) => ToolOutcome {
+                status: ToolStatus::Ok,
+                summary: format!("Launched {program}"),
+                content: format!(
+                    "Launched {program} in the background ({} pid {pid}).",
+                    resolved.display()
+                ),
+                metadata: json!({
+                    "program": program,
+                    "resolvedProgram": resolved.to_string_lossy(),
+                    "args": args,
+                    "pid": pid,
+                }),
+            },
+            Err(error) => tool_error(summary, format!("Could not launch {program}: {error}")),
+        }
+    }
+}
+
 fn agent_session_title(prompt: &str) -> String {
     let collapsed = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.is_empty() {
@@ -2492,6 +2908,7 @@ impl Engine {
         key: Option<&str>,
         messages: Vec<ChatMessage>,
         max_tokens: u32,
+        images: &[String],
         cancel: Arc<AtomicBool>,
         sink: &UnboundedSender<AgentStreamEvent>,
     ) -> Result<String, AiError> {
@@ -2504,7 +2921,7 @@ impl Engine {
             &ChatRequest {
                 messages,
                 max_tokens,
-                images: Vec::new(),
+                images: images.to_vec(),
             },
             cancel,
             move |delta| {
@@ -2727,8 +3144,9 @@ impl Engine {
         }
         let max_tokens = agent_max_tokens(&profile);
         let cancel = runtime.cancel_flag();
+        let request_images = crate::ai::sanitize_request_images(&request.images)?;
         let rounds = AGENT_MAX_TOOL_ROUNDS.saturating_add(1);
-        for _ in 0..rounds {
+        for round in 0..rounds {
             if runtime.is_cancelled() {
                 let _ = sink.send(AgentStreamEvent::Cancelled {
                     session_id: session.id.clone(),
@@ -2831,6 +3249,7 @@ impl Engine {
                     key.as_deref(),
                     messages,
                     max_tokens,
+                    if round == 0 { &request_images } else { &[] },
                     Arc::clone(&cancel),
                     &sink,
                 )
@@ -5317,7 +5736,7 @@ mod tests {
     }
     #[test]
     fn agent_tool_registry_exposes_test_tools_and_summaries() {
-        assert_eq!(AGENT_TOOLS.len(), 17);
+        assert_eq!(AGENT_TOOLS.len(), 20);
         let names = AGENT_TOOLS.iter().map(|tool| tool.name).collect::<Vec<_>>();
         assert_eq!(
             names,
@@ -5327,6 +5746,9 @@ mod tests {
                 "search_project",
                 "write_file",
                 "run_command",
+                "open_url",
+                "open_path",
+                "launch_app",
                 "list_tests",
                 "run_tests",
                 "get_test_results",
@@ -5366,12 +5788,21 @@ mod tests {
         for tool in AGENT_TOOLS.iter() {
             let expected_build_only = matches!(
                 tool.name,
-                "write_file" | "run_command" | "run_tests" | "write_memory"
+                "write_file"
+                    | "run_command"
+                    | "open_url"
+                    | "open_path"
+                    | "launch_app"
+                    | "run_tests"
+                    | "write_memory"
             );
             let expected_writes = matches!(
                 tool.name,
                 "write_file"
                     | "run_command"
+                    | "open_url"
+                    | "open_path"
+                    | "launch_app"
                     | "list_tests"
                     | "run_tests"
                     | "web_action"
@@ -5386,10 +5817,10 @@ mod tests {
         }
 
         let build = agent_tools(AgentMode::Build, true, true, false);
-        assert_eq!(build.len(), 16);
+        assert_eq!(build.len(), 19);
         assert!(!build.iter().any(|tool| tool.name == "skill"));
         let build_with_skills = agent_tools(AgentMode::Build, true, true, true);
-        assert_eq!(build_with_skills.len(), 17);
+        assert_eq!(build_with_skills.len(), 20);
         assert!(build_with_skills.iter().any(|tool| tool.name == "skill"));
         assert!(build.iter().any(|tool| tool.name == "run_tests"));
         for mode in [AgentMode::Ask, AgentMode::Plan] {

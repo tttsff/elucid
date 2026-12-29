@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { Eye, EyeOff, Mic, MicOff, Settings, Square, X } from 'lucide-react'
 import {
+  approveAgentTool,
+  cancelAgent,
   cancelAi,
   cancelVoiceRecording,
   captureScreen,
+  createAgentSession,
   explainWithAi,
   getAiProviders,
   getVoiceRecordingLevel,
   getVoiceStatus,
   listAiModels,
   saveAiProvider,
+  sendAgentMessage,
   setVoiceSettings,
   startVoiceRecording,
   stopVoiceRecording,
@@ -17,6 +21,7 @@ import {
 } from '../api'
 import { tauriNocaApi } from '../noca/api'
 import type {
+  AgentStreamEvent,
   AiProvider,
   AiStreamEvent,
   VoiceStatus,
@@ -39,6 +44,8 @@ const VAD_MIN_SPEECH_MS = 350
 const VAD_SILENCE_MS = 1300
 const VAD_MAX_RECORDING_MS = 55_000
 
+type AgentApproval = { callId: string; tool: string; summary: string }
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
 }
@@ -47,6 +54,29 @@ function errorMessage(error: unknown): string {
   if (typeof error === 'string') return error
   if (error instanceof Error) return error.message
   return String(error)
+}
+
+function approvalDecisionFromSpeech(text: string): 'approve' | 'deny' | null {
+  const words = text
+    .toLowerCase()
+    .replace(/[^a-zåäö\s]/gi, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+  if (words.length === 0 || words.length > 5) return null
+  const joined = words.join(' ')
+  const deny = ['no', 'nope', 'deny', 'cancel', 'stop', 'nej', 'avbryt', 'inte', 'neka']
+  const approve = [
+    'yes', 'yeah', 'yep', 'approve', 'ok', 'okay', 'sure', 'go', 'ja', 'jo',
+    'godkänn', 'godkann', 'kör', 'kor', 'tillåt', 'tillat',
+  ]
+  if (deny.some((word) => words.includes(word)) || joined === 'no thanks' || joined === 'do not') {
+    return 'deny'
+  }
+  if (approve.some((word) => words.includes(word)) || joined === 'do it' || joined === 'go ahead') {
+    return 'approve'
+  }
+  return null
 }
 
 export function VoiceMode({
@@ -78,15 +108,15 @@ export function VoiceMode({
   const [consentRemote, setConsentRemote] = useState(false)
   const [localSpeech, setLocalSpeech] = useState(true)
   const [speakEnabled, setSpeakEnabled] = useState(true)
-  const [pendingApproval, setPendingApproval] = useState<string | null>(null)
-  const [approvedText, setApprovedText] = useState<string | null>(null)
+  const [agentApproval, setAgentApproval] = useState<AgentApproval | null>(null)
   const [history, setHistory] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([])
 
   const consentRemoteRef = useRef(consentRemote)
   consentRemoteRef.current = consentRemote
-  const runAssistantRef = useRef<(text: string, approved?: boolean) => Promise<boolean>>(
-    async () => false,
-  )
+  const runAssistantRef = useRef<(text: string) => Promise<boolean>>(async () => false)
+  const decideApprovalRef = useRef<(decision: 'approve' | 'deny') => Promise<void>>(async () => undefined)
+  const agentApprovalRef = useRef<AgentApproval | null>(null)
+  const agentSessionRef = useRef<string | null>(null)
   const autoListenRef = useRef(false)
 
   const provider = providers.find((item) => item.id === providerId) ?? null
@@ -133,23 +163,88 @@ export function VoiceMode({
     return () => window.removeEventListener(STOP_SPEECH_EVENT, onStop)
   }, [])
 
-  // Voice mode is hands-free: start continuous listening as soon as it is ready.
   useEffect(() => {
     if (!compact || !ready || autoListenRef.current) return
     autoListenRef.current = true
     setListening(true)
   }, [compact, ready])
 
-  const runAssistant = async (text: string, approved = false): Promise<boolean> => {
+  const speakAnswer = async (text: string) => {
+    if (!speakEnabled || !text.trim()) return
+    setSpeaking(true)
+    try {
+      const audio = await speakText({ text, consentRemote })
+      await playVoiceAudio(audio)
+    } catch (reason: unknown) {
+      setError(errorMessage(reason))
+    } finally {
+      setSpeaking(false)
+    }
+  }
+
+  const ensureAgentSession = async (): Promise<string> => {
+    if (agentSessionRef.current) return agentSessionRef.current
+    const session = await createAgentSession('build')
+    agentSessionRef.current = session.id
+    return session.id
+  }
+
+  // Read-only question/answer path, used when no project is open so an agent
+  // session cannot be created (the assistant then answers without acting).
+  const runExplainFallback = async (clean: string, images?: string[]): Promise<string | null> => {
+    type Outcome = { answer?: string; error?: string; cancelled?: boolean }
+    let settled = false
+    let resolveOutcome: (value: Outcome) => void = () => undefined
+    const outcomePromise = new Promise<Outcome>((resolve) => {
+      resolveOutcome = resolve
+    })
+    const settle = (value: Outcome) => {
+      if (settled) return
+      settled = true
+      resolveOutcome(value)
+    }
+    const nextHistory = [...history, { role: 'user' as const, content: clean }]
+    setHistory(nextHistory)
+    await explainWithAi(
+      {
+        target: { kind: 'search', query: clean },
+        question: clean,
+        profileId: provider?.id ?? null,
+        includeValues: false,
+        consentRemote,
+        history,
+        images,
+      },
+      (event: AiStreamEvent) => {
+        if (event.type === 'delta') {
+          setAnswer((current) => current + event.text)
+        } else if (event.type === 'done') {
+          setAnswer(event.answer)
+          setHistory((current) => [...current, { role: 'assistant', content: event.answer }])
+          settle({ answer: event.answer })
+        } else if (event.code === 'cancelled') {
+          settle({ cancelled: true })
+        } else {
+          setError(event.message)
+          settle({ error: event.message })
+        }
+      },
+    )
+    if (!settled) {
+      await Promise.race([outcomePromise, delay(1200)])
+    }
+    if (!settled) settle({ error: 'The AI stream ended without an answer.' })
+    const outcome = await outcomePromise
+    if (outcome.error) setError((current) => current ?? outcome.error ?? null)
+    return outcome.answer ?? null
+  }
+
+  const runAssistant = async (text: string): Promise<boolean> => {
     const clean = text.trim()
     if (!clean) return false
     const risk = classifyVoiceCommand(clean)
     if (risk === 'blocked') {
       setError('This command is hard blocked by the safety gate.')
-      return false
-    }
-    if (risk === 'approval' && !approved && approvedText !== clean) {
-      setPendingApproval(clean)
       return false
     }
     if (!provider) {
@@ -164,8 +259,6 @@ export function VoiceMode({
       setError('Remote speech requires your consent.')
       return false
     }
-    setPendingApproval(null)
-    setApprovedText(clean)
     setLastTranscript(clean)
     setError(null)
     setAnswer('')
@@ -180,9 +273,20 @@ export function VoiceMode({
           setError(`Screen capture failed: ${errorMessage(reason)}`)
         }
       }
-      const nextHistory = [...history, { role: 'user' as const, content: clean }]
-      setHistory(nextHistory)
-      type Outcome = { answer?: string; error?: string; cancelled?: boolean }
+      let sessionId: string | null = null
+      try {
+        sessionId = await ensureAgentSession()
+      } catch {
+        sessionId = null
+      }
+      if (!sessionId) {
+        setError('Open a project to let Elucid act on your computer.')
+        const answerText = await runExplainFallback(clean, images)
+        if (!answerText) return false
+        await speakAnswer(answerText)
+        return true
+      }
+      type Outcome = { final?: string; error?: string; cancelled?: boolean }
       let settled = false
       let resolveOutcome: (value: Outcome) => void = () => undefined
       const outcomePromise = new Promise<Outcome>((resolve) => {
@@ -193,49 +297,71 @@ export function VoiceMode({
         settled = true
         resolveOutcome(value)
       }
-      await explainWithAi(
-        {
-          target: { kind: 'search', query: clean },
-          question: clean,
-          profileId: provider.id,
-          includeValues: false,
-          consentRemote,
-          history,
-          images,
-        },
-        (event: AiStreamEvent) => {
-          if (event.type === 'delta') {
-            setAnswer((current) => current + event.text)
-          } else if (event.type === 'done') {
-            setAnswer(event.answer)
-            setHistory((current) => [...current, { role: 'assistant', content: event.answer }])
-            settle({ answer: event.answer })
-          } else if (event.code === 'cancelled') {
-            settle({ cancelled: true })
-          } else {
-            setError(event.message)
-            settle({ error: event.message })
-          }
-        },
-      )
-      if (!settled) {
-        // The invoke resolves just before the final channel event sometimes.
-        await Promise.race([outcomePromise, delay(1200)])
-      }
-      if (!settled) settle({ error: 'The AI stream ended without an answer.' })
-      const outcome = await outcomePromise
-      if (outcome.answer && speakEnabled) {
-        setSpeaking(true)
-        try {
-          const audio = await speakText({ text: outcome.answer, consentRemote })
-          await playVoiceAudio(audio)
-        } catch (reason: unknown) {
-          setError(errorMessage(reason))
-        } finally {
-          setSpeaking(false)
+      let finalAnswer = ''
+      try {
+        await sendAgentMessage(
+          {
+            sessionId,
+            prompt: clean,
+            profileId: provider.id,
+            consentRemote,
+            skillActivations: [],
+            contextItems: [],
+            images,
+          },
+          (event: AgentStreamEvent) => {
+            if (event.type === 'delta') {
+              setAnswer((current) => current + event.text)
+            } else if (event.type === 'message') {
+              const message = event.message
+              if (message.role === 'assistant') {
+                const metadata = message.metadata
+                const hasToolCall =
+                  metadata !== null &&
+                  typeof metadata === 'object' &&
+                  'toolCall' in (metadata as Record<string, unknown>)
+                if (!hasToolCall && message.content.trim()) {
+                  finalAnswer = message.content
+                  setAnswer(message.content)
+                }
+              }
+            } else if (event.type === 'approval_requested') {
+              const approval = {
+                callId: event.callId,
+                tool: event.tool,
+                summary: event.summary,
+              }
+              agentApprovalRef.current = approval
+              setAgentApproval(approval)
+            } else if (event.type === 'done') {
+              settle({ final: finalAnswer })
+            } else if (event.type === 'cancelled') {
+              settle({ cancelled: true })
+            } else if (event.type === 'error') {
+              if (event.code !== 'cancelled') setError(event.message)
+              settle({ error: event.message })
+            }
+          },
+        )
+        if (!settled) {
+          await Promise.race([outcomePromise, delay(1500)])
         }
+        if (!settled) settle({ final: finalAnswer })
+        const outcome = await outcomePromise
+        if (outcome.error) setError((current) => current ?? outcome.error ?? null)
+        if (outcome.final) await speakAnswer(outcome.final)
+        return Boolean(outcome.final)
+      } catch (reason: unknown) {
+        const message = errorMessage(reason)
+        if (message.includes('belongs to another project')) {
+          agentSessionRef.current = null
+        }
+        setError(message)
+        return false
+      } finally {
+        agentApprovalRef.current = null
+        setAgentApproval(null)
       }
-      return Boolean(outcome.answer)
     } catch (reason: unknown) {
       setError(errorMessage(reason))
       return false
@@ -245,10 +371,25 @@ export function VoiceMode({
   }
   runAssistantRef.current = runAssistant
 
+  const decideAgentApproval = async (decision: 'approve' | 'deny') => {
+    const pending = agentApprovalRef.current
+    if (!pending) return
+    try {
+      await approveAgentTool(pending.callId, decision)
+      agentApprovalRef.current = null
+      setAgentApproval(null)
+    } catch (reason: unknown) {
+      setError(errorMessage(reason))
+    }
+  }
+  decideApprovalRef.current = decideAgentApproval
+
   // Continuous hands-free loop: listen, detect the end of an utterance (VAD),
-  // transcribe, answer and speak, then start listening again.
+  // transcribe, run the assistant, speak the reply, then listen again. While a
+  // tool approval is pending the loop keeps listening for a spoken yes/no.
   useEffect(() => {
-    if (!ready || !listening || processing || speaking || pendingApproval) return
+    if (!ready || !listening || speaking) return
+    if (processing && !agentApproval) return
     let cancelled = false
     const run = async () => {
       try {
@@ -272,8 +413,11 @@ export function VoiceMode({
       let speechStartAt = 0
       let lastSpeechAt = 0
       let utterance = false
+      // While a tool approval is pending, short yes/no answers must pass.
+      const minSpeechMs = () => (agentApprovalRef.current ? 120 : VAD_MIN_SPEECH_MS)
+      const silenceMs = () => (agentApprovalRef.current ? 700 : VAD_SILENCE_MS)
       const speechLongEnough = () =>
-        speechStarted && lastSpeechAt - speechStartAt >= VAD_MIN_SPEECH_MS
+        speechStarted && lastSpeechAt - speechStartAt >= minSpeechMs()
       try {
         while (!cancelled) {
           await delay(VAD_POLL_MS)
@@ -304,7 +448,7 @@ export function VoiceMode({
             voicedPolls = 0
             if (!speechStarted) noiseFloor = noiseFloor * 0.97 + level.rms * 0.03
           }
-          if (speechStarted && level.elapsedMs - lastSpeechAt >= VAD_SILENCE_MS) {
+          if (speechStarted && level.elapsedMs - lastSpeechAt >= silenceMs()) {
             utterance = speechLongEnough()
             break
           }
@@ -332,6 +476,15 @@ export function VoiceMode({
         if (cancelled) return
         const text = result.text.trim()
         setTranscript(text)
+        if (agentApprovalRef.current) {
+          const decision = approvalDecisionFromSpeech(text)
+          if (decision) {
+            await decideApprovalRef.current(decision)
+            return
+          }
+          if (!cancelled) setCycleTick((value) => value + 1)
+          return
+        }
         if (text) {
           await runAssistantRef.current(text)
           return
@@ -348,7 +501,7 @@ export function VoiceMode({
       setHearing(false)
       void cancelVoiceRecording().catch(() => undefined)
     }
-  }, [ready, listening, processing, speaking, pendingApproval, cycleTick])
+  }, [ready, listening, processing, speaking, agentApproval, cycleTick])
 
   const toggleListening = () => {
     setError(null)
@@ -356,10 +509,13 @@ export function VoiceMode({
   }
 
   const stop = async () => {
+    await cancelAgent().catch(() => undefined)
     await cancelAi().catch(() => undefined)
     stopActiveSpeech()
     stopVoiceAudioPlayback()
     await cancelVoiceRecording().catch(() => undefined)
+    agentApprovalRef.current = null
+    setAgentApproval(null)
     setRecording(false)
     setHearing(false)
     setProcessing(false)
@@ -432,19 +588,21 @@ export function VoiceMode({
   if (compact) {
     const statusLabel = error
       ? null
-      : processing
-        ? 'Thinking…'
-        : speaking
-          ? 'Speaking…'
-          : recording
-            ? hearing
-              ? 'Hearing you…'
-              : 'Listening…'
-            : listening
-              ? 'Listening…'
-              : ready
-                ? 'Paused · press the mic to listen'
-                : 'Configure provider and speech'
+      : speaking
+        ? 'Speaking…'
+        : agentApproval
+          ? 'Approval needed…'
+          : processing
+            ? 'Thinking…'
+            : recording
+              ? hearing
+                ? 'Hearing you…'
+                : 'Listening…'
+              : listening
+                ? 'Listening…'
+                : ready
+                  ? 'Paused · press the mic to listen'
+                  : 'Configure provider and speech'
     return (
       <header className="topbar voice-topbar" aria-label="Voice mode">
         <div className="voice-topbar-identity">
@@ -527,11 +685,11 @@ export function VoiceMode({
             <X size={16} aria-hidden="true" />
           </button>
         </div>
-        {pendingApproval ? (
+        {agentApproval ? (
           <div className="voice-topbar-approval" role="alertdialog" aria-label="Approval required">
-            <span>Approve action?</span>
-            <button type="button" onClick={() => void runAssistant(pendingApproval, true)}>Approve</button>
-            <button type="button" onClick={() => setPendingApproval(null)}>Deny</button>
+            <span title={agentApproval.summary}>Approve: {agentApproval.summary}?</span>
+            <button type="button" onClick={() => void decideAgentApproval('approve')}>Approve</button>
+            <button type="button" onClick={() => void decideAgentApproval('deny')}>Deny</button>
           </div>
         ) : null}
       </header>
@@ -638,17 +796,17 @@ export function VoiceMode({
       </label>
         <Button type="button" className="voice-send-button" onClick={() => void runAssistant(transcript)}>Send</Button>
       </div>
-      {pendingApproval ? (
+      {agentApproval ? (
         <div className="voice-approval" role="alertdialog" aria-label="Approval required">
-          <p>Approve this action: <strong>{pendingApproval}</strong></p>
-          <Button type="button" onClick={() => void runAssistant(pendingApproval, true)}>Approve</Button>
-          <Button type="button" variant="outline" onClick={() => setPendingApproval(null)}>Deny</Button>
+          <p>Approve this action: <strong>{agentApproval.summary}</strong></p>
+          <Button type="button" onClick={() => void decideAgentApproval('approve')}>Approve</Button>
+          <Button type="button" variant="outline" onClick={() => void decideAgentApproval('deny')}>Deny</Button>
         </div>
       ) : null}
       {error ? <p role="alert">{error}</p> : null}
       {answer ? <div className="voice-answer" aria-live="polite"><h2>Answer</h2><p>{answer}</p></div> : null}
       {status ? <p className="agent-hint">Speech: {status.sttLocal ? 'local' : 'remote'} · {speechStateLabel}</p> : null}
-      <p className="agent-hint">Speak naturally while voice mode is active — Elucid listens continuously and pauses while it thinks or speaks. Stop: button or Esc twice · Undo is available after actions.</p>
+      <p className="agent-hint">Speak naturally while voice mode is active — Elucid listens continuously, acts on this computer with your approval, and pauses while it thinks or speaks. Stop: button or Esc twice · Undo is available after actions.</p>
     </section>
   )
 }

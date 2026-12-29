@@ -2047,6 +2047,7 @@ async fn memory_engine_blocks_destructive_calls_during_an_active_turn() {
                     consent_remote: false,
                     skill_activations: Vec::new(),
                     context_items: Vec::new(),
+                    images: Vec::new(),
                 },
                 sender,
             )
@@ -4018,6 +4019,7 @@ async fn memory_import_and_undo_respect_the_active_turn_guard() {
                     consent_remote: false,
                     skill_activations: Vec::new(),
                     context_items: Vec::new(),
+                    images: Vec::new(),
                 },
                 sender,
             )
@@ -5913,6 +5915,7 @@ async fn admin_wipes_refuse_during_an_active_turn_and_leave_data_and_staging() {
                     consent_remote: false,
                     skill_activations: Vec::new(),
                     context_items: Vec::new(),
+                    images: Vec::new(),
                 },
                 sender,
             )

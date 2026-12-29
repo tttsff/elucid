@@ -497,7 +497,7 @@ fn extract_citations(answer: &str, known: &BTreeSet<String>) -> (Vec<String>, Ve
     )
 }
 
-fn sanitize_request_images(images: &[String]) -> Result<Vec<String>, EngineError> {
+pub(crate) fn sanitize_request_images(images: &[String]) -> Result<Vec<String>, EngineError> {
     const MAX_IMAGES: usize = 4;
     const MAX_IMAGE_CHARS: usize = 12 * 1024 * 1024;
     if images.len() > MAX_IMAGES {

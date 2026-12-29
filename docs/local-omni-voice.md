@@ -81,3 +81,26 @@ Voice mode (the compact floating topbar) is now hands-free and always listening:
 - `/v1/audio/speech` retries up to 3x and appends a period for bare tokens like `10` (the talker
   otherwise samples EOS immediately). MiniCPM-o speaks English/Chinese best; no local engine has
   Swedish synthesis yet.
+
+## Voice actions on the computer (2026-12-29)
+
+Voice mode no longer only answers questions: it runs the Build-mode agent, so a spoken
+command can actually act on this computer and report back (and the reply is read aloud).
+
+- **Desktop tools** (Build mode, each call requires explicit approval):
+  - `open_url` — open an http(s) URL in the user's default browser
+    (`xdg-open` / `gio open` / common browsers, detached).
+  - `open_path` — open a file or folder with its default application (`~` supported).
+  - `launch_app` — launch a desktop application in the background.
+  - Existing `run_command` covers other programs (window managers, `hyprctl`, …).
+- **Approval**: the agent asks before acting; the voice topbar shows the summary with
+  Approve/Deny buttons **and keeps listening** so a spoken “yes/approve/ja” (or
+  “no/deny/nej”) approves or denies hands-free. The mic pauses while the model works and
+  resumes after the spoken answer.
+- **Screen vision**: when “Look at the screen” is enabled, the screen capture is attached
+  to the agent's first model call as well.
+- **No project open**: the agent needs an open project; without one voice mode falls back
+  to the read-only explanation path and tells the user to open a project.
+- Verified live: “Open Livescore dot com in my browser” → agent requested `open_url` →
+  spoken “yes” → LibreWolf opened https://livescore.com/ → answer “Livescore.com has been
+  opened in your browser.” was spoken, with no clicks.

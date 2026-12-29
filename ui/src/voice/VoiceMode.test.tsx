@@ -2,8 +2,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { VoiceMode } from './VoiceMode'
 import {
+  approveAgentTool,
+  createAgentSession,
   explainWithAi,
   getVoiceRecordingLevel,
+  sendAgentMessage,
   speakText,
   startVoiceRecording,
   stopVoiceRecording,
@@ -38,7 +41,14 @@ vi.mock('../api', () => ({
   speakText: vi.fn().mockResolvedValue({ dataBase64: 'AAAA', mime: 'audio/wav' }),
   explainWithAi: vi.fn().mockResolvedValue(undefined),
   cancelAi: vi.fn().mockResolvedValue(undefined),
+  cancelAgent: vi.fn().mockResolvedValue(undefined),
   cancelVoiceRecording: vi.fn().mockResolvedValue(undefined),
+  createAgentSession: vi.fn().mockResolvedValue({
+    id: 'session-1', projectRoot: '/project', title: 'Voice', mode: 'build',
+    providerId: null, model: null, createdAtMs: 0, updatedAtMs: 0,
+  }),
+  sendAgentMessage: vi.fn(),
+  approveAgentTool: vi.fn().mockResolvedValue(undefined),
   setVoiceSettings: vi.fn().mockResolvedValue(status),
   captureScreen: vi.fn().mockResolvedValue({ dataUrl: 'data:image/png;base64,AAAA', width: 640, height: 400, source: 'grim' }),
   getOmniModelStatus: vi.fn().mockResolvedValue({
@@ -93,6 +103,12 @@ beforeEach(() => {
   })
   vi.mocked(speakText).mockResolvedValue({ dataBase64: 'AAAA', mime: 'audio/wav' })
   vi.mocked(explainWithAi).mockResolvedValue(undefined)
+  vi.mocked(createAgentSession).mockResolvedValue({
+    id: 'session-1', projectRoot: '/project', title: 'Voice', mode: 'build',
+    providerId: null, model: null, createdAtMs: 0, updatedAtMs: 0,
+  })
+  vi.mocked(approveAgentTool).mockResolvedValue(undefined)
+  vi.mocked(sendAgentMessage).mockResolvedValue(undefined)
 })
 
 describe('VoiceMode', () => {
@@ -122,16 +138,21 @@ describe('VoiceMode', () => {
     vi.mocked(stopVoiceRecording).mockResolvedValue({
       text: 'Vad är klockan?', durationMs: 1300, device: 'mock', endpointLocal: true, droppedFrames: 0,
     })
-    vi.mocked(explainWithAi).mockImplementation(async (_request, onEvent) => {
+    vi.mocked(sendAgentMessage).mockImplementation(async (_request, onEvent) => {
+      onEvent({ type: 'delta', text: 'Klockan är ' })
       onEvent({
-        type: 'done', answerId: 'a1', answer: 'Klockan är tolv.',
-        citations: [], unmatched: [], provider: 'Local', model: 'qwen',
+        type: 'message',
+        message: {
+          id: 'm1', sessionId: 'session-1', role: 'assistant',
+          content: 'Klockan är tolv.', metadata: null, createdAtMs: 0,
+        },
       })
+      onEvent({ type: 'done', sessionId: 'session-1' })
     })
     render(<VoiceMode compact onExit={() => undefined} />)
     await waitFor(
-      () => expect(explainWithAi).toHaveBeenCalledWith(
-        expect.objectContaining({ question: 'Vad är klockan?' }),
+      () => expect(sendAgentMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ prompt: 'Vad är klockan?', sessionId: 'session-1' }),
         expect.any(Function),
       ),
       { timeout: 4000 },
@@ -148,7 +169,25 @@ describe('VoiceMode', () => {
     })
   })
 
-  it('loads providers and asks for approval before a risky command', async () => {
+  it('asks for approval before a tool action and continues after approving', async () => {
+    let captured: ((event: import('../types').AgentStreamEvent) => void) | null = null
+    vi.mocked(sendAgentMessage).mockImplementation(async (_request, onEvent) => {
+      captured = onEvent
+      onEvent({
+        type: 'approval_requested', callId: 'call-1', tool: 'run_command',
+        summary: 'Run rm tmp.txt', details: { kind: 'runCommand', program: 'rm', args: ['tmp.txt'], cwd: '/project' }, diff: null,
+      })
+    })
+    vi.mocked(approveAgentTool).mockImplementation(async () => {
+      captured?.({
+        type: 'message',
+        message: {
+          id: 'm2', sessionId: 'session-1', role: 'assistant',
+          content: 'Deleted tmp.txt.', metadata: null, createdAtMs: 0,
+        },
+      })
+      captured?.({ type: 'done', sessionId: 'session-1' })
+    })
     render(<VoiceMode onExit={() => undefined} />)
     expect(await screen.findByText('Local · local model · qwen')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Transcript or type a command'), {
@@ -157,6 +196,63 @@ describe('VoiceMode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText(/Approve this action/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
-    await waitFor(() => expect(explainWithAi).toHaveBeenCalled())
+    await waitFor(() => expect(approveAgentTool).toHaveBeenCalledWith('call-1', 'approve'))
+    expect(await screen.findByText('Deleted tmp.txt.')).toBeInTheDocument()
+  })
+
+  it('accepts a spoken yes to approve a pending tool action', async () => {
+    let captured: ((event: import('../types').AgentStreamEvent) => void) | null = null
+    const speech = [
+      100, 200, 300, 400, 500, 700, 1900,
+      2100, 2200, 2300, 2400, 2500, 2700, 3900,
+    ]
+    const bin = (elapsedMs: number) => ({
+      recording: true,
+      rms: elapsedMs % 1000 === 700 || elapsedMs % 1000 === 900 ? 0.001 : 0.25,
+      peak: 0.5,
+      elapsedMs,
+      device: 'mock',
+    })
+    vi.mocked(getVoiceRecordingLevel).mockImplementation(async () => {
+      const next = speech.shift()
+      return next === undefined
+        ? { recording: true, rms: 0.001, peak: 0.002, elapsedMs: 9000, device: 'mock' }
+        : bin(next)
+    })
+    vi.mocked(stopVoiceRecording)
+      .mockResolvedValueOnce({
+        text: 'open livescore.com', durationMs: 500, device: 'mock', endpointLocal: true, droppedFrames: 0,
+      })
+      .mockResolvedValueOnce({
+        text: 'yes', durationMs: 400, device: 'mock', endpointLocal: true, droppedFrames: 0,
+      })
+    vi.mocked(sendAgentMessage).mockImplementation(async (_request, onEvent) => {
+      captured = onEvent
+      onEvent({
+        type: 'approval_requested', callId: 'call-9', tool: 'open_url',
+        summary: 'Open https://livescore.com in the browser',
+        details: { kind: 'openUrl', url: 'https://livescore.com/' }, diff: null,
+      })
+    })
+    vi.mocked(approveAgentTool).mockImplementation(async () => {
+      captured?.({
+        type: 'message',
+        message: {
+          id: 'm3', sessionId: 'session-1', role: 'assistant',
+          content: 'Opened livescore.com.', metadata: null, createdAtMs: 0,
+        },
+      })
+      captured?.({ type: 'done', sessionId: 'session-1' })
+    })
+    render(<VoiceMode compact onExit={() => undefined} />)
+    await waitFor(() => expect(approveAgentTool).toHaveBeenCalledWith('call-9', 'approve'), {
+      timeout: 5000,
+    })
+    await waitFor(
+      () => expect(speakText).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Opened livescore.com.' }),
+      ),
+      { timeout: 4000 },
+    )
   })
 })

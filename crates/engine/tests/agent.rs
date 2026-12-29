@@ -200,6 +200,7 @@ fn send_request(session_id: impl Into<String>, prompt: impl Into<String>) -> Age
         consent_remote: false,
         skill_activations: Vec::new(),
         context_items: Vec::new(),
+        images: Vec::new(),
     }
 }
 
@@ -351,6 +352,7 @@ fn start_turn(
                     consent_remote: false,
                     skill_activations: Vec::new(),
                     context_items: Vec::new(),
+                    images: Vec::new(),
                 },
                 sender,
             )
@@ -689,6 +691,7 @@ async fn cancelling_while_an_approval_is_pending_stops_the_turn() {
                     consent_remote: false,
                     skill_activations: Vec::new(),
                     context_items: Vec::new(),
+                    images: Vec::new(),
                 },
                 sender,
             )
@@ -777,6 +780,7 @@ async fn remote_agent_use_requires_explicit_consent_before_persisting() {
                 consent_remote: false,
                 skill_activations: Vec::new(),
                 context_items: Vec::new(),
+                images: Vec::new(),
             },
             sender,
         )

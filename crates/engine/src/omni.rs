@@ -146,7 +146,7 @@ impl Default for OmniRuntimeSettings {
             bridge_port: DEFAULT_BRIDGE_PORT,
             omni_port: DEFAULT_OMNI_PORT,
             threads: 8,
-            context_size: 16384,
+            context_size: 32768,
             gpu_layers: 99,
         }
     }
