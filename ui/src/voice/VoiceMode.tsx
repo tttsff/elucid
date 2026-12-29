@@ -217,11 +217,17 @@ export function VoiceMode({
           </div>
         </div>
         <div className="voice-topbar-state" role="status">
-          {recording
-            ? 'Listening… say “Elucid”'
-            : ready
-              ? 'Ready · microphone'
-              : 'Configure provider and speech'}
+          {error ? (
+            <span className="voice-topbar-error" role="alert" title={error}>
+              {error}
+            </span>
+          ) : recording ? (
+            'Listening… say “Elucid”'
+          ) : ready ? (
+            'Ready · microphone'
+          ) : (
+            'Configure provider and speech'
+          )}
         </div>
         <div className="voice-topbar-actions">
           <button
@@ -270,7 +276,6 @@ export function VoiceMode({
             <button type="button" onClick={() => setPendingApproval(null)}>Deny</button>
           </div>
         ) : null}
-        {error ? <span className="voice-topbar-error" role="alert">{error}</span> : null}
       </header>
     )
   }

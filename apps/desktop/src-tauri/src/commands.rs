@@ -98,18 +98,94 @@ where
 }
 
 
-static VOICE_WINDOW_GEOMETRY: Mutex<Option<(PhysicalSize<u32>, PhysicalPosition<i32>, bool)>> =
+static VOICE_WINDOW_GEOMETRY: Mutex<Option<(PhysicalSize<u32>, PhysicalPosition<i32>, u8)>> =
     Mutex::new(None);
+
+/// Run a Lua snippet in the running Hyprland instance.
+fn hyprland_repl(script: &str) -> Option<String> {
+    let output = std::process::Command::new("hyprctl")
+        .arg("repl")
+        .arg(script)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Ask Hyprland to turn this process' tiled window into a small floating
+/// topbar. Returns whether the window was already floating.
+fn hyprland_float_topbar(pid: u32) -> Option<bool> {
+    let script = format!(
+        "local pid = {pid}\n\
+         local target = nil\n\
+         for _, w in ipairs(hl.get_windows()) do\n\
+           if w.pid == pid then target = w end\n\
+         end\n\
+         if not target then return 'NOTFOUND' end\n\
+         local was = target.floating == true\n\
+         if not was then hl.dispatch(hl.dsp.window.float({{ action = 'set', window = target }}) ) end\n\
+         hl.dispatch(hl.dsp.window.resize({{ x = 680, y = 56, window = target }}))\n\
+         local mon = target.workspace.monitor\n\
+         local scale = mon.scale or 1\n\
+         local mw = mon.width / scale\n\
+         local x = math.max(0, math.floor((mw - 680) / 2))\n\
+         hl.dispatch(hl.dsp.window.move({{ x = x, y = 16, window = target }}))\n\
+         hl.dispatch(hl.dsp.window.set_prop({{ window = target, prop = 'border_size', value = 0 }}))\n\
+         return 'OK ' .. tostring(was)"
+    );
+    let out = hyprland_repl(&script)?;
+    if out.contains("OK true") {
+        Some(true)
+    } else if out.contains("OK false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Hand the floating topbar back to Hyprland tiling at its saved size.
+fn hyprland_release_topbar(pid: u32, logical_width: f64, logical_height: f64) {
+    let script = format!(
+        "local pid = {pid}\n\
+         local target = nil\n\
+         for _, w in ipairs(hl.get_windows()) do\n\
+           if w.pid == pid then target = w end\n\
+         end\n\
+         if not target then return 'NOTFOUND' end\n\
+         local bs = hl.get_config('general:border_size') or 2\n\
+         hl.dispatch(hl.dsp.window.set_prop({{ window = target, prop = 'border_size', value = bs }}))\n\
+         hl.dispatch(hl.dsp.window.resize({{ x = {w}, y = {h}, window = target }}))\n\
+         hl.dispatch(hl.dsp.window.float({{ action = 'unset', window = target }}))\n\
+         return 'OK'",
+        w = logical_width,
+        h = logical_height,
+    );
+    let _ = hyprland_repl(&script);
+}
 
 /// Enter or leave compact voice mode.
 ///
-/// Compact mode tries to shrink the native window to a 680x56 topbar. Tiling
-/// compositors (for example Hyprland) ignore client resize requests for tiled
-/// windows, which left the transparent overlay covering the whole screen with
-/// a visible frame. When the resize is not honoured, fall back to a borderless
-/// fullscreen overlay so only the centered topbar is visible over the desktop.
+/// Compact mode shrinks the native window to a 680x56 topbar with the desktop
+/// visible around it. Tiling compositors (Hyprland) ignore client resize
+/// requests for tiled windows, so the runtime first asks Hyprland to float and
+/// place this window as a topbar. If no compositor helper applies, it falls
+/// back to a borderless fullscreen overlay that still only shows the topbar.
+///
+/// The command runs on a blocking worker: window requests are queued to the
+/// main loop, so sleeping on the main thread would stall the resize itself.
 #[tauri::command]
-pub fn voice_window_mode(window: tauri::Window, active: bool) -> Result<(), String> {
+pub async fn voice_window_mode(window: tauri::Window, active: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || voice_window_mode_blocking(window, active))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn voice_window_mode_blocking(window: tauri::Window, active: bool) -> Result<(), String> {
+    // Modes stored with the saved geometry:
+    // 0 = compact native resize, 1 = compact after Hyprland float,
+    // 2 = compact while already floating, 3 = fullscreen overlay fallback.
     if active {
         let size = window.inner_size().map_err(|error| error.to_string())?;
         let position = window.outer_position().map_err(|error| error.to_string())?;
@@ -117,7 +193,7 @@ pub fn voice_window_mode(window: tauri::Window, active: bool) -> Result<(), Stri
             .lock()
             .map_err(|error| error.to_string())?;
         if saved.is_none() {
-            *saved = Some((size, position, false));
+            *saved = Some((size, position, 0));
         }
         drop(saved);
 
@@ -151,34 +227,54 @@ pub fn voice_window_mode(window: tauri::Window, active: bool) -> Result<(), Stri
             .set_skip_taskbar(true)
             .map_err(|error| error.to_string())?;
 
+        let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
+        let max_width = (720.0 * scale) as u32;
+        let max_height = (140.0 * scale) as u32;
+        let is_compact = |window: &tauri::Window| -> bool {
+            matches!(window.inner_size(), Ok(current) if current.height <= max_height && current.width <= max_width)
+        };
+
         // Give the compositor a moment to acknowledge the resize; a tiling
-        // layout keeps the old window size and is detected below.
-        let mut compact = false;
+        // layout keeps the old window size and is handled below.
+        let mut mode = u8::MAX;
         for _ in 0..24 {
             std::thread::sleep(std::time::Duration::from_millis(25));
-            match window.inner_size() {
-                Ok(current) if current.height <= 140 && current.width <= 720 => {
-                    compact = true;
-                    break;
-                }
-                _ => continue,
+            if is_compact(&window) {
+                mode = 0;
+                break;
             }
         }
-        if !compact {
-            let mut saved = VOICE_WINDOW_GEOMETRY
-                .lock()
-                .map_err(|error| error.to_string())?;
-            if let Some(entry) = saved.as_mut() {
-                entry.2 = true;
+
+        if mode == u8::MAX && std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+            if let Some(was_floating) = hyprland_float_topbar(std::process::id()) {
+                for _ in 0..16 {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    if is_compact(&window) {
+                        mode = if was_floating { 2 } else { 1 };
+                        break;
+                    }
+                }
             }
-            drop(saved);
+        }
+
+        if mode == u8::MAX {
+            mode = 3;
             window
                 .set_fullscreen(true)
                 .map_err(|error| error.to_string())?;
             eprintln!("Elucid voice window: compact mode enabled (overlay fallback)");
+        } else if mode == 1 || mode == 2 {
+            eprintln!("Elucid voice window: compact mode enabled (floating topbar)");
         } else {
             eprintln!("Elucid voice window: compact mode enabled");
         }
+        let mut saved = VOICE_WINDOW_GEOMETRY
+            .lock()
+            .map_err(|error| error.to_string())?;
+        if let Some(entry) = saved.as_mut() {
+            entry.2 = mode;
+        }
+        drop(saved);
         return Ok(());
     }
 
@@ -186,14 +282,37 @@ pub fn voice_window_mode(window: tauri::Window, active: bool) -> Result<(), Stri
         .lock()
         .map_err(|error| error.to_string())?
         .take();
-    let Some((size, position, overlay)) = geometry else {
+    let Some((size, position, mode)) = geometry else {
         return Ok(());
     };
-    if overlay {
+    let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
+    if mode == 3 {
         window
             .set_fullscreen(false)
             .map_err(|error| error.to_string())?;
         std::thread::sleep(std::time::Duration::from_millis(120));
+    } else if mode == 1 && std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+        hyprland_release_topbar(
+            std::process::id(),
+            size.width as f64 / scale,
+            size.height as f64 / scale,
+        );
+        std::thread::sleep(std::time::Duration::from_millis(180));
+    } else if mode == 2 && std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+        let script = format!(
+            "local pid = {pid}\n\
+             local target = nil\n\
+             for _, w in ipairs(hl.get_windows()) do\n\
+               if w.pid == pid then target = w end\n\
+             end\n\
+             if not target then return 'NOTFOUND' end\n\
+             local bs = hl.get_config('general:border_size') or 2\n\
+             hl.dispatch(hl.dsp.window.set_prop({{ window = target, prop = 'border_size', value = bs }}))\n\
+             return 'OK'",
+            pid = std::process::id(),
+        );
+        let _ = hyprland_repl(&script);
+        std::thread::sleep(std::time::Duration::from_millis(80));
     }
     window
         .set_min_size(Some(LogicalSize::new(900.0, 600.0)))

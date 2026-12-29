@@ -14424,3 +14424,15 @@ input[type="radio"] {
   flex: 0 0 auto;
   margin-top: 2px;
 }
+
+/* Voice topbar: the status slot hosts the error text so the bar never
+   squeezes the microphone state out of the compact 680px topbar. */
+.voice-topbar-state > .voice-topbar-error {
+  display: block;
+  max-width: none;
+  overflow: hidden;
+  font-size: 0.625rem;
+  color: var(--ink-danger);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
