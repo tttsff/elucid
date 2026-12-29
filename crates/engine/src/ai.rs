@@ -99,6 +99,9 @@ pub struct AiExplainRequest {
     pub consent_remote: bool,
     #[serde(default)]
     pub history: Vec<AiTurn>,
+    /// Optional PNG/JPEG/WebP data URLs (e.g. a screen capture for a vision model).
+    #[serde(default)]
+    pub images: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -492,6 +495,36 @@ fn extract_citations(answer: &str, known: &BTreeSet<String>) -> (Vec<String>, Ve
         citations.into_iter().collect(),
         unmatched.into_iter().collect(),
     )
+}
+
+fn sanitize_request_images(images: &[String]) -> Result<Vec<String>, EngineError> {
+    const MAX_IMAGES: usize = 4;
+    const MAX_IMAGE_CHARS: usize = 12 * 1024 * 1024;
+    if images.len() > MAX_IMAGES {
+        return Err(EngineError::Ai(
+            "at most 4 images can be attached to one request".to_owned(),
+        ));
+    }
+    let mut out = Vec::new();
+    for image in images {
+        let trimmed = image.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !trimmed.starts_with("data:image/png;base64,")
+            && !trimmed.starts_with("data:image/jpeg;base64,")
+            && !trimmed.starts_with("data:image/webp;base64,")
+        {
+            return Err(EngineError::Ai(
+                "images must be PNG, JPEG or WebP data URLs".to_owned(),
+            ));
+        }
+        if trimmed.len() > MAX_IMAGE_CHARS {
+            return Err(EngineError::Ai("the image is too large".to_owned()));
+        }
+        out.push(trimmed.to_owned());
+    }
+    Ok(out)
 }
 
 fn build_messages(
@@ -991,6 +1024,7 @@ impl Engine {
             request.question.trim(),
             &request.history,
         );
+        let images = sanitize_request_images(&request.images)?;
         let runtime = self.ai_runtime();
         runtime.reset_cancel();
         let cancel = runtime.cancel_flag();
@@ -1003,6 +1037,7 @@ impl Engine {
             &ChatRequest {
                 messages,
                 max_tokens: ANSWER_MAX_TOKENS,
+                images,
             },
             Arc::clone(&cancel),
             move |delta| {

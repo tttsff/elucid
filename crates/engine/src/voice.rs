@@ -32,6 +32,7 @@ pub struct VoiceSettings {
     pub tts_format: String,
     pub input_backend: String,
     pub input_device: Option<String>,
+    pub include_screen: bool,
 }
 
 impl Default for VoiceSettings {
@@ -47,6 +48,7 @@ impl Default for VoiceSettings {
             tts_format: "wav".to_owned(),
             input_backend: "auto".to_owned(),
             input_device: None,
+            include_screen: false,
         }
     }
 }

@@ -30,6 +30,24 @@ vi.mock('../api', () => ({
   explainWithAi: vi.fn().mockResolvedValue(undefined),
   cancelAi: vi.fn().mockResolvedValue(undefined),
   cancelVoiceRecording: vi.fn().mockResolvedValue(undefined),
+  setVoiceSettings: vi.fn().mockResolvedValue(status),
+  captureScreen: vi.fn().mockResolvedValue({ dataUrl: 'data:image/png;base64,AAAA', width: 640, height: 400, source: 'grim' }),
+  getOmniModelStatus: vi.fn().mockResolvedValue({
+    state: 'missing', bytesDownloaded: 0, totalBytes: 25000000000, error: null, directory: null,
+    modelId: 'minicpm-o-5.5', name: 'MiniCPM-o 5.5', license: 'Apache-2.0', source: 'openbmb/MiniCPM-o-5_5-gguf', version: 'openbmb/MiniCPM-o-5_5-gguf@409762fc',
+  }),
+  getOmniRuntimeStatus: vi.fn().mockResolvedValue({
+    state: 'stopped', ready: false, endpoint: 'http://127.0.0.1:8088/v1', error: null,
+    binaryPath: '', bridgePort: 8088, omniPort: 19095,
+    model: { state: 'missing', bytesDownloaded: 0, totalBytes: 25000000000, error: null, directory: null, modelId: 'minicpm-o-5.5', name: 'MiniCPM-o 5.5', license: 'Apache-2.0', source: 'openbmb/MiniCPM-o-5_5-gguf', version: 'v' },
+  }),
+  getOmniRuntimeSettings: vi.fn().mockResolvedValue({ binaryPath: '', bridgePort: 8088, omniPort: 19095, threads: 8, contextSize: 16384, gpuLayers: 99 }),
+  setOmniRuntimeSettings: vi.fn(),
+  prepareOmniModel: vi.fn(),
+  applyOmniModelDirectory: vi.fn(),
+  startOmniRuntime: vi.fn(),
+  stopOmniRuntime: vi.fn(),
+  applyOmniForVoice: vi.fn(),
 }))
 
 vi.mock('../noca/api', () => ({

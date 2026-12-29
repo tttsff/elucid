@@ -46,6 +46,7 @@ function defaultSettings(): VoiceSettings {
     ttsFormat: 'wav',
     inputBackend: 'auto',
     inputDevice: null,
+    includeScreen: false,
   }
 }
 

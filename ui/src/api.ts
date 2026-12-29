@@ -139,6 +139,10 @@ import type {
   StructureOverview,
   SymbolContext,
   UcmNode,
+  OmniModelStatus,
+  OmniRuntimeSettings,
+  OmniRuntimeStatus,
+  ScreenCapture,
   VoiceAudio,
   VoiceCaptureInfo,
   VoiceInputDevice,
@@ -553,6 +557,48 @@ export function cancelVoiceRecording(): Promise<void> {
 
 export function speakText(request: VoiceSpeakRequest): Promise<VoiceAudio> {
   return invoke<VoiceAudio>('voice_speak', { request })
+}
+
+export function getOmniModelStatus(): Promise<OmniModelStatus> {
+  return invoke<OmniModelStatus>('omni_model_status')
+}
+
+export function prepareOmniModel(): Promise<OmniModelStatus> {
+  return invoke<OmniModelStatus>('prepare_omni_model')
+}
+
+export function applyOmniModelDirectory(path: string): Promise<OmniModelStatus> {
+  return invoke<OmniModelStatus>('use_omni_model_directory', { path })
+}
+
+export function getOmniRuntimeSettings(): Promise<OmniRuntimeSettings> {
+  return invoke<OmniRuntimeSettings>('omni_runtime_settings')
+}
+
+export function setOmniRuntimeSettings(
+  settings: OmniRuntimeSettings,
+): Promise<OmniRuntimeSettings> {
+  return invoke<OmniRuntimeSettings>('set_omni_runtime_settings', { settings })
+}
+
+export function getOmniRuntimeStatus(): Promise<OmniRuntimeStatus> {
+  return invoke<OmniRuntimeStatus>('omni_runtime_status')
+}
+
+export function startOmniRuntime(): Promise<OmniRuntimeStatus> {
+  return invoke<OmniRuntimeStatus>('omni_runtime_start')
+}
+
+export function stopOmniRuntime(): Promise<OmniRuntimeStatus> {
+  return invoke<OmniRuntimeStatus>('omni_runtime_stop')
+}
+
+export function applyOmniForVoice(): Promise<VoiceStatus> {
+  return invoke<VoiceStatus>('omni_use_for_voice')
+}
+
+export function captureScreen(): Promise<ScreenCapture> {
+  return invoke<ScreenCapture>('voice_capture_screen')
 }
 
 export function getApiWorkspace(): Promise<ApiWorkspaceView> {

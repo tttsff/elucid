@@ -141,6 +141,8 @@ pub enum EngineError {
     Web(String),
     #[error("voice: {0}")]
     Voice(String),
+    #[error("{0}")]
+    Omni(String),
     #[error("API workspace: {0}")]
     Api(String),
     #[error("speech failed: {0}")]

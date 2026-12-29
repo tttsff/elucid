@@ -104,6 +104,9 @@ pub struct ChatMessage {
 pub struct ChatRequest {
     pub messages: Vec<ChatMessage>,
     pub max_tokens: u32,
+    /// PNG/JPEG/WebP data URLs attached to the last user message.
+    #[serde(default)]
+    pub images: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,18 +272,42 @@ fn openai_request(
     api_key: Option<&str>,
     stream: bool,
 ) -> Result<reqwest::RequestBuilder, AiError> {
+    let last_user_index = request
+        .messages
+        .iter()
+        .rposition(|message| message.role == ChatRole::User);
+    let messages = request
+        .messages
+        .iter()
+        .enumerate()
+        .map(|(index, message)| {
+            let role = match message.role {
+                ChatRole::System => "system",
+                ChatRole::User => "user",
+                ChatRole::Assistant => "assistant",
+            };
+            if Some(index) == last_user_index && !request.images.is_empty() {
+                let mut content = vec![serde_json::json!({
+                    "type": "text",
+                    "text": message.content,
+                })];
+                for image in &request.images {
+                    content.push(serde_json::json!({
+                        "type": "image_url",
+                        "image_url": { "url": image },
+                    }));
+                }
+                serde_json::json!({ "role": role, "content": content })
+            } else {
+                serde_json::json!({ "role": role, "content": message.content })
+            }
+        })
+        .collect::<Vec<_>>();
     let mut builder = client(profile)?
         .post(join_url(&profile.base_url, "chat/completions"))
         .json(&serde_json::json!({
             "model": profile.model,
-            "messages": request.messages.iter().map(|message| serde_json::json!({
-                "role": match message.role {
-                    ChatRole::System => "system",
-                    ChatRole::User => "user",
-                    ChatRole::Assistant => "assistant",
-                },
-                "content": message.content,
-            })).collect::<Vec<_>>(),
+            "messages": messages,
             "max_tokens": request.max_tokens,
             "stream": stream,
         }));
@@ -653,6 +680,7 @@ pub async fn test_connection(
             content: "Reply with the single word OK.".to_owned(),
         }],
         max_tokens: 16,
+        images: Vec::new(),
     };
     let mut text = String::new();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -776,6 +804,7 @@ mod tests {
                 content: "Hello".to_owned(),
             }],
             max_tokens: 32,
+            images: Vec::new(),
         }
     }
 

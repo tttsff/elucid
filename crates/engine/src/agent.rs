@@ -2504,6 +2504,7 @@ impl Engine {
             &ChatRequest {
                 messages,
                 max_tokens,
+                images: Vec::new(),
             },
             cancel,
             move |delta| {

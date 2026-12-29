@@ -60,6 +60,11 @@ const MODEL_STATE_LABELS: Record<ModelAssetState, string> = {
   failed: 'Failed',
 }
 
+// Drop pinned 40-char revisions from display text; the full strings stay in the title.
+function shortenModelPin(value: string): string {
+  return value.replace(/@[0-9a-f]{40}/g, '').replace(/\s+/g, ' ').trim()
+}
+
 type ModelAction = 'prepare' | 'directory' | null
 
 function errorMessage(error: unknown): string {
@@ -712,10 +717,12 @@ export function SearchOverlay({
 
                   <div className="search-model-attribution">
                     <p className="search-model-id">{model.model.id}</p>
-                    <p>
-                      {model.model.license} · {model.model.source}
+                    <p title={model.model.source}>
+                      {model.model.license} · {shortenModelPin(model.model.source)}
                     </p>
-                    <p className="search-model-version">{model.model.version}</p>
+                    <p className="search-model-version" title={model.model.version}>
+                      {shortenModelPin(model.model.version)}
+                    </p>
                   </div>
                 </>
               ) : statusError ? null : (

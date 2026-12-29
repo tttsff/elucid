@@ -11,6 +11,7 @@ use crate::index::{
     IndexReport, IndexRunState, IndexRuntime, IndexStage, IndexStatus, JobObserver, RunningJob,
     build_index_report,
 };
+use crate::omni::OmniRuntime;
 use crate::patching::{PatchProposal, PendingApply};
 use crate::pipeline::run_pipeline;
 use crate::pty::{TerminalEvent, TerminalInfo, TerminalManager, TerminalOpenRequest};
@@ -199,6 +200,7 @@ pub(crate) struct EngineInner {
     daemon: StdMutex<Option<DaemonClient>>,
     agent: Arc<AgentRuntime>,
     voice: Arc<VoiceRuntime>,
+    pub(crate) omni: Arc<OmniRuntime>,
     api: Arc<ApiRuntime>,
     commit_lock: tokio::sync::Mutex<()>,
     adapters: Arc<AdapterRegistry>,
@@ -602,6 +604,7 @@ impl Engine {
         }
         let path_selection = Arc::new(crate::selection::PathSelectionService::new(data_dir));
         let _ = path_selection.sweep(now_ms());
+        let omni = Arc::new(OmniRuntime::new(data_dir, Arc::clone(&store)));
         Ok(Self {
             inner: Arc::new(EngineInner {
                 _instance_lock: instance_lock,
@@ -621,6 +624,7 @@ impl Engine {
                 daemon: StdMutex::new(None),
                 agent: Arc::new(AgentRuntime::default()),
                 voice: Arc::new(VoiceRuntime::default()),
+                omni,
                 api: Arc::new(ApiRuntime::default()),
                 commit_lock: tokio::sync::Mutex::new(()),
                 adapters,

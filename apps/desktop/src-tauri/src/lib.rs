@@ -251,6 +251,16 @@ pub fn run() -> tauri::Result<()> {
             commands::voice_stop_recording,
             commands::voice_cancel_recording,
             commands::voice_speak,
+            commands::omni_model_status,
+            commands::prepare_omni_model,
+            commands::use_omni_model_directory,
+            commands::omni_runtime_settings,
+            commands::set_omni_runtime_settings,
+            commands::omni_runtime_status,
+            commands::omni_runtime_start,
+            commands::omni_runtime_stop,
+            commands::omni_use_for_voice,
+            commands::voice_capture_screen,
             commands::web_status,
             commands::set_web_settings,
             commands::retention_policy,
@@ -393,6 +403,7 @@ fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: 
         if let Err(error) = engine.stop_session().await {
             eprintln!("engine-desktop: failed to stop the active session during shutdown: {error}");
         }
+        let _ = engine.omni_runtime_stop();
         app_handle.exit(0);
     });
 }

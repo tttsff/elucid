@@ -918,6 +918,7 @@ export type AiExplainRequest = {
   includeValues: boolean
   consentRemote: boolean
   history: Array<{ role: 'user' | 'assistant'; content: string }>
+  images?: string[]
 }
 
 export type RetentionPolicy = {
@@ -1303,6 +1304,7 @@ export type VoiceSettings = {
   ttsFormat: string
   inputBackend: string
   inputDevice: string | null
+  includeScreen?: boolean
 }
 
 export type VoiceInputBackend = {
@@ -2552,3 +2554,45 @@ export type AgentDeleteCounts = Partial<{
   stagedPreviews: number
   stagedTokens: number
 }>
+
+export type OmniModelState = 'missing' | 'downloading' | 'verifying' | 'ready' | 'failed'
+
+export type OmniModelStatus = {
+  state: OmniModelState
+  bytesDownloaded: number
+  totalBytes: number
+  error: string | null
+  directory: string | null
+  modelId: string
+  name: string
+  license: string
+  source: string
+  version: string
+}
+
+export type OmniRuntimeSettings = {
+  binaryPath: string
+  bridgePort: number
+  omniPort: number
+  threads: number
+  contextSize: number
+  gpuLayers: number
+}
+
+export type OmniRuntimeStatus = {
+  state: 'stopped' | 'starting' | 'ready' | 'failed'
+  ready: boolean
+  endpoint: string
+  error: string | null
+  binaryPath: string
+  bridgePort: number
+  omniPort: number
+  model: OmniModelStatus
+}
+
+export type ScreenCapture = {
+  dataUrl: string
+  width: number
+  height: number
+  source: string
+}

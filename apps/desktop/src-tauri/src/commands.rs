@@ -15,7 +15,7 @@ use engine::{
     MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
     MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
     MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
-    PatchFileRequest, PathSelectionToken, Payload, ProjectSummary, ReplacePrepareRequest,
+    OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, PatchFileRequest, PathSelectionToken, Payload, ProjectSummary, ReplacePrepareRequest,
     RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus,
     SessionInfo, SessionRead, SessionSearchResponse, SkillCreateRequest, SkillCreateScope,
     SkillDeleteRequest, SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination,
@@ -24,8 +24,8 @@ use engine::{
     SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
     TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord,
     TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode,
-    VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
-    VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope,
+    ScreenCapture, VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest,
+    VoiceStatus, VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope,
     WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
@@ -3334,6 +3334,75 @@ pub async fn voice_speak(
         .voice_speak(request)
         .await
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn omni_model_status(engine: State<'_, Engine>) -> Result<OmniModelStatus, String> {
+    Ok(engine.omni_model_status())
+}
+
+#[tauri::command]
+pub async fn prepare_omni_model(engine: State<'_, Engine>) -> Result<OmniModelStatus, String> {
+    engine
+        .prepare_omni_model()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn use_omni_model_directory(
+    engine: State<'_, Engine>,
+    path: String,
+) -> Result<OmniModelStatus, String> {
+    engine
+        .use_omni_model_directory(std::path::Path::new(&path))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn omni_runtime_settings(engine: State<'_, Engine>) -> Result<OmniRuntimeSettings, String> {
+    Ok(engine.omni_runtime_settings())
+}
+
+#[tauri::command]
+pub fn set_omni_runtime_settings(
+    engine: State<'_, Engine>,
+    settings: OmniRuntimeSettings,
+) -> Result<OmniRuntimeSettings, String> {
+    engine
+        .set_omni_runtime_settings(settings)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn omni_runtime_status(engine: State<'_, Engine>) -> Result<OmniRuntimeStatus, String> {
+    Ok(engine.omni_runtime_status())
+}
+
+#[tauri::command]
+pub async fn omni_runtime_start(engine: State<'_, Engine>) -> Result<OmniRuntimeStatus, String> {
+    engine
+        .omni_runtime_start()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn omni_runtime_stop(engine: State<'_, Engine>) -> Result<OmniRuntimeStatus, String> {
+    engine
+        .omni_runtime_stop()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn omni_use_for_voice(engine: State<'_, Engine>) -> Result<VoiceStatus, String> {
+    engine
+        .omni_use_for_voice()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn voice_capture_screen(engine: State<'_, Engine>) -> Result<ScreenCapture, String> {
+    engine.capture_screen().map_err(|error| error.to_string())
 }
 
 #[tauri::command]

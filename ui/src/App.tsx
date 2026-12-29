@@ -1952,7 +1952,7 @@ export default function App() {
                 </>
               ) : (
                 <span className="topbar-project-name is-empty">
-                  No project open
+                  No project
                 </span>
               )}
             </span>

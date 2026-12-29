@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Mic, Settings, Square, X } from 'lucide-react'
+import { Eye, EyeOff, Mic, Settings, Square, X } from 'lucide-react'
 import {
   cancelAi,
   cancelVoiceRecording,
+  captureScreen,
   explainWithAi,
   getAiProviders,
   getVoiceStatus,
   listAiModels,
   saveAiProvider,
+  setVoiceSettings,
   startVoiceRecording,
   stopVoiceRecording,
   speakText,
@@ -19,6 +21,7 @@ import type {
   VoiceStatus,
 } from '../types'
 import { Button } from '../components/ui/button'
+import { OmniVoiceModelCard } from '../components/OmniVoiceModelCard'
 import { stopActiveSpeech } from '../voice'
 import { classifyVoiceCommand, defaultProvider, providerLabel, wakeWordMatches } from './runtime'
 
@@ -51,6 +54,7 @@ export function VoiceMode({
   const [history, setHistory] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([])
 
   const provider = providers.find((item) => item.id === providerId) ?? null
+  const lookEnabled = Boolean(status?.settings?.includeScreen)
 
   useEffect(() => {
     let cancelled = false
@@ -113,6 +117,17 @@ export function VoiceMode({
     setLastTranscript(clean)
     setError(null)
     setAnswer('')
+    let images: string[] | undefined
+    if (status?.settings?.includeScreen) {
+      try {
+        const shot = await captureScreen()
+        images = [shot.dataUrl]
+      } catch (reason: unknown) {
+        setError(
+          `Screen capture failed: ${reason instanceof Error ? reason.message : String(reason)}`,
+        )
+      }
+    }
     const nextHistory = [...history, { role: 'user' as const, content: clean }]
     setHistory(nextHistory)
     try {
@@ -124,6 +139,7 @@ export function VoiceMode({
           includeValues: false,
           consentRemote,
           history,
+          images,
         },
         (event: AiStreamEvent) => {
           if (event.type === 'delta') {
@@ -200,6 +216,35 @@ export function VoiceMode({
     }
   }
 
+  const refreshProviders = async (preferredEndpoint?: string) => {
+    try {
+      const nextProviders = await getAiProviders()
+      setProviders(nextProviders)
+      const preferred = preferredEndpoint
+        ? nextProviders.find(
+            (item) =>
+              item.baseUrl === preferredEndpoint || item.name === 'Local MiniCPM-o 5.5',
+          )
+        : null
+      if (preferred) setProviderId(preferred.id)
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  const updateIncludeScreen = async (next: boolean) => {
+    if (!status) return
+    try {
+      const updated = await setVoiceSettings({
+        ...status.settings,
+        includeScreen: next,
+      })
+      setStatus(updated)
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
   if (compact) {
     const ready = Boolean(provider && status?.sttConfigured)
     return (
@@ -247,6 +292,24 @@ export function VoiceMode({
             title="Stop agent and speech"
           >
             <Square size={14} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`topbar-action${lookEnabled ? ' is-active' : ''}`}
+            onClick={() => void updateIncludeScreen(!lookEnabled)}
+            aria-label={lookEnabled ? 'Stop looking at the screen' : 'Look at the screen'}
+            aria-pressed={lookEnabled}
+            title={
+              lookEnabled
+                ? 'Screen vision is on for each command'
+                : 'Include a screen capture with each command'
+            }
+          >
+            {lookEnabled ? (
+              <Eye size={16} aria-hidden="true" />
+            ) : (
+              <EyeOff size={16} aria-hidden="true" />
+            )}
           </button>
           {onSetup ? (
             <button
@@ -317,7 +380,7 @@ export function VoiceMode({
         </label>
         <label>
           <input type="checkbox" checked={localSpeech} onChange={(event) => setLocalSpeech(event.target.checked)} />
-          Local speech.cpp (STT/TTS)
+          Local speech (STT/TTS)
         </label>
         <label>
           <input type="checkbox" checked={consentRemote} onChange={(event) => setConsentRemote(event.target.checked)} />
@@ -327,7 +390,29 @@ export function VoiceMode({
           <input type="checkbox" checked={speakEnabled} onChange={(event) => setSpeakEnabled(event.target.checked)} />
           Speak answers
         </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={lookEnabled}
+            onChange={(event) => void updateIncludeScreen(event.target.checked)}
+          />
+          Look at the screen (vision models)
+        </label>
         </div>
+      </div>
+      <div className="voice-mode-section">
+        <div className="section-head">
+          <p className="section-kicker">Voice model</p>
+          <h2 className="section-title">Local omni model — see, listen and speak</h2>
+        </div>
+        <OmniVoiceModelCard
+          onApplied={(updated) => {
+            setStatus(updated)
+            setLocalSpeech(updated.sttLocal)
+            setError(null)
+            void refreshProviders(updated.settings.sttBaseUrl)
+          }}
+        />
       </div>
       <div className="voice-mode-section">
         <div className="section-head">

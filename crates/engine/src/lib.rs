@@ -16,6 +16,7 @@ mod local_data;
 mod media;
 mod memory;
 mod memory_import;
+mod omni;
 mod patching;
 mod pipeline;
 mod pty;
@@ -110,6 +111,9 @@ pub use memory_import::{
     MemoryImportProjectMapping, MemoryImportResult, MemoryImportScopeEffect, MemoryImportService,
     MemoryImportTargetMapping, MemoryProfileDiff, MemoryProfileDiffLine, MemoryProfileDiffLineKind,
     MemoryProjectRef, MemoryStagingCounts, MemoryTokenRegistry,
+};
+pub use omni::{
+    OmniModelState, OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, ScreenCapture,
 };
 pub use patching::{
     AgentChangeSetDecision, AgentChangeSetDecisionOutcome, AgentChangeSetResult,

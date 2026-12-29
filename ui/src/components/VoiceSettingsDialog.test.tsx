@@ -27,6 +27,7 @@ const unconfigured: VoiceStatus = {
     ttsFormat: 'wav',
     inputBackend: 'auto',
     inputDevice: null,
+    includeScreen: false,
   },
   inputBackends: [
     { id: 'auto', label: 'Automatic (system default)' },
@@ -68,6 +69,7 @@ describe('VoiceSettingsDialog', () => {
         ttsFormat: 'mp3',
         inputBackend: 'auto',
         inputDevice: 'USB microphone',
+        includeScreen: false,
       },
       sttConfigured: true,
       sttLocal: true,

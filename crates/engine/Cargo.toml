@@ -26,6 +26,7 @@ engine-testing = { path = "../testing" }
 engine-workspace = { path = "../workspace" }
 engine-ucm = { path = "../ucm" }
 base64 = "0.23"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"
@@ -44,7 +45,6 @@ sysinfo = "0.40"
 
 [dev-dependencies]
 engine-adapters = { path = "../adapters" }
-reqwest = { version = "0.13", default-features = false }
 rusqlite = { version = "0.44", features = ["bundled"] }
 tempfile = "3"
 

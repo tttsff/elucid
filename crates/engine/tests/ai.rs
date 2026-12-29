@@ -258,6 +258,7 @@ async fn ai_preview_is_redacted_and_explain_requires_no_startup_call() {
                 include_values: false,
                 consent_remote: false,
                 history: Vec::new(),
+                images: Vec::new(),
             },
             sender,
         )
@@ -331,6 +332,7 @@ async fn remote_provider_requires_consent_before_any_request() {
                 include_values: false,
                 consent_remote: false,
                 history: Vec::new(),
+                images: Vec::new(),
             },
             sender,
         )
@@ -370,6 +372,7 @@ async fn concurrent_explain_requests_are_rejected_while_one_is_streaming() {
                     include_values: false,
                     consent_remote: false,
                     history: Vec::new(),
+                    images: Vec::new(),
                 },
                 first_sender,
             )
@@ -394,6 +397,7 @@ async fn concurrent_explain_requests_are_rejected_while_one_is_streaming() {
                 include_values: false,
                 consent_remote: false,
                 history: Vec::new(),
+                images: Vec::new(),
             },
             second_sender,
         ),
