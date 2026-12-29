@@ -98,9 +98,16 @@ where
 }
 
 
-static VOICE_WINDOW_GEOMETRY: Mutex<Option<(PhysicalSize<u32>, PhysicalPosition<i32>)>> =
+static VOICE_WINDOW_GEOMETRY: Mutex<Option<(PhysicalSize<u32>, PhysicalPosition<i32>, bool)>> =
     Mutex::new(None);
 
+/// Enter or leave compact voice mode.
+///
+/// Compact mode tries to shrink the native window to a 680x56 topbar. Tiling
+/// compositors (for example Hyprland) ignore client resize requests for tiled
+/// windows, which left the transparent overlay covering the whole screen with
+/// a visible frame. When the resize is not honoured, fall back to a borderless
+/// fullscreen overlay so only the centered topbar is visible over the desktop.
 #[tauri::command]
 pub fn voice_window_mode(window: tauri::Window, active: bool) -> Result<(), String> {
     if active {
@@ -110,7 +117,7 @@ pub fn voice_window_mode(window: tauri::Window, active: bool) -> Result<(), Stri
             .lock()
             .map_err(|error| error.to_string())?;
         if saved.is_none() {
-            *saved = Some((size, position));
+            *saved = Some((size, position, false));
         }
         drop(saved);
 
@@ -143,7 +150,35 @@ pub fn voice_window_mode(window: tauri::Window, active: bool) -> Result<(), Stri
         window
             .set_skip_taskbar(true)
             .map_err(|error| error.to_string())?;
-        eprintln!("Elucid voice window: compact mode enabled");
+
+        // Give the compositor a moment to acknowledge the resize; a tiling
+        // layout keeps the old window size and is detected below.
+        let mut compact = false;
+        for _ in 0..24 {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            match window.inner_size() {
+                Ok(current) if current.height <= 140 && current.width <= 720 => {
+                    compact = true;
+                    break;
+                }
+                _ => continue,
+            }
+        }
+        if !compact {
+            let mut saved = VOICE_WINDOW_GEOMETRY
+                .lock()
+                .map_err(|error| error.to_string())?;
+            if let Some(entry) = saved.as_mut() {
+                entry.2 = true;
+            }
+            drop(saved);
+            window
+                .set_fullscreen(true)
+                .map_err(|error| error.to_string())?;
+            eprintln!("Elucid voice window: compact mode enabled (overlay fallback)");
+        } else {
+            eprintln!("Elucid voice window: compact mode enabled");
+        }
         return Ok(());
     }
 
@@ -151,9 +186,15 @@ pub fn voice_window_mode(window: tauri::Window, active: bool) -> Result<(), Stri
         .lock()
         .map_err(|error| error.to_string())?
         .take();
-    let Some((size, position)) = geometry else {
+    let Some((size, position, overlay)) = geometry else {
         return Ok(());
     };
+    if overlay {
+        window
+            .set_fullscreen(false)
+            .map_err(|error| error.to_string())?;
+        std::thread::sleep(std::time::Duration::from_millis(120));
+    }
     window
         .set_min_size(Some(LogicalSize::new(900.0, 600.0)))
         .map_err(|error| error.to_string())?;

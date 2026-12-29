@@ -2243,7 +2243,7 @@ export function AgentPanel({
                 })}
               </div>
             ))}
-            {contextExtensions.flatMap((extension) => {
+            {contextExtensions.map((extension) => {
               const extensionProps = {
                 items: contextItems,
                 addItems: (items: AgentContextItem[]) =>
@@ -2261,11 +2261,21 @@ export function AgentPanel({
                   limitScalars: 16_000,
                 },
               }
+              if (extension.renderChip) {
+                const hasItems = contextItems.some(
+                  (item) => item.source === extension.id,
+                )
+                return hasItems ? (
+                  <div className="agent-context-chips" key={extension.id}>
+                    {extension.renderChip(extensionProps)}
+                  </div>
+                ) : null
+              }
               return contextItems
                 .filter((item) => item.source === extension.id)
                 .map((item) => (
                   <span className="agent-context-chip" key={item.contextId}>
-                    {extension.renderChip?.(extensionProps) ?? item.label}
+                    {item.label}
                     <button
                       type="button"
                       aria-label={`Remove ${item.label}`}

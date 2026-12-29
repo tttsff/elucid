@@ -13323,3 +13323,1104 @@ body:has(.app-shell.is-voice-mode),
   width: auto;
   min-width: 64px;
 }
+
+/* ==========================================================================
+   Design review polish (2026-12-29)
+   Consistently styled agent context controls, dialog sections, constrained
+   editor panes, language-server actions and the compact voice overlay.
+   ========================================================================== */
+
+/* Native checkboxes follow the signal accent in every theme. */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--signal);
+}
+
+/* Editor and panel hosts never let a wide child grow the workspace column. */
+.editor-panel-host,
+.agent-panel-host,
+.api-panel-host,
+.editor-pane,
+.editor-work,
+.editor-main,
+.editor-surface,
+.editor-toolbar {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* The editor action row wraps instead of pushing past the pane edge. */
+.editor-toolbar {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  min-width: 0;
+}
+
+.editor-toolbar > * {
+  max-width: 100%;
+}
+
+.editor-toolbar .editor-current-path {
+  flex: 1 1 140px;
+  min-width: 72px;
+}
+
+.editor-lock-reason {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--ink-warning);
+  font-size: 0.62rem;
+  line-height: 1.4;
+}
+
+/* Agent composer: context pickers get their own compact row above the input. */
+.agent-composer-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "context context"
+    "input actions";
+  align-items: end;
+  gap: 8px;
+}
+
+.agent-context-host {
+  grid-area: context;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.agent-context-extension,
+.attachment-picker {
+  display: contents;
+}
+
+.agent-context-budget {
+  flex: 0 1 auto;
+  margin-left: auto;
+  padding-bottom: 7px;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  line-height: 1.4;
+  text-align: right;
+}
+
+.skill-picker {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+
+.skill-picker > label {
+  color: var(--ink-muted);
+  font-size: 0.58rem;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.skill-picker > select,
+.attachment-picker select,
+.attachment-picker input,
+.noca-panel-body select,
+.noca-panel-body input {
+  min-width: 0;
+  height: 27px;
+  padding: 0 7px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+}
+
+.skill-picker > select {
+  max-width: 170px;
+}
+
+.skill-picker > select:focus-visible,
+.attachment-picker select:focus-visible,
+.attachment-picker input:focus-visible,
+.attachment-picker textarea:focus-visible,
+.noca-panel-body select:focus-visible,
+.noca-panel-body input:focus-visible,
+.noca-panel-body textarea:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -1px;
+}
+
+.skill-picker-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.skill-chip,
+.agent-context-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--ink-body);
+  font-size: 0.58rem;
+  line-height: 1.5;
+}
+
+.skill-chip button,
+.agent-context-chip > button {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.skill-chip button:hover,
+.agent-context-chip > button:hover {
+  color: var(--ink-primary);
+}
+
+.attachment-picker label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  color: var(--ink-muted);
+  font-size: 0.58rem;
+  line-height: 1.3;
+}
+
+.attachment-picker > label:first-child {
+  flex: 0 0 auto;
+}
+
+.attachment-picker > label:nth-child(2) {
+  flex: 1 1 120px;
+}
+
+.attachment-picker textarea {
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 7px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  resize: vertical;
+}
+
+.attachment-picker > button {
+  height: 27px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.64rem;
+  cursor: pointer;
+}
+
+.attachment-picker > button:hover:not(:disabled) {
+  background: var(--secondary);
+}
+
+.attachment-picker > button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.attachment-picker > button:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 1px;
+}
+
+.attachment-picker > span {
+  padding-bottom: 6px;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  white-space: nowrap;
+}
+
+.attachment-picker-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.6rem;
+  line-height: 1.45;
+}
+
+.attachment-picker > p[role="alert"] {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--ink-danger);
+  font-size: 0.62rem;
+}
+
+.agent-context-chips,
+.agent-attachment-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.agent-context-chips {
+  flex: 1 1 100%;
+}
+
+.agent-attachment-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--secondary);
+  color: var(--ink-body);
+  font-size: 0.58rem;
+  line-height: 1.4;
+}
+
+.agent-attachment-chip > span:first-child {
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.agent-attachment-chip > span:nth-child(2) {
+  color: var(--ink-muted);
+}
+
+.agent-attachment-chip button {
+  padding: 1px 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 0.56rem;
+  cursor: pointer;
+}
+
+.agent-attachment-chip button:hover {
+  color: var(--ink-primary);
+}
+
+.agent-attachment-chip button:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 1px;
+}
+
+.agent-composer-input {
+  grid-area: input;
+  width: 100%;
+}
+
+.agent-composer-actions {
+  grid-area: actions;
+}
+
+/* Computer Use (NOCA) disclosure below the composer. */
+.noca-panel {
+  flex: 0 0 auto;
+  padding: 0 12px 10px;
+  border-top: 1px solid var(--hairline);
+  background: var(--panel);
+  color: var(--ink-muted);
+  font-size: 0.66rem;
+}
+
+.noca-panel > summary {
+  padding: 8px 0;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.noca-panel > summary:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 1px;
+}
+
+.noca-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: var(--panel-raised);
+}
+
+.noca-panel-body p {
+  margin: 0;
+}
+
+.noca-panel-body h4 {
+  margin: 4px 0 0;
+  color: var(--ink-body);
+  font-size: 0.64rem;
+  font-weight: 600;
+}
+
+.noca-panel-body label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink-muted);
+  font-size: 0.58rem;
+}
+
+.noca-panel-body textarea {
+  min-width: 0;
+  min-height: 54px;
+  padding: 6px 7px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  resize: vertical;
+}
+
+.noca-panel-body ul,
+.noca-panel-body ol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 16px;
+  font-size: 0.62rem;
+  line-height: 1.4;
+}
+
+.noca-panel-body li {
+  overflow-wrap: anywhere;
+}
+
+.noca-panel-body pre {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+}
+
+.noca-panel-body [role="alert"] {
+  color: var(--ink-danger);
+}
+
+/* Agent turn evidence (skills/memory provenance on a message). */
+.agent-turn-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.agent-skill-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink-muted);
+  font-size: 0.62rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.agent-skill-evidence strong {
+  color: var(--ink-body);
+  font-weight: 600;
+}
+
+.agent-skill-evidence p {
+  margin: 0;
+}
+
+.agent-skill-evidence ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.agent-skill-evidence code {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  color: var(--ink-body);
+}
+
+.agent-skill-metadata-note {
+  color: var(--ink-muted);
+  font-size: 0.58rem;
+  font-style: italic;
+}
+
+.agent-test-scope ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--ink-body);
+  font-size: 0.64rem;
+}
+
+.agent-test-scope code,
+.agent-approval-summary code {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+}
+
+.agent-voice-row {
+  margin-top: 0;
+}
+
+/* Data dialog: agent data card controls. */
+.agent-data-card fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+}
+
+.agent-data-card legend {
+  margin-bottom: 7px;
+  padding: 0;
+  color: var(--ink-body);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.agent-data-card label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-body);
+  font-size: 0.68rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.agent-data-card input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+.agent-data-card .raw-checkpoint-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--muted-foreground);
+  font-size: 0.66rem;
+}
+
+.agent-data-card .raw-checkpoint-status p {
+  margin: 0;
+}
+
+.agent-data-card .raw-checkpoint-status button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.66rem;
+  cursor: pointer;
+}
+
+.agent-data-card .raw-checkpoint-status button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.agent-data-card .raw-checkpoint-status button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.agent-wipe-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--ink-danger) 40%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ink-danger) 8%, transparent);
+  color: var(--ink-body);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+
+.agent-wipe-confirm h4 {
+  margin: 0;
+  color: var(--ink-danger);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.agent-wipe-confirm p {
+  margin: 0;
+}
+
+.agent-wipe-confirm ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 2px 12px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.64rem;
+}
+
+/* Editor settings dialog. */
+.palette.editor-settings-dialog {
+  top: 18vh;
+  width: min(520px, calc(100vw - 28px));
+  max-height: min(520px, calc(100vh - 36vh));
+}
+
+.editor-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 18px 12px;
+}
+
+.editor-settings-list label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  color: var(--ink-body);
+  font-size: 0.74rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.editor-settings-list label:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.editor-settings-list input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+
+/* Language servers: editor controls and approval dialog. */
+.language-server-editor-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 6px;
+  color: var(--ink-muted);
+  font-size: 0.64rem;
+}
+
+.language-server-editor-controls > span {
+  margin-right: 2px;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.02em;
+}
+
+.language-server-approval-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(3, 5, 9, 0.62);
+  backdrop-filter: blur(3px);
+}
+
+.language-server-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(520px, 100%);
+  padding: 16px 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--panel-raised);
+  color: var(--ink-body);
+  font-size: 0.72rem;
+  line-height: 1.5;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.language-server-approval h3 {
+  margin: 0;
+  color: var(--ink-primary);
+  font-size: 0.9rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.language-server-approval p {
+  margin: 0;
+}
+
+.language-server-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.language-server-approval code {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  overflow-wrap: anywhere;
+}
+
+/* Skills & memory: egress warning and pending-proposal badge. */
+.skills-memory-egress-warning {
+  max-width: 78ch;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--ink-warning) 36%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink-warning) 7%, transparent);
+  color: var(--ink-warning);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+
+.skills-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--signal-soft);
+  color: var(--signal);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  line-height: 1;
+}
+
+/* Start screen: both mode cards share the same stacked intro + steps rhythm. */
+.start-mode-grid .onboarding-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px;
+}
+
+.start-mode-grid .onboarding-mark {
+  margin-bottom: 12px;
+}
+
+.start-mode-grid .onboarding-lead {
+  margin-top: 10px;
+}
+
+.start-mode-grid .onboarding-actions {
+  margin-top: 16px;
+}
+
+.start-mode-grid .onboarding-hint {
+  margin-top: 14px;
+}
+
+.start-mode-grid .onboarding-steps {
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.start-mode-grid .onboarding-step {
+  padding: 9px 10px;
+}
+
+/* Voice setup page: comfortable measure instead of edge-to-edge fields. */
+.voice-mode {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  gap: 18px;
+}
+
+/* Voice mode: when the window is a full-screen overlay (compositor ignored
+   the compact resize), center the topbar like the compact window. */
+@media (min-height: 140px) {
+  .app-shell.is-voice-mode {
+    align-items: center;
+    padding-top: 16px;
+  }
+
+  .app-shell.is-voice-mode > .voice-topbar {
+    pointer-events: auto;
+    width: min(680px, calc(100% - 32px));
+    flex: 0 0 56px;
+  }
+}
+
+/* Problems panel (bottom panel tab). */
+.problems-panel {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  overflow: auto;
+  background: var(--code-bg);
+  color: var(--ink-body);
+}
+
+.problems-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-muted);
+  font-size: 0.68rem;
+}
+
+.problems-toolbar strong {
+  color: var(--ink-primary);
+  font-size: 0.74rem;
+  font-weight: 620;
+}
+
+.problems-toolbar > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+}
+
+.problems-toolbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--ink-muted);
+  font-size: 0.62rem;
+}
+
+.problems-toolbar select {
+  height: 27px;
+  padding: 0 7px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+}
+
+.problems-toolbar select:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -1px;
+}
+
+.problems-panel > .index-muted {
+  margin: 2px 0 0;
+  color: var(--ink-muted);
+  font-size: 0.68rem;
+}
+
+.problems-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.problems-list section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.problems-list h4 {
+  margin: 0;
+  color: var(--ink-body);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.problems-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.problems-list button {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--ink-body);
+  font: inherit;
+  font-size: 0.66rem;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+
+.problems-list button:hover {
+  background: var(--secondary);
+  color: var(--ink-primary);
+}
+
+.problems-list button:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 1px;
+}
+
+.problem-severity {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.54rem;
+  letter-spacing: 0.02em;
+}
+
+.problem-severity.is-1 {
+  color: var(--ink-danger);
+  border-color: color-mix(in srgb, var(--ink-danger) 40%, transparent);
+}
+
+.problem-severity.is-2 {
+  color: var(--ink-warning);
+  border-color: color-mix(in srgb, var(--ink-warning) 40%, transparent);
+}
+
+.problem-severity.is-3 {
+  color: var(--ink-info);
+  border-color: color-mix(in srgb, var(--ink-info) 40%, transparent);
+}
+
+/* LSP completion popup and agent hunk review. */
+.editor-surface {
+  position: relative;
+}
+
+.completion-picker {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: min(360px, calc(100% - 24px));
+  max-height: 220px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  background: var(--popover);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+.completion-picker button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-body);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.completion-picker button:hover:not(:disabled) {
+  background: var(--secondary);
+  color: var(--ink-primary);
+}
+
+.completion-picker button:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -1px;
+}
+
+.completion-picker button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.hunk-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--ink-body);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+
+.hunk-review h3 {
+  margin: 0;
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+.hunk-review p {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.62rem;
+}
+
+.hunk-review p[role="alert"] {
+  color: var(--ink-danger);
+}
+
+.hunk-review ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hunk-review li label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.hunk-review li input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+.hunk-review > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hunk-review > div button {
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.64rem;
+  cursor: pointer;
+}
+
+.hunk-review > div button:hover:not(:disabled) {
+  background: var(--secondary);
+}
+
+.hunk-review > div button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Voice overlay: keep the compact bar readable by moving the error below it. */
+@media (min-height: 140px) {
+  .app-shell.is-voice-mode > .voice-topbar .voice-topbar-error {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 50%;
+    max-width: min(680px, calc(100vw - 32px));
+    overflow: visible;
+    padding: 5px 10px;
+    border: 1px solid color-mix(in srgb, var(--ink-danger) 40%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--chrome-bg) 92%, transparent);
+    text-align: center;
+    text-overflow: clip;
+    white-space: normal;
+    transform: translateX(-50%);
+    pointer-events: auto;
+  }
+}
+
+/* AI provider rows: let long model ids wrap cleanly. */
+.ai-provider-meta {
+  flex-wrap: wrap;
+  gap: 2px 5px;
+  line-height: 1.35;
+}
+
+.ai-provider-meta svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}

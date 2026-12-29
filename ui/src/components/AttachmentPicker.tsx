@@ -68,7 +68,7 @@ export function AttachmentPicker(props: ContextExtensionProps) {
       <span>
         {props.items.length} / {props.budget.limitScalars} context scalars
       </span>
-      <p>
+      <p className="attachment-picker-hint">
         Raw attachment content is sent to the selected provider for the live turn/session cache.
         Only descriptors, hashes and a redacted body are persisted locally. Provider-side retention
         is outside Elucid; ordinary prose and existing tool data remain under the existing policy.
