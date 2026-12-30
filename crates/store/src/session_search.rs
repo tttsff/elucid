@@ -184,7 +184,7 @@ impl Store {
     /// delete.
     pub fn wipe_agent_data(&self) -> Result<AgentDeleteCounts, StoreError> {
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let counts = AgentDeleteCounts {
             actions: Some(count_on(&tx, "SELECT COUNT(*) FROM actions")?),
             steps: Some(count_on(&tx, "SELECT COUNT(*) FROM steps")?),

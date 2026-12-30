@@ -76,7 +76,7 @@ impl Store {
         let dimension = i64::try_from(info.dimension)
             .map_err(|_| StoreError::Conversion("embedding dimension exceeds i64".to_owned()))?;
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         {
             let mut statement = tx.prepare(
                 "INSERT INTO search_vectors (
@@ -335,7 +335,7 @@ impl Store {
     pub fn clear_search_index(&self, project_root: &std::path::Path) -> Result<(), StoreError> {
         let root_text = path_text(project_root);
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute(
             "DELETE FROM search_vectors WHERE project_root = ?1",
             params![&root_text],

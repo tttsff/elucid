@@ -1276,7 +1276,7 @@ impl Store {
     /// batches while their entry-undo items remain.
     pub fn clear_agent_profile(&self) -> Result<bool, StoreError> {
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute(
             "UPDATE import_batches
              SET profile_replaced = 0,
@@ -1415,7 +1415,7 @@ impl Store {
         let content_hash =
             memory_content_hash(entry.category, &entry.title, &entry.content, &entry.tags);
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         enforce_memory_caps(&tx, entry, None)?;
         insert_memory_entry_row(&tx, entry, &tags, &content_hash)?;
         tx.commit()?;
@@ -1443,7 +1443,7 @@ impl Store {
         let content_hash =
             memory_content_hash(entry.category, &entry.title, &entry.content, &entry.tags);
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let Some(current_hash) = current_memory_hash(&tx, &entry.id, target)? else {
             return Ok(false);
         };
@@ -1474,7 +1474,7 @@ impl Store {
             ));
         }
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let content = tx
             .query_row(
                 "SELECT content FROM memory_entries
@@ -1664,7 +1664,7 @@ impl Store {
         used_at_ms: i64,
     ) -> Result<u64, StoreError> {
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut seen = BTreeSet::new();
         let mut updated = 0_usize;
         for id in ids {
@@ -1734,7 +1734,7 @@ impl Store {
         validate_proposal_shape(proposal)?;
         let tags = serde_json::to_string(&proposal.tags)?;
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if proposal.action != MemoryProposalAction::Add {
             let target_id = proposal.target_id.as_deref().ok_or_else(|| {
                 StoreError::InvalidAgentData(
@@ -1888,7 +1888,7 @@ impl Store {
     ) -> Result<(), StoreError> {
         validate_batch(batch, items)?;
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         insert_import_batch_row(&tx, batch)?;
         for item in items {
             insert_import_batch_item_row(&tx, item)?;
@@ -1990,7 +1990,7 @@ impl Store {
             }
         }
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if batch.profile_replaced {
             let current: Option<String> = tx
                 .query_row(
@@ -2082,7 +2082,7 @@ impl Store {
             ));
         }
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let batch = import_batch_by_id(&tx, batch_id)?.ok_or_else(|| {
             StoreError::InvalidAgentData("the import batch was not found".to_owned())
         })?;
@@ -2266,7 +2266,7 @@ impl Store {
     ) -> Result<MemoryTargetClearReport, StoreError> {
         target.validate()?;
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let entries: i64 = tx.query_row(
             "SELECT COUNT(*) FROM memory_entries
              WHERE scope = ?1
@@ -2344,7 +2344,7 @@ impl Store {
     ) -> Result<(), StoreError> {
         target.validate()?;
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let proposal = memory_proposal_by_id(&tx, proposal_id)?.ok_or_else(|| {
             StoreError::InvalidAgentData("a memory proposal must exist".to_owned())
         })?;
@@ -2449,7 +2449,7 @@ impl Store {
     /// Staging directories are a private file concern outside the Store.
     pub fn sweep_agent_data(&self, now_ms: i64) -> Result<AgentSweepReport, StoreError> {
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let expired_items = tx.query_row(
             "SELECT COUNT(*) FROM import_batch_items
              WHERE batch_id IN (
@@ -2515,7 +2515,7 @@ impl Store {
     /// the file-layer staging namespaces are not touched.
     pub fn wipe_agent_memory(&self) -> Result<AgentDeleteCounts, StoreError> {
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let counts = AgentDeleteCounts {
             memory_profiles: Some(count(&tx, "SELECT COUNT(*) FROM agent_profile")?),
             memory_entries: Some(count(&tx, "SELECT COUNT(*) FROM memory_entries")?),
@@ -2545,7 +2545,7 @@ impl Store {
             return Ok(());
         }
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         for (message_id, metadata) in updates {
             tx.execute(
                 "UPDATE agent_messages SET metadata = ?1 WHERE id = ?2 AND session_id = ?3",

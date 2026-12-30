@@ -306,7 +306,8 @@ impl Store {
                 )?;
             }
             for (version, sql) in pending {
-                let tx = conn.transaction()?;
+                let tx =
+                    conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                 tx.execute_batch(sql)?;
                 tx.execute(
                     "INSERT INTO schema_migrations (version, applied_at_ms) VALUES (?1, ?2)",
@@ -857,7 +858,8 @@ impl Store {
 
     pub fn delete_agent_session(&self, id: &str) -> Result<bool, StoreError> {
         let mut conn = self.lock()?;
-        let transaction = conn.transaction()?;
+        let transaction =
+            conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         transaction.execute(
             "DELETE FROM agent_file_changes WHERE session_id = ?1",
             params![id],
@@ -1223,7 +1225,7 @@ impl Store {
     ) -> Result<(), StoreError> {
         let project_root = path_text(&index.root);
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let updated = tx.execute(
             "UPDATE projects SET indexed_at_ms = ?1, updated_at_ms = ?2 WHERE root = ?3",
             params![indexed_at_ms, now_ms(), &project_root],
@@ -1341,7 +1343,7 @@ impl Store {
     ) -> Result<Option<StoredProjectIndex>, StoreError> {
         let root_text = path_text(root);
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let Some(project) = query_project(&tx, &root_text)? else {
             return Ok(None);
         };
@@ -1397,7 +1399,7 @@ impl Store {
     pub fn delete_project_index(&self, root: &Path) -> Result<(), StoreError> {
         let root_text = path_text(root);
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let updated = tx.execute(
             "UPDATE projects SET indexed_at_ms = NULL, updated_at_ms = ?1 WHERE root = ?2",
             params![now_ms(), &root_text],
@@ -1459,7 +1461,7 @@ impl Store {
             .transpose()?;
 
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         // The session row normally exists before any Action arrives. Resolve the
         // project at write time so later session pruning cannot detach evidence
         // from its project; the migration backfills older rows.
@@ -1632,7 +1634,7 @@ impl Store {
         action.root_trace_ids.push(trace_id.clone());
         let root_trace_ids = serde_json::to_string(&action.root_trace_ids)?;
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let conflict: i64 = tx.query_row(
             "SELECT COUNT(*) FROM action_traces WHERE trace_id = ?1 AND action_id <> ?2",
             params![&trace_id.0, &action_id.0],

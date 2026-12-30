@@ -550,7 +550,7 @@ impl Store {
         }
         validate_root_binding(scope, project_root)?;
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let existing = tx
             .query_row(
                 "SELECT scope, project_root FROM skill_roots WHERE id = ?1",
@@ -609,7 +609,7 @@ impl Store {
             }
         }
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         apply_key_updates_on(&tx, key_updates, now_ms)?;
         for preference in preferences {
             upsert_skill_preference_on(&tx, preference)?;
@@ -626,7 +626,7 @@ impl Store {
         now_ms: i64,
     ) -> Result<u64, StoreError> {
         let mut conn = self.lock()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let changed = apply_key_updates_on(&tx, updates, now_ms)?;
         tx.commit()?;
         Ok(changed)
