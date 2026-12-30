@@ -1,9 +1,22 @@
-# Elucid
+<p align="center">
+  <img src="docs/media/logo.png" alt="Elucid logo" width="120" height="120" />
+</p>
 
-[![CI](https://github.com/tttsff/elucid/actions/workflows/ci.yml/badge.svg)](https://github.com/tttsff/elucid/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-c7f56b.svg)](LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/tttsff/elucid?include_prereleases&label=release)](https://github.com/tttsff/elucid/releases)
-[![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS-8b97aa.svg)](#install)
+<h1 align="center">Elucid</h1>
+
+<p align="center">
+  A local-first AI desktop workspace with a hands-free voice and screen agent built in.
+  Talk to your computer, and see what actually happens inside your project, from a UI
+  event through the network and backend code to data, side by side with the source it
+  came from.
+</p>
+
+<p align="center">
+  <a href="https://github.com/tttsff/elucid/actions/workflows/ci.yml"><img src="https://github.com/tttsff/elucid/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-c7f56b.svg" alt="License: MIT" /></a>
+  <a href="https://github.com/tttsff/elucid/releases"><img src="https://img.shields.io/github/v/release/tttsff/elucid?include_prereleases&amp;label=release" alt="Latest release" /></a>
+  <img src="https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS-8b97aa.svg" alt="Platforms: Linux and macOS" />
+</p>
 
 Elucid is a local-first AI desktop workspace with a hands-free voice and screen agent built in. Talk to your computer: it listens, sees your screen, answers out loud and helps you work on your project, using local TinyASR and MiniCPM-o models or any provider you choose. Under the hood it also shows what actually happens when you use a project, from a UI event through the network and backend code to data, side by side with the source it came from: preview browser with recorder, source-linked Story, code search and editing, API workspace, plugins and terminal, all on your machine with no telemetry.
 
