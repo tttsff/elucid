@@ -382,7 +382,7 @@ export function SearchOverlay({
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     onKeyDown={handleQueryKeyDown}
-                    placeholder="Ask a question, paste an identifier, or wrap a regex in /.../"
+                    placeholder="Ask a question, identifier, or /regex…/"
                     aria-label="Search query"
                     aria-controls={results.length > 0 ? listboxId : undefined}
                     aria-activedescendant={
@@ -687,7 +687,7 @@ export function SearchOverlay({
                         id={`${baseId}-directory`}
                         value={directory}
                         onChange={(event) => setDirectory(event.target.value)}
-                        placeholder="/path/to/embeddinggemma-2"
+                        placeholder="/path/to/model"
                         aria-label="Model directory"
                         autoComplete="off"
                         spellCheck={false}

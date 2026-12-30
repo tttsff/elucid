@@ -294,14 +294,15 @@ export function ModelsDialog({
     return () => window.clearInterval(timer)
   }, [open, searchActive, loadSearch])
 
+  const editingProviderId = form?.id ?? null
   useEffect(() => {
-    if (!form) return
+    if (!editingProviderId) return
     setKeyInput('')
     setKeyStatus(null)
     setKeyError(null)
     setTestResult(null)
     setTestError(null)
-  }, [form?.id])
+  }, [editingProviderId])
 
   const beginNew = (preset?: Preset) => {
     setForm(preset ? formFromPreset(preset) : emptyForm())

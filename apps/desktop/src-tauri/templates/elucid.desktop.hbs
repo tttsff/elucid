@@ -3,12 +3,14 @@ Categories={{categories}}
 {{#if comment}}
 Comment={{comment}}
 {{/if}}
-Exec={{exec}}{{exec_arg}}
+Exec={{exec}}{{exec_arg}} %F
 StartupWMClass=engine-desktop
 Icon={{icon}}
 Name=Elucid
 Terminal=false
 Type=Application
 {{#if mime_type}}
-MimeType={{mime_type}}
+MimeType={{mime_type}};inode/directory;
+{{else}}
+MimeType=inode/directory;
 {{/if}}

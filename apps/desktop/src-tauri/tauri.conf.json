@@ -27,6 +27,8 @@
     "active": true,
     "targets": "all",
     "category": "DeveloperTool",
+    "license": "MIT",
+    "licenseFile": "../../../LICENSE",
     "shortDescription": "See UI, network, backend and cloud behavior beside source.",
     "longDescription": "Elucid is a local-first developer instrument that follows a real UI action through network, backend code, data and external calls, beside the source it came from.",
     "icon": [

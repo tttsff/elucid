@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["crates/tinyasr"]
 members = [
     "apps/desktop/src-tauri",
     "crates/adapter-api",
@@ -23,10 +24,12 @@ members = [
     "crates/remote",
     "crates/store",
     "crates/testing",
-    "crates/tinyasr",
     "crates/ucm",
     "crates/workspace",
 ]
+
+[workspace.package]
+license = "MIT"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

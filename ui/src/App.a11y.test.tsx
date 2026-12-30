@@ -52,6 +52,9 @@ vi.mock('./api', () => ({
   getSessionStatus: vi.fn().mockResolvedValue(null),
   getStartupStatus: vi.fn().mockResolvedValue({ error: null }),
   getAiProviders: vi.fn().mockResolvedValue([]),
+  getLaunchProjectPath: vi.fn().mockResolvedValue(null),
+  clearLaunchProjectPath: vi.fn().mockResolvedValue(undefined),
+  onProjectOpenRequest: vi.fn().mockResolvedValue(() => undefined),
   getWebStatus: vi.fn().mockResolvedValue({
     enabled: false,
     searchEnabled: false,

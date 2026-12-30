@@ -78,6 +78,7 @@ pub use engine_launch::{DetectionOutcome, RunPlan};
 pub use engine_search::{
     EmbeddingModelInfo, ModelAssetStatus, SearchMode, SearchRequest, SearchResponse, SearchResult,
 };
+pub use engine_speech::LanguageMode;
 pub use engine_store::{
     AgentDataUsage, AgentDeleteCounts, AgentProfileRecord, LspTrustDecision, MemoryCategory,
     MemoryEntryRecord, MemoryImportBatchStatus, MemoryImportUndoConflict,
@@ -93,7 +94,6 @@ pub use engine_testing::{
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use engine_workspace::git::GitCommandOutput;
 pub use engine_workspace::git_trust::{GitTrustPreview, GitTrustRecord};
-pub use engine_speech::LanguageMode;
 pub use error::EngineError;
 pub use git::{EngineGitService, GitGutterView};
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
@@ -117,7 +117,6 @@ pub use memory_import::{
 pub use omni::{
     OmniModelState, OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, ScreenCapture,
 };
-pub use tinyasr::{TinyAsrPackStatus, TinyAsrState, TinyAsrStatus, TinyAsrTranscript};
 pub use patching::{
     AgentChangeSetDecision, AgentChangeSetDecisionOutcome, AgentChangeSetResult,
     AgentChangeSetView, ChangeHunkView, PatchFileRequest, TextEditInput,
@@ -166,6 +165,7 @@ pub use testing::{
     TestRunRecord, TestRunStatus, TestServiceError, TestServiceEvent, TestServiceEventKind,
     TestWatchId, TestWatchInfo, TestWatchState, TestWatchStopResult, TestWatchTrigger,
 };
+pub use tinyasr::{TinyAsrPackStatus, TinyAsrState, TinyAsrStatus, TinyAsrTranscript};
 pub use voice::{
     VoiceAudio, VoiceCaptureInfo, VoiceInputBackend, VoiceInputDevice, VoiceRecordingLevel,
     VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript,

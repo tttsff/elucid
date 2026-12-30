@@ -47,6 +47,7 @@ import { WorkspaceUiStateService } from './workspace/uiState'
 import { IndexDialog } from './components/IndexDialog'
 import { KeymapDialog } from './components/KeymapDialog'
 import { ModelsDialog } from './components/ModelsDialog'
+import { RecentProjectsCard, rememberRecentProject } from './components/RecentProjectsCard'
 import { PreviewPane } from './components/PreviewPane'
 import { QuickOpen } from './components/QuickOpen'
 import { PreviewFocusDialog } from './components/PreviewFocusDialog'
@@ -70,6 +71,8 @@ import {
   confirmRunPlan,
   getAiProviders,
   getCapabilities,
+  getLaunchProjectPath,
+  clearLaunchProjectPath,
   getIndexStatus,
   getRunPlan,
   getSessionLogs,
@@ -77,6 +80,7 @@ import {
   getStartupStatus,
   getStory,
   listActions,
+  onProjectOpenRequest,
   openExternal,
   setValuesMode,
   openProject,
@@ -371,6 +375,37 @@ export default function App() {
       .catch(() => undefined)
     return () => {
       cancelled = true
+    }
+  }, [])
+
+  // `elucid /path/to/project` (or macOS "Open with") opens that folder on
+  // launch; while running, the backend emits project-open-request.
+  useEffect(() => {
+    let cancelled = false
+    let unlisten: (() => void) | null = null
+    const openRequested = (path: string) => {
+      const trimmed = path.trim()
+      if (!cancelled && trimmed) void openProjectAt(trimmed)
+    }
+    void Promise.resolve()
+      .then(() => getLaunchProjectPath())
+      .then((path) => {
+        if (path) {
+          openRequested(path)
+          void Promise.resolve().then(() => clearLaunchProjectPath()).catch(() => undefined)
+        }
+      })
+      .catch(() => undefined)
+    void Promise.resolve()
+      .then(() => onProjectOpenRequest(openRequested))
+      .then((off) => {
+        if (cancelled) off()
+        else unlisten = off
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+      unlisten?.()
     }
   }, [])
 
@@ -1004,6 +1039,7 @@ export default function App() {
       setWorkspaceSession(null)
       setSummary(next)
       setProjectPath(next.root)
+      rememberRecentProject(next.root)
       return next
     } catch (error) {
       setCommandError(errorMessage(error))
@@ -1410,6 +1446,30 @@ export default function App() {
       run: () => {
         setSearchMode('regex')
         setSearchOpen(true)
+      },
+    },
+    {
+      id: 'models.open',
+      label: 'Open Models & AI (download local models, add providers)',
+      shortcut: '',
+      run: () => setModelsOpen(true),
+    },
+    {
+      id: 'voice.open',
+      label: 'Open voice mode',
+      shortcut: '',
+      run: () => {
+        setVoiceSetup(false)
+        setVoiceMode(true)
+      },
+    },
+    {
+      id: 'voice.setup',
+      label: 'Open voice setup',
+      shortcut: '',
+      run: () => {
+        setVoiceMode(false)
+        setVoiceSetup(true)
       },
     },
     {
@@ -2261,6 +2321,10 @@ export default function App() {
                   Open Models &amp; AI
                 </button>
               </section>
+              <RecentProjectsCard
+                onOpen={(path) => void openProjectAt(path)}
+                disabled={busy !== null || session !== null}
+              />
             </div>
             <ResumeCard onResume={handleResumeWorkspace} />
           </>

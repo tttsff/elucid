@@ -13,10 +13,43 @@ use tauri::{Manager, RunEvent};
 
 static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+/// First positional directory argument, or `--project <dir>`: lets people run
+/// `elucid /path/to/project` (and the macOS app delegate open a folder).
+fn launch_path_from_args() -> Option<String> {
+    pick_launch_path(std::env::args_os().skip(1))
+}
+
+fn pick_launch_path<I, S>(args: I) -> Option<String>
+where
+    I: IntoIterator<Item = S>,
+    S: Into<std::ffi::OsString>,
+{
+    let mut args = args.into_iter().map(Into::into);
+    while let Some(arg) = args.next() {
+        let text = arg.to_string_lossy();
+        if text == "--project" {
+            let next = args.next()?;
+            let path = PathBuf::from(next);
+            return path.is_dir().then(|| path.to_string_lossy().into_owned());
+        }
+        if text.starts_with('-') {
+            continue;
+        }
+        let path = PathBuf::from(&arg);
+        if path.is_dir() {
+            return Some(path.to_string_lossy().into_owned());
+        }
+    }
+    None
+}
+
 pub fn run() -> tauri::Result<()> {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            app.manage(commands::LaunchProjectState(std::sync::Mutex::new(
+                launch_path_from_args(),
+            )));
             match initialize_engine(app) {
                 Ok(engine) => {
                     if let Ok(data_dir) = app.path().app_data_dir() {
@@ -40,6 +73,8 @@ pub fn run() -> tauri::Result<()> {
         })
         .invoke_handler(tauri::generate_handler![
             commands::open_project,
+            commands::launch_project_path,
+            commands::clear_launch_project_path,
             commands::start_manual,
             commands::stop_session,
             commands::get_run_plan,
@@ -380,6 +415,24 @@ fn workspace_root() -> PathBuf {
 }
 
 fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: RunEvent) {
+    #[cfg(target_os = "macos")]
+    if let RunEvent::Opened { urls } = &event {
+        for url in urls {
+            if let Ok(path) = url.to_file_path()
+                && path.is_dir()
+            {
+                let path = path.to_string_lossy().into_owned();
+                if let Some(state) = app_handle.try_state::<commands::LaunchProjectState>()
+                    && let Ok(mut slot) = state.0.lock()
+                {
+                    *slot = Some(path.clone());
+                }
+                let _ = tauri::Emitter::emit(app_handle, "project-open-request", path);
+                break;
+            }
+        }
+        return;
+    }
     let RunEvent::ExitRequested { api, .. } = event else {
         return;
     };
@@ -410,4 +463,28 @@ fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: 
         let _ = engine.omni_runtime_stop();
         app_handle.exit(0);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pick_launch_path;
+
+    #[test]
+    fn launch_path_accepts_a_positional_directory_or_project_flag() {
+        let temp = std::env::temp_dir();
+        let temp = temp.to_string_lossy().into_owned();
+        assert_eq!(
+            pick_launch_path(["--flag".into(), temp.clone()]),
+            Some(temp.clone())
+        );
+        assert_eq!(
+            pick_launch_path(["--project".into(), temp.clone()]),
+            Some(temp)
+        );
+        assert_eq!(
+            pick_launch_path(["/definitely/not/a/real/project/path"]),
+            None
+        );
+        assert_eq!(pick_launch_path(["--project".to_string()]), None);
+    }
 }

@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type {
   Action,
   AgentApprovalDecision,
@@ -264,6 +265,19 @@ export function readPayload(hash: string): Promise<Payload | null> {
 
 export function openValidatedLink(url: string): Promise<void> {
   return invoke<void>('open_validated_link', { url })
+}
+
+export function getLaunchProjectPath(): Promise<string | null> {
+  return invoke<string | null>('launch_project_path')
+}
+
+export function clearLaunchProjectPath(): Promise<void> {
+  return invoke<void>('clear_launch_project_path')
+}
+
+/// macOS "Open with" / dropped folder: the backend emits this while running.
+export function onProjectOpenRequest(handler: (path: string) => void): Promise<UnlistenFn> {
+  return listen<string>('project-open-request', (event) => handler(event.payload))
 }
 
 export function openExternal(url: string): Promise<void> {

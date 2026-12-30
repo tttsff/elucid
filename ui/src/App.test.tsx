@@ -15,6 +15,7 @@ import {
   getAgentSessions,
   getAiProviders,
   getCapabilities,
+  getLaunchProjectPath,
   getFileOutline,
   getIndexReport,
   getIndexStatus,
@@ -27,6 +28,7 @@ import {
   getStructureOverview,
   getSymbolContext,
   listActions,
+  clearLaunchProjectPath,
   openExternal,
   openProject,
   openTerminal,
@@ -224,6 +226,9 @@ vi.mock('./api', () => ({
   deleteFolder: vi.fn(),
   getCapabilities: vi.fn(),
   getAiProviders: vi.fn().mockResolvedValue([]),
+  getLaunchProjectPath: vi.fn().mockResolvedValue(null),
+  clearLaunchProjectPath: vi.fn().mockResolvedValue(undefined),
+  onProjectOpenRequest: vi.fn().mockResolvedValue(() => undefined),
   getWebStatus: vi.fn().mockResolvedValue({
     enabled: false,
     searchEnabled: false,
@@ -1485,6 +1490,15 @@ describe('clean first run', () => {
     expect(
       screen.getByRole('button', { name: 'Open Models & AI', hidden: true }),
     ).toBeInTheDocument()
+  })
+
+  it('opens the project passed on the command line', async () => {
+    vi.mocked(getLaunchProjectPath).mockResolvedValueOnce('/repo')
+    render(<App />)
+    await waitFor(() => expect(mockOpenProject).toHaveBeenCalledWith('/repo'))
+    expect(clearLaunchProjectPath).toHaveBeenCalled()
+    const stored = JSON.parse(window.localStorage.getItem('elucid.recent-projects.v1') ?? '[]')
+    expect(stored[0]?.path).toBe('/repo')
   })
 
   it('shows the unified project onboarding and opens the folder chooser', async () => {

@@ -15,18 +15,19 @@ use engine::{
     MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
     MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
     MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
-    OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, PatchFileRequest, PathSelectionToken, Payload, ProjectSummary, ReplacePrepareRequest,
-    RetentionPolicy, RunPlan, RunPlanView, SavedFile, SearchRequest, SearchResponse, SearchStatus,
-    SessionInfo, SessionRead, SessionSearchResponse, SkillCreateRequest, SkillCreateScope,
-    SkillDeleteRequest, SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination,
-    SkillImportPreview, SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest,
-    SkillTrustCurrentEntry, SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview,
-    SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
-    TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord,
-    TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, UcmNode,
-    ScreenCapture, TinyAsrStatus, VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceSettings, VoiceSpeakRequest,
-    VoiceRecordingLevel, VoiceStatus, VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope,
-    WorkspacePreferences, WorkspacePurgeReport,
+    OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, PatchFileRequest, PathSelectionToken,
+    Payload, ProjectSummary, ReplacePrepareRequest, RetentionPolicy, RunPlan, RunPlanView,
+    SavedFile, ScreenCapture, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
+    SessionRead, SessionSearchResponse, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest,
+    SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination, SkillImportPreview,
+    SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry,
+    SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview, SymbolContext,
+    TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult,
+    TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest,
+    TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, TinyAsrStatus, UcmNode,
+    VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceRecordingLevel, VoiceSettings,
+    VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent,
+    WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
 use engine_noca::{NocaApproval, NocaAuditEntry, NocaTarget, NocaTargetProvider, NocaTask};
@@ -39,8 +40,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
 use std::sync::Mutex;
-use tauri::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, State};
 use tauri::ipc::Channel;
+use tauri::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, State};
 use tauri_plugin_dialog::DialogExt;
 use url::Url;
 
@@ -97,9 +98,9 @@ where
     open(url.as_str()).map_err(|error| format!("could not open the preview in a browser: {error}"))
 }
 
+type VoiceWindowGeometry = Option<(PhysicalSize<u32>, PhysicalPosition<i32>, u8)>;
 
-static VOICE_WINDOW_GEOMETRY: Mutex<Option<(PhysicalSize<u32>, PhysicalPosition<i32>, u8)>> =
-    Mutex::new(None);
+static VOICE_WINDOW_GEOMETRY: Mutex<VoiceWindowGeometry> = Mutex::new(None);
 
 /// Run a Lua snippet in the running Hyprland instance.
 fn hyprland_repl(script: &str) -> Option<String> {
@@ -209,8 +210,7 @@ fn voice_window_mode_blocking(window: tauri::Window, active: bool) -> Result<(),
             .flatten()
             .map(|monitor| {
                 let scale = monitor.scale_factor();
-                (monitor.position().x as f64
-                    + (monitor.size().width as f64 - 680.0 * scale) / 2.0)
+                (monitor.position().x as f64 + (monitor.size().width as f64 - 680.0 * scale) / 2.0)
                     / scale
             })
             .unwrap_or(24.0);
@@ -245,14 +245,15 @@ fn voice_window_mode_blocking(window: tauri::Window, active: bool) -> Result<(),
             }
         }
 
-        if mode == u8::MAX && std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
-            if let Some(was_floating) = hyprland_float_topbar(std::process::id()) {
-                for _ in 0..16 {
-                    std::thread::sleep(std::time::Duration::from_millis(25));
-                    if is_compact(&window) {
-                        mode = if was_floating { 2 } else { 1 };
-                        break;
-                    }
+        if mode == u8::MAX
+            && std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
+            && let Some(was_floating) = hyprland_float_topbar(std::process::id())
+        {
+            for _ in 0..16 {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                if is_compact(&window) {
+                    mode = if was_floating { 2 } else { 1 };
+                    break;
                 }
             }
         }
@@ -317,9 +318,7 @@ fn voice_window_mode_blocking(window: tauri::Window, active: bool) -> Result<(),
     window
         .set_min_size(Some(LogicalSize::new(900.0, 600.0)))
         .map_err(|error| error.to_string())?;
-    window
-        .set_size(size)
-        .map_err(|error| error.to_string())?;
+    window.set_size(size).map_err(|error| error.to_string())?;
     window
         .set_position(position)
         .map_err(|error| error.to_string())?;
@@ -345,6 +344,22 @@ pub struct StartupStatus {
 #[tauri::command]
 pub fn startup_status(status: State<'_, StartupStatus>) -> StartupStatus {
     status.inner().clone()
+}
+
+/// Project path passed on the command line (or by macOS "Open with") that the
+/// UI should open once it has mounted.
+pub struct LaunchProjectState(pub std::sync::Mutex<Option<String>>);
+
+#[tauri::command]
+pub fn launch_project_path(state: tauri::State<'_, LaunchProjectState>) -> Option<String> {
+    state.0.lock().ok().and_then(|slot| slot.clone())
+}
+
+#[tauri::command]
+pub fn clear_launch_project_path(state: tauri::State<'_, LaunchProjectState>) {
+    if let Ok(mut slot) = state.0.lock() {
+        *slot = None;
+    }
 }
 
 #[tauri::command]

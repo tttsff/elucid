@@ -12,7 +12,6 @@ use crate::index::{
     build_index_report,
 };
 use crate::omni::OmniRuntime;
-use crate::tinyasr::TinyAsrRuntime;
 use crate::patching::{PatchProposal, PendingApply};
 use crate::pipeline::run_pipeline;
 use crate::pty::{TerminalEvent, TerminalInfo, TerminalManager, TerminalOpenRequest};
@@ -32,6 +31,7 @@ use crate::testing::{
     TestDiscoveryHandle, TestPreviewRelease, TestRunId, TestRunInfo, TestRunPreview, TestRunRecord,
     TestService, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult,
 };
+use crate::tinyasr::TinyAsrRuntime;
 use crate::voice::VoiceRuntime;
 use crate::workspace::{
     WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport, WorkspaceService,
@@ -4310,9 +4310,9 @@ fn search_status_message(
             } else if loaded {
                 Some("search model loaded".into())
             } else if !has_project {
-                Some("search model ready; open a project to embed chunks".into())
+                Some("Search model ready; open a project to embed chunks".into())
             } else {
-                Some("search model ready; it loads on demand".into())
+                Some("Search model ready; it loads on demand".into())
             }
         }
     }

@@ -233,14 +233,15 @@ fn terminate_child(child: &mut Child) {
 }
 
 fn sha256_file(path: &Path) -> Result<String, EngineError> {
-    let mut handle = File::open(path)
-        .map_err(|error| EngineError::Omni(format!("could not open {}: {error}", path.display())))?;
+    let mut handle = File::open(path).map_err(|error| {
+        EngineError::Omni(format!("could not open {}: {error}", path.display()))
+    })?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 256 * 1024];
     loop {
-        let read = handle
-            .read(&mut buffer)
-            .map_err(|error| EngineError::Omni(format!("could not read {}: {error}", path.display())))?;
+        let read = handle.read(&mut buffer).map_err(|error| {
+            EngineError::Omni(format!("could not read {}: {error}", path.display()))
+        })?;
         if read == 0 {
             break;
         }
@@ -499,7 +500,10 @@ impl OmniRuntime {
     }
 
     pub fn ensure_ready(&self) -> Result<PathBuf, EngineError> {
-        let _operation = self.model_op.lock().unwrap_or_else(|error| error.into_inner());
+        let _operation = self
+            .model_op
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         if self.model_status().state == OmniModelState::Ready
             && check_omni_model_layout(&self.cache_dir).is_ok()
         {
@@ -520,7 +524,9 @@ impl OmniRuntime {
             .timeout(Duration::from_secs(6 * 60 * 60))
             .user_agent("Elucid/0.1 (MiniCPM-o model downloader)")
             .build()
-            .map_err(|error| EngineError::Omni(format!("could not build the HTTP client: {error}")))?;
+            .map_err(|error| {
+                EngineError::Omni(format!("could not build the HTTP client: {error}"))
+            })?;
         let mut completed = 0_u64;
         {
             let mut slot = self.model.lock().unwrap_or_else(|error| error.into_inner());
@@ -604,9 +610,9 @@ impl OmniRuntime {
         let mut written = 0_u64;
         let mut reported = 0_u64;
         loop {
-            let read = reader
-                .read(&mut buffer)
-                .map_err(|error| EngineError::Omni(format!("download of {} failed: {error}", file.path)))?;
+            let read = reader.read(&mut buffer).map_err(|error| {
+                EngineError::Omni(format!("download of {} failed: {error}", file.path))
+            })?;
             if read == 0 {
                 break;
             }
@@ -661,7 +667,13 @@ impl OmniRuntime {
         // model cut long sentences off. Raise the stored value once, keeping
         // larger or later user-chosen values untouched.
         let migrated_key = "voice.omni.context.v2";
-        if self.store.app_setting(migrated_key).ok().flatten().is_none() {
+        if self
+            .store
+            .app_setting(migrated_key)
+            .ok()
+            .flatten()
+            .is_none()
+        {
             if raw.is_some() && settings.context_size <= 32_768 {
                 settings.context_size = 65_536;
                 if let Ok(encoded) = serde_json::to_string(&settings) {
@@ -731,7 +743,10 @@ impl OmniRuntime {
         let model = self.model_status();
         let endpoint = endpoint_for(settings.bridge_port);
         let (state, error) = {
-            let mut slot = self.runtime.lock().unwrap_or_else(|error| error.into_inner());
+            let mut slot = self
+                .runtime
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
             let mut state = slot.state.clone();
             let mut error = slot.error.clone();
             if let Some(child) = slot.child.as_mut() {
@@ -775,7 +790,10 @@ impl OmniRuntime {
     pub fn start(&self) -> Result<OmniRuntimeStatus, EngineError> {
         let settings = self.settings();
         let model_directory = self.model_directory()?;
-        let mut slot = self.runtime.lock().unwrap_or_else(|error| error.into_inner());
+        let mut slot = self
+            .runtime
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         if let Some(child) = slot.child.as_mut() {
             if child.try_wait().ok().flatten().is_none() {
                 drop(slot);
@@ -849,7 +867,10 @@ impl OmniRuntime {
     pub fn stop(&self) -> OmniRuntimeStatus {
         let bridge_port = self.settings().bridge_port;
         let stopped_child = {
-            let mut slot = self.runtime.lock().unwrap_or_else(|error| error.into_inner());
+            let mut slot = self
+                .runtime
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
             let child = slot.child.take();
             let stopped = child.is_some();
             if let Some(mut child) = child {
@@ -975,7 +996,10 @@ impl Engine {
         Ok(runtime.model_status())
     }
 
-    pub fn use_omni_model_directory(&self, directory: &Path) -> Result<OmniModelStatus, EngineError> {
+    pub fn use_omni_model_directory(
+        &self,
+        directory: &Path,
+    ) -> Result<OmniModelStatus, EngineError> {
         let runtime = self.inner_omni_runtime();
         runtime.use_directory(directory)?;
         Ok(runtime.model_status())

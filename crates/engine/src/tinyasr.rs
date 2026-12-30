@@ -50,24 +50,24 @@ pub struct TinyAsrPack {
 }
 
 pub const TINYASR_SHARED_FILES: &[TinyAsrFile] = &[
-        TinyAsrFile {
-            path: "models/silero_vad.onnx.gz",
-            bytes: 1936861,
-            sha256: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
-            target: "silero_vad.onnx",
-        },
-        TinyAsrFile {
-            path: "models/tinylid.bin.gz",
-            bytes: 3877996,
-            sha256: "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876",
-            target: "tinylid.bin",
-        },
-        TinyAsrFile {
-            path: "models/tinypar.tpar.gz",
-            bytes: 714826,
-            sha256: "cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50",
-            target: "tinypar.tpar",
-        },
+    TinyAsrFile {
+        path: "models/silero_vad.onnx.gz",
+        bytes: 1936861,
+        sha256: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+        target: "silero_vad.onnx",
+    },
+    TinyAsrFile {
+        path: "models/tinylid.bin.gz",
+        bytes: 3877996,
+        sha256: "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876",
+        target: "tinylid.bin",
+    },
+    TinyAsrFile {
+        path: "models/tinypar.tpar.gz",
+        bytes: 714826,
+        sha256: "cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50",
+        target: "tinypar.tpar",
+    },
 ];
 
 pub const TINYASR_PACKS: &[TinyAsrPack] = &[
@@ -624,7 +624,11 @@ impl TinyAsrRuntime {
                 .iter()
                 .map(|pack| TinyAsrPackStatus {
                     id: pack.id.to_owned(),
-                    languages: pack.languages.iter().map(|lang| (*lang).to_owned()).collect(),
+                    languages: pack
+                        .languages
+                        .iter()
+                        .map(|lang| (*lang).to_owned())
+                        .collect(),
                     bytes: pack.file.bytes,
                     installed: self.file_installed(&pack.file),
                     default: TINYASR_DEFAULT_PACKS.contains(&pack.id),
@@ -660,7 +664,10 @@ impl TinyAsrRuntime {
     /// Download and verify the shared runtime files plus either the default
     /// language packs (`pack == None`) or one specific pack id.
     pub fn prepare(&self, pack: Option<&str>) -> Result<(), EngineError> {
-        let _operation = self.operation.lock().unwrap_or_else(|error| error.into_inner());
+        let _operation = self
+            .operation
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let mut files: Vec<&'static TinyAsrFile> = TINYASR_SHARED_FILES.iter().collect();
         match pack {
             Some(id) => {
@@ -726,10 +733,9 @@ impl TinyAsrRuntime {
             .timeout(Duration::from_secs(600))
             .build()
             .map_err(|error| EngineError::TinyAsr(format!("http client: {error}")))?;
-        let mut response = client
-            .get(&url)
-            .send()
-            .map_err(|error| EngineError::TinyAsr(format!("could not download {}: {error}", file.path)))?;
+        let mut response = client.get(&url).send().map_err(|error| {
+            EngineError::TinyAsr(format!("could not download {}: {error}", file.path))
+        })?;
         if !response.status().is_success() {
             return Err(EngineError::TinyAsr(format!(
                 "could not download {}: HTTP {}",
@@ -745,7 +751,10 @@ impl TinyAsrRuntime {
         let mut reported: u64 = 0;
         loop {
             let read = response.read(&mut buffer).map_err(|error| {
-                EngineError::TinyAsr(format!("download of {} was interrupted: {error}", file.path))
+                EngineError::TinyAsr(format!(
+                    "download of {} was interrupted: {error}",
+                    file.path
+                ))
             })?;
             if read == 0 {
                 break;
@@ -828,7 +837,10 @@ impl TinyAsrRuntime {
         let (pack, lang) = self.choose_pack(&installed, samples, hint.as_deref(), &vad_path)?;
         let pack_path = self.target_path(&pack.file);
         let mut models = tinyasr::Models::load_file(&pack_path, &vad_path).map_err(|error| {
-            EngineError::TinyAsr(format!("could not load the TinyASR model {}: {error}", pack.id))
+            EngineError::TinyAsr(format!(
+                "could not load the TinyASR model {}: {error}",
+                pack.id
+            ))
         })?;
         let para_path = self.target_path(shared_file("tinypar.tpar"));
         if para_path.is_file() {
@@ -971,7 +983,9 @@ fn append_words(text: &mut String, words: &[tinyasr::Word]) {
 /// Decode the 16 kHz mono PCM16 WAV produced by `engine_speech::prepare_for_stt`.
 fn decode_pcm16_wav(wav: &[u8]) -> Result<Vec<f32>, EngineError> {
     if wav.len() < 12 || &wav[..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
-        return Err(EngineError::TinyAsr("the recording is not a WAV file".to_owned()));
+        return Err(EngineError::TinyAsr(
+            "the recording is not a WAV file".to_owned(),
+        ));
     }
     let mut offset = 12usize;
     let mut format: Option<(u16, u16, u16)> = None;
@@ -999,15 +1013,17 @@ fn decode_pcm16_wav(wav: &[u8]) -> Result<Vec<f32>, EngineError> {
     }
     let (audio_format, channels, bits) = format
         .ok_or_else(|| EngineError::TinyAsr("the recording has no WAV format chunk".to_owned()))?;
-    let pcm = data.ok_or_else(|| EngineError::TinyAsr("the recording has no audio data".to_owned()))?;
+    let pcm =
+        data.ok_or_else(|| EngineError::TinyAsr("the recording has no audio data".to_owned()))?;
     if audio_format != 1 || channels != 1 || bits != 16 {
         return Err(EngineError::TinyAsr(format!(
             "TinyASR expects 16-bit mono PCM audio (found format {audio_format}, {channels} channels, {bits}-bit)"
         )));
     }
-    Ok(pcm
-        .chunks_exact(2)
-        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0)
+    let (pairs, _) = pcm.as_chunks::<2>();
+    Ok(pairs
+        .iter()
+        .map(|pair| i16::from_le_bytes(*pair) as f32 / 32768.0)
         .collect())
 }
 
@@ -1075,7 +1091,13 @@ mod tests {
         let mut text = String::new();
         append_words(
             &mut text,
-            &[word("Hello", false), word(",", true), word("world", false), word("\n", true), word("next", false)],
+            &[
+                word("Hello", false),
+                word(",", true),
+                word("world", false),
+                word("\n", true),
+                word("next", false),
+            ],
         );
         assert_eq!(text, "Hello, world\nnext");
     }
@@ -1083,7 +1105,10 @@ mod tests {
     #[test]
     fn language_hint_handles_modes() {
         assert_eq!(language_hint(LanguageMode::None, "sv"), None);
-        assert_eq!(language_hint(LanguageMode::Language, "sv-SE"), Some("sv".to_owned()));
+        assert_eq!(
+            language_hint(LanguageMode::Language, "sv-SE"),
+            Some("sv".to_owned())
+        );
         assert_eq!(
             language_hint(LanguageMode::Languages, "[\"sv\",\"en\"]"),
             Some("sv".to_owned())
@@ -1097,11 +1122,17 @@ mod tests {
             assert!(TINYASR_PACKS.iter().any(|pack| pack.id == *id), "{id}");
         }
         assert!(pack_has_language(
-            TINYASR_PACKS.iter().find(|pack| pack.id == "nl-sv-no-da-is-af").unwrap(),
+            TINYASR_PACKS
+                .iter()
+                .find(|pack| pack.id == "nl-sv-no-da-is-af")
+                .unwrap(),
             "sv"
         ));
         assert!(pack_has_language(
-            TINYASR_PACKS.iter().find(|pack| pack.id == "en-ru-uk").unwrap(),
+            TINYASR_PACKS
+                .iter()
+                .find(|pack| pack.id == "en-ru-uk")
+                .unwrap(),
             "en"
         ));
     }

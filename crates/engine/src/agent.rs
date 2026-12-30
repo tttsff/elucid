@@ -2785,7 +2785,10 @@ impl Engine {
                 let mut args = Vec::with_capacity(values.len());
                 for value in values {
                     let Some(value) = value.as_str() else {
-                        return tool_error("Launch app", "every launch_app argument must be a string.");
+                        return tool_error(
+                            "Launch app",
+                            "every launch_app argument must be a string.",
+                        );
                     };
                     args.push(value.to_owned());
                 }
@@ -2913,6 +2916,7 @@ impl Engine {
         Ok(view)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn agent_stream_provider(
         &self,
         profile: &ProviderProfile,

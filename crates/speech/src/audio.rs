@@ -15,9 +15,7 @@ fn trim_silence(samples: Vec<f32>, sample_rate: u32) -> Vec<f32> {
     if samples.is_empty() || sample_rate == 0 {
         return samples;
     }
-    let frame = ((sample_rate as f32) * TRIM_FRAME_SECONDS)
-        .round()
-        .max(1.0) as usize;
+    let frame = ((sample_rate as f32) * TRIM_FRAME_SECONDS).round().max(1.0) as usize;
     let frames = samples.len() / frame;
     if frames == 0 {
         return samples;
