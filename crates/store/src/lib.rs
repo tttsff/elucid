@@ -255,8 +255,10 @@ impl Store {
         let mut conn = Connection::open(db_path)?;
 
         // Set the busy timeout before switching journal mode: a concurrent writer can
-        // otherwise fail journal_mode with SQLITE_BUSY before the timeout applies.
-        conn.execute_batch("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;")?;
+        // otherwise fail journal_mode with SQLITE_BUSY before the timeout applies. The
+        // 30 s budget lets a second connection (or the daemon) wait out an indexing
+        // batch on a loaded machine instead of failing with "database is locked".
+        conn.execute_batch("PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON;")?;
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS schema_migrations (
