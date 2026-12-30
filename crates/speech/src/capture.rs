@@ -255,12 +255,13 @@ impl Drop for CaptureSession {
 }
 
 pub fn capture_backends() -> Vec<CaptureBackendInfo> {
-    let mut backends = vec![CaptureBackendInfo {
+    let backends = vec![CaptureBackendInfo {
         id: "auto".to_owned(),
         label: "Automatic (system default)".to_owned(),
     }];
     #[cfg(target_os = "linux")]
     {
+        let mut backends = backends;
         for id in cpal::available_hosts() {
             let (value, label) = match id {
                 cpal::HostId::PulseAudio => ("pulseaudio", "PulseAudio"),
@@ -274,8 +275,12 @@ pub fn capture_backends() -> Vec<CaptureBackendInfo> {
                 label: label.to_owned(),
             });
         }
+        backends
     }
-    backends
+    #[cfg(not(target_os = "linux"))]
+    {
+        backends
+    }
 }
 
 fn host_for(backend: Option<&str>) -> Result<cpal::Host, SpeechError> {
