@@ -7,7 +7,7 @@ Apple Developer credentials.
 ## Install a release build
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.sh | sh
 ```
 
 The installer unpacks the latest release's `.app` archive into `~/Applications`

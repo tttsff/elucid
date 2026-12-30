@@ -2,8 +2,8 @@
 # Elucid installer for Linux (x86_64) and macOS (Apple Silicon).
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/<owner>/<repo>/main/scripts/install.sh | sh
-#   (or: ELUCID_REPO=<owner>/<repo> sh scripts/install.sh)
+#   curl -fsSL https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.sh | sh
+#   (or: sh scripts/install.sh)
 #
 # Options (environment):
 #   ELUCID_REPO      GitHub "owner/repo" that hosts the releases (required unless set below)
@@ -16,7 +16,7 @@
 # (macOS). Building from source is documented in README.md.
 set -eu
 
-DEFAULT_REPO=""
+DEFAULT_REPO="tttsff/elucid"
 REPO="${ELUCID_REPO:-$DEFAULT_REPO}"
 VERSION="${ELUCID_VERSION:-}"
 INSTALL_DIR="${ELUCID_DIR:-}"

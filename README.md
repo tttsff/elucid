@@ -1,5 +1,10 @@
 # Elucid
 
+[![CI](https://github.com/tttsff/elucid/actions/workflows/ci.yml/badge.svg)](https://github.com/tttsff/elucid/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-c7f56b.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/tttsff/elucid?include_prereleases&label=release)](https://github.com/tttsff/elucid/releases)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS-8b97aa.svg)](#quick-start)
+
 Elucid is a local-first desktop tool for seeing what actually happens when you use a project: from a UI event through the network and backend code to data, side by side with the source. It also brings an AI explanation layer, a coding agent, a native API workspace and hands-free local voice mode — on **Linux and macOS**.
 
 [Features](#features) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Models & AI providers](#models-voice-and-ai-providers) · [Development](#install-and-build) · [Contributing](CONTRIBUTING.md) · [License](#license)
@@ -40,10 +45,10 @@ Prebuilt bundles are attached to GitHub releases when a version tag (`v*`) is pu
 Linux (x86_64) and macOS (Apple Silicon):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.sh | sh
 ```
 
-The script downloads the latest release's AppImage (installed as `~/.local/bin/elucid`) or macOS `.app` archive (installed to `~/Applications`), verifies its SHA-256 against the release's `SHA256SUMS`, and clears the quarantine flag on the unsigned macOS build for that app only. Set `ELUCID_VERSION=v0.1.0` to pin a release, `ELUCID_DIR` to change the install directory, or `ELUCID_REPO=owner/repo` when installing from a fork. Replace `OWNER/REPO` with this repository's GitHub path. Intel Macs and Linux arm64 build from source (see below). The `.dmg`, `.deb`, `.rpm`, AppImage and Arch source are also attached directly to each release page.
+The script downloads the latest release's AppImage (installed as `~/.local/bin/elucid`) or macOS `.app` archive (installed to `~/Applications`), verifies its SHA-256 against the release's `SHA256SUMS`, and clears the quarantine flag on the unsigned macOS build for that app only. Set `ELUCID_VERSION=v0.1.0` to pin a release, `ELUCID_DIR` to change the install directory, or `ELUCID_REPO=owner/repo` when installing from a fork. Intel Macs and Linux arm64 build from source (see below). The `.dmg`, `.deb`, `.rpm`, AppImage and Arch source are also attached directly to each release page.
 
 ### Build from source
 
