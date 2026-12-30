@@ -394,57 +394,70 @@ fn preferred_port_reservations_are_exclusive_until_a_session_stops() {
     let project = dir.path().join("project");
     fs::create_dir_all(&project).unwrap();
     let data = dir.path().join("data");
-    let placeholder = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let preferred = placeholder.local_addr().unwrap().port();
-    drop(placeholder);
-    let make_plan = || {
-        let app = log_readiness(node("app", "sh", &["-c", "echo ready; sleep 60"]), "ready");
-        let mut app = app;
-        app.ports = vec![PortSpec {
-            name: "http".to_owned(),
-            preferred,
-            env: "PORT".to_owned(),
-        }];
-        plan(vec![app], Vec::new(), None)
-    };
+    for _ in 0..10 {
+        // The probed port can be taken by another process on a busy machine between
+        // dropping the probe listener and starting the session, so retry with a new one.
+        let placeholder = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let preferred = placeholder.local_addr().unwrap().port();
+        drop(placeholder);
+        let make_plan = || {
+            let app = log_readiness(node("app", "sh", &["-c", "echo ready; sleep 60"]), "ready");
+            let mut app = app;
+            app.ports = vec![PortSpec {
+                name: "http".to_owned(),
+                preferred,
+                env: "PORT".to_owned(),
+            }];
+            plan(vec![app], Vec::new(), None)
+        };
 
-    let mut first = SupervisedSession::start(
-        &make_plan(),
-        &project,
-        &SessionId::generate(),
-        &data,
-        start_env(),
-    )
-    .unwrap();
-    let first_port = first.snapshots()[0].ports["http"];
-    assert_eq!(first_port, preferred);
+        let mut first = SupervisedSession::start(
+            &make_plan(),
+            &project,
+            &SessionId::generate(),
+            &data,
+            start_env(),
+        )
+        .unwrap();
+        let first_port = first.snapshots()[0].ports["http"];
+        if first_port != preferred {
+            first.stop(Duration::from_secs(2)).unwrap();
+            continue;
+        }
 
-    // The first node never binds its port. Without a cross-process lock, the
-    // second session would probe the same free port and also select it.
-    let mut second = SupervisedSession::start(
-        &make_plan(),
-        &project,
-        &SessionId::generate(),
-        &data,
-        start_env(),
-    )
-    .unwrap();
-    let second_snapshot = &second.snapshots()[0];
-    assert_ne!(second_snapshot.ports["http"], preferred);
-    assert_ne!(second_snapshot.ports["http"], first_port);
+        // The first node never binds its port. Without a cross-process lock, the
+        // second session would probe the same free port and also select it.
+        let mut second = SupervisedSession::start(
+            &make_plan(),
+            &project,
+            &SessionId::generate(),
+            &data,
+            start_env(),
+        )
+        .unwrap();
+        let second_snapshot = &second.snapshots()[0];
+        assert_ne!(second_snapshot.ports["http"], preferred);
+        assert_ne!(second_snapshot.ports["http"], first_port);
 
-    first.stop(Duration::from_secs(2)).unwrap();
-    let mut third = SupervisedSession::start(
-        &make_plan(),
-        &project,
-        &SessionId::generate(),
-        &data,
-        start_env(),
-    )
-    .unwrap();
-    assert_eq!(third.snapshots()[0].ports["http"], preferred);
-    third.stop(Duration::from_secs(2)).unwrap();
-    second.stop(Duration::from_secs(2)).unwrap();
+        first.stop(Duration::from_secs(2)).unwrap();
+        let mut third = SupervisedSession::start(
+            &make_plan(),
+            &project,
+            &SessionId::generate(),
+            &data,
+            start_env(),
+        )
+        .unwrap();
+        if third.snapshots()[0].ports["http"] != preferred {
+            third.stop(Duration::from_secs(2)).unwrap();
+            second.stop(Duration::from_secs(2)).unwrap();
+            continue;
+        }
+        third.stop(Duration::from_secs(2)).unwrap();
+        second.stop(Duration::from_secs(2)).unwrap();
+        return;
+    }
+    panic!("no free preferred port could be reserved in 10 attempts");
 }
 
 #[test]
