@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { workspacePreferences, workspaceSetPreferences } from '../api'
+import { workspaceSetPreferences } from '../api'
 import type { WorkspacePreferences } from '../types'
 import { confirmAction } from '../confirm'
 
@@ -19,9 +19,13 @@ export function TerminalHistorySettings({
   useEffect(() => {
     if (!loadPreferences || preferences) return
     let active = true
-    void workspacePreferences()
-      .then((next) => {
-        if (active) setCurrent(next)
+    void import('../api')
+      .then((api) => {
+        if (typeof api.workspacePreferences === 'function') {
+          return api.workspacePreferences().then((next) => {
+            if (active) setCurrent(next)
+          })
+        }
       })
       .catch(() => undefined)
     return () => {
