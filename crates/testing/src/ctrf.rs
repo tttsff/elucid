@@ -737,7 +737,15 @@ pub(crate) fn resolve_ctrf_artifact(
     let root = fs::canonicalize(project_root)
         .map_err(|error| format!("project root is unavailable: {error}"))?;
     let absolute = if path.is_absolute() {
-        path.to_path_buf()
+        // Paths built from a non-canonical project root (for example /var -> /private/var
+        // on macOS) are re-anchored onto the canonical root without resolving any other
+        // components, so report-directory and artifact symlinks are still validated.
+        let normalized_path = lexical_normalize(path);
+        let project_raw = lexical_normalize(project_root);
+        match normalized_path.strip_prefix(&project_raw) {
+            Ok(relative) => root.join(relative),
+            Err(_) => path.to_path_buf(),
+        }
     } else {
         root.join(path)
     };
