@@ -31,7 +31,7 @@ Install Elucid on this computer from its official GitHub repository
 6. Do not skip the SHA-256 verification, do not use sudo except for system
    packages, and only download Elucid from https://github.com/tttsff/elucid.
 
-When it is installed, on macOS remind me that the first local voice model setup
-is in the Models & AI dialog, and that TinyASR speech-to-text works out of the
-box.
+When it is installed, tell me that local voice setup (TinyASR and MiniCPM-o 5.5)
+lives in the Models & AI dialog, and that TinyASR speech-to-text works out of
+the box.
 ```
