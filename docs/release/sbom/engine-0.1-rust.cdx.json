@@ -13,12 +13,12 @@
     ],
     "component": {
       "type": "application",
-      "bom-ref": "pkg:cargo/engine-desktop@0.1.0",
-      "name": "engine-desktop",
+      "bom-ref": "pkg:cargo/elucid@0.1.0",
+      "name": "elucid",
       "version": "0.1.0",
       "description": "Tauri desktop shell for Engine",
       "scope": "required",
-      "purl": "pkg:cargo/engine-desktop@0.1.0"
+      "purl": "pkg:cargo/elucid@0.1.0"
     },
     "properties": [
       {
@@ -24051,7 +24051,7 @@
   ],
   "dependencies": [
     {
-      "ref": "pkg:cargo/engine-desktop@0.1.0",
+      "ref": "pkg:cargo/elucid@0.1.0",
       "dependsOn": [
         "pkg:cargo/engine@0.1.0",
         "pkg:cargo/engine-adapters@0.1.0",

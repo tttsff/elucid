@@ -41,7 +41,7 @@ All notable changes to Elucid are documented here. The format follows
   OpenAI-compatible endpoints with OS-keychain API keys and connection test.
 - **One-click voice mode**: entering voice mode starts the local voice engine
   when it is stopped; "Set up local voice" prepares everything in one action.
-- **Open project from the command line**: `engine-desktop /path/to/project` (or
+- **Open project from the command line**: `elucid /path/to/project` (or
   `--project <dir>`), plus macOS "Open with" folder events while running.
 - **Recent projects** on the start screen (one click to reopen, removable).
 - New command-palette entries: Models & AI, Open voice mode, Voice setup.

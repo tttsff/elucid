@@ -1,3 +1,0 @@
-fixtures/t10-vitest/node_modules -> ../../vendor/vitest/node_modules
-fixtures/t10-vitest-slow/node_modules -> ../../vendor/vitest/node_modules
-fixtures/t10-vitest-collector-error/node_modules -> ../../vendor/vitest/node_modules

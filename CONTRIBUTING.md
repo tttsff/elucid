@@ -17,7 +17,7 @@ Elucid needs **Rust 1.100.1** (`rust-toolchain.toml`), **Node.js 24+**, and the
 Tauri 2 webview prerequisites:
 
 - **Linux (Debian/Ubuntu):**
-  `sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev pkg-config patchelf`
+  `sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libasound2-dev pkg-config patchelf`
 - **Linux (Arch/CachyOS):** `webkit2gtk-4.1 gtk3 librsvg pkgconf patchelf base-devel`
 - **macOS:** Xcode command-line tools (`xcode-select --install`). The system
   WebKit is used, so no GTK packages are needed.
@@ -27,11 +27,13 @@ Then:
 ```sh
 npm ci --prefix ui
 npm --prefix ui run build          # Tauri embeds ui/dist at compile time
-cargo run -p engine-desktop        # or: cargo run -p engine-desktop -- /path/to/project
+scripts/prepare-jvm-agent.sh       # bundled OpenTelemetry Java agent
+mvn -B -q -DskipTests -f agents/jvm/pom.xml package  # bundled JVM extension (JDK 21 + Maven)
+cargo build --release -p engine --bin engine-daemon  # release daemon bundled by the desktop shell
+cargo run --release -p elucid      # or: cargo run --release -p elucid -- /path/to/project
 ```
 
-Optional extras for the full test matrix: JDK 21 and Maven (JVM adapter), and
-Playwright Chromium for the browser fixture tests:
+Playwright Chromium is needed for the browser fixture tests:
 `(cd fixtures/web-sql && npx playwright install chromium)`.
 
 ## Checks before a pull request
@@ -42,7 +44,7 @@ Run what CI runs (see `.github/workflows/ci.yml`):
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo check -p engine-desktop
+cargo check -p elucid
 npm --prefix ui test -- --run
 npm --prefix ui run lint
 npm --prefix ui run build
@@ -52,7 +54,7 @@ Targeted Rust tests while developing: `cargo test -p engine --lib <name>`,
 `npx vitest run src/components/<File>.test.tsx` in `ui/`.
 
 Please add or update tests for behaviour changes: Rust unit tests next to the
-module, Engine integration tests in `crates/engine/tests/`, UI tests next to the
+module, core integration tests in `crates/engine/tests/`, UI tests next to the
 component (`*.test.tsx`). Keep the existing design language (dark/light/high
 contrast themes share the same tokens in `ui/src/styles.css`) and keep dialogs
 accessible (focus return, labels, keyboard path).

@@ -1,8 +1,8 @@
 [package]
-name = "engine-desktop"
+name = "elucid"
 version = "0.1.0"
 edition = "2024"
-description = "Tauri desktop shell for Engine"
+description = "Tauri desktop shell for Elucid"
 publish = false
 
 [build-dependencies]

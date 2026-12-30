@@ -1,8 +1,0 @@
-{
-  "name": "elucid-t10-vitest-vendor",
-  "private": true,
-  "description": "Fixture-local Vitest 5.1.2 runtime for phase 2B Task 10 live-check fixtures. Installed offline from the local npm cache; not a project dependency.",
-  "devDependencies": {
-    "vitest": "5.1.2"
-  }
-}

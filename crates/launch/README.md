@@ -2,7 +2,7 @@
 
 `crates/launch` is the stack-independent run system behind Engine's plan, supervision and recovery. It knows how to propose commands from common project files, validate and fingerprint a plan, start its processes in supervised groups, allocate ports, wait for readiness, keep bounded logs and stop only what Engine owns. It does not contain framework or runtime adapters.
 
-The milestone plan is [M2](../../docs/superpowers/plans/2026-12-19-m2-run-system-and-preview.md). The user-visible workflow is described in the [root README](../../README.md); the desktop and preview surfaces are in the [UI README](../../ui/README.md).
+The user-visible workflow is described in the [root README](../../README.md); the desktop and preview surfaces are in the [UI README](../../ui/README.md).
 
 ## Run plans
 

@@ -1,8 +1,0 @@
-{
-  "provider_id": "ctrf",
-  "root_id": "ctrf:unit",
-  "profile_id": "run",
-  "scope": {
-    "type": "all"
-  }
-}

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Engine",
+  "productName": "Elucid",
   "version": "0.1.0",
   "identifier": "dev.engine.desktop",
   "build": {

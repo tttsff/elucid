@@ -1372,6 +1372,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "elucid"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "engine-adapters",
+ "engine-domain",
+ "engine-noca",
+ "engine-plugin",
+ "engine-remote",
+ "engine-search",
+ "engine-workspace",
+ "open",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tempfile",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "embed-resource"
 version = "3.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1519,29 +1542,6 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.24",
-]
-
-[[package]]
-name = "engine-desktop"
-version = "0.1.0"
-dependencies = [
- "engine",
- "engine-adapters",
- "engine-domain",
- "engine-noca",
- "engine-plugin",
- "engine-remote",
- "engine-search",
- "engine-workspace",
- "open",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tempfile",
- "tokio",
- "url",
 ]
 
 [[package]]

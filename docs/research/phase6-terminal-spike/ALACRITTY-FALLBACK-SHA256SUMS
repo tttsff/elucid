@@ -1,6 +1,0 @@
-# Repository-relative research artifacts; verify from this directory.
-5d8992cd69e644104fe7397f637bb03a84e0b99cdd0f9b9d049e6c32eb3c9703  alacritty-inactive-grid.patch
-9118861324e3db43fca3d60bb402b3567534b98e5f0c3361fd1da4d6828f1e97  probes/alacritty_fallback.rs
-50087e7946dfb9a79a2ce9405fe425bf08a8838b6716a8354eac5ff10178f564  results/alacritty-fallback.log
-# Downloaded source crate (not committed):
-# bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59  alacritty_terminal-0.26.0.crate

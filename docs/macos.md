@@ -28,13 +28,17 @@ source below.
 
 ## Build from source
 
-1. Install Xcode command-line tools, Rust 1.100.1 (via `rustup`) and Node 24.
-2. Build the UI and run the app:
+1. Install Xcode command-line tools, Rust 1.100.1 (via `rustup`), Node 24, and
+   (for the bundled JVM resources) JDK 21 and Maven.
+2. Build the UI, the bundled resources and the app:
 
    ```sh
    npm ci --prefix ui
    npm --prefix ui run build
-   cargo run -p engine-desktop --release
+   scripts/prepare-jvm-agent.sh
+   mvn -B -q -DskipTests -f agents/jvm/pom.xml package
+   cargo build --release -p engine --bin engine-daemon
+   cargo run --release -p elucid
    # or with the Tauri bundler:
    cd apps/desktop && ../../ui/node_modules/.bin/tauri build --bundles app,dmg
    ```
@@ -42,7 +46,8 @@ source below.
 3. Open a project from the CLI or Finder:
 
    ```sh
-   /Applications/Elucid.app/Contents/MacOS/engine-desktop ~/Developer/my-project
+   target/release/elucid ~/Developer/my-project
+   /Applications/Elucid.app/Contents/MacOS/elucid ~/Developer/my-project
    open -a Elucid ~/Developer/my-project
    ```
 

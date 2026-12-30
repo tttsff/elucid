@@ -452,15 +452,13 @@ fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: 
         engine.close_all_terminals();
         engine.agent_cancel();
         if !engine.wait_for_agent_idle(Duration::from_secs(5)).await {
-            eprintln!(
-                "engine-desktop: the active agent turn did not stop within 5s during shutdown"
-            );
+            eprintln!("elucid: the active agent turn did not stop within 5s during shutdown");
         }
         if let Err(error) = engine.shutdown_test_service().await {
-            eprintln!("engine-desktop: failed to stop the test service during shutdown: {error}");
+            eprintln!("elucid: failed to stop the test service during shutdown: {error}");
         }
         if let Err(error) = engine.stop_session().await {
-            eprintln!("engine-desktop: failed to stop the active session during shutdown: {error}");
+            eprintln!("elucid: failed to stop the active session during shutdown: {error}");
         }
         let _ = engine.omni_runtime_stop();
         app_handle.exit(0);

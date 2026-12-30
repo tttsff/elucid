@@ -2633,10 +2633,10 @@ mod tests {
     }
 
     #[test]
-    fn tauri_keeps_the_package_identity_while_using_the_elucid_window_title() {
+    fn tauri_uses_the_elucid_product_name_and_window_title() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        assert_eq!(config["productName"], "Engine");
+        assert_eq!(config["productName"], "Elucid");
         assert_eq!(config["app"]["windows"][0]["title"], "Elucid");
         assert!(
             config["bundle"]["longDescription"]
@@ -2646,10 +2646,10 @@ mod tests {
     }
 
     #[test]
-    fn tauri_linux_desktop_entries_show_elucid_while_launching_engine() {
+    fn tauri_linux_desktop_entries_show_and_launch_elucid() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        assert_eq!(config["productName"], "Engine");
+        assert_eq!(config["productName"], "Elucid");
         for section in ["deb", "rpm", "pacman"] {
             let template = config["bundle"]["linux"][section]["desktopTemplate"]
                 .as_str()
@@ -2661,12 +2661,12 @@ mod tests {
                 "{section} template must show Elucid"
             );
             assert!(
-                text.contains("StartupWMClass=engine-desktop"),
-                "{section} template must keep the engine launch identity"
+                text.contains("StartupWMClass=elucid"),
+                "{section} template must keep the Elucid launch identity"
             );
             assert!(
                 text.contains("Exec={{exec}}"),
-                "{section} template must still launch the engine binary"
+                "{section} template must still launch the app binary"
             );
         }
     }

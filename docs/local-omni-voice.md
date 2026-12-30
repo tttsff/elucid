@@ -39,7 +39,7 @@ see the screen, listen, answer and speak through one model. The option lives in
    with short pauses. Before this, a reply longer than the 2048-token turn budget
    was cut off mid-sentence.
 
-## Engine prerequisites
+## Prerequisites
 
 Build `llama-omni-server` from llama.cpp-omni with Vulkan (gfx1151 tested):
 
