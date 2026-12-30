@@ -16,9 +16,10 @@
   <img src="https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS-8b97aa.svg" alt="Platforms: Linux and macOS" />
 </p>
 
-Elucid is a local-first AI desktop workspace with a hands-free voice and screen agent built in. Talk to your computer: it listens, looks at your screen when you ask, answers out loud and helps you work on your project, with local TinyASR and MiniCPM-o models or any provider you choose. Beneath the conversation it also shows what actually happens when you use a project, from a UI event through the network and backend code to data, side by side with the source it came from. The preview browser and recorder, source-linked Story, code search and editing, API workspace, plugins and terminal all live on your machine with no telemetry.
+Elucid is a local-first AI desktop workspace with a hands-free voice and screen agent built in. Talk to your computer: say “Elucid” to wake it, keep talking hands-free, teach it your voice, set commands for later and have it read the web in the background. It listens, looks at your screen when you ask, answers out loud and helps you work on your project, with local TinyASR and MiniCPM-o models or any provider you choose. Beneath the conversation it also shows what actually happens when you use a project, from a UI event through the network and backend code to data, side by side with the source it came from. The preview browser and recorder, source-linked Story, code search and editing, API workspace, plugins and terminal all live on your machine with no telemetry.
 
 <p align="center">
+  <a href="#whats-new">What's new</a> ·
   <a href="#voice-mode">Voice mode</a> ·
   <a href="#features">Features</a> ·
   <a href="#screenshots">Screenshots</a> ·
@@ -32,9 +33,21 @@ Elucid is a local-first AI desktop workspace with a hands-free voice and screen 
 
 ![Elucid workspace: Story, source and preview side by side](docs/screenshots/workspace.png)
 
+## What's new
+
+- **Hands-free voice.** Wake word (“Elucid”, then five minutes of talk or “sleep” to stop), an
+  optional Voice ID that follows only you, answers read sentence by sentence that stop when you
+  talk over them, and plain commands (apps, sites, volume, media, workspaces, time) with no model.
+- **Commands for later.** “In 20 minutes, remind me to stretch”, “at 15:30 open the calendar”,
+  “every weekday at 9, open YouTube”. Desktop notifications on time.
+- **Reads the web in the background.** “In the background, read example.com and tell me what it
+  says” through a local Obscura browser, while you keep talking.
+- **A faster, quieter workspace.** Voice runs in the engine, the idle app no longer redraws twice
+  a second and heavy parts load on demand.
+
 ## Features
 
-- **Voice and screen agent.** Hands-free always-on-top voice bar: local speech-to-text (TinyASR, 75 languages), the local MiniCPM-o 5.5 omni model that sees your screen, answers and speaks, or any API provider with your own key. Drive the agent by voice, approve writes and commands out loud, pause listening or stop screen viewing with one click, and dictate in the composer. Long answers are spoken in full with a 65,536-token voice context.
+- **Voice and screen agent.** Hands-free always-on-top voice bar with a wake word (“Elucid”), optional Voice ID, instant local commands in English and Swedish, a fast on-device voice (Piper) that reads answers sentence by sentence and can be interrupted by talking over it, scheduled commands and reminders, background web reading, local speech-to-text (TinyASR, 75 languages), the local MiniCPM-o 5.5 omni model that sees your screen, answers and speaks, or any API provider with your own key. Drive the agent by voice, approve writes and commands out loud, pause listening or stop screen viewing with one click, and dictate in the composer. Long answers are spoken in full with a 65,536-token voice context.
 - **See a real action end to end.** Open a project, start it in one click (or with a custom manual command) and click in the embedded preview. Elucid records the browser action, network calls, backend spans (OTLP, JVM/Spring, React adapter) and database/SQL steps, then shows them as a Story beside the exact source lines.
 - **Search and understand the codebase.** Hybrid semantic search with EmbeddingGemma 2 (optional download; BM25, literal and regex search always work), literal find-and-replace with review and in-session undo, structure/architecture overview, Quick Open and optional LSP.
 - **Edit, run and test.** Read-only source view with Shiki highlighting, file explorer and editor (CodeMirror) with safe saves, Markdown preview, a read-only Changes (Git) view with opt-in trust and Git gutter marks, a multi-tab terminal workspace with restorable history, Test Explorer (Vitest/JUnit) and session logs/restart/stop.
@@ -93,7 +106,7 @@ you.
   OpenAI, Google Gemini, OpenRouter, Ollama, LM Studio and any OpenAI-compatible server.
   Keys are stored in the OS keychain.
 - **Approval-aware.** Voice drives the same agent as the Agent tab: file writes and
-  commands still need explicit approval, approval prompts are read aloud, and **Pause
+  commands still need explicit approval, approval prompts are read aloud, **Pause
   listening** turns the microphone off, and the screen is only looked at when a question
   is about it.
 - **Dictation everywhere.** Use Dictate in the Agent composer for quick prompts, or start
