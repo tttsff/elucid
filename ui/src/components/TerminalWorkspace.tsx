@@ -6,6 +6,7 @@ import type {
   TerminalTab,
   TerminalWorkspaceController,
 } from '../terminal/workspace'
+import { workspacePreferences } from '../api'
 import { TerminalTabs } from './TerminalTabs'
 import {
   TerminalView,
@@ -118,10 +119,8 @@ export function TerminalWorkspace({
   useEffect(() => {
     if (!loadHistoryPreferences || historyPreferences || localPreferences) return
     let active = true
-    void import('../api')
-      .then(async (api) => {
-        if (typeof api.workspacePreferences !== 'function') return
-        const next = await api.workspacePreferences()
+    void workspacePreferences()
+      .then((next) => {
         if (active) setLocalPreferences(next)
       })
       .catch(() => undefined)

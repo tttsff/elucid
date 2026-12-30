@@ -1036,6 +1036,13 @@ fn is_uuid_or_hash(value: &str) -> bool {
 /// are maintained incrementally. Per-token context work is amortized O(1)
 /// instead of rescanning a fixed window for every candidate; retained matches
 /// are pruned to the current window so memory stays bounded.
+/// Absolute filesystem paths (for example macOS temporary directories) can look
+/// like long high-entropy tokens because `/` is part of the token alphabet.
+/// They are not secrets on their own; prefix rules still inspect path text.
+fn is_path_like_token(token: &str) -> bool {
+    token.starts_with('/') && token.matches('/').count() >= 2
+}
+
 fn high_entropy_candidates(text: &str, candidates: &mut Vec<RuleMatch>) -> Result<(), SecretError> {
     let mut context_matches_iter = sensitive_context_regex()
         .find_iter(text)
@@ -1051,6 +1058,9 @@ fn high_entropy_candidates(text: &str, candidates: &mut Vec<RuleMatch>) -> Resul
 
     for matched in high_entropy_token_regex().find_iter(text) {
         let token = matched.as_str();
+        if is_path_like_token(token) {
+            continue;
+        }
         if token.len() < MIN_ENTROPY_TOKEN_CHARS
             || is_placeholder_value(token)
             || is_uuid_or_hash(token)

@@ -167,13 +167,13 @@ export function AiSheet({
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showSettings, setShowSettings] = useState(false)
 
-  useEffect(() => {
-    if (!showSettings) setKeyInput('')
-  }, [showSettings])
   const [form, setForm] = useState<FormState>(emptyForm)
   const [formError, setFormError] = useState<string | null>(null)
   const [keyInput, setKeyInput] = useState('')
   const [keyStatus, setKeyStatus] = useState<AiKeyStatus | null>(null)
+  useEffect(() => {
+    if (!showSettings) setKeyInput('')
+  }, [showSettings])
   const streamToken = useRef(0)
 
   useEffect(

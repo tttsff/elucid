@@ -52,7 +52,8 @@ import { WorkspaceUiStateService } from './workspace/uiState'
 import { IndexDialog } from './components/IndexDialog'
 import { KeymapDialog } from './components/KeymapDialog'
 import { ModelsDialog } from './components/ModelsDialog'
-import { RecentProjectsCard, rememberRecentProject } from './components/RecentProjectsCard'
+import { RecentProjectsCard } from './components/RecentProjectsCard'
+import { rememberRecentProject } from './components/recentProjectsStore'
 import { PreviewPane } from './components/PreviewPane'
 import { QuickOpen } from './components/QuickOpen'
 import { PreviewFocusDialog } from './components/PreviewFocusDialog'
@@ -396,6 +397,9 @@ export default function App() {
     }
   }, [])
 
+  const openProjectAtRef = useRef(openProjectAt)
+  openProjectAtRef.current = openProjectAt
+
   // `elucid /path/to/project` (or macOS "Open with") opens that folder on
   // launch; while running, the backend emits project-open-request.
   useEffect(() => {
@@ -403,7 +407,7 @@ export default function App() {
     let unlisten: (() => void) | null = null
     const openRequested = (path: string) => {
       const trimmed = path.trim()
-      if (!cancelled && trimmed) void openProjectAt(trimmed)
+      if (!cancelled && trimmed) void openProjectAtRef.current(trimmed)
     }
     void Promise.resolve()
       .then(() => getLaunchProjectPath())

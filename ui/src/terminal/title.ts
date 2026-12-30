@@ -3,9 +3,19 @@ export const TERMINAL_SCROLLBACK_DEFAULT = 5000
 export const TERMINAL_SCROLLBACK_MIN = 100
 export const TERMINAL_SCROLLBACK_MAX = 50_000
 
+const CONTROL_CHARACTERS = new RegExp(
+  '[' +
+    String.fromCharCode(0x00) +
+    '-' +
+    String.fromCharCode(0x1f) +
+    String.fromCharCode(0x7f) +
+    ']',
+  'g',
+)
+
 export function sanitizeTerminalTitle(value: string, fallback: string): string {
   const cleaned = value
-    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(CONTROL_CHARACTERS, '')
     .replace(/\s+/g, ' '
     )
     .trim()

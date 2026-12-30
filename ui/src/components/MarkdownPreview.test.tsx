@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { MarkdownPreview, isMdxPath, resolveMarkdownPath } from './MarkdownPreview'
+import { MarkdownPreview } from './MarkdownPreview'
+import { isMdxPath, resolveMarkdownPath } from './markdownPaths'
 import { LinkConfirmDialog } from './LinkConfirmDialog'
 import { openValidatedLink } from '../api'
 

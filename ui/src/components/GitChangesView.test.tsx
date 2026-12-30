@@ -8,7 +8,8 @@ import {
   gitTrustPreview,
   gitTrustRevoke,
 } from '../api'
-import { GitChangesView, parseGitStatus } from './GitChangesView'
+import { GitChangesView } from './GitChangesView'
+import { parseGitStatus } from './gitChanges'
 
 vi.mock('../api', () => ({
   gitDiff: vi.fn(),

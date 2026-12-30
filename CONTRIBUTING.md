@@ -59,6 +59,14 @@ component (`*.test.tsx`). Keep the existing design language (dark/light/high
 contrast themes share the same tokens in `ui/src/styles.css`) and keep dialogs
 accessible (focus return, labels, keyboard path).
 
+## Lint configuration
+
+`npm --prefix ui run lint` runs oxlint with `ui/.oxlintrc.json`. The React
+Compiler advisory rules `react/set-state-in-effect`, `react/refs` and
+`react/immutability` are disabled because the editor and terminal intentionally
+drive state through external stores and revision counters; keep new code free of
+other warnings and errors (the CI log is expected to be clean).
+
 ## Pull requests
 
 - Keep each pull request focused and describe **what** changed and **why**.

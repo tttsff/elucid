@@ -63,7 +63,8 @@ import { ProblemsPanel, type ProblemItem } from './ProblemsPanel'
 import { SymbolQuickOpen } from './SymbolQuickOpen'
 import { EditorSettingsDialog } from './EditorSettingsDialog'
 import { GoToLineDialog } from './GoToLineDialog'
-import { isMarkdownPath, MarkdownPreview } from './MarkdownPreview'
+import { MarkdownPreview } from './MarkdownPreview'
+import { isMarkdownPath } from './markdownPaths'
 import { confirmAction } from '../confirm'
 import { parseGitGutterDiff, type GitGutterMark } from '../editor/gitGutter'
 import { ImageView } from './ImageView'
@@ -1148,10 +1149,21 @@ export function EditorPane({
   }, [projectRoot])
 
 
+  const lastOpenRequestRef = useRef<number | null>(null)
+  const openFileRef = useRef(openFile)
+  openFileRef.current = openFile
+  const updateContentRef = useRef(updateContent)
+  updateContentRef.current = updateContent
+  const saveActiveTabRef = useRef(saveActiveTab)
+  saveActiveTabRef.current = saveActiveTab
+
+  // lspRevision invalidates cached lookups from the external LSP store.
   const activeCompletion = useMemo(
     () =>
-      activeTab ? editorLspClient.latestCompletion(activeTab.path) : undefined,
-    [activeTab?.path, lspRevision],
+      activeTab && lspRevision >= 0
+        ? editorLspClient.latestCompletion(activeTab.path)
+        : undefined,
+    [activeTab, lspRevision],
   )
 
   const requestCompletion = useCallback(
@@ -1176,7 +1188,7 @@ export function EditorPane({
           await editorLspClient.resolveCompletion(token, index)
         }
         const text = await editorLspClient.applyCompletion(token)
-        updateContent(activeTab.path, text)
+        updateContentRef.current(activeTab.path, text)
       } catch (error) {
         setFileActionError(errorMessage(error))
       }
@@ -1212,7 +1224,7 @@ export function EditorPane({
           column: location.character + 1,
           token: revealTokenRef.current,
         })
-        if (path !== activeTab.path) void openFile(path, null)
+        if (path !== activeTab.path) void openFileRef.current(path, null)
       } catch (error) {
         setFileActionError(errorMessage(error))
       }
@@ -1236,8 +1248,10 @@ export function EditorPane({
 
   const activeLspDiagnostics = useMemo(
     () =>
-      activeTab ? editorLspClient.diagnosticsFor(activeTab.path) : [],
-    [activeTab?.path, lspRevision],
+      activeTab && lspRevision >= 0
+        ? editorLspClient.diagnosticsFor(activeTab.path)
+        : [],
+    [activeTab, lspRevision],
   )
   useEffect(() => {
     if (
@@ -1249,23 +1263,17 @@ export function EditorPane({
     ) {
       return
     }
-    const timer = setTimeout(() => void saveActiveTab(), 750)
+    const timer = setTimeout(() => void saveActiveTabRef.current(), 750)
     return () => clearTimeout(timer)
-  }, [
-    activeTab?.path,
-    activeTab?.content,
-    activeTab?.savedContent,
-    activeTab?.loading,
-    activeTab?.saving,
-    editorSettings.autoSave,
-  ])
+  }, [activeTab, editorSettings.autoSave])
 
+  const activeTabPath = activeTab?.path ?? null
   useEffect(
     () =>
       writeLocksRef.current.subscribe(() => {
-        setLockReason(activeTab ? writeLocksRef.current.reason(activeTab.path) : null)
+        setLockReason(activeTabPath ? writeLocksRef.current.reason(activeTabPath) : null)
       }),
-    [activeTab?.path],
+    [activeTabPath],
   )
 
   const editorFocusRequest =
@@ -1348,9 +1356,6 @@ export function EditorPane({
     }
   }
 
-  const lastOpenRequestRef = useRef<number | null>(null)
-  const openFileRef = useRef(openFile)
-  openFileRef.current = openFile
   const openLocation = useCallback(
     (path: string, line: number | null, column: number | null) => {
       if (!projectRoot || !isSafeTestSourcePath(path)) return
@@ -1454,7 +1459,7 @@ export function EditorPane({
       }
       if (pendingClose === path) setPendingClose(null)
     },
-    [activePath, pendingClose, tabs],
+    [activePath, pendingClose, tabs, workspaceService],
   )
 
   function requestClose(path: string) {
@@ -2161,7 +2166,9 @@ export function EditorPane({
 
   const allProblemItems = useMemo(
     () =>
-      tabs
+      lspRevision < 0
+        ? []
+        : tabs
         .flatMap((tab) =>
           editorLspClient
             .diagnosticsFor(tab.path)
@@ -2188,9 +2195,9 @@ export function EditorPane({
         column,
         token: revealTokenRef.current,
       })
-      void openFile(item.path, null)
+      void openFileRef.current(item.path, null)
     },
-    [openFile],
+    [],
   )
 
   useEffect(() => {

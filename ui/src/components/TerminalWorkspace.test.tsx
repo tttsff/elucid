@@ -212,6 +212,7 @@ vi.mock('@xterm/addon-web-links', () => ({
 
 vi.mock('../api', () => ({
   openExternal: vi.fn(async () => {}),
+  workspacePreferences: vi.fn(async () => null),
 }))
 
 const mockOpenExternal = vi.mocked(openExternal)

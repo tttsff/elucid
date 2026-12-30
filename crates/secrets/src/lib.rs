@@ -121,6 +121,19 @@ mod tests {
     }
 
     #[test]
+    fn absolute_temporary_paths_with_a_sensitive_filename_are_not_high_entropy_secrets() {
+        let path = "/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/.tmp1oY2mw/profile-secret.json";
+        let findings = scan_text(Some("memory-import.source-label"), path).expect("scan");
+        assert!(findings.is_empty(), "{findings:?}");
+        let labelled = format!("api_secret = \"{}\"", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6");
+        assert!(
+            !scan_text(Some("src/config.ts"), &labelled)
+                .expect("scan")
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn oversized_text_fails_closed() {
         let huge = "a".repeat(MAX_SCAN_BYTES + 1);
         assert!(matches!(

@@ -3,17 +3,38 @@ export const TERMINAL_HISTORY_MAX_PER_TAB = 128 * 1024
 export const TERMINAL_HISTORY_MAX_PER_PROJECT = 1024 * 1024
 export const TERMINAL_HISTORY_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
+const ESC = String.fromCharCode(0x1b)
+const BEL = String.fromCharCode(0x07)
+const OSC_SEQUENCE = new RegExp(`${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`, 'g')
+const STRING_SEQUENCE = new RegExp(`${ESC}[PX^_][\\s\\S]*?(?:${ESC}\\\\|${BEL})`, 'g')
+const CSI_SEQUENCE = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, 'g')
+const CHARSET_SEQUENCE = new RegExp(`${ESC}[()][0-9A-Za-z]`, 'g')
+const SHORT_ESCAPE = new RegExp(`${ESC}[@-Z\\\\-_]`, 'g')
+const BACKSPACE = new RegExp(String.fromCharCode(0x08), 'g')
+const CONTROL_CHARACTERS = new RegExp(
+  '[' +
+    String.fromCharCode(0x00) +
+    '-' +
+    String.fromCharCode(0x08) +
+    String.fromCharCode(0x0b) +
+    '-' +
+    String.fromCharCode(0x1f) +
+    String.fromCharCode(0x7f) +
+    ']',
+  'g',
+)
+
 /** Remove terminal escape sequences and control characters for a plain-text view. */
 export function stripTerminalAnsi(input: string): string {
   return input
-    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
-    .replace(/\u001b[PX^_][\s\S]*?(?:\u001b\\|\u0007)/g, '')
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
-    .replace(/\u001b[()][0-9A-Za-z]/g, '')
-    .replace(/\u001b[@-Z\\-_]/g, '')
+    .replace(OSC_SEQUENCE, '')
+    .replace(STRING_SEQUENCE, '')
+    .replace(CSI_SEQUENCE, '')
+    .replace(CHARSET_SEQUENCE, '')
+    .replace(SHORT_ESCAPE, '')
     .replace(/\r/g, '')
-    .replace(/\u0008/g, '')
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
+    .replace(BACKSPACE, '')
+    .replace(CONTROL_CHARACTERS, '')
 }
 
 export type DormantTerminalHistory = {

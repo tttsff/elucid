@@ -1,10 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  RecentProjectsCard,
-  readRecentProjects,
-  rememberRecentProject,
-} from './RecentProjectsCard'
+import { RecentProjectsCard } from './RecentProjectsCard'
+import { readRecentProjects, rememberRecentProject } from './recentProjectsStore'
 
 beforeEach(() => {
   window.localStorage.clear()
