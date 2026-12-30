@@ -28,8 +28,5 @@ members = [
     "crates/workspace",
 ]
 
-[workspace.package]
-license = "MIT"
-
 [workspace.lints.rust]
 unsafe_code = "forbid"
