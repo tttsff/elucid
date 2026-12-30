@@ -1761,30 +1761,62 @@ export function AgentPanel({
           </div>
         </div>
         <p className="agent-mode-help">{modeDescription(mode)}</p>
-        <div className="agent-web-row">
-          <span
-            className={`agent-web-status${
-              (webStatus?.enabled && !webStatus.available) ||
-              (!webStatus && webStatusChecked)
-                ? ' is-warning'
-                : ''
-            }`}
-          >
-            <Globe2 size={12} aria-hidden="true" />
-            {webStatus
-              ? webAccessLabel(webStatus)
-              : webStatusChecked
-                ? 'Agent web access: unavailable'
-                : 'Agent web access: checking…'}
-          </span>
-          <button
-            type="button"
-            className="agent-web-configure"
-            aria-label="Configure agent web access"
-            onClick={() => setWebDialogOpen(true)}
-          >
-            Configure
-          </button>
+        <div className="agent-capability-grid">
+          <div className="agent-web-row">
+            <span
+              className={`agent-web-status${
+                (webStatus?.enabled && !webStatus.available) ||
+                (!webStatus && webStatusChecked)
+                  ? ' is-warning'
+                  : ''
+              }`}
+            >
+              <Globe2 size={12} aria-hidden="true" />
+              {webStatus
+                ? webAccessLabel(webStatus)
+                : webStatusChecked
+                  ? 'Agent web access: unavailable'
+                  : 'Agent web access: checking…'}
+            </span>
+            <button
+              type="button"
+              className="agent-web-configure"
+              aria-label="Configure agent web access"
+              onClick={() => setWebDialogOpen(true)}
+            >
+              Configure
+            </button>
+          </div>
+          <div className="agent-web-row agent-voice-row">
+            <span
+              className={`agent-web-status${
+                voiceStatus &&
+                ((voiceStatus.sttConfigured && !voiceStatus.sttLocal) ||
+                  (voiceStatus.ttsConfigured && !voiceStatus.ttsLocal))
+                  ? ' is-warning'
+                  : !voiceStatus && voiceStatusChecked
+                    ? ' is-warning'
+                    : ''
+              }`}
+            >
+              <Mic size={12} aria-hidden="true" />
+              {voiceStatusLabel(
+                voiceStatus,
+                voiceStatusChecked,
+                voiceStarting,
+                voiceRecording,
+                voiceTranscribing,
+              )}
+            </span>
+            <button
+              type="button"
+              className="agent-web-configure"
+              aria-label="Configure agent voice"
+              onClick={() => setVoiceDialogOpen(true)}
+            >
+              Configure
+            </button>
+          </div>
         </div>
         {webDialogOpen ? (
           <WebAccessDialog
@@ -1793,36 +1825,6 @@ export function AgentPanel({
             onStatusChange={setWebStatus}
           />
         ) : null}
-        <div className="agent-web-row agent-voice-row">
-          <span
-            className={`agent-web-status${
-              voiceStatus &&
-              ((voiceStatus.sttConfigured && !voiceStatus.sttLocal) ||
-                (voiceStatus.ttsConfigured && !voiceStatus.ttsLocal))
-                ? ' is-warning'
-                : !voiceStatus && voiceStatusChecked
-                  ? ' is-warning'
-                  : ''
-            }`}
-          >
-            <Mic size={12} aria-hidden="true" />
-            {voiceStatusLabel(
-              voiceStatus,
-              voiceStatusChecked,
-              voiceStarting,
-              voiceRecording,
-              voiceTranscribing,
-            )}
-          </span>
-          <button
-            type="button"
-            className="agent-web-configure"
-            aria-label="Configure agent voice"
-            onClick={() => setVoiceDialogOpen(true)}
-          >
-            Configure
-          </button>
-        </div>
         {voiceDialogOpen ? (
           <VoiceSettingsDialog
             open

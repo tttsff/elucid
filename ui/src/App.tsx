@@ -12,18 +12,22 @@ import {
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
 import {
+  Boxes,
   Braces,
   Brain,
   Command as CommandIcon,
   Contrast,
   Database,
   FolderClosed,
+  Keyboard,
   Maximize2,
   Mic,
   Moon,
+  Palette,
   PanelLeftOpen,
   PanelRightOpen,
   Search as SearchIcon,
+  Settings,
   Sparkles,
   Sun,
   Waypoints,
@@ -54,6 +58,7 @@ import { PreviewFocusDialog } from './components/PreviewFocusDialog'
 import { LaunchSettingsDialog } from './components/LaunchSettingsDialog'
 import { selectLaunch, type LaunchMode } from './launch'
 import { SessionPanel } from './components/SessionPanel'
+import { TopbarMenu } from './components/TopbarMenu'
 import type { SkillsMemoryTab } from './components/SkillsMemoryDialog'
 import { TerminalPane } from './components/TerminalPane'
 import type { TerminalCommandRequest } from './components/TerminalWorkspace'
@@ -2115,24 +2120,43 @@ export default function App() {
                 <Contrast size={16} aria-hidden="true" />
               )}
             </button>
-            <button
-              type="button"
-              className="topbar-action"
-              onClick={() => openSkillsMemory('skills')}
-              aria-label="Open skills and memory"
-              title="Skills, memory and History"
-            >
-              <Brain size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="topbar-action"
-              onClick={() => setDataOpen(true)}
-              aria-label="Open data and diagnostics"
-              title="Data, retention and diagnostics"
-            >
-              <Database size={16} aria-hidden="true" />
-            </button>
+            <TopbarMenu
+              label="Tools and settings"
+              icon={<Settings size={16} aria-hidden="true" />}
+              items={[
+                {
+                  id: 'models',
+                  label: 'Models & AI',
+                  icon: <Boxes size={15} aria-hidden="true" />,
+                  onSelect: () => setModelsOpen(true),
+                },
+                {
+                  id: 'skills',
+                  label: 'Skills & memory',
+                  icon: <Brain size={15} aria-hidden="true" />,
+                  onSelect: () => openSkillsMemory('skills'),
+                },
+                {
+                  id: 'data',
+                  label: 'Data & diagnostics',
+                  icon: <Database size={15} aria-hidden="true" />,
+                  onSelect: () => setDataOpen(true),
+                },
+                {
+                  id: 'design',
+                  label: 'Design & components',
+                  icon: <Palette size={15} aria-hidden="true" />,
+                  onSelect: () => setDesignOpen(true),
+                },
+                {
+                  id: 'shortcuts',
+                  label: 'Keyboard shortcuts',
+                  icon: <Keyboard size={15} aria-hidden="true" />,
+                  hint: keymap['help.open'] ?? '?',
+                  onSelect: () => setKeymapOpen(true),
+                },
+              ]}
+            />
             <button
               type="button"
               className="topbar-action"
@@ -2406,6 +2430,8 @@ export default function App() {
                     onTerminalSessionsChange={handleTerminalSessionsChange}
                     testCommand={testCommand}
                     onTestActivityChange={handleTestActivityChange}
+                    onQuickOpen={() => setQuickOpenOpen(true)}
+                    quickOpenShortcut={keymap['quickopen.open'] ?? 'Mod+P'}
                     />
                   </WorkspaceProvider>
                 }

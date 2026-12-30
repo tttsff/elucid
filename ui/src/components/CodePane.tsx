@@ -189,11 +189,11 @@ export function CodePane({
         <div>
           <p className="pane-kicker">
             {activeTab === 'api'
-              ? 'Source & editing'
-              : editor
-                ? 'Source & editing'
-                : agent
-                  ? 'Agent workspace'
+              ? 'HTTP & API'
+              : activeTab === 'agent'
+                ? 'Agent workspace'
+                : editor
+                  ? 'Source & editing'
                   : 'Read-only'}
           </p>
           <h2 className="pane-title">
@@ -242,30 +242,6 @@ export function CodePane({
           ) : null}
         </div>
       </header>
-      {activeTab === 'code' && location ? (
-        <div className="code-source-meta">
-          <span>Source: {location.resolution}</span>
-          {location.symbol ? <span>{location.symbol}</span> : null}
-          {location.ucmNodeId ? (
-            <button
-              type="button"
-              className="code-ucm-link"
-              title={location.ucmNodeId}
-              onClick={() => onTabChange('structure')}
-            >
-              Open UCM node
-            </button>
-          ) : (
-            <span className="code-ucm-unlinked">UCM unlinked</span>
-          )}
-          {drift ? (
-            <span className="code-drift-badge" role="status">
-              File changed since capture
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-
       <div
         className="code-tabs"
         role="tablist"
@@ -322,6 +298,29 @@ export function CodePane({
         className="code-panel"
         hidden={activeTab !== 'code'}
       >
+        {location ? (
+          <div className="code-source-meta">
+            <span>Source: {location.resolution}</span>
+            {location.symbol ? <span>{location.symbol}</span> : null}
+            {location.ucmNodeId ? (
+              <button
+                type="button"
+                className="code-ucm-link"
+                title={location.ucmNodeId}
+                onClick={() => onTabChange('structure')}
+              >
+                Open UCM node
+              </button>
+            ) : (
+              <span className="code-ucm-unlinked">UCM unlinked</span>
+            )}
+            {drift ? (
+              <span className="code-drift-badge" role="status">
+                File changed since capture
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         {!location ? (
           emptyReason === 'unresolved-step' ? (
             <div className="empty-state code-empty">

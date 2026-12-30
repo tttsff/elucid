@@ -1936,13 +1936,17 @@ export function SkillsManager({
           <SkillWarnings />
 
           {overview.warnings.length > 0 ? (
-            <ul className="skills-engine-warnings">
-              {overview.warnings.map((warning, index) => (
-                <li key={`${warning}-${index}`} className="ai-warning">
-                  {warning}
-                </li>
-              ))}
-            </ul>
+            <details className="skills-engine-notes">
+              <summary>
+                <TriangleAlert size={12} aria-hidden="true" />
+                More safety notes ({overview.warnings.length})
+              </summary>
+              <ul className="skills-engine-warnings">
+                {overview.warnings.map((warning, index) => (
+                  <li key={`${warning}-${index}`}>{warning}</li>
+                ))}
+              </ul>
+            </details>
           ) : null}
 
           <section className="skills-section" aria-label="Master switch">

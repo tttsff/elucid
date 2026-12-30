@@ -874,6 +874,20 @@ describe('SkillsMemoryDialog Skills manager', () => {
     expect(screen.getByText('Alpha picker')).toBeInTheDocument()
   })
 
+  it('folds engine safety notes into one collapsed disclosure', async () => {
+    await showManager(
+      baseOverview({
+        warnings: ['First engine note.', 'Second engine note.'],
+      }),
+    )
+    const summary = screen.getByText(/More safety notes \(2\)/)
+    const details = summary.closest('details') as HTMLElement
+    expect(details).not.toBeNull()
+    expect(details).not.toHaveAttribute('open')
+    expect(within(details).getByText('First engine note.')).toBeInTheDocument()
+    expect(within(details).getByText('Second engine note.')).toBeInTheDocument()
+  })
+
   it('shows the egress, read-barrier, project-binding and script warnings', async () => {
     await showManager(baseOverview({ candidates: [baseCandidate()] }))
     expect(

@@ -1297,6 +1297,19 @@ describe('EditorPane', () => {
     expect(screen.getByText('No file open')).toBeInTheDocument()
   })
 
+  it('offers Quick open from the empty editor state', async () => {
+    const onQuickOpen = vi.fn()
+    renderEditor(true, undefined, {
+      onQuickOpen,
+      quickOpenShortcut: 'Mod+P',
+    })
+    await screen.findByText('No file open')
+    const button = screen.getByRole('button', { name: /Quick open files/ })
+    expect(button).toHaveTextContent('Mod+P')
+    await userEvent.click(button)
+    expect(onQuickOpen).toHaveBeenCalledTimes(1)
+  })
+
   it('opens a CRLF file without marking it dirty and saves it with CRLF', async () => {
     mockReadFile.mockImplementation(async (path) => ({
       path,

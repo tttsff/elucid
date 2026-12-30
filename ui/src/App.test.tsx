@@ -3225,3 +3225,42 @@ describe('test explorer commands', () => {
     )
   })
 })
+
+describe('tools menu', () => {
+  it('reaches secondary surfaces from the topbar tools menu', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const trigger = await screen.findByRole('button', {
+      name: 'Tools and settings',
+    })
+    await user.click(trigger)
+    const menu = await screen.findByRole('menu', {
+      name: 'Tools and settings',
+    })
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent?.replace(/\s+/g, ' ').trim()),
+    ).toEqual([
+      'Models & AI',
+      'Skills & memory',
+      'Data & diagnostics',
+      'Design & components',
+      'Keyboard shortcuts?',
+    ])
+
+    await user.keyboard('{Escape}')
+    expect(
+      screen.queryByRole('menu', { name: 'Tools and settings' }),
+    ).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+
+    await user.click(trigger)
+    await user.click(
+      screen.getByRole('menuitem', { name: /Keyboard shortcuts/ }),
+    )
+    expect(
+      await screen.findByRole('dialog', { name: 'Keyboard shortcuts' }),
+    ).toBeInTheDocument()
+  })
+})

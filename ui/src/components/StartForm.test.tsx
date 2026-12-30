@@ -199,6 +199,14 @@ describe('StartForm launcher', () => {
     expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled()
   })
 
+  it('leaves the launch summary to the session panel while a session is active', () => {
+    renderForm({ sessionActive: true })
+    expect(
+      screen.queryByRole('region', { name: 'Launch' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled()
+  })
+
   it('keeps Stop disabled while stopping when the App reports overlapping session work', () => {
     renderForm({
       sessionActive: true,

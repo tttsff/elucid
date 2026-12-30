@@ -270,6 +270,11 @@ describe('CodePane', () => {
       drift: true,
     })
     expect(screen.getByText('Source: mapped')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('tabpanel', { name: 'Code' })).getByText(
+        'Source: mapped',
+      ),
+    ).toBeInTheDocument()
     expect(screen.getByText('App')).toBeInTheDocument()
     expect(screen.getByText('File changed since capture')).toBeInTheDocument()
     expect(

@@ -407,6 +407,8 @@ export type EditorPaneProps = {
   workspaceService?: EditorWorkspaceService
   uiState?: WorkspaceUiStateService
   session?: WorkspaceSession
+  onQuickOpen?: () => void
+  quickOpenShortcut?: string
 }
 
 type EditorTab = {
@@ -765,6 +767,8 @@ export function EditorPane({
   workspaceService: providedWorkspaceService,
   uiState: providedUiState,
   session,
+  onQuickOpen,
+  quickOpenShortcut,
 }: EditorPaneProps) {
   const [sessionRevision, setSessionRevision] = useState(0)
   useEffect(() => session?.subscribe(() => setSessionRevision((value) => value + 1)), [session])
@@ -2843,14 +2847,10 @@ export function EditorPane({
           hidden={sidebarView !== 'explorer'}
         >
         <header className="editor-files-head">
-          <div>
-            <p className="pane-kicker">Workspace</p>
-            <h3>Explorer</h3>
-          </div>
+          <span className="editor-file-count" aria-label="Editable files">
+            {editableFiles.length} files
+          </span>
           <div className="editor-files-actions">
-            <span className="editor-file-count" aria-label="Editable files">
-              {editableFiles.length}
-            </span>
             <button
               type="button"
               className="editor-icon-button"
@@ -3452,9 +3452,22 @@ export function EditorPane({
             </span>
             <h3>No file open</h3>
             <p>
-              Choose a file in the explorer to edit it. Saves write the UTF-8
-              text to the project; unsaved tabs are marked.
+              Choose a file in the explorer to edit it, or jump straight to one
+              by name. Saves write the UTF-8 text to the project; unsaved tabs
+              are marked.
             </p>
+            {onQuickOpen ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="editor-empty-action"
+                onClick={onQuickOpen}
+              >
+                Quick open files
+                {quickOpenShortcut ? <kbd>{quickOpenShortcut}</kbd> : null}
+              </Button>
+            ) : null}
           </div>
         )}
       </section>

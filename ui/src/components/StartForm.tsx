@@ -147,7 +147,7 @@ export function StartForm({
         ) : null}
       </form>
 
-      {summary !== null ? (
+      {summary !== null && !sessionActive ? (
         <section className="launch-card" aria-label="Launch">
           {launchLoading ? (
             <p className="launch-loading" role="status">
