@@ -103,6 +103,9 @@ jobs:
             fi
           done
 
+      - name: Build release daemon for desktop resources
+        run: cargo build --release -p engine --bin engine-daemon
+
       - name: Check formatting
         run: cargo fmt --all --check
 
@@ -231,6 +234,9 @@ jobs:
 
       - name: Build UI
         run: npm --prefix ui run build
+
+      - name: Build release daemon for desktop resources
+        run: cargo build --release -p engine --bin engine-daemon
 
       - name: Build Tauri bundle
         working-directory: apps/desktop
