@@ -1,4 +1,4 @@
-# Elucid 0.1 — third-party notices and SBOM
+# Elucid 0.1 third-party notices and SBOM
 
 Elucid is released under the [MIT License](../../LICENSE). Release bundles embed this
 notice, the aggregate CycloneDX SBOM and the OpenTelemetry Java agent licence report under

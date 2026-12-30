@@ -9,7 +9,7 @@ and pull requests are all welcome.
 - Include your OS (Linux distribution or macOS version), Elucid version, the
   project type (for example React + Node or Spring Boot) and exact steps.
 - For UI issues, a screenshot or short screen recording helps a lot.
-- Security problems: do not open a public issue — see [SECURITY.md](SECURITY.md).
+- Security problems: do not open a public issue; see [SECURITY.md](SECURITY.md).
 
 ## Development setup
 

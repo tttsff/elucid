@@ -18,14 +18,14 @@ see the screen, listen, answer and speak through one model. The option lives in
    set in the card. Logs go to `<app data>/omni/omni.log`.
 3. **OpenAI-compatible bridge** (loopback only, default `127.0.0.1:8088`):
    - `GET /health`, `GET /v1/models`
-   - `POST /v1/chat/completions` — text, `image_url` (vision) and `input_audio`;
+   - `POST /v1/chat/completions`: text, `image_url` (vision) and `input_audio`;
      streaming or not
-   - `POST /v1/audio/transcriptions` — multipart WAV → `{"text": ...}`
-   - `POST /v1/audio/speech` — `{"input": ...}` → 24 kHz mono WAV
-   - `POST /shutdown` — stops the supervised engine and exits
+   - `POST /v1/audio/transcriptions`: multipart WAV → `{"text": ...}`
+   - `POST /v1/audio/speech`: `{"input": ...}` → 24 kHz mono WAV
+   - `POST /shutdown`: stops the supervised engine and exits
    It drives the omni engine's `/backend` WebSocket in `turn_based` mode
-   (`llama-omni-server`, default port 19095, `-c 65536` — raised from 32k so long
-   replies are never cut off — Vulkan/Metal GPU layers).
+   (`llama-omni-server`, default port 19095, `-c 65536`: raised from 32k so long
+   replies are never cut off, Vulkan/Metal GPU layers).
 4. **Use for voice**: creates/updates the AI provider **Local MiniCPM-o 5.5**
    (default) and points the voice STT/TTS settings at the bridge, so record →
    transcript → answer → spoken reply all run through MiniCPM-o.
@@ -75,7 +75,7 @@ Voice mode (the compact floating topbar) is now hands-free and always listening:
   every 100 ms and runs a VAD: speech starts after two voiced polls (~200 ms), an utterance ends
   after 1.3 s of silence, and utterances shorter than 350 ms are ignored.
 - On utterance end the engine stops the capture, trims leading/trailing silence
-  (`prepare_for_stt`), transcribes and sends the transcript to the assistant — no wake word and
+  (`prepare_for_stt`), transcribes and sends the transcript to the assistant, no wake word and
   no button press per turn. While the assistant thinks or speaks the mic pauses, then listening
   resumes automatically.
 - Replies are actually played: `playVoiceAudio` decodes the TTS WAV and plays it; `Stop` or
@@ -94,10 +94,10 @@ Voice mode no longer only answers questions: it runs the Build-mode agent, so a 
 command can actually act on this computer and report back (and the reply is read aloud).
 
 - **Desktop tools** (Build mode, each call requires explicit approval):
-  - `open_url` — open an http(s) URL in the user's default browser
+  - `open_url`: open an http(s) URL in the user's default browser
     (`xdg-open` / `gio open` / common browsers, detached).
-  - `open_path` — open a file or folder with its default application (`~` supported).
-  - `launch_app` — launch a desktop application in the background.
+  - `open_path`: open a file or folder with its default application (`~` supported).
+  - `launch_app`: launch a desktop application in the background.
   - Existing `run_command` covers other programs (window managers, `hyprctl`, …).
 - **Approval**: the agent asks before acting; the voice topbar shows the summary with
   Approve/Deny buttons **and keeps listening** so a spoken “yes/approve/ja” (or
@@ -148,7 +148,7 @@ The first time Elucid opens without any configured AI provider it shows **Models
 - **One-click local voice**: downloads the models if needed, starts the local voice
   engine, applies **Use for voice** and **Use TinyASR for speech input**, then offers
   **Start voice mode**.
-- **AI model — any provider**: presets for Anthropic, OpenAI, Google Gemini,
+- **AI model, any provider**: presets for Anthropic, OpenAI, Google Gemini,
   OpenRouter, Ollama, LM Studio, llama.cpp/Strata and a custom OpenAI-compatible
   endpoint, with API-key entry (OS keychain), connection test and default selection.
   Users can also pick any provider/model directly in Voice setup.

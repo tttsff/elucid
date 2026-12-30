@@ -5,34 +5,59 @@
 [![Latest release](https://img.shields.io/github/v/release/tttsff/elucid?include_prereleases&label=release)](https://github.com/tttsff/elucid/releases)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS-8b97aa.svg)](#install)
 
-Elucid is a local-first desktop tool for seeing what actually happens when you use a project: from a UI event through the network and backend code to data, side by side with the source it came from. It combines a preview browser with a recorder, a source-linked flow Story, code search and editing, a native AI agent, an API workspace and hands-free voice — all on your machine, with no telemetry.
+Elucid is a local-first AI desktop workspace with a hands-free voice and screen agent built in. Talk to your computer: it listens, sees your screen, answers out loud and helps you work on your project, using local TinyASR and MiniCPM-o models or any provider you choose. Under the hood it also shows what actually happens when you use a project, from a UI event through the network and backend code to data, side by side with the source it came from: preview browser with recorder, source-linked Story, code search and editing, API workspace, plugins and terminal, all on your machine with no telemetry.
 
-[Features](#features) · [Screenshots](#screenshots) · [Install](#install) · [Models and AI](#models-voice-and-ai-providers) · [Build from source](#build-from-source) · [Testing](#testing-and-quality-gates) · [Contributing](#contributing)
+[Voice mode](#voice-mode) · [Features](#features) · [Screenshots](#screenshots) · [Install](#install) · [Models and AI](#models-voice-and-ai-providers) · [Build from source](#build-from-source) · [Testing](#testing-and-quality-gates) · [Contributing](#contributing)
 
 ![Elucid workspace: Story, source and preview side by side](docs/screenshots/workspace.png)
 
 ## Features
 
+- **Voice and screen agent.** Hands-free always-on-top voice bar: local speech-to-text (TinyASR, 75 languages), the local MiniCPM-o 5.5 omni model that sees your screen, answers and speaks, or any API provider with your own key. Drive the agent by voice, approve writes and commands out loud, pause listening or stop screen viewing with one click, and dictate in the composer. Long answers are spoken in full with a 65,536-token voice context.
 - **See a real action end to end.** Open a project, start it in one click (or with a custom manual command) and click in the embedded preview. Elucid records the browser action, network calls, backend spans (OTLP, JVM/Spring, React adapter) and database/SQL steps, then shows them as a Story beside the exact source lines.
 - **Search and understand the codebase.** Hybrid semantic search with EmbeddingGemma 2 (optional download; BM25, literal and regex search always work), literal find-and-replace with review and in-session undo, structure/architecture overview, Quick Open and optional LSP.
 - **Edit, run and test.** Read-only source view with Shiki highlighting, file explorer and editor (CodeMirror) with safe saves, Markdown preview, a read-only Changes (Git) view with opt-in trust and Git gutter marks, a multi-tab terminal workspace with restorable history, Test Explorer (Vitest/JUnit) and session logs/restart/stop.
 - **AI where you want it.** Any provider: Anthropic, OpenAI, Google Gemini, OpenRouter, Ollama, LM Studio, llama.cpp/Strata or a custom OpenAI-compatible endpoint. Explain actions/steps/files with citations, or hand work to a coding agent with per-action approvals and session-wide undo. API keys live in the OS keychain.
-- **Hands-free voice mode.** A compact always-on-top voice bar: local speech-to-text with TinyASR, the local MiniCPM-o 5.5 omni model (see the screen, answer, speak), or any API provider. Approvals are read aloud, long answers are spoken in full, and the voice context is 65,536 tokens.
 - **Native API workspace.** Build HTTP requests with variables and secrets, import OpenAPI specs, browse docs and history, with explicit consent before contacting a new origin.
-- **Local plugins and remote hosts.** A small plugin catalog in the session daemon: add a `plugin.json` manifest, grant only the capabilities you trust, enable it and run its commands (also in the command palette) — see `fixtures/plugin-example/plugin.json`. Remote hosts are paired by pinning their SSH host key, verified through the system `ssh` client with strict host-key checking; revoke at any time. Both catalogs persist in the daemon data directory.
+- **Local plugins and remote hosts.** A small plugin catalog in the session daemon: add a `plugin.json` manifest, grant only the capabilities you trust, enable it and run its commands (also in the command palette); see `fixtures/plugin-example/plugin.json`. Remote hosts are paired by pinning their SSH host key, verified through the system `ssh` client with strict host-key checking; revoke at any time. Both catalogs persist in the daemon data directory.
 - **Multi-tab terminal with restorable history.** Shell tabs with search and safe links; with "Remember terminal history" on, closed/idle sessions are saved locally (bounded, 7-day expiry) and offered as a searchable, read-only view that can open a fresh shell.
 - **Keyboard-first and accessible.** Command palette for everything, remappable keymap, dark/light/high-contrast themes, focus-trapped dialogs and an axe-core accessibility suite.
 - **Local and private by default.** Data stays on your machine; captured values are off by default and redacted at capture time; remote endpoints require explicit consent; model downloads are sha256-verified.
+
+## Voice mode
+
+Elucid's voice mode is a voice and screen agent that lives in a compact bar pinned above
+your other windows. Talk to it while you work: it hears you, looks at your screen when you
+ask, answers out loud and can drive the coding agent, without leaving the app in front of
+you.
+
+| Voice setup (TinyASR + MiniCPM-o) | Compact voice bar |
+| --- | --- |
+| ![Voice setup](docs/screenshots/voice-setup.png) | ![Compact voice top bar](docs/screenshots/voice-mode.png) |
+
+- **Local speech-to-text.** TinyASR runs in-process in 75 languages. No cloud account and
+  no API key needed just to talk to Elucid.
+- **A local omni model that sees the screen.** MiniCPM-o 5.5 adds chat, vision and speech
+  on your own machine (Linux Vulkan, macOS Metal build steps in
+  [local omni voice](docs/local-omni-voice.md) and [docs/macos.md](docs/macos.md)).
+- **Bring your own key, or stay fully local.** Voice setup has presets for Anthropic,
+  OpenAI, Google Gemini, OpenRouter, Ollama, LM Studio and any OpenAI-compatible server.
+  Keys are stored in the OS keychain.
+- **Approval-aware.** Voice drives the same agent as the Agent tab: file writes and
+  commands still need explicit approval, approval prompts are read aloud, and **Pause
+  listening** or **Stop looking at the screen** are one click away.
+- **Dictation everywhere.** Use Dictate in the Agent composer for quick prompts, or start
+  voice mode from the top bar or command palette for hands-free work.
+- **Private by default.** No telemetry. With local models, audio and screen captures never
+  leave your machine.
+
+Exit voice mode with one click; Elucid restores the normal window and keeps your session.
 
 ## Screenshots
 
 | Start screen | Models & AI |
 | --- | --- |
 | ![Start screen](docs/screenshots/start.png) | ![Models & AI dialog](docs/screenshots/models-and-ai.png) |
-
-| Voice setup (TinyASR + MiniCPM-o) | Compact voice mode |
-| --- | --- |
-| ![Voice setup](docs/screenshots/voice-setup.png) | ![Compact voice top bar](docs/screenshots/voice-mode.png) |
 
 ## Install
 

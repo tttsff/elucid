@@ -67,7 +67,7 @@ All notable changes to Elucid are documented here. The format follows
   (closing a live terminal, the unsaved-changes window-close guard, project
   switches, API request/secret/history deletes, launch and Skills & memory
   guards) go through one `confirmAction` helper that uses the native message
-  dialog inside Tauri and falls back to `window.confirm` elsewhere — plain
+  dialog inside Tauri and falls back to `window.confirm` elsewhere; plain
   `window.confirm` is ignored in WebKitGTK/WKWebView and silently cancelled
   those prompts.
 - Terminal history is stripped of ANSI/control sequences before display, and
