@@ -146,7 +146,12 @@ import type {
   ScreenCapture,
   VoiceAudio,
   VoiceCaptureInfo,
+  BackgroundRead,
   FastVoiceStatus,
+  Schedule,
+  ScheduleFired,
+  VoiceIdEnrollment,
+  VoiceIdStatus,
   VoiceInputDevice,
   VoiceLiveEvent,
   VoiceOutcome,
@@ -632,6 +637,51 @@ export function hushVoiceLive(): Promise<void> {
 /** A typed command, with the same shortcuts as a spoken one. */
 export function runTypedCommand(text: string): Promise<VoiceOutcome> {
   return invoke<VoiceOutcome>('voice_typed', { text })
+}
+
+export function getVoiceIdStatus(): Promise<VoiceIdStatus> {
+  return invoke<VoiceIdStatus>('voice_id_status')
+}
+
+export function prepareVoiceIdModel(): Promise<VoiceIdStatus> {
+  return invoke<VoiceIdStatus>('prepare_voice_id_model')
+}
+
+export function startVoiceIdEnrollment(): Promise<void> {
+  return invoke<void>('voice_id_enroll_start')
+}
+
+export function finishVoiceIdEnrollment(): Promise<VoiceIdEnrollment> {
+  return invoke<VoiceIdEnrollment>('voice_id_enroll_finish')
+}
+
+export function cancelVoiceIdEnrollment(): Promise<void> {
+  return invoke<void>('voice_id_enroll_cancel')
+}
+
+export function resetVoiceId(): Promise<VoiceIdStatus> {
+  return invoke<VoiceIdStatus>('voice_id_reset')
+}
+
+export function setVoiceIdEnabled(enabled: boolean): Promise<VoiceIdStatus> {
+  return invoke<VoiceIdStatus>('voice_id_set_enabled', { enabled })
+}
+
+export function listSchedules(): Promise<Schedule[]> {
+  return invoke<Schedule[]>('list_schedules')
+}
+
+export function removeSchedule(id: string): Promise<boolean> {
+  return invoke<boolean>('remove_schedule', { id })
+}
+
+/** Read a page or search for something for a spoken question. */
+export function backgroundRead(request: string): Promise<BackgroundRead> {
+  return invoke<BackgroundRead>('voice_background_read', { request })
+}
+
+export function onScheduleFired(handler: (fired: ScheduleFired) => void): Promise<() => void> {
+  return listen<ScheduleFired>('voice-schedule-fired', (event) => handler(event.payload))
 }
 
 export function getFastVoiceStatus(): Promise<FastVoiceStatus> {

@@ -83,6 +83,25 @@ fn truncate_native_embedding(shape: &[i64], data: &[f32]) -> Result<Vec<f32>, Se
     Ok(data[..EMBEDDING_DIMENSION].to_vec())
 }
 
+/// The one ONNX Runtime environment of this process. Every model shares it:
+/// ONNX Runtime allows no more than one.
+pub fn onnx_environment() -> Result<&'static ort::environment::Environment, SearchError> {
+    static ENVIRONMENT: std::sync::OnceLock<Result<ort::environment::Environment, String>> =
+        std::sync::OnceLock::new();
+    ENVIRONMENT
+        .get_or_init(|| {
+            ort::init()
+                .with_name("engine")
+                .with_telemetry(false)
+                .build()
+                .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(|error| {
+            SearchError::Embedding(format!("could not initialize ONNX Runtime: {error}"))
+        })
+}
+
 pub struct EmbeddingGemma {
     tokenizer: Tokenizer,
     session: Session,
@@ -101,20 +120,7 @@ impl EmbeddingGemma {
         let tokenizer = tokenizers::from_file(dir.join("tokenizer.json")).map_err(|error| {
             SearchError::Embedding(format!("could not load the model tokenizer: {error}"))
         })?;
-        static ENVIRONMENT: std::sync::OnceLock<Result<ort::environment::Environment, String>> =
-            std::sync::OnceLock::new();
-        let environment = ENVIRONMENT
-            .get_or_init(|| {
-                ort::init()
-                    .with_name("engine-search")
-                    .with_telemetry(false)
-                    .build()
-                    .map_err(|error| error.to_string())
-            })
-            .as_ref()
-            .map_err(|error| {
-                SearchError::Embedding(format!("could not initialize ONNX Runtime: {error}"))
-            })?;
+        let environment = onnx_environment()?;
         let mut builder = Session::builder(environment).map_err(|error| {
             SearchError::Embedding(format!("could not create an ONNX session builder: {error}"))
         })?;

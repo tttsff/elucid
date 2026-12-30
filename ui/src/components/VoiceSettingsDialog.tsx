@@ -47,6 +47,8 @@ function defaultSettings(): VoiceSettings {
     inputBackend: 'auto',
     inputDevice: null,
     includeScreen: false,
+    wakeWord: 'elucid',
+    wakeMinutes: 5,
   }
 }
 

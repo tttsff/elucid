@@ -1,5 +1,6 @@
 import {
   approveAgentTool,
+  backgroundRead,
   cancelAgent,
   captureScreen,
   createVoiceSession,
@@ -25,6 +26,8 @@ import {
   SentenceFeed,
   approvalDecision,
   approvalQuestion,
+  backgroundPrompt,
+  backgroundRequest,
   classifyVoiceCommand,
   refersToScreen,
 } from './runtime'
@@ -48,6 +51,7 @@ export type ConversationStatus =
   | 'approval'
   | 'speaking'
   | 'paused'
+  | 'dormant'
 
 export type Approval = { callId: string; summary: string }
 
@@ -64,6 +68,12 @@ export type ConversationState = {
   needsConsent: boolean
   /** From the end of speech to the first word of the answer. */
   answeredMs: number | null
+  /** The word that wakes Elucid; null listens always. */
+  wakeWord: string | null
+  /** Waiting for the wake word. */
+  dormant: boolean
+  /** Only the enrolled voice is followed. */
+  voiceId: boolean
 }
 
 export type ConversationOptions = {
@@ -86,6 +96,9 @@ const START: ConversationState = {
   approval: null,
   needsConsent: false,
   answeredMs: null,
+  wakeWord: null,
+  dormant: false,
+  voiceId: false,
 }
 
 export function errorMessage(error: unknown): string {
@@ -122,6 +135,7 @@ export class Conversation {
   private queued = ''
   private waitingForConsent = ''
   private restarts = 0
+  private backgroundToken = 0
   private picture: Promise<string | null> | null = null
 
   constructor(options: ConversationOptions) {
@@ -168,6 +182,7 @@ export class Conversation {
   async stop(): Promise<void> {
     this.alive += 1
     this.turn += 1
+    this.backgroundToken += 1
     if (this.phase !== 'idle') void cancelAgent().catch(() => undefined)
     this.phase = 'idle'
     this.speaking = false
@@ -198,6 +213,7 @@ export class Conversation {
   /** Stop the reply and the agent, and listen again. */
   halt(): void {
     this.turn += 1
+    this.backgroundToken += 1
     this.queued = ''
     if (this.phase !== 'idle') void cancelAgent().catch(() => undefined)
     void hushVoiceLive().catch(() => undefined)
@@ -247,7 +263,8 @@ export class Conversation {
     if (this.state.status === 'off' || this.state.status === 'paused') return this.state.status
     if (this.state.approval) return 'approval'
     if (this.speaking) return 'speaking'
-    return this.phase === 'idle' ? 'listening' : 'thinking'
+    if (this.phase !== 'idle') return 'thinking'
+    return this.state.dormant ? 'dormant' : 'listening'
   }
 
   private setPhase(phase: VoicePhase): void {
@@ -261,8 +278,36 @@ export class Conversation {
       case 'level':
         for (const listener of this.levels) listener(event.level)
         break
-      case 'ready':
-        this.set({ status: 'listening', error: null })
+      case 'ready': {
+        const wakeWord = event.wakeWord || null
+        this.set({
+          status: wakeWord ? 'dormant' : 'listening',
+          wakeWord,
+          dormant: Boolean(wakeWord),
+          voiceId: Boolean(event.voiceId),
+          error: null,
+        })
+        break
+      }
+      case 'wake': {
+        const losingApproval = event.dormant && this.state.approval !== null
+        if (losingApproval) {
+          this.turn += 1
+          void cancelAgent().catch(() => undefined)
+        }
+        this.set({
+          dormant: event.dormant,
+          approval: event.dormant ? null : this.state.approval,
+          status: event.dormant
+            ? 'dormant'
+            : this.phase === 'idle' && !this.speaking
+              ? 'listening'
+              : this.state.status,
+        })
+        break
+      }
+      case 'rejected':
+        this.set({ note: 'Ignored: not your voice', status: this.resting() })
         break
       case 'hearing':
         if (!this.state.approval) this.set({ status: 'hearing', error: null })
@@ -288,6 +333,11 @@ export class Conversation {
         break
       case 'heard':
         this.language = event.language
+        if (this.state.dormant) {
+          // The engine does not send this while it waits; never act on it.
+          this.set({ heard: event.text })
+          break
+        }
         this.hear(event.text, event)
         break
       case 'speaking':
@@ -355,6 +405,11 @@ export class Conversation {
   }
 
   private follow(text: string, outcome: VoiceOutcome): void {
+    const request = backgroundRequest(text)
+    if (request) {
+      this.readInBackground(text, request)
+      return
+    }
     const { control, done, failed, rest } = outcome
     if (control) {
       this.control(control)
@@ -368,6 +423,50 @@ export class Conversation {
     } else {
       this.set({ status: this.resting() })
     }
+  }
+
+  /**
+   * Reading goes on while the conversation keeps listening. When the page is
+   * here, the model is asked about it like any other question.
+   */
+  private readInBackground(text: string, request: string): void {
+    const token = ++this.backgroundToken
+    this.current = text
+    this.set({
+      heard: text,
+      note: 'Reading in the background…',
+      answer: '',
+      error: null,
+      answeredMs: null,
+      status: this.resting(),
+    })
+    void backgroundRead(request)
+      .then((result) => {
+        if (token !== this.backgroundToken) return
+        const prompt = backgroundPrompt(request, result)
+        this.set({ note: result.title ? `Read ${result.title}` : 'Read' })
+        if (
+          this.phase === 'idle' &&
+          !this.speaking &&
+          this.state.status !== 'thinking' &&
+          this.state.approval === null
+        ) {
+          void this.ask(prompt, text)
+        } else {
+          this.queued = prompt
+        }
+      })
+      .catch((reason: unknown) => {
+        if (token === this.backgroundToken) {
+          this.set({ error: errorMessage(reason), note: '' })
+        }
+      })
+  }
+
+  /** What came from outside the conversation, such as a scheduled reminder. */
+  notice(text: string): void {
+    if (!text.trim()) return
+    this.set({ answer: text, note: 'Scheduled' })
   }
 
   private control(control: VoiceControl): void {

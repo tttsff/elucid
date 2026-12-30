@@ -92,6 +92,22 @@ pub fn run() -> tauri::Result<()> {
                             daemon,
                         });
                     }
+                    // Things said for later run while the window is open.
+                    let schedules = engine.clone();
+                    let schedule_app = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        loop {
+                            tokio::time::sleep(Duration::from_secs(5)).await;
+                            let fired = schedules.run_due_schedules();
+                            for event in fired {
+                                let _ = tauri::Emitter::emit(
+                                    &schedule_app,
+                                    "voice-schedule-fired",
+                                    event,
+                                );
+                            }
+                        }
+                    });
                     app.manage(engine);
                     app.manage(commands::StartupStatus { error: None });
                 }
@@ -348,6 +364,16 @@ pub fn run() -> tauri::Result<()> {
             commands::prepare_tinyasr_model,
             commands::tinyasr_use_for_voice,
             commands::voice_capture_screen,
+            commands::voice_id_status,
+            commands::prepare_voice_id_model,
+            commands::voice_id_enroll_start,
+            commands::voice_id_enroll_finish,
+            commands::voice_id_enroll_cancel,
+            commands::voice_id_reset,
+            commands::voice_id_set_enabled,
+            commands::list_schedules,
+            commands::remove_schedule,
+            commands::voice_background_read,
             commands::web_status,
             commands::set_web_settings,
             commands::retention_policy,

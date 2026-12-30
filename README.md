@@ -62,6 +62,20 @@ you.
 
 - **No project needed.** Start voice mode from the start screen, or bind `elucid --voice` to
   a key in your desktop: it opens the bar, and the same key closes it again.
+- **Wake word.** Say “Elucid” once, then keep talking for five minutes without saying it again
+  (1 to 60 minutes, or off to listen always). Say “sleep” to end the session. The name is not in
+  the recognizer's vocabulary, so it is expected while Elucid waits for it, and mentions such
+  as “the Elucid team” are not mistaken for it.
+- **Voice ID (optional).** Read three sentences aloud and Elucid learns your voice from a 26 MB
+  on-device model. Only a small fingerprint is stored, never the audio. With Voice ID on,
+  commands, questions and spoken yes/no must sound like you.
+- **Commands for later.** Say “in 20 minutes, remind me to stretch”, “at 15:30 open the
+  calendar” or “every weekday at 9, open YouTube”. Plain commands run on time; anything else
+  becomes a desktop notification (and is read aloud when voice mode is open).
+- **Reads the web in the background.** “In the background, read example.com and tell me what
+  it says” (or “sök på nätet efter …”) fetches the page through Obscura when it is installed and
+  otherwise directly, while you can keep talking. Only the page text is handed to your model.
+- **What can I say?** Ask for help, or say “vad kan jag säga”, to hear a few examples.
 - **Hears you as you speak.** TinyASR runs in-process in 75 languages. Words show while you
   say them, and a finished sentence is told from a pause for thought.
 - **Plain commands need no model.** "Open YouTube", "set the volume to 40", "next song",

@@ -22,6 +22,7 @@ notice, the aggregate CycloneDX SBOM and the OpenTelemetry Java agent licence re
 | RapiDoc 15.2.1 | Lazy-loaded read-only OpenAPI 3.x/Swagger 2.0 documentation viewer; Try-it, auth, mock and MCP disabled | MIT |
 | cpal 0.18.2, hound 3.5.1, rubato 0.16.2, PulseAudio 0.3.2 and ALSA backend crates | Native agent voice capture, in-memory WAV conversion and resampling | Apache-2.0 (cpal, hound); Apache-2.0 or MIT (alsa); MIT (rubato, pulseaudio) |
 | realfft 3.5.1 (rustfft) | Echo cancellation in voice mode | MIT (MIT or Apache-2.0) |
+| `onnx-community/wespeaker-voxceleb-resnet34-LM` (WeSpeaker ResNet34-LM) | Optional Voice ID model; downloaded only after an explicit user action | CC-BY-4.0 (WeSpeaker) |
 | Piper 2023.11.14-2 (rhasspy/piper) with ONNX Runtime and eSpeak NG | Optional fast voice on Linux; a separate program, downloaded only after an explicit user action and not bundled | MIT; ONNX Runtime MIT; eSpeak NG GPL-3.0 |
 | Piper voices `sv_SE-nst-medium` and `en_US-ljspeech-medium` | Optional voices for it, downloaded with it | CC0 (NST); public domain (LJ Speech) |
 | keyring 3.6.3 with native platform backends, dbus-secret-service 4.2.1 | OS-keychain storage for AI/API secrets; session fallback when unavailable | MIT/Apache-2.0; uses D-Bus Secret Service on Linux, Keychain on macOS |

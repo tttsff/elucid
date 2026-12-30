@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Eye, EyeOff, Keyboard, Mic, MicOff, Settings, Square, X } from 'lucide-react'
+import { onScheduleFired } from '../api'
 import { speakableText } from '../voice'
 import type { ConversationStatus } from './conversation'
 import { newestWords } from './runtime'
@@ -20,6 +21,7 @@ const LABELS: Record<ConversationStatus, string> = {
   approval: 'Waiting for your yes or no',
   speaking: 'Speaking',
   paused: 'Paused',
+  dormant: 'Waiting for the wake word',
 }
 
 export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: () => void }) {
@@ -51,6 +53,22 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
       }),
     [conversation],
   )
+
+  // A reminder that was set for later shows up as an answer.
+  useEffect(() => {
+    let off: (() => void) | null = null
+    let gone = false
+    void onScheduleFired((fired) => conversation.notice(fired.message))
+      .then((stop) => {
+        if (gone) stop()
+        else off = stop
+      })
+      .catch(() => undefined)
+    return () => {
+      gone = true
+      off?.()
+    }
+  }, [conversation])
 
   const error = state.error ?? voice.loadError
   const isAnswering = state.status === 'thinking' || state.status === 'speaking'
@@ -96,7 +114,9 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
         ? 'Starting the local model…'
         : startingModel && state.status === 'thinking'
           ? 'Starting the local model…'
-          : LABELS[state.status]
+          : state.status === 'dormant' && state.wakeWord
+            ? `Say “${state.wakeWord}”`
+            : LABELS[state.status]
   const said = state.heard || state.note
 
   return (
@@ -124,7 +144,12 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
         ) : (
           <div className="voice-bar-text">
             <p className={said ? 'voice-said' : 'voice-said is-idle'} title={said || undefined}>
-              {(state.status === 'hearing' ? newestWords(said) : said) || (isPaused ? 'Press the microphone to talk' : 'Say something')}
+              {(state.status === 'hearing' ? newestWords(said) : said) ||
+                (isPaused
+                  ? 'Press the microphone to talk'
+                  : state.status === 'dormant' && state.wakeWord
+                    ? `Waiting for “${state.wakeWord}”`
+                    : 'Say something')}
             </p>
             <p className="voice-label" role="status">
               {label}

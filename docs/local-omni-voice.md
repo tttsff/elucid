@@ -162,6 +162,29 @@ The first time Elucid opens without any configured AI provider it shows **Models
   MiniCPM-o provider starts the local engine automatically when it is stopped and
   waits for it to be ready before listening.
 
+## Wake word, Voice ID, schedules and background reading (2026-12-31)
+
+- **Wake word** (`crates/engine/src/voice_live.rs`, `wake_heard`): the listening session
+  is biased toward the wake word (TinyASR context phrases at 3.0) while Elucid waits, so the
+  invented word is heard as “Elucid” in Swedish and English. One or two edits are accepted
+  (“Elusid”, “Elucida”), after a greeting or a sentence boundary only, so mentions and other
+  names do not wake it. A session lasts 5 minutes by default (`wakeMinutes`, 1–60); “sleep”
+  ends it. With wake word off (`wakeWord: ""`) it listens all the time.
+- **Voice ID** (`crates/engine/src/voice_id.rs`): `onnx-community/wespeaker-voxceleb-resnet34-LM`
+  in ONNX (26,535,549 bytes, sha256 `3955447b…`), downloaded on request under
+  `<appdata>/models/voice-id/wespeaker.onnx`. Features are Kaldi-style 80-bin log-mel (25 ms
+  frames every 10 ms, hamming window, mean removed); cosine similarity 0.45 or more counts as
+  the same voice. Three enrollment recordings (`voice_id_enroll_start`/`_finish`) are
+  averaged into one normalized vector stored in `voice.id.profile.v1`; no audio is kept.
+- **Schedules** (`crates/engine/src/schedule.rs`): parsed in English and Swedish, stored as
+  JSON in `voice.schedules.v1`. The desktop app calls `Engine::run_due_schedules` every five
+  seconds; due commands go through the same rules as a spoken command, anything else becomes
+  a notification (`notify-send`, or `osascript` on macOS) and is read aloud when voice mode is open.
+- **Background reading** (`crates/engine/src/background.rs`): with Obscura installed the page
+  or search is read through it (`browser_navigate` + `browser_snapshot`, or the search tool);
+  otherwise the page is fetched directly with the same private-host checks and turned into
+  text. The text is passed to the voice agent as untrusted data, not instructions.
+
 ## Model download links (for people setting Elucid up)
 
 | Model | Size | Link |

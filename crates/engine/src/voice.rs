@@ -36,6 +36,10 @@ pub struct VoiceSettings {
     pub input_backend: String,
     pub input_device: Option<String>,
     pub include_screen: bool,
+    /// "" listens always; anything else must be said first to wake Elucid.
+    pub wake_word: String,
+    /// Minutes of talk after a wake word before it listens for it again.
+    pub wake_minutes: u32,
 }
 
 impl Default for VoiceSettings {
@@ -54,6 +58,8 @@ impl Default for VoiceSettings {
             input_backend: "auto".to_owned(),
             input_device: None,
             include_screen: false,
+            wake_word: "elucid".to_owned(),
+            wake_minutes: 5,
         }
     }
 }
@@ -485,6 +491,27 @@ fn validate_voice_settings(mut settings: VoiceSettings) -> Result<VoiceSettings,
     if settings.input_backend.is_empty() {
         settings.input_backend = "auto".to_owned();
     }
+    settings.wake_word = settings
+        .wake_word
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    if settings.wake_word.chars().count() > 40 {
+        return Err(EngineError::Voice(
+            "the wake word is longer than 40 characters".to_owned(),
+        ));
+    }
+    if !settings
+        .wake_word
+        .chars()
+        .all(|c| c.is_alphanumeric() || c == ' ' || c == '-' || c == '\'')
+    {
+        return Err(EngineError::Voice(
+            "the wake word can only have letters, digits, spaces, - and '".to_owned(),
+        ));
+    }
+    settings.wake_minutes = settings.wake_minutes.clamp(1, 60);
     settings.input_device = settings
         .input_device
         .map(|value| value.trim().to_owned())

@@ -6,29 +6,30 @@ use engine::{
     AgentSessionView, AgentStreamEvent, AiExplainRequest, AiPreview, AiPreviewRequest,
     AiProviderInput, AiProviderView, AiStreamEvent, ApiHttpResponse, ApiOpenApiImport,
     ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView,
-    ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, DaemonClient, DaemonResponse,
-    EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent,
-    Engine, FastVoiceStatus, FileWriteRequest, GitCommandOutput, GitGutterView, GitTrustPreview,
-    GitTrustRecord, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
-    LocalDataStatus, LspTrustDecision, ManualStart, MediaOpenResult, MemoryClear,
-    MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
-    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
-    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
-    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
-    OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, PatchFileRequest, PathSelectionToken,
-    Payload, ProjectSummary, ReplacePrepareRequest, RetentionPolicy, RunPlan, RunPlanView,
-    SavedFile, ScreenCapture, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
-    SessionRead, SessionSearchResponse, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest,
-    SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination, SkillImportPreview,
-    SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry,
-    SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview, SymbolContext,
-    TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult,
-    TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest,
-    TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, TinyAsrStatus, UcmNode,
-    VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceLiveEvent, VoiceOutcome, VoicePhase,
-    VoiceRecordingLevel, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript,
-    WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences,
-    WorkspacePurgeReport,
+    ApiWorkspaceSaveInput, ApiWorkspaceView, BackgroundRead, Capabilities, DaemonClient,
+    DaemonResponse, EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorSessionCommand,
+    EditorSessionEvent, Engine, FastVoiceStatus, FileWriteRequest, GitCommandOutput, GitGutterView,
+    GitTrustPreview, GitTrustRecord, IndexReport, IndexStatus, LanguageServerStatus,
+    LanguageServerUpdate, LocalDataStatus, LspTrustDecision, ManualStart, MediaOpenResult,
+    MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView,
+    MemoryExportResult, MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview,
+    MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch,
+    MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings,
+    MemorySettingsUpdate, OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus,
+    PatchFileRequest, PathSelectionToken, Payload, ProjectSummary, ReplacePrepareRequest,
+    RetentionPolicy, RunPlan, RunPlanView, SavedFile, Schedule, ScreenCapture, SearchRequest,
+    SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
+    SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
+    SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
+    SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
+    SkillsOverview, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
+    TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult,
+    TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent,
+    TestWatchId, TestWatchInfo, TestWatchStopResult, TinyAsrStatus, UcmNode, VoiceAudio,
+    VoiceCaptureInfo, VoiceIdEnrollment, VoiceIdStatus, VoiceInputDevice, VoiceLiveEvent,
+    VoiceOutcome, VoicePhase, VoiceRecordingLevel, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
+    VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope,
+    WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
 use engine_noca::{NocaApproval, NocaAuditEntry, NocaTarget, NocaTargetProvider, NocaTask};
@@ -3659,6 +3660,83 @@ pub async fn prepare_tinyasr_model(
 pub fn tinyasr_use_for_voice(engine: State<'_, Engine>) -> Result<VoiceStatus, String> {
     engine
         .tinyasr_use_for_voice()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn voice_id_status(engine: State<'_, Engine>) -> VoiceIdStatus {
+    engine.voice_id_status()
+}
+
+#[tauri::command]
+pub async fn prepare_voice_id_model(engine: State<'_, Engine>) -> Result<VoiceIdStatus, String> {
+    engine
+        .prepare_voice_id_model()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_id_enroll_start(engine: State<'_, Engine>) -> Result<(), String> {
+    engine
+        .voice_id_enroll_start()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_id_enroll_finish(
+    engine: State<'_, Engine>,
+) -> Result<VoiceIdEnrollment, String> {
+    engine
+        .voice_id_enroll_finish()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_id_enroll_cancel(engine: State<'_, Engine>) -> Result<(), String> {
+    engine
+        .voice_id_enroll_cancel()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn voice_id_reset(engine: State<'_, Engine>) -> Result<VoiceIdStatus, String> {
+    engine.voice_id_reset().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn voice_id_set_enabled(
+    engine: State<'_, Engine>,
+    enabled: bool,
+) -> Result<VoiceIdStatus, String> {
+    engine
+        .voice_id_set_enabled(enabled)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn list_schedules(engine: State<'_, Engine>) -> Result<Vec<Schedule>, String> {
+    engine.list_schedules().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn remove_schedule(engine: State<'_, Engine>, id: String) -> Result<bool, String> {
+    engine
+        .remove_schedule(&id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_background_read(
+    engine: State<'_, Engine>,
+    request: String,
+) -> Result<BackgroundRead, String> {
+    engine
+        .voice_background_read(request)
+        .await
         .map_err(|error| error.to_string())
 }
 

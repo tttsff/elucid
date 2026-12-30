@@ -111,6 +111,7 @@ pub(crate) enum Step {
     Screenshot,
     Time,
     Date,
+    Help,
     Control(VoiceControl),
 }
 
@@ -500,6 +501,27 @@ fn step(text: &str, apps: &[DesktopApp]) -> Option<Step> {
         | "exit full screen" | "helskärm" | "fullskärm" | "avsluta helskärm" => Step::Fullscreen,
         "take a screenshot" | "screenshot" | "take a screen shot" | "ta en skärmdump"
         | "skärmdump" | "ta en skärmbild" => Step::Screenshot,
+        "help"
+        | "help me"
+        | "what can i say"
+        | "what can you do"
+        | "what can i ask"
+        | "list commands"
+        | "show commands"
+        | "hjälp"
+        | "hjälp mig"
+        | "vad kan jag säga"
+        | "vad kan du göra"
+        | "vilka kommandon finns"
+        | "visa kommandon" => Step::Help,
+        "var i klockan"
+        | "va är klockan"
+        | "va e klockan"
+        | "vad e klockan"
+        | "vad ar klockan"
+        | "vilken tid är det"
+        | "vad är det för tid"
+        | "vad är klockan nu" => Step::Time,
         "what time is it"
         | "what's the time"
         | "whats the time"
@@ -1214,6 +1236,36 @@ fn spawn(program: &str, args: &[&str]) -> Result<(), String> {
     spawn_detached(Path::new(program), &args, &cwd).map(|_| ())
 }
 
+/// A desktop notification, where the desktop has them.
+pub(crate) fn notify(title: &str, body: &str) {
+    if !on_hyprland() || cfg!(target_os = "macos") {
+        // Still works on desktops with notify-send, and macOS has its own below.
+    }
+    if cfg!(target_os = "macos") {
+        let escape = |text: &str| text.replace('\\', "\\\\").replace('"', "\\\"");
+        let script = format!(
+            "display notification \"{}\" with title \"{}\"",
+            escape(body),
+            escape(title)
+        );
+        let _ = Command::new("osascript")
+            .args(["-e", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        return;
+    }
+    if let Some(program) = on_path("notify-send") {
+        let _ = Command::new(program)
+            .args(["-a", "Elucid", "--", title, body])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+}
+
 fn on_hyprland() -> bool {
     std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
 }
@@ -1441,6 +1493,10 @@ pub(crate) fn run(step: &Step, speech: Speech) -> Result<Done, String> {
                 spoken_date(&date, speech).ok_or("the date could not be read")?,
             ))
         }
+        Step::Help => Ok(said(match speech {
+            Speech::Swedish => "Säg till exempel: öppna Firefox, sätt volymen på 40, nästa låt, vad är klockan, vad står på skärmen, eller ställ en fråga. Säg stopp för att avbryta och sov för att sluta lyssna.".to_owned(),
+            Speech::English => "Say for example: open Firefox, set the volume to 40, next song, what time is it, what is on my screen, or ask me anything. Say stop to interrupt and sleep to stop listening.".to_owned(),
+        })),
         Step::Control(_) => Ok(quiet(String::new())),
     }
 }

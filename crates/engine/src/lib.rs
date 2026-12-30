@@ -6,6 +6,7 @@ mod agent_voice;
 mod ai;
 mod api;
 mod attachments;
+mod background;
 #[cfg(unix)]
 mod daemon;
 mod desktop;
@@ -27,6 +28,7 @@ mod recall;
 mod replace;
 mod retention;
 mod run;
+mod schedule;
 mod search;
 mod selection;
 mod shell_integration;
@@ -37,6 +39,7 @@ mod structure;
 mod testing;
 mod tinyasr;
 mod voice;
+mod voice_id;
 mod voice_live;
 mod web;
 mod workspace;
@@ -61,6 +64,7 @@ pub use api::{
 pub use attachments::{
     AgentAttachmentRequest, AttachmentKind, AttachmentLimits, AttachmentRange, ResolvedAttachment,
 };
+pub use background::BackgroundRead;
 #[cfg(unix)]
 pub use daemon::{DaemonClient, DaemonRequest, DaemonResponse, DaemonSubscription, SessionDaemon};
 pub use desktop::VoiceControl;
@@ -142,6 +146,7 @@ pub use run::{
     RunPlanView, RunSessionState, SearchCapability, SessionNodeInfo, TerminalCommand,
     TerminalResult,
 };
+pub use schedule::{Schedule, ScheduleFired};
 pub use search::{EmbeddingJobStatus, SearchStatus};
 pub use selection::{
     PathSelectionPurpose, PathSelectionService, PathSelectionToken, SKILL_TOKEN_TTL_MS,
@@ -176,6 +181,7 @@ pub use voice::{
     VoiceAudio, VoiceCaptureInfo, VoiceInputBackend, VoiceInputDevice, VoiceRecordingLevel,
     VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript,
 };
+pub use voice_id::{VoiceIdEnrollment, VoiceIdModelState, VoiceIdStatus};
 pub use voice_live::{VoiceLiveEvent, VoiceOutcome, VoicePhase};
 pub use web::{WebSettings, WebStatus};
 pub use workspace::{

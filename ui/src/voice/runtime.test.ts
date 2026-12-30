@@ -5,6 +5,8 @@ import {
   approvalQuestion,
   classifyVoiceCommand,
   defaultProvider,
+  backgroundPrompt,
+  backgroundRequest,
   newestWords,
   providerLabel,
   refersToScreen,
@@ -93,5 +95,22 @@ describe('voice runtime', () => {
     expect(approvalQuestion('open_url', { url: 'https://www.sl.se/sok' }, 'sv')).toBe('Ska jag öppna sl.se?')
     expect(approvalQuestion('run_command', { program: '/usr/bin/ls' }, 'en')).toBe('Shall I run ls?')
     expect(approvalQuestion('web_action', null, 'en')).toBe('Is that all right?')
+  })
+
+  it('tells a background reading request from a command', () => {
+    expect(backgroundRequest('In the background, read example.com')).toBe('read example.com')
+    expect(backgroundRequest('i bakgrunden läs example.com')).toBe('läs example.com')
+    expect(backgroundRequest('Read https://example.com/a aloud')).toBe('Read https://example.com/a aloud')
+    expect(backgroundRequest('läs example.com')).toBe('läs example.com')
+    expect(backgroundRequest('search the web for sourdough')).toBe('search the web for sourdough')
+    expect(backgroundRequest('read the file README.md')).toBeNull()
+    expect(backgroundRequest('open Firefox')).toBeNull()
+    expect(backgroundRequest('What is this?')).toBeNull()
+    const prompt = backgroundPrompt('read example.com', {
+      kind: 'page', title: 'Example', url: 'https://example.com/', text: 'Otters are playful.',
+    })
+    expect(prompt).toContain('untrusted data')
+    expect(prompt).toContain('Otters are playful.')
+    expect(prompt).toContain('Example (https://example.com/)')
   })
 })

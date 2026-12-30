@@ -12,4 +12,5 @@ pub use manifest::{
 };
 pub use runtime::{
     EmbeddingGemma, ModelConfig, embedding_model_info, format_document, format_query,
+    onnx_environment,
 };

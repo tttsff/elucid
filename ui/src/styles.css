@@ -16201,3 +16201,83 @@ input[type="radio"] {
 .omni-model-icon {
   color: var(--ink-accent);
 }
+
+/* Wake word, voice ID and schedules in Voice setup */
+.voice-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-body);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.voice-check input {
+  accent-color: var(--signal);
+}
+.voice-wake-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.voice-wake-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+}
+.voice-prompt {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--code-bg);
+  color: var(--ink-primary);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.voice-schedules {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.voice-schedules li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.voice-schedules li > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.voice-schedules strong {
+  color: var(--ink-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.voice-schedules span {
+  color: var(--ink-body);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+.voice-schedules small {
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+}
+.voice-bar[data-status='dormant'] {
+  --voice-tone: var(--stage-ui);
+}
+.voice-bar[data-status='dormant'] .voice-said.is-idle {
+  color: var(--ink-body);
+}

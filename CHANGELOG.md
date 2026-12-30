@@ -7,6 +7,20 @@ All notable changes to Elucid are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Wake word** (default “Elucid”, 1 to 60 minutes or always listening): says “sleep” to
+  end the session; works in English and Swedish and with a wake word of your choice.
+- **Voice ID** (optional): a 26 MB WeSpeaker ResNet34 model on this computer
+  (`onnx-community/wespeaker-voxceleb-resnet34-LM`, CC-BY-4.0, SHA-256 pinned) learns
+  your voice from three sentences and stores only a 512-number fingerprint; commands,
+  questions and spoken approvals must then sound like you.
+- **Scheduled commands and reminders** in English and Swedish: “in 20 minutes, remind
+  me to stretch”, “at 15:30 open the calendar”, “every weekday at 9, open YouTube”;
+  a list in Voice setup, desktop notifications when they fire and spoken when voice
+  mode is open.
+- **Background reading**: “in the background, read example.com and tell me what it
+  says” or “search the web for …” reads a page through Obscura (or directly) while the
+  conversation keeps listening, then answers from it.
+- **“What can I say?”** gives examples aloud.
 - **Voice mode without a project**: questions, the computer and the web work from
   the start screen. Project files stay out of reach until a project is open.
 - **Fast voice**: replies are read by Piper (Linux, Swedish and English, pinned

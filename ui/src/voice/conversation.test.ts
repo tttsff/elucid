@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   approveAgentTool,
+  backgroundRead,
   cancelAgent,
   captureScreen,
   createVoiceSession,
@@ -25,6 +26,7 @@ import type { ConversationOptions } from './conversation'
 
 vi.mock('../api', () => ({
   approveAgentTool: vi.fn(),
+  backgroundRead: vi.fn(),
   cancelAgent: vi.fn(),
   captureScreen: vi.fn(),
   createVoiceSession: vi.fn(),
@@ -99,6 +101,9 @@ beforeEach(() => {
         turns.push({ request, say, end, fail })
       }),
   )
+  vi.mocked(backgroundRead).mockResolvedValue({
+    kind: 'page', title: 'Example', url: 'https://example.com/', text: 'Example page text about otters.',
+  })
   vi.mocked(captureScreen).mockResolvedValue({
     dataUrl: 'data:image/jpeg;base64,AA', width: 1, height: 1, source: 'grim',
   })
@@ -323,5 +328,50 @@ describe('Conversation', () => {
     await conversation.type('volume 40')
     expect(conversation.getState().note).toBe('Volume 40 %')
     expect(sendVoiceMessage).not.toHaveBeenCalled()
+  })
+
+  it('waits for the wake word and wakes on it', async () => {
+    const conversation = await open()
+    hear({
+      type: 'ready', device: 'mic', streaming: true, wakeWord: 'elucid', wakeMinutes: 5, voiceId: false,
+    })
+    expect(conversation.getState()).toMatchObject({
+      status: 'dormant', wakeWord: 'elucid', dormant: true,
+    })
+    // A sentence without the wake word is never sent anywhere.
+    heard('what time is it')
+    await settle()
+    expect(sendVoiceMessage).not.toHaveBeenCalled()
+    hear({ type: 'wake', dormant: false })
+    expect(conversation.getState()).toMatchObject({ status: 'listening', dormant: false })
+    hear({ type: 'wake', dormant: true })
+    expect(conversation.getState()).toMatchObject({ status: 'dormant', dormant: true })
+  })
+
+  it('shows that a voice was ignored', async () => {
+    const conversation = await open()
+    hear({ type: 'rejected' })
+    expect(conversation.getState().note).toBe('Ignored: not your voice')
+  })
+
+  it('reads a page in the background and answers from it', async () => {
+    const conversation = await open()
+    // Typed commands go through the engine first; a spoken one arrives as heard.
+    heard('In the background, read example.com and tell me what it says', {
+      rest: 'In the background, read example.com and tell me what it says',
+    })
+    await vi.waitFor(() => expect(backgroundRead).toHaveBeenCalledWith(
+      'read example.com and tell me what it says',
+    ))
+    await vi.waitFor(() => expect(turns).toHaveLength(1))
+    expect(turns[0].request.prompt).toContain('untrusted data')
+    expect(turns[0].request.prompt).toContain('Example page text about otters.')
+    expect(conversation.getState().note).toBe('Read Example')
+  })
+
+  it('shows a scheduled reminder that fires', async () => {
+    const conversation = await open()
+    conversation.notice('Reminder: stretch.')
+    expect(conversation.getState()).toMatchObject({ answer: 'Reminder: stretch.', note: 'Scheduled' })
   })
 })

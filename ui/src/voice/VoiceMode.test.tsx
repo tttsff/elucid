@@ -5,6 +5,10 @@ import {
   getAiProviders,
   getOmniRuntimeStatus,
   getVoiceStatus,
+  setVoiceSettings,
+  listSchedules,
+  removeSchedule,
+  prepareVoiceIdModel,
   runTypedCommand,
   sendVoiceMessage,
   startVoiceLive,
@@ -29,6 +33,22 @@ const { provider, status } = vi.hoisted(() => ({
 vi.mock('../api', () => ({
   getAiProviders: vi.fn(),
   getVoiceStatus: vi.fn(),
+  getVoiceIdStatus: vi.fn().mockResolvedValue({
+    model: 'missing', bytesDownloaded: 0, totalBytes: 26_535_549, error: null,
+    modelId: 'onnx-community/wespeaker-voxceleb-resnet34-LM', license: 'CC-BY-4.0',
+    pageUrl: 'https://huggingface.co/onnx-community/wespeaker-voxceleb-resnet34-LM',
+    enrolled: false, enabled: false, samples: 0, required: 3, threshold: 0.45,
+  }),
+  prepareVoiceIdModel: vi.fn(),
+  startVoiceIdEnrollment: vi.fn().mockResolvedValue(undefined),
+  finishVoiceIdEnrollment: vi.fn(),
+  cancelVoiceIdEnrollment: vi.fn().mockResolvedValue(undefined),
+  resetVoiceId: vi.fn(),
+  setVoiceIdEnabled: vi.fn(),
+  listSchedules: vi.fn().mockResolvedValue([]),
+  removeSchedule: vi.fn().mockResolvedValue(true),
+  backgroundRead: vi.fn(),
+  onScheduleFired: vi.fn().mockResolvedValue(() => undefined),
   getOmniRuntimeStatus: vi.fn(),
   startOmniRuntime: vi.fn(),
   setVoiceSettings: vi.fn().mockResolvedValue(status),
@@ -171,5 +191,57 @@ describe('VoiceMode', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText('391.')).toBeInTheDocument()
+  })
+
+  it('waits for the wake word in the bar and shows its label', async () => {
+    vi.mocked(startVoiceLive).mockImplementation(async (_consent, onEvent) => {
+      hear = onEvent
+      onEvent({
+        type: 'ready', device: 'mic', streaming: true, wakeWord: 'elucid', wakeMinutes: 5, voiceId: false,
+      })
+    })
+    render(<VoiceMode compact onExit={() => undefined} />)
+    expect(await screen.findByText('Say “elucid”')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for “elucid”')).toBeInTheDocument()
+    act(() => hear({ type: 'wake', dormant: false }))
+    expect(await screen.findByText('Listening')).toBeInTheDocument()
+  })
+
+  it('saves the wake word and shows scheduled commands in setup', async () => {
+    vi.mocked(getVoiceStatus).mockResolvedValue({
+      ...status,
+      settings: { ...status.settings, wakeWord: 'elucid', wakeMinutes: 5 },
+    })
+    vi.mocked(listSchedules).mockResolvedValue([
+      {
+        id: 's1', phrase: 'every weekday at 9, open the calendar', command: 'open the calendar',
+        language: 'en', repeat: 'weekdays', weekday: null, hour: 9, minute: 0, delayMinutes: null,
+        nextAtMs: Date.now() + 3_600_000, createdAtMs: Date.now(),
+      },
+    ])
+    render(<VoiceMode onExit={() => undefined} />)
+    const wait = await screen.findByRole('checkbox', { name: 'Wait for my wake word' })
+    expect(wait).toBeChecked()
+    fireEvent.click(wait)
+    await waitFor(() => expect(setVoiceSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ wakeWord: '' }),
+    ))
+    expect(await screen.findByText('Weekdays at 09:00')).toBeInTheDocument()
+    expect(screen.getByText('open the calendar')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove schedule: open the calendar' }))
+    await waitFor(() => expect(removeSchedule).toHaveBeenCalledWith('s1'))
+  })
+
+  it('offers the voice model download and explains Voice ID', async () => {
+    vi.mocked(prepareVoiceIdModel).mockResolvedValue({
+      model: 'ready', bytesDownloaded: 26_535_549, totalBytes: 26_535_549, error: null,
+      modelId: 'onnx-community/wespeaker-voxceleb-resnet34-LM', license: 'CC-BY-4.0',
+      pageUrl: 'https://huggingface.co/onnx-community/wespeaker-voxceleb-resnet34-LM',
+      enrolled: false, enabled: false, samples: 0, required: 3, threshold: 0.45,
+    })
+    render(<VoiceMode onExit={() => undefined} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Download voice model' }))
+    await waitFor(() => expect(prepareVoiceIdModel).toHaveBeenCalledOnce())
+    expect(await screen.findByText(/Sentence 1 of 3/)).toBeInTheDocument()
   })
 })

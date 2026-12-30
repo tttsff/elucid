@@ -1312,6 +1312,10 @@ export type VoiceSettings = {
   inputBackend: string
   inputDevice: string | null
   includeScreen?: boolean
+  /** Empty listens always; otherwise Elucid waits for this word. */
+  wakeWord?: string
+  /** Minutes of talk after the wake word before it waits again. */
+  wakeMinutes?: number
 }
 
 export type VoiceInputBackend = {
@@ -1383,7 +1387,16 @@ export type VoiceOutcome = {
 }
 
 export type VoiceLiveEvent =
-  | { type: 'ready'; device: string; streaming: boolean }
+  | {
+      type: 'ready'
+      device: string
+      streaming: boolean
+      wakeWord?: string
+      wakeMinutes?: number
+      voiceId?: boolean
+    }
+  | { type: 'wake'; dormant: boolean }
+  | { type: 'rejected' }
   | { type: 'level'; level: number }
   | { type: 'hearing' }
   | { type: 'partial'; text: string }
@@ -1401,6 +1414,58 @@ export type VoiceLiveEvent =
   | { type: 'quiet'; interrupted: boolean }
   | { type: 'problem'; message: string }
   | { type: 'stopped'; error: string | null }
+
+export type VoiceIdStatus = {
+  model: 'missing' | 'downloading' | 'ready' | 'failed'
+  bytesDownloaded: number
+  totalBytes: number
+  error: string | null
+  modelId: string
+  license: string
+  pageUrl: string
+  enrolled: boolean
+  enabled: boolean
+  /** Sentences recorded so far. */
+  samples: number
+  required: number
+  threshold: number
+}
+
+export type VoiceIdEnrollment = {
+  status: VoiceIdStatus
+  tooShort: boolean
+}
+
+export type Schedule = {
+  id: string
+  phrase: string
+  command: string
+  language: string
+  repeat: 'once' | 'daily' | 'weekdays' | 'weekly'
+  weekday: number | null
+  hour: number | null
+  minute: number | null
+  delayMinutes: number | null
+  nextAtMs: number
+  createdAtMs: number
+}
+
+export type ScheduleFired = {
+  id: string
+  phrase: string
+  command: string
+  repeat: string
+  done: string[]
+  failed: string | null
+  message: string
+}
+
+export type BackgroundRead = {
+  kind: 'page' | 'search'
+  title: string
+  url: string
+  text: string
+}
 
 export type FastVoiceStatus = {
   state: 'unsupported' | 'missing' | 'downloading' | 'ready' | 'failed'

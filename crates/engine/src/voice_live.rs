@@ -74,7 +74,17 @@ pub enum VoiceLiveEvent {
         device: String,
         /// Words show while they are being said.
         streaming: bool,
+        /// Empty: listening always. Otherwise say this to start.
+        wake_word: String,
+        wake_minutes: u32,
+        voice_id: bool,
     },
+    /// Whether Elucid is waiting for its name or listening freely.
+    Wake {
+        dormant: bool,
+    },
+    /// Heard, but not the enrolled voice.
+    Rejected,
     Level {
         level: f32,
     },
@@ -141,12 +151,58 @@ struct Shared {
     /// When the last reply ended.
     ended: Mutex<Option<Instant>>,
     player: Option<Player>,
+    wake_word: String,
+    wake_minutes: u32,
+    dormant: AtomicBool,
+    /// When the wake word's session ends.
+    until: Mutex<Option<Instant>>,
     sink: Sink,
 }
 
 impl Shared {
     fn emit(&self, event: VoiceLiveEvent) {
         let _ = self.sink.send(event);
+    }
+
+    fn wake_enabled(&self) -> bool {
+        !self.wake_word.is_empty()
+    }
+
+    fn dormant(&self) -> bool {
+        self.wake_enabled() && self.dormant.load(Ordering::SeqCst)
+    }
+
+    fn wake_up(&self) {
+        self.dormant.store(false, Ordering::SeqCst);
+        self.touch();
+        self.emit(VoiceLiveEvent::Wake { dormant: false });
+    }
+
+    fn go_dormant(&self) {
+        if !self.wake_enabled() || self.dormant.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        *self.until.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.hush(true);
+        self.emit(VoiceLiveEvent::Wake { dormant: true });
+    }
+
+    /// Keep the session open after use.
+    fn touch(&self) {
+        if self.wake_enabled() && !self.dormant() {
+            *self.until.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(Instant::now() + Duration::from_secs(u64::from(self.wake_minutes) * 60));
+        }
+    }
+
+    fn wake_expired(&self) -> bool {
+        self.wake_enabled()
+            && !self.dormant()
+            && self
+                .until
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some_and(|until| Instant::now() >= until)
     }
 
     fn phase(&self) -> VoicePhase {
@@ -216,6 +272,123 @@ fn words(text: &str) -> Vec<String> {
         .filter(|word| !word.is_empty())
         .map(str::to_owned)
         .collect()
+}
+
+fn edit_distance(left: &str, right: &str) -> usize {
+    let (left, right) = (
+        left.chars().collect::<Vec<_>>(),
+        right.chars().collect::<Vec<_>>(),
+    );
+    let mut row = (0..=right.len()).collect::<Vec<_>>();
+    for (at, a) in left.iter().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = at + 1;
+        for (place, b) in right.iter().enumerate() {
+            let above = row[place + 1];
+            row[place + 1] = (diagonal + usize::from(a != b))
+                .min(above + 1)
+                .min(row[place] + 1);
+            diagonal = above;
+        }
+    }
+    row[right.len()]
+}
+
+fn wake_token_matches(heard: &str, wanted: &str) -> bool {
+    heard == wanted
+        || (wanted.chars().count() >= 5
+            && heard.chars().next() == wanted.chars().next()
+            && edit_distance(heard, wanted) <= 1)
+}
+
+/// Words people put before a name without saying anything else.
+const WAKE_LEAD_INS: &[&str] = &[
+    "hey", "hej", "ok", "okay", "okej", "hi", "hello", "hallå", "du", "alltså", "so", "um", "äh",
+    "öh", "eh",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WakeHeard {
+    None,
+    /// Only the name.
+    Bare,
+    /// The name and then what was asked.
+    Command(String),
+}
+
+/// Tokenize keeping byte positions, lowercased.
+fn words_at(text: &str) -> Vec<(String, usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (at, character) in text.char_indices() {
+        if character.is_alphanumeric() || character == '\'' {
+            start.get_or_insert(at);
+        } else if let Some(begin) = start.take() {
+            out.push((text[begin..at].to_lowercase(), begin, at));
+        }
+    }
+    if let Some(begin) = start {
+        out.push((text[begin..].to_lowercase(), begin, text.len()));
+    }
+    out
+}
+
+/// Did the user say the wake word, and what followed it?
+fn wake_heard(text: &str, wake: &str) -> WakeHeard {
+    let wanted = words(wake);
+    if wanted.is_empty() {
+        return WakeHeard::None;
+    }
+    let tokens = words_at(text);
+    for start in 0..tokens.len() {
+        if start + wanted.len() > tokens.len() {
+            break;
+        }
+        let matched = wanted
+            .iter()
+            .enumerate()
+            .all(|(offset, want)| wake_token_matches(&tokens[start + offset].0, want));
+        if !matched {
+            continue;
+        }
+        let direct = start == 0
+            || tokens[..start]
+                .iter()
+                .all(|(word, _, _)| WAKE_LEAD_INS.contains(&word.as_str()))
+            || tokens[..start].iter().all(|(word, _, _)| {
+                WAKE_LEAD_INS.contains(&word.as_str()) || word == "hey" || word == "hej"
+            })
+            || {
+                let before = text[..tokens[start].1].trim_end();
+                before.ends_with(['.', '!', '?', ';', '…'])
+            };
+        if !direct {
+            // Not addressed: "the Elucid team".
+            continue;
+        }
+        let command = text[tokens[start + wanted.len() - 1].2..]
+            .trim_start_matches(|c: char| c.is_whitespace() || ",;:.-—".contains(c))
+            .trim()
+            .to_owned();
+        return if command.is_empty() {
+            WakeHeard::Bare
+        } else {
+            WakeHeard::Command(command)
+        };
+    }
+    WakeHeard::None
+}
+
+/// What the recognizer is told to expect while waiting for the wake word.
+fn wake_phrases(wake: &str) -> Vec<String> {
+    vec![
+        wake.to_owned(),
+        format!("hey {wake}"),
+        format!("hej {wake}"),
+        format!("okay {wake}"),
+        format!("okej {wake}"),
+        format!("hi {wake}"),
+    ]
 }
 
 /// Whether the words so far stop where people stop to think.
@@ -492,6 +665,7 @@ impl Reference {
 
 type OpenSource = Box<dyn Fn() -> Result<Box<dyn Source>, SpeechError> + Send>;
 type Act = Box<dyn Fn(&Step, Speech) -> Result<Done, String> + Send>;
+type Scheduler = Box<dyn Fn(&str, Speech) -> Option<Done> + Send>;
 
 enum Recognizer {
     /// In this process, word by word.
@@ -524,6 +698,9 @@ struct Listener {
     language: String,
     desktop: Arc<Desktop>,
     act: Act,
+    schedule: Scheduler,
+    verifier: Option<Arc<crate::voice_id::VoiceIdRuntime>>,
+    store: Arc<engine_store::Store>,
     say: Sender<SayJob>,
 }
 
@@ -569,6 +746,9 @@ impl Listener {
     /// The next 32 ms, or none when nothing came or listening was turned off.
     fn frame(&mut self) -> Result<Option<Frame>, EngineError> {
         self.shared.settle();
+        if self.shared.wake_expired() {
+            self.shared.go_dormant();
+        }
         while self.waiting.len() < FRAME {
             if self.is_off() {
                 return Ok(None);
@@ -726,7 +906,7 @@ impl Listener {
     }
 
     fn sentence(&mut self, lead: Vec<f32>) -> Result<(), EngineError> {
-        let over_reply = self.shared.speaking.load(Ordering::SeqCst);
+        let over_reply = self.shared.speaking.load(Ordering::SeqCst) && !self.shared.dormant();
         let after_reply = !over_reply && self.shared.just_ended();
         if over_reply {
             // Speak softer at once; whether to stop, the words will tell.
@@ -776,7 +956,7 @@ impl Listener {
             }
             audio.extend_from_slice(&frame.samples);
             // A cough does not make the bar jump.
-            if !shown && voiced_ms >= 192 && !over_reply {
+            if !shown && voiced_ms >= 192 && !over_reply && !self.shared.dormant() {
                 shown = true;
                 self.shared.emit(VoiceLiveEvent::Hearing);
             }
@@ -798,13 +978,20 @@ impl Listener {
                     let mut started =
                         tinyasr::Session::new(models, &language, tinyasr::Options::default())
                             .map_err(EngineError::Voice)?;
+                    if self.shared.dormant() {
+                        // The name is not in the recognizer's vocabulary: expect it.
+                        let wake = wake_phrases(&self.shared.wake_word);
+                        let wake = wake.iter().map(String::as_str).collect::<Vec<_>>();
+                        started.set_context_phrases(&wake, 3.0);
+                    }
                     changed = transcript.apply(started.push(&audio));
                     session = Some(started);
                 }
             }
             if changed {
                 let text = transcript.text();
-                if over_reply && !interrupted {
+                let dormant = self.shared.dormant();
+                if over_reply && !interrupted && !dormant {
                     let reply = self.shared.reply().clone();
                     let own = is_own_voice(&text, &reply);
                     let new = beyond_reply(&text, &reply);
@@ -814,26 +1001,44 @@ impl Listener {
                         self.shared.hush(true);
                     }
                 }
-                if !over_reply || interrupted {
-                    self.shared
-                        .emit(VoiceLiveEvent::Partial { text: text.clone() });
-                }
-                let is_idle = self.shared.phase() == VoicePhase::Idle;
-                is_command = is_idle && self.desktop.is_complete(&text);
-                if is_idle && early.is_none() && (!over_reply || interrupted) {
-                    // The same name twice in a row: the recognizer is sure of it.
-                    let target = self.desktop.early(&text);
-                    if target.is_some() && target == nearly {
-                        if let Some(target) = target
-                            && let Ok(done) =
-                                (self.act)(&Step::Open(target.clone()), Speech::of(&language))
-                        {
-                            self.shared
-                                .emit(VoiceLiveEvent::Early { label: done.label });
-                            early = Some(target);
+                if dormant {
+                    // Nothing is shown or done until the name is in the sentence.
+                    let heard = wake_heard(&text, &self.shared.wake_word);
+                    is_command = heard != WakeHeard::None;
+                    if !matches!(heard, WakeHeard::None) {
+                        if !shown {
+                            shown = true;
+                            self.shared.emit(VoiceLiveEvent::Hearing);
                         }
-                    } else {
-                        nearly = target;
+                        let shown_text = match heard {
+                            WakeHeard::Command(command) => command,
+                            _ => text.clone(),
+                        };
+                        self.shared
+                            .emit(VoiceLiveEvent::Partial { text: shown_text });
+                    }
+                } else {
+                    if !over_reply || interrupted {
+                        self.shared
+                            .emit(VoiceLiveEvent::Partial { text: text.clone() });
+                    }
+                    let is_idle = self.shared.phase() == VoicePhase::Idle;
+                    is_command = is_idle && self.desktop.is_complete(&text);
+                    if is_idle && early.is_none() && (!over_reply || interrupted) {
+                        // The same name twice in a row: the recognizer is sure of it.
+                        let target = self.desktop.early(&text);
+                        if target.is_some() && target == nearly {
+                            if let Some(target) = target
+                                && let Ok(done) =
+                                    (self.act)(&Step::Open(target.clone()), Speech::of(&language))
+                            {
+                                self.shared
+                                    .emit(VoiceLiveEvent::Early { label: done.label });
+                                early = Some(target);
+                            }
+                        } else {
+                            nearly = target;
+                        }
                     }
                 }
             }
@@ -901,6 +1106,52 @@ impl Listener {
             // reply was stopped for.
             text = stopped_by;
         }
+
+        // The wake word: spoken alone it opens a session; before a command it is
+        // set aside. While Elucid is dormant nothing else is listened to.
+        let was_dormant = self.shared.dormant();
+        let wake_word = self.shared.wake_word.clone();
+        let interrupted_reply = interrupted;
+        if !wake_word.is_empty() {
+            match wake_heard(&text, &wake_word) {
+                WakeHeard::None if was_dormant => {
+                    self.shared.set_gain(1.0);
+                    self.shared.emit(VoiceLiveEvent::Nothing);
+                    return Ok(());
+                }
+                WakeHeard::None => {}
+                WakeHeard::Bare => {
+                    self.shared.wake_up();
+                    self.shared.set_gain(1.0);
+                    let speech = Speech::of(&language);
+                    let answer = match speech {
+                        Speech::English => "Yes?".to_owned(),
+                        Speech::Swedish => "Ja?".to_owned(),
+                    };
+                    self.shared.emit(VoiceLiveEvent::Heard {
+                        text: "…".to_owned(),
+                        language: language.clone(),
+                        rest: String::new(),
+                        done: Vec::new(),
+                        failed: None,
+                        control: None,
+                        phase: self.shared.phase(),
+                        pause_ms: quiet_ms,
+                        recognized_ms: 0,
+                    });
+                    say(&self.shared, &self.say, answer, language, false);
+                    return Ok(());
+                }
+                WakeHeard::Command(command) => {
+                    self.shared.wake_up();
+                    text = command;
+                    // A command woke it: it is a command, not a reply overrun.
+                    if interrupted_reply && self.shared.speaking.load(Ordering::SeqCst) {
+                        self.shared.hush(true);
+                    }
+                }
+            }
+        }
         if over_reply
             && !interrupted
             && voiced_ms < 1_600
@@ -923,6 +1174,24 @@ impl Listener {
             self.shared.emit(VoiceLiveEvent::Nothing);
             return Ok(());
         }
+        if let Some(verifier) = &self.verifier {
+            match verifier.matches(&self.store, &audio) {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.shared.set_gain(1.0);
+                    self.shared.emit(VoiceLiveEvent::Rejected);
+                    return Ok(());
+                }
+                Err(error) => {
+                    self.shared.set_gain(1.0);
+                    self.shared.emit(VoiceLiveEvent::Problem {
+                        message: error.to_string(),
+                    });
+                    self.shared.emit(VoiceLiveEvent::Nothing);
+                    return Ok(());
+                }
+            }
+        }
         if over_reply {
             self.shared.hush(true);
         }
@@ -942,14 +1211,48 @@ impl Listener {
         decided: Instant,
     ) {
         let phase = self.shared.phase();
-        let outcome = carry_out(
+        let speech = Speech::of(&language);
+        self.shared.touch();
+        if let Some(done) = (self.schedule)(&text, speech) {
+            let spoken = done.spoken.clone();
+            self.shared.emit(VoiceLiveEvent::Heard {
+                text,
+                language: language.clone(),
+                rest: String::new(),
+                done: vec![done.label],
+                failed: None,
+                control: None,
+                phase,
+                pause_ms,
+                recognized_ms: u32::try_from(decided.elapsed().as_millis()).unwrap_or(u32::MAX),
+            });
+            if !spoken.is_empty() {
+                say(&self.shared, &self.say, spoken, language, false);
+            }
+            return;
+        }
+        let mut outcome = carry_out(
             &self.desktop,
             &self.act,
             &text,
-            Speech::of(&language),
+            speech,
             phase,
             early.as_ref(),
         );
+        if outcome.control == Some(VoiceControl::Sleep) && self.shared.wake_enabled() {
+            // With a wake word, "sleep" ends the session; it does not turn the
+            // microphone off.
+            outcome.control = None;
+            outcome.done.push(match speech {
+                Speech::English => "Sleeping".to_owned(),
+                Speech::Swedish => "Sover".to_owned(),
+            });
+            outcome.spoken = match speech {
+                Speech::English => "Going to sleep.".to_owned(),
+                Speech::Swedish => "Jag sover.".to_owned(),
+            };
+            self.shared.go_dormant();
+        }
         self.shared.emit(VoiceLiveEvent::Heard {
             text,
             language: language.clone(),
@@ -978,10 +1281,10 @@ pub struct VoiceOutcome {
     pub control: Option<VoiceControl>,
     /// Said aloud when nothing is left to do.
     #[serde(skip)]
-    spoken: String,
+    pub(crate) spoken: String,
 }
 
-fn carry_out(
+pub(crate) fn carry_out(
     desktop: &Desktop,
     act: &dyn Fn(&Step, Speech) -> Result<Done, String>,
     text: &str,
@@ -1224,6 +1527,11 @@ impl Engine {
             }
         };
         let live = Arc::clone(&self.inner.voice_live);
+        let wake_word = settings.wake_word.clone();
+        let wake_minutes = settings.wake_minutes.clamp(1, 60);
+        let verifier = self.voice_id_check();
+        let store = self.retention_store();
+        let schedule_engine = self.clone();
         tokio::task::spawn_blocking(move || {
             let desktop = Arc::clone(&live.desktop);
             // Everything the first sentence needs, while the microphone opens.
@@ -1266,11 +1574,18 @@ impl Engine {
                 reply: Mutex::new(String::new()),
                 ended: Mutex::new(None),
                 player,
+                wake_word: wake_word.clone(),
+                wake_minutes,
+                dormant: AtomicBool::new(!wake_word.is_empty()),
+                until: Mutex::new(None),
                 sink,
             });
             shared.emit(VoiceLiveEvent::Ready {
                 device: mic.info().device.clone(),
                 streaming,
+                wake_word,
+                wake_minutes,
+                voice_id: verifier.is_some(),
             });
             let resampler = StreamResampler::new(mic.rate(), RATE)?;
             let reference = shared
@@ -1313,6 +1628,11 @@ impl Engine {
                 fixed_language,
                 desktop,
                 act: Box::new(crate::desktop::run),
+                schedule: Box::new(move |text, speech| {
+                    schedule_engine.create_schedule_from_text(text, speech)
+                }),
+                verifier,
+                store,
                 say: say.clone(),
             };
             let listener = std::thread::Builder::new()
@@ -1371,6 +1691,7 @@ impl Engine {
     /// Read one more piece of the reply. `more`: the reply is not complete yet.
     pub fn voice_live_say(&self, text: &str, language: Option<&str>, more: bool) {
         if let Some(conversation) = self.inner.voice_live.current().as_ref() {
+            conversation.shared.touch();
             let text = crate::voice::speakable_text(text);
             let language = spoken_language(&text, language.unwrap_or("en")).to_owned();
             say(
@@ -1388,17 +1709,27 @@ impl Engine {
         let desktop = self.desktop();
         let language = spoken_language(&text, "en").to_owned();
         let speech = Speech::of(&language);
-        let outcome = tokio::task::spawn_blocking(move || {
-            carry_out(
-                &desktop,
-                &crate::desktop::run,
-                &text,
-                speech,
-                VoicePhase::Idle,
-                None,
-            )
-        })
-        .await?;
+        let outcome = if let Some(done) = self.create_schedule_from_text(&text, speech) {
+            VoiceOutcome {
+                rest: String::new(),
+                done: vec![done.label],
+                failed: None,
+                control: None,
+                spoken: done.spoken,
+            }
+        } else {
+            tokio::task::spawn_blocking(move || {
+                carry_out(
+                    &desktop,
+                    &crate::desktop::run,
+                    &text,
+                    speech,
+                    VoicePhase::Idle,
+                    None,
+                )
+            })
+            .await?
+        };
         if !outcome.spoken.is_empty() {
             self.voice_live_say(&outcome.spoken, Some(&language), false);
         }
@@ -1464,6 +1795,49 @@ mod tests {
         assert!(!echo.is_louder(0.05, 0.2));
         assert!(echo.is_louder(0.12, 0.2));
         assert!(echo.is_louder(0.02, 0.0), "nothing is playing");
+    }
+
+    #[test]
+    fn the_wake_word_is_heard_alone_after_a_greeting_or_in_a_fuzzy_form() {
+        assert_eq!(
+            wake_heard("Elucid, what time is it?", "elucid"),
+            WakeHeard::Command("what time is it?".to_owned())
+        );
+        assert_eq!(
+            wake_heard("Hey Elucid, open Firefox.", "elucid"),
+            WakeHeard::Command("open Firefox.".to_owned())
+        );
+        assert_eq!(
+            wake_heard("Okay, Elucid, what is the capital of Sweden?", "elucid"),
+            WakeHeard::Command("what is the capital of Sweden?".to_owned())
+        );
+        assert_eq!(wake_heard("Elucid.", "elucid"), WakeHeard::Bare);
+        assert_eq!(
+            wake_heard("Elusid, vad är klockan?", "elucid"),
+            WakeHeard::Command("vad är klockan?".to_owned())
+        );
+        assert_eq!(
+            wake_heard("Okej, Elucida, vad är klockan?", "elucid"),
+            WakeHeard::Command("vad är klockan?".to_owned())
+        );
+        assert_eq!(wake_heard("Hey Elucid.", "elucid"), WakeHeard::Bare);
+        // Mentions are not a wake word, and a different name is not either.
+        assert_eq!(
+            wake_heard("the Elucid team is great", "elucid"),
+            WakeHeard::None
+        );
+        assert_eq!(
+            wake_heard("I told Elucid about it", "elucid"),
+            WakeHeard::None
+        );
+        assert_eq!(wake_heard("open Firefox", "elucid"), WakeHeard::None);
+        assert_eq!(wake_heard("what time is it?", "elucid"), WakeHeard::None);
+        // Two-word wake words work too.
+        assert_eq!(
+            wake_heard("hey computer open the calendar", "hey computer"),
+            WakeHeard::Command("open the calendar".to_owned())
+        );
+        assert_eq!(wake_heard("anything", ""), WakeHeard::None);
     }
 
     #[test]
@@ -1552,6 +1926,10 @@ mod tests {
             reply: Mutex::new(String::new()),
             ended: Mutex::new(None),
             player: None,
+            wake_word: String::new(),
+            wake_minutes: 5,
+            dormant: AtomicBool::new(false),
+            until: Mutex::new(None),
             sink,
         });
         let mut lead = vec![0.0; RATE as usize / 2];
@@ -1587,6 +1965,9 @@ mod tests {
                     spoken: String::new(),
                 })
             }),
+            schedule: Box::new(|_, _| None),
+            verifier: None,
+            store: Arc::new(engine_store::Store::open(&data.join("store.db")).unwrap()),
             say,
         };
         let thread = std::thread::spawn(move || listener.run());
