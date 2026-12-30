@@ -17,3 +17,12 @@ export async function exitVoiceWindowMode(): Promise<void> {
     console.debug('Elucid voice window could not restore its geometry', error)
   }
 }
+
+/** Room for the bar and for what is shown below it. */
+export async function setVoiceWindowHeight(height: number): Promise<void> {
+  try {
+    await invoke('voice_window_height', { height: Math.ceil(height) })
+  } catch (error) {
+    console.debug('Elucid voice window kept its height', error)
+  }
+}

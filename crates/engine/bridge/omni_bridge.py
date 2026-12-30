@@ -120,10 +120,13 @@ class WS:
             header.extend(struct.pack(">Q", length))
         mask = os.urandom(4)
         header.extend(mask)
-        masked = bytearray(payload)
-        for index in range(length):
-            masked[index] ^= mask[index & 3]
-        self.sock.sendall(bytes(header) + bytes(masked))
+        # One big XOR: a loop over the bytes of a screenshot takes longer than
+        # sending them.
+        key = (mask * (length // 4 + 1))[:length]
+        masked = (int.from_bytes(payload, "little") ^ int.from_bytes(key, "little")).to_bytes(
+            length, "little"
+        )
+        self.sock.sendall(bytes(header) + masked)
 
     def send_text(self, text: str) -> None:
         self._send_frame(0x1, text.encode("utf-8"))
@@ -394,7 +397,55 @@ def _normalize_messages(messages: list) -> list:
     return out
 
 
-def omni_turn(
+def _cancel_session(ws: WS, session_id: str) -> None:
+    """Make the engine drop a turn nobody waits for any more.
+
+    Closing the socket is not enough: the engine writes the answer to its end
+    first, for up to a minute, and turns every new session away meanwhile. Its
+    close endpoint stops at the next token, provided that somebody reads the
+    socket until it says goodbye.
+    """
+
+    def ask() -> None:
+        try:
+            request = urllib.request.Request(
+                f"{OMNI_URL.rstrip('/')}/sessions/{session_id}/close",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+            )
+            urllib.request.urlopen(request, timeout=30).close()
+        except Exception as error:  # noqa: BLE001
+            sys.stderr.write(f"[bridge] could not stop the turn: {error}\n")
+
+    asking = threading.Thread(target=ask, daemon=True)
+    asking.start()
+    try:
+        ws.sock.settimeout(10)
+        while json.loads(ws.recv_text()).get("type") != "session.closed":
+            pass
+    except Exception:  # noqa: BLE001
+        pass
+    ws.close()
+    asking.join(timeout=10)
+
+
+class EngineBusy(RuntimeError):
+    pass
+
+
+def omni_turn(*args, **kwargs) -> dict:
+    """One turn, tried again while the engine still lets go of the last one."""
+    deadline = time.time() + 8
+    while True:
+        try:
+            return _omni_turn(*args, **kwargs)
+        except EngineBusy:
+            if time.time() > deadline:
+                raise
+            time.sleep(0.05)
+
+
+def _omni_turn(
     messages: list,
     max_new_tokens: int = 1024,
     use_tts: bool = False,
@@ -408,6 +459,7 @@ def omni_turn(
     audio_parts: list[str] = []
     done_text = ""
     done_audio = ""
+    running = ""
     try:
         init_payload = {"mode": "turn_based", "use_tts": True}
         if temperature is not None:
@@ -424,7 +476,8 @@ def omni_turn(
                 created = event
                 break
             if etype == "session.closed":
-                raise RuntimeError(
+                refused = EngineBusy if event.get("reason") == "session_limit_reached" else RuntimeError
+                raise refused(
                     f"omni session rejected: {event.get('reason')} {event.get('diagnostic') or event.get('message') or ''}"
                 )
             # ignore queue/heartbeat events
@@ -443,6 +496,7 @@ def omni_turn(
             },
         }
         ws.send_text(json.dumps(append))
+        running = str(created.get("session_id") or "")
 
         while True:
             event = json.loads(ws.recv_text())
@@ -462,10 +516,12 @@ def omni_turn(
                 elif kind == "listen":
                     pass
             elif etype == "response.done":
+                running = ""
                 done_text = event.get("text") or ""
                 done_audio = event.get("audio") or ""
                 break
             elif etype == "session.closed" or etype == "error":
+                running = ""
                 raise RuntimeError(
                     f"omni session failed: {event.get('reason') or event.get('error') or event}"
                 )
@@ -484,7 +540,11 @@ def omni_turn(
             "session_id": created.get("session_id", ""),
         }
     finally:
-        ws.close()
+        # Still running here means that the client has gone.
+        if running:
+            _cancel_session(ws, running)
+        else:
+            ws.close()
 
 
 def split_speech_text(text: str, max_chars: int = 240) -> list:
@@ -891,22 +951,33 @@ class Handler(BaseHTTPRequestHandler):
                 write_chunk(("data: " + json.dumps(data, ensure_ascii=False) + "\n\n").encode("utf-8"))
 
             first = {"id": completion_id, "object": "chat.completion.chunk", "created": created, "model": MODEL_ID}
-            with LOCK:
-                def on_text(delta: str) -> None:
-                    chunk = dict(first)
-                    chunk["choices"] = [
-                        {"index": 0, "delta": {"content": delta}, "finish_reason": None}
-                    ]
-                    send_event(chunk)
+            def on_text(delta: str) -> None:
+                chunk = dict(first)
+                chunk["choices"] = [
+                    {"index": 0, "delta": {"content": delta}, "finish_reason": None}
+                ]
+                send_event(chunk)
 
-                result = omni_turn(
-                    normalized,
-                    max_new_tokens=max_tokens,
-                    use_tts=False,
-                    stream=True,
-                    on_text=on_text,
-                    temperature=temperature,
-                )
+            try:
+                with LOCK:
+                    omni_turn(
+                        normalized,
+                        max_new_tokens=max_tokens,
+                        use_tts=False,
+                        stream=True,
+                        on_text=on_text,
+                        temperature=temperature,
+                    )
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+                return
+            except Exception as error:  # noqa: BLE001
+                # The headers are out: the error has to travel as an event.
+                send_event({"error": {"message": str(error), "type": "server_error"}})
+                write_chunk(b"data: [DONE]\n\n")
+                self.wfile.write(b"0\r\n\r\n")
+                self.wfile.flush()
+                return
             final = dict(first)
             final["choices"] = [{"index": 0, "delta": {}, "finish_reason": "stop"}]
             send_event(final)

@@ -383,6 +383,38 @@ pub(crate) struct AgentSkillsSnapshot {
     pub catalog: ModelCatalog,
 }
 
+impl AgentSkillsSnapshot {
+    /// For turns that offer no skills: nothing is read from disk.
+    pub(crate) fn none() -> Self {
+        Self {
+            overview: SkillsOverview {
+                master: false,
+                project_root: None,
+                roots: Vec::new(),
+                root_suggestions: Vec::new(),
+                candidates: Vec::new(),
+                model_catalog: Vec::new(),
+                user_choices: Vec::new(),
+                warnings: Vec::new(),
+                operation_log: Vec::new(),
+                limits: SkillLimits {
+                    max_catalog_skills: 0,
+                    max_catalog_characters: 0,
+                    max_body_characters: 0,
+                    max_envelope_characters: 0,
+                    max_resource_entries: 0,
+                },
+            },
+            catalog: ModelCatalog {
+                entries: Vec::new(),
+                omitted: Vec::new(),
+                text: String::new(),
+                scalar_count: 0,
+            },
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct AgentSkillDelivery {
     pub key: String,

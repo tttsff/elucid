@@ -304,6 +304,7 @@ async function addTwoTerminals(): Promise<void> {
   await screen.findByRole('tab', { name: /Terminal 1/ })
   addTerminal()
   await screen.findByRole('tab', { name: /Terminal 2/ })
+  await waitFor(() => expect(xterm.terminals).toHaveLength(2))
 }
 
 function emit(index: number, event: TerminalEvent): void {
@@ -337,6 +338,7 @@ describe('TerminalWorkspace', () => {
     render(<Harness />)
     addTerminal()
     await screen.findByRole('tab', { name: /Terminal 1/ })
+    await waitFor(() => expect(xterm.terminals).toHaveLength(1))
     expect(opens[0]?.request).toEqual({
       cols: 80,
       rows: 24,
@@ -348,7 +350,7 @@ describe('TerminalWorkspace', () => {
 
     addTerminal()
     await screen.findByRole('tab', { name: /Terminal 2/ })
-    expect(xterm.terminals).toHaveLength(2)
+    await waitFor(() => expect(xterm.terminals).toHaveLength(2))
     // Both views stay mounted; only the inactive tabpanel is hidden.
     expect(panel('tab-1')).toHaveAttribute('hidden')
     expect(panel('tab-2')).not.toHaveAttribute('hidden')

@@ -16,17 +16,21 @@ import { useDialogFocusReturn } from '../focusReturn'
 import { Button } from './ui/button'
 import { OmniVoiceModelCard } from './OmniVoiceModelCard'
 import { TinyAsrModelCard } from './TinyAsrModelCard'
+import { FastVoiceCard } from './FastVoiceCard'
 import {
+  applyFastVoice,
   applyOmniForVoice,
   applyTinyAsrForVoice,
   clearAiKey,
   deleteAiProvider,
   getAiProviders,
+  getFastVoiceStatus,
   getOmniModelStatus,
   getOmniRuntimeStatus,
   getSearchStatus,
   getTinyAsrStatus,
   openExternal,
+  prepareFastVoice,
   prepareOmniModel,
   prepareSearchModel,
   prepareTinyAsrModel,
@@ -450,6 +454,23 @@ export function ModelsDialog({
     setSetupError(null)
     setSetupDone(false)
     try {
+      // The small parts first: hearing, talking and plain commands work within
+      // a minute, while the large model is still on its way.
+      setSetupStep('Checking TinyASR speech-to-text…')
+      let tiny = await getTinyAsrStatus()
+      if (tiny.state !== 'ready') {
+        setSetupStep('Downloading TinyASR speech-to-text…')
+        tiny = await prepareTinyAsrModel()
+      }
+      await applyTinyAsrForVoice()
+      const fast = await getFastVoiceStatus()
+      if (fast.state !== 'unsupported') {
+        if (fast.state !== 'ready') {
+          setSetupStep('Downloading the fast voice…')
+          await prepareFastVoice()
+        }
+        await applyFastVoice(true)
+      }
       setSetupStep('Checking MiniCPM-o 5.5…')
       let omni = await getOmniModelStatus()
       if (omni.state !== 'ready') {
@@ -472,13 +493,6 @@ export function ModelsDialog({
       }
       setSetupStep('Connecting voice mode to MiniCPM-o 5.5…')
       await applyOmniForVoice()
-      setSetupStep('Checking TinyASR speech-to-text…')
-      let tiny = await getTinyAsrStatus()
-      if (tiny.state !== 'ready') {
-        setSetupStep('Downloading TinyASR speech-to-text…')
-        tiny = await prepareTinyAsrModel()
-      }
-      await applyTinyAsrForVoice()
       setSetupStep('Local voice is ready.')
       setSetupDone(true)
       await loadProviders()
@@ -696,6 +710,8 @@ export function ModelsDialog({
                   setNotice('Voice mode now uses TinyASR for local speech-to-text.')
                 }}
               />
+
+              <FastVoiceCard />
             </section>
 
             <section className="models-section" aria-label="AI model providers">

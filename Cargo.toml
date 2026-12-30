@@ -30,3 +30,10 @@ members = [
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# Release builds are what people install: smaller and faster at the cost of a
+# longer link. Unwinding stays on, a panic in one task must not end the app.
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"

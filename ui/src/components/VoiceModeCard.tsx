@@ -17,8 +17,8 @@ export function VoiceModeCard({
         <p className="pane-kicker">Voice workspace</p>
         <h2 id="voice-onboarding-title">Talk to Elucid</h2>
         <p className="onboarding-lead">
-          Use your voice to plan, act and check work alongside your projects.
-          Choose paid APIs or local models, with local or remote speech.
+          Open apps and sites, change the sound, ask about your screen or your
+          code. No project needed, and speech stays on this computer.
         </p>
         <div className="onboarding-actions">
           <Button type="button" className="onboarding-primary" onClick={onOpen}>
@@ -32,7 +32,7 @@ export function VoiceModeCard({
           ) : null}
         </div>
         <p className="onboarding-hint">
-          Paid APIs or local models · local or remote speech · approvals and undo.
+          Swedish and English · talk over it to stop it · asks before it acts.
         </p>
       </div>
       <ol className="onboarding-steps voice-onboarding-steps" aria-label="What voice mode can do">
@@ -40,28 +40,28 @@ export function VoiceModeCard({
           <span className="onboarding-step-icon" aria-hidden="true"><Mic size={15} /></span>
           <span className="onboarding-step-copy">
             <strong>Speak or type</strong>
-            <span>Record a command or write it directly.</span>
+            <span>Just talk; it hears when you are done.</span>
           </span>
         </li>
         <li className="onboarding-step">
           <span className="onboarding-step-icon" aria-hidden="true"><Sparkles size={15} /></span>
           <span className="onboarding-step-copy">
-            <strong>Choose a model</strong>
-            <span>Paid APIs and local models, with model selection.</span>
+            <strong>Your model</strong>
+            <span>Local or a paid API. Plain commands need none.</span>
           </span>
         </li>
         <li className="onboarding-step">
           <span className="onboarding-step-icon" aria-hidden="true"><ShieldCheck size={15} /></span>
           <span className="onboarding-step-copy">
             <strong>Stay in control</strong>
-            <span>Approvals, stop, undo and safety checks.</span>
+            <span>Say yes, no or stop at any time.</span>
           </span>
         </li>
         <li className="onboarding-step">
           <span className="onboarding-step-icon" aria-hidden="true"><Play size={15} /></span>
           <span className="onboarding-step-copy">
-            <strong>Act and check</strong>
-            <span>Look, act, check and stop with visible results.</span>
+            <strong>Starts at once</strong>
+            <span>Opens things while you are still talking.</span>
           </span>
         </li>
       </ol>

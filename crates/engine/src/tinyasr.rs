@@ -14,6 +14,7 @@ use reqwest::blocking::Client;
 use reqwest::redirect::Policy;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -527,6 +528,10 @@ pub struct TinyAsrRuntime {
     cache_dir: PathBuf,
     slot: Mutex<TinyAsrSlot>,
     operation: Mutex<()>,
+    /// Recognizers in memory by pack id. Reading one from disk takes longer than
+    /// recognizing a whole sentence with it.
+    loaded: Mutex<HashMap<&'static str, Arc<tinyasr::Models>>>,
+    detector: Mutex<Option<tinyasr::lid::Model>>,
 }
 
 impl TinyAsrRuntime {
@@ -541,6 +546,8 @@ impl TinyAsrRuntime {
                 error: None,
             }),
             operation: Mutex::new(()),
+            loaded: Mutex::new(HashMap::new()),
+            detector: Mutex::new(None),
         };
         runtime.adopt();
         runtime
@@ -831,17 +838,59 @@ impl TinyAsrRuntime {
                 language: String::new(),
             });
         }
-        let vad_path = self.target_path(shared_file("silero_vad.onnx"));
-        let installed = self.installed_packs();
         let hint = language_hint(language_mode, language);
-        let (pack, lang) = self.choose_pack(&installed, samples, hint.as_deref(), &vad_path)?;
-        let pack_path = self.target_path(&pack.file);
-        let mut models = tinyasr::Models::load_file(&pack_path, &vad_path).map_err(|error| {
-            EngineError::TinyAsr(format!(
-                "could not load the TinyASR model {}: {error}",
-                pack.id
-            ))
+        let (pack, lang) = self.choose_pack(samples, hint.as_deref())?;
+        self.transcribe_in(pack, &lang, samples, &[], 0.0)
+    }
+
+    /// Recognize a finished recording in one known language, preferring these
+    /// phrases by `boost`.
+    pub(crate) fn transcribe_in(
+        &self,
+        pack: &'static TinyAsrPack,
+        lang: &str,
+        samples: &[f32],
+        phrases: &[&str],
+        boost: f32,
+    ) -> Result<TinyAsrTranscript, EngineError> {
+        let models = self.models(pack)?;
+        let mut transcription = tinyasr::Transcription::new(&models, lang, tinyasr::DEFAULT_BEAM)
+            .map_err(|error| {
+            EngineError::TinyAsr(format!("could not start TinyASR recognition: {error}"))
         })?;
+        transcription.set_context_phrases(phrases, boost);
+        transcription.push(samples);
+        transcription.finish();
+        let mut text = String::new();
+        for piece in transcription {
+            append_words(&mut text, &piece);
+        }
+        Ok(TinyAsrTranscript {
+            text: text.trim().to_owned(),
+            language: lang.to_owned(),
+        })
+    }
+
+    /// The recognizer of one language pack, read from disk only the first time.
+    pub(crate) fn models(
+        &self,
+        pack: &'static TinyAsrPack,
+    ) -> Result<Arc<tinyasr::Models>, EngineError> {
+        let mut loaded = self
+            .loaded
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(models) = loaded.get(pack.id) {
+            return Ok(Arc::clone(models));
+        }
+        let vad_path = self.target_path(shared_file("silero_vad.onnx"));
+        let mut models = tinyasr::Models::load_file(self.target_path(&pack.file), &vad_path)
+            .map_err(|error| {
+                EngineError::TinyAsr(format!(
+                    "could not load the TinyASR model {}: {error}",
+                    pack.id
+                ))
+            })?;
         let para_path = self.target_path(shared_file("tinypar.tpar"));
         if para_path.is_file() {
             let _ = models.set_para_file(Some(&para_path));
@@ -851,44 +900,100 @@ impl TinyAsrRuntime {
             .unwrap_or(1)
             .max(1);
         models.set_threads(threads);
-        let mut transcription = tinyasr::Transcription::new(&models, &lang, tinyasr::DEFAULT_BEAM)
-            .map_err(|error| {
-                EngineError::TinyAsr(format!("could not start TinyASR recognition: {error}"))
-            })?;
-        transcription.push(samples);
-        transcription.finish();
-        let mut text = String::new();
-        for piece in transcription {
-            append_words(&mut text, &piece);
+        let models = Arc::new(models);
+        loaded.insert(pack.id, Arc::clone(&models));
+        Ok(models)
+    }
+
+    /// Read what a conversation in these languages needs, before the first word.
+    pub(crate) fn warm(&self, languages: &[String]) {
+        for language in languages {
+            if let Some(pack) = self.pack_for(language) {
+                let _ = self.models(pack);
+            }
         }
-        Ok(TinyAsrTranscript {
-            text: text.trim().to_owned(),
-            language: lang,
-        })
+        // One pass over silence also loads the language detector.
+        let _ = self.detect_language(&[0.0; 16_000], languages);
+    }
+
+    /// Give the memory back when nobody is talking any more.
+    pub(crate) fn release(&self) {
+        self.loaded
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clear();
+        *self
+            .detector
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = None;
+    }
+
+    /// The Silero speech detector that ships with TinyASR.
+    pub(crate) fn speech_detector(&self) -> Option<tinyasr::Vad> {
+        let bytes = fs::read(self.target_path(shared_file("silero_vad.onnx"))).ok()?;
+        tinyasr::Vad::from_onnx(&bytes).ok()
+    }
+
+    pub(crate) fn pack_for(&self, language: &str) -> Option<&'static TinyAsrPack> {
+        self.installed_packs()
+            .into_iter()
+            .find(|pack| pack_has_language(pack, language))
+    }
+
+    /// Which language is spoken. Close relatives are easy to mix up in a short
+    /// clip, so a language the user is not known to speak has to be certain.
+    pub(crate) fn detect_language(&self, samples: &[f32], preferred: &[String]) -> Option<String> {
+        const CERTAIN: f32 = 0.9;
+        let mut slot = self
+            .detector
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if slot.is_none() {
+            let mut detector =
+                tinyasr::lid::Model::from_file(self.target_path(shared_file("tinylid.bin")))
+                    .ok()?;
+            if let Ok(bytes) = fs::read(self.target_path(shared_file("silero_vad.onnx"))) {
+                let _ = detector.set_vad(&bytes);
+            }
+            *slot = Some(detector);
+        }
+        let detector = slot.as_mut()?;
+        let installed = self
+            .installed_packs()
+            .into_iter()
+            .flat_map(|pack| pack.languages.iter().copied())
+            .collect::<Vec<_>>();
+        let known = installed
+            .iter()
+            .copied()
+            .filter(|code| preferred.iter().any(|want| language_matches(code, want)))
+            .collect::<Vec<_>>();
+        let (detected, probability) = detector.detect(samples, &installed)?;
+        if known.is_empty() || known.contains(&detected.as_str()) || probability >= CERTAIN {
+            return Some(detected);
+        }
+        detector
+            .detect(samples, &known)
+            .map(|(language, _)| language)
     }
 
     fn choose_pack(
         &self,
-        installed: &[&'static TinyAsrPack],
         samples: &[f32],
         hint: Option<&str>,
-        vad_path: &Path,
     ) -> Result<(&'static TinyAsrPack, String), EngineError> {
+        let installed = self.installed_packs();
         if let Some(hint) = hint {
-            let pack = installed
-                .iter()
-                .copied()
-                .find(|pack| pack_has_language(pack, hint))
-                .ok_or_else(|| {
-                    EngineError::TinyAsr(format!(
-                        "no installed TinyASR language pack covers '{hint}'; installed packs: {}",
-                        installed
-                            .iter()
-                            .map(|pack| pack.id)
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ))
-                })?;
+            let pack = self.pack_for(hint).ok_or_else(|| {
+                EngineError::TinyAsr(format!(
+                    "no installed TinyASR language pack covers '{hint}'; installed packs: {}",
+                    installed
+                        .iter()
+                        .map(|pack| pack.id)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            })?;
             let lang = pack
                 .languages
                 .iter()
@@ -897,37 +1002,76 @@ impl TinyAsrRuntime {
                 .unwrap_or(hint);
             return Ok((pack, lang.to_owned()));
         }
-        let lid_path = self.target_path(shared_file("tinylid.bin"));
-        if lid_path.is_file()
-            && let Ok(mut detector) = tinyasr::lid::Model::from_file(&lid_path)
+        if let Some(detected) = self.detect_language(samples, &preferred_languages(None))
+            && let Some(pack) = self.pack_for(&detected)
         {
-            if let Ok(vad_bytes) = fs::read(vad_path) {
-                let _ = detector.set_vad(&vad_bytes);
-            }
-            let languages: Vec<&str> = installed
-                .iter()
-                .flat_map(|pack| pack.languages.iter().copied())
-                .collect();
-            if let Some((detected, _probability)) = detector.detect(samples, &languages)
-                && let Some(pack) = installed
-                    .iter()
-                    .copied()
-                    .find(|pack| pack_has_language(pack, &detected))
-            {
-                return Ok((pack, detected));
-            }
+            return Ok((pack, detected));
         }
-        if let Some(pack) = installed
-            .iter()
-            .copied()
-            .find(|pack| pack_has_language(pack, "en"))
-        {
+        if let Some(pack) = self.pack_for("en") {
             return Ok((pack, "en".to_owned()));
         }
-        let pack = installed[0];
+        let pack = installed.first().copied().ok_or_else(|| {
+            EngineError::TinyAsr("download the TinyASR speech model first".to_owned())
+        })?;
         let lang = pack.languages.first().copied().unwrap_or("en");
         Ok((pack, lang.to_owned()))
     }
+}
+
+/// The languages this person most likely speaks to a computer: the one they
+/// chose, English, and the language and country of the system ("en_SE" is
+/// somebody in Sweden with an English desktop).
+pub(crate) fn preferred_languages(hint: Option<&str>) -> Vec<String> {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        .unwrap_or_default();
+    languages_of_locale(hint, &locale)
+}
+
+fn languages_of_locale(hint: Option<&str>, locale: &str) -> Vec<String> {
+    let mut languages = Vec::new();
+    let mut add = |language: &str| {
+        let language = language.to_ascii_lowercase();
+        if language.len() >= 2 && language != "posix" && !languages.contains(&language) {
+            languages.push(language);
+        }
+    };
+    if let Some(hint) = hint {
+        add(hint);
+    }
+    let name = locale.split(['.', '@']).next().unwrap_or_default();
+    let mut parts = name.split(['_', '-']);
+    add(parts.next().unwrap_or_default());
+    let country = parts.next().unwrap_or_default();
+    if let Some((_, language)) = [
+        ("SE", "sv"),
+        ("NO", "no"),
+        ("DK", "da"),
+        ("IS", "is"),
+        ("NL", "nl"),
+        ("UA", "uk"),
+        ("DE", "de"),
+        ("FR", "fr"),
+        ("ES", "es"),
+        ("IT", "it"),
+        ("PL", "pl"),
+        ("FI", "fi"),
+        ("PT", "pt"),
+        ("BR", "pt"),
+        ("JP", "ja"),
+        ("KR", "ko"),
+        ("CN", "zh"),
+        ("VN", "vi"),
+        ("TR", "tr"),
+    ]
+    .iter()
+    .find(|(code, _)| *code == country)
+    {
+        add(language);
+    }
+    add("en");
+    languages
 }
 
 fn language_matches(code: &str, hint: &str) -> bool {
@@ -956,7 +1100,7 @@ fn normalize_language(raw: &str) -> Option<String> {
     }
 }
 
-fn language_hint(mode: LanguageMode, language: &str) -> Option<String> {
+pub(crate) fn language_hint(mode: LanguageMode, language: &str) -> Option<String> {
     match mode {
         LanguageMode::None => None,
         LanguageMode::Language => normalize_language(language),
@@ -967,7 +1111,7 @@ fn language_hint(mode: LanguageMode, language: &str) -> Option<String> {
     }
 }
 
-fn append_words(text: &mut String, words: &[tinyasr::Word]) {
+pub(crate) fn append_words(text: &mut String, words: &[tinyasr::Word]) {
     for word in words {
         if word.text == "\n" || word.text == "\n\n" {
             text.push_str(&word.text);
@@ -1114,6 +1258,13 @@ mod tests {
             Some("sv".to_owned())
         );
         assert_eq!(language_hint(LanguageMode::Languages, "not-json"), None);
+    }
+
+    #[test]
+    fn likely_languages_follow_the_choice_the_locale_and_the_country() {
+        assert_eq!(languages_of_locale(None, "en_SE.UTF-8"), ["en", "sv"]);
+        assert_eq!(languages_of_locale(None, "sv_SE.UTF-8"), ["sv", "en"]);
+        assert_eq!(languages_of_locale(Some("da"), "C"), ["da", "en"]);
     }
 
     #[test]

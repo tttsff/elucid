@@ -6,16 +6,20 @@
 mod audio;
 mod capture;
 mod client;
+mod echo;
+mod playback;
 
-pub use audio::{encode_wav_pcm16, prepare_for_stt, resample_mono};
+pub use audio::{StreamResampler, decode_wav, encode_wav_pcm16, prepare_for_stt, resample_mono};
 pub use capture::{
     CaptureBackendInfo, CaptureInfo, CaptureLevels, CaptureSession, CapturedAudio, InputDevice,
-    capture_backends, list_input_devices,
+    MicStream, capture_backends, list_input_devices,
 };
 pub use client::{
     LanguageMode, SttRequest, SynthesizedAudio, TtsRequest, synthesize, transcribe,
     validate_audio_base,
 };
+pub use echo::{ECHO_FRAME, EchoCanceller};
+pub use playback::Player;
 
 /// Bounded response sizes. These limits are deliberately below the size of a
 /// full audio model response while still allowing normal speech replies.

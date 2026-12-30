@@ -4877,3 +4877,108 @@ async fn agent_memory_search_filters_category_before_limit() {
         search.content
     );
 }
+
+async fn drive_voice(
+    engine: &Engine,
+    session_id: &str,
+    prompt: &str,
+    decision: Option<AgentApprovalDecision>,
+) -> Vec<AgentStreamEvent> {
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let request = send_request(session_id, prompt);
+    let sending = engine.clone();
+    let task = tokio::spawn(async move { sending.agent_send_voice(request, sender).await });
+    let mut events = Vec::new();
+    while let Some(event) = timeout(Duration::from_secs(20), receiver.recv())
+        .await
+        .expect("agent event timed out")
+    {
+        if let AgentStreamEvent::ApprovalRequested { call_id, .. } = &event
+            && let Some(decision) = decision
+        {
+            engine.agent_approve(call_id, decision).unwrap();
+        }
+        events.push(event);
+    }
+    task.await.unwrap().unwrap();
+    events
+}
+
+#[tokio::test]
+async fn voice_works_without_a_project_and_never_reaches_files() {
+    let root = tempdir().unwrap();
+    let engine = Engine::new(&root.path().join("data")).unwrap();
+    let stub = queue_stub(vec![
+        "Stockholm.".to_owned(),
+        tool_answer("", "write_file", json!({"path": "a.txt", "content": "x"})),
+        "There is no open project.".to_owned(),
+        tool_answer("", "run_command", json!({"program": "true", "args": []})),
+        "Fine, I left it.".to_owned(),
+    ])
+    .await;
+    engine
+        .ai_save_provider(AiProviderInput {
+            id: Some("agent-test".to_owned()),
+            name: "Agent test provider".to_owned(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: stub.base_url.clone(),
+            model: "agent-test-model".to_owned(),
+            timeout_ms: 5000,
+            context_tokens: 32_000,
+            is_default: true,
+        })
+        .unwrap();
+    // The Agent panel still needs a project.
+    assert!(matches!(
+        engine
+            .agent_create_session(AgentSessionCreateRequest {
+                mode: AgentMode::Build
+            })
+            .await,
+        Err(EngineError::ProjectNotOpen)
+    ));
+    let session = engine.agent_create_voice_session().await.unwrap();
+    let events = drive_voice(&engine, &session.id, "What is the capital of Sweden?", None).await;
+    assert!(matches!(events.last(), Some(AgentStreamEvent::Done { .. })));
+    // A model that asks for a project tool anyway is told why it cannot.
+    let events = drive_voice(&engine, &session.id, "Write a file", None).await;
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. }))
+    );
+    // Commands still wait for a yes, and a no is respected.
+    let events = drive_voice(
+        &engine,
+        &session.id,
+        "Run something",
+        Some(AgentApprovalDecision::Deny),
+    )
+    .await;
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. }))
+    );
+    let requests = stub.requests.lock().unwrap();
+    assert_eq!(requests.len(), 5);
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains("No project is open"));
+    assert!(system.len() < 3_500, "{}", system.len());
+    let refused = requests[2]["messages"].to_string();
+    assert!(refused.contains("needs an open project"));
+    let denied = requests[4]["messages"].to_string();
+    assert!(denied.contains("denied"));
+}
+
+#[tokio::test]
+async fn a_voice_session_belongs_to_the_project_it_started_in() {
+    let (_root, engine, stub, _) =
+        setup(AgentMode::Build, vec!["It logs a line.".to_owned()]).await;
+    let session = engine.agent_create_voice_session().await.unwrap();
+    let events = drive_voice(&engine, &session.id, "What does the app do?", None).await;
+    assert!(matches!(events.last(), Some(AgentStreamEvent::Done { .. })));
+    let requests = stub.requests.lock().unwrap();
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains("Open project:") && system.contains("- read_file "));
+}

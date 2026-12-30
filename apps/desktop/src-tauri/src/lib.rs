@@ -1,4 +1,5 @@
 mod commands;
+mod instance;
 mod url_guard;
 
 use engine::{AdapterRegistry, DaemonClient, Engine};
@@ -43,13 +44,44 @@ where
     None
 }
 
+/// `elucid --voice`: straight to voice mode, no project needed.
+fn wants_voice<S: AsRef<std::ffi::OsStr>>(args: impl IntoIterator<Item = S>) -> bool {
+    args.into_iter().any(|arg| arg.as_ref() == "--voice")
+}
+
+/// A later start of Elucid asked for something.
+fn handle_request<R: tauri::Runtime>(app: &tauri::AppHandle<R>, request: instance::Request) {
+    use tauri::Emitter;
+    match request {
+        // The bar floats where the user works: nothing else has to move.
+        instance::Request::Voice => {
+            let _ = app.emit("voice-mode-request", ());
+            return;
+        }
+        instance::Request::Project(path) => {
+            let _ = app.emit("project-open-request", path.to_string_lossy());
+        }
+        instance::Request::Show => {}
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 pub fn run() -> tauri::Result<()> {
+    let voice = wants_voice(std::env::args_os().skip(1));
+    let project = launch_path_from_args();
+    if instance::hand_over(&instance::Request::from_args(voice, project.as_deref())) {
+        return Ok(());
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
-            app.manage(commands::LaunchProjectState(std::sync::Mutex::new(
-                launch_path_from_args(),
-            )));
+        .setup(move |app| {
+            app.manage(commands::LaunchProjectState(std::sync::Mutex::new(project)));
+            app.manage(commands::LaunchVoiceState(AtomicBool::new(voice)));
+            let handle = app.handle().clone();
+            instance::serve(move |request| handle_request(&handle, request));
             match initialize_engine(app) {
                 Ok(engine) => {
                     if let Ok(data_dir) = app.path().app_data_dir() {
@@ -75,6 +107,7 @@ pub fn run() -> tauri::Result<()> {
             commands::open_project,
             commands::launch_project_path,
             commands::clear_launch_project_path,
+            commands::take_launch_voice,
             commands::start_manual,
             commands::stop_session,
             commands::get_run_plan,
@@ -184,6 +217,7 @@ pub fn run() -> tauri::Result<()> {
             commands::close_terminal,
             commands::startup_status,
             commands::voice_window_mode,
+            commands::voice_window_height,
             commands::list_actions,
             commands::get_story,
             commands::read_source,
@@ -289,6 +323,18 @@ pub fn run() -> tauri::Result<()> {
             commands::voice_stop_recording,
             commands::voice_cancel_recording,
             commands::voice_speak,
+            commands::voice_live_start,
+            commands::voice_live_stop,
+            commands::voice_live_phase,
+            commands::voice_live_mute,
+            commands::voice_live_say,
+            commands::voice_live_hush,
+            commands::voice_typed,
+            commands::fast_voice_status,
+            commands::prepare_fast_voice,
+            commands::use_fast_voice,
+            commands::agent_create_voice_session,
+            commands::agent_send_voice,
             commands::omni_model_status,
             commands::prepare_omni_model,
             commands::use_omni_model_directory,
@@ -460,6 +506,7 @@ fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: 
         if let Err(error) = engine.stop_session().await {
             eprintln!("elucid: failed to stop the active session during shutdown: {error}");
         }
+        let _ = engine.voice_live_stop().await;
         let _ = engine.omni_runtime_stop();
         app_handle.exit(0);
     });
@@ -467,7 +514,13 @@ fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: 
 
 #[cfg(test)]
 mod tests {
-    use super::pick_launch_path;
+    use super::{pick_launch_path, wants_voice};
+
+    #[test]
+    fn the_voice_flag_is_found_anywhere() {
+        assert!(wants_voice(["--project", "/tmp", "--voice"]));
+        assert!(!wants_voice(["voice"]));
+    }
 
     #[test]
     fn launch_path_accepts_a_positional_directory_or_project_flag() {

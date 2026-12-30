@@ -7,6 +7,22 @@ All notable changes to Elucid are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Voice mode without a project**: questions, the computer and the web work from
+  the start screen. Project files stay out of reach until a project is open.
+- **Fast voice**: replies are read by Piper (Linux, Swedish and English, pinned
+  SHA-256 downloads) or the system voices (macOS), sentence by sentence while the
+  answer is written. A sentence takes 30 to 100 ms instead of five seconds.
+- **Instant voice commands** in English and Swedish that need no model: apps,
+  sites, folders, web searches, volume, media keys, brightness, workspaces,
+  screenshots, time and date. The first thing a sentence asks to open is opened
+  while it is still being said.
+- **Talking over a reply** stops it. An echo canceller takes the reply out of the
+  microphone first.
+- **`elucid --voice`** starts in voice mode; in a running Elucid it turns voice
+  mode on and off, so that it can be bound to a key. A second start hands over to
+  the running window instead of failing.
+- Live transcript, a card for questions and answers, and typing in the voice bar.
+
 - **`elucid` command line and curl installer**: `scripts/install.sh` downloads the
   latest release, verifies `SHA256SUMS`, installs the Linux AppImage payload or
   the macOS `.app` bundle and adds an `elucid` launcher with `elucid update`,
@@ -56,6 +72,24 @@ All notable changes to Elucid are documented here. The format follows
   workflow.
 
 ### Changed
+- Voice mode listens in the engine instead of polling from the interface: the
+  microphone stays open between sentences, recognizers stay in memory, and the
+  recognizer's end-of-turn head replaces a fixed pause of 1.3 s.
+- Voice turns use a prompt of about 1,200 characters and the last eight turns.
+- The screen is captured only for questions about it, as a smaller JPEG.
+- An open, idle workspace is no longer drawn again twice a second: about 0.5 %
+  of a processor instead of 3.6 %.
+- The terminal, Markdown and large dialogs load when they are used: the start
+  bundle is 1.0 MB instead of 1.6 MB.
+- Release builds use thin LTO and are stripped.
+
+### Fixed
+- Consent for remote APIs given in Voice setup reaches the voice bar.
+- An interrupted answer frees the local model at once; it used to refuse new
+  questions for up to a minute.
+- A local engine left running by an earlier Elucid is recognized as running.
+- The voice bar opens on the screen the window is on, not always the first one.
+
 - Typography floor: every explicit UI font size is now at least 11 px (the
   shared label size), so metadata, badges and hints are legible on HiDPI and
   low-DPI displays alike.

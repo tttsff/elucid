@@ -1,7 +1,8 @@
 import { EditorState } from '@codemirror/state'
 import { gutterLineClass } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
-import { createGitGutterExtension, parseGitGutterDiff } from './gitGutter'
+import { createGitGutterExtension } from './gitGutter'
+import { parseGitGutterDiff } from './gitGutterDiff'
 
 describe('parseGitGutterDiff', () => {
   it('maps added, modified and deleted hunks to new-file line marks', () => {

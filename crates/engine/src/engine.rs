@@ -201,6 +201,8 @@ pub(crate) struct EngineInner {
     daemon: StdMutex<Option<DaemonClient>>,
     agent: Arc<AgentRuntime>,
     voice: Arc<VoiceRuntime>,
+    pub(crate) voice_live: Arc<crate::voice_live::VoiceLive>,
+    pub(crate) fast_voice: Arc<crate::fast_voice::FastVoice>,
     pub(crate) omni: Arc<OmniRuntime>,
     pub(crate) tinyasr: Arc<TinyAsrRuntime>,
     api: Arc<ApiRuntime>,
@@ -627,6 +629,8 @@ impl Engine {
                 daemon: StdMutex::new(None),
                 agent: Arc::new(AgentRuntime::default()),
                 voice: Arc::new(VoiceRuntime::default()),
+                voice_live: Arc::new(crate::voice_live::VoiceLive::default()),
+                fast_voice: Arc::new(crate::fast_voice::FastVoice::new(data_dir)),
                 omni,
                 tinyasr,
                 api: Arc::new(ApiRuntime::default()),
@@ -4364,6 +4368,11 @@ fn schedule_embedding_job(inner: Arc<EngineInner>) {
 
 async fn run_embedding_job(inner: Arc<EngineInner>) {
     loop {
+        // Hearing somebody comes before reading ahead: leave the processor alone
+        // between batches while a conversation goes on.
+        if inner.voice_live.is_active() {
+            tokio::time::sleep(Duration::from_millis(1_500)).await;
+        }
         if !inner.search.assets_ready() {
             if inner.search.finish_job() {
                 continue;
@@ -4386,7 +4395,7 @@ async fn run_embedding_job(inner: Arc<EngineInner>) {
         let store = Arc::clone(&inner.store);
         let query_root = root.clone();
         let missing = match tokio::task::spawn_blocking(move || {
-            store.chunks_missing_vectors(&query_root, &info)
+            store.chunks_missing_vectors(&query_root, &info, EMBEDDING_BATCH_SIZE)
         })
         .await
         {
@@ -4410,10 +4419,7 @@ async fn run_embedding_job(inner: Arc<EngineInner>) {
             }
             break;
         }
-        let batch = missing
-            .into_iter()
-            .take(EMBEDDING_BATCH_SIZE)
-            .collect::<Vec<_>>();
+        let batch = missing;
         let chunk_ids = batch
             .iter()
             .map(|chunk| chunk.id.clone())

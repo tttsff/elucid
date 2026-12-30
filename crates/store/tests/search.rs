@@ -162,7 +162,7 @@ fn vectors_survive_unchanged_chunks_and_removed_chunks_are_pruned() {
     assert_eq!(coverage.embedded_chunks, 2);
     assert!(
         store
-            .chunks_missing_vectors(&root, &info)
+            .chunks_missing_vectors(&root, &info, 10)
             .unwrap()
             .is_empty()
     );
@@ -176,12 +176,18 @@ fn vectors_survive_unchanged_chunks_and_removed_chunks_are_pruned() {
     assert_eq!(coverage.embedded_chunks, 1);
     assert_eq!(
         store
-            .chunks_missing_vectors(&root, &info)
+            .chunks_missing_vectors(&root, &info, 10)
             .unwrap()
             .iter()
             .map(|chunk| chunk.id.as_str())
             .collect::<Vec<_>>(),
         vec!["c"]
+    );
+    assert!(
+        store
+            .chunks_missing_vectors(&root, &info, 0)
+            .unwrap()
+            .is_empty()
     );
     assert_eq!(
         store

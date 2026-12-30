@@ -63,10 +63,9 @@ import { ProblemsPanel, type ProblemItem } from './ProblemsPanel'
 import { SymbolQuickOpen } from './SymbolQuickOpen'
 import { EditorSettingsDialog } from './EditorSettingsDialog'
 import { GoToLineDialog } from './GoToLineDialog'
-import { MarkdownPreview } from './MarkdownPreview'
 import { isMarkdownPath } from './markdownPaths'
 import { confirmAction } from '../confirm'
-import { parseGitGutterDiff, type GitGutterMark } from '../editor/gitGutter'
+import { parseGitGutterDiff, type GitGutterMark } from '../editor/gitGutterDiff'
 import { ImageView } from './ImageView'
 import { GitChangesView } from './GitChangesView'
 import type { DocumentLock } from '../documentOperations'
@@ -124,6 +123,10 @@ import {
 
 const CodeEditor = lazy(() =>
   import('./CodeEditor').then((module) => ({ default: module.CodeEditor })),
+)
+
+const MarkdownPreview = lazy(() =>
+  import('./MarkdownPreview').then((module) => ({ default: module.MarkdownPreview })),
 )
 
 export type EditorOpenRequest = {

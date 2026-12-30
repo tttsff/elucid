@@ -1745,6 +1745,7 @@ dependencies = [
  "cpal",
  "futures-util",
  "hound",
+ "realfft",
  "reqwest",
  "rubato",
  "serde",

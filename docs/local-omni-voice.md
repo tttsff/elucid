@@ -66,27 +66,33 @@ Three local patches are required (they are committed on the local fork):
 - TTS 24 kHz WAV; STT round-trip ~0.8 s; app voice mode answered `391` and spoke it.
 - UI tests 866 passed, lint 0 errors, `cargo test --workspace` exit 0 (1337 tests).
 
-## Hands-free continuous voice mode (2026-12-29)
+## How voice mode listens and speaks
 
-Voice mode (the compact floating topbar) is now hands-free and always listening:
+Everything that touches sound runs in the engine (`crates/engine/src/voice_live.rs`,
+`crates/speech`); the interface gets events.
 
-- Entering voice mode starts continuous listening automatically (the mic button pauses/resumes it).
-- `voice_recording_level` (engine) exposes the capture's live RMS/peak/elapsed time; the UI polls
-  every 100 ms and runs a VAD: speech starts after two voiced polls (~200 ms), an utterance ends
-  after 1.3 s of silence, and utterances shorter than 350 ms are ignored.
-- On utterance end the engine stops the capture, trims leading/trailing silence
-  (`prepare_for_stt`), transcribes and sends the transcript to the assistant, no wake word and
-  no button press per turn. While the assistant thinks or speaks the mic pauses, then listening
-  resumes automatically.
-- Replies are actually played: `playVoiceAudio` decodes the TTS WAV and plays it; `Stop` or
-  `stopActiveSpeech` cancels the answer and the playback, and the loop resumes listening.
-- `/v1/audio/transcriptions` in the bridge forwards to a local speech.cpp (Qwen3-ASR) server at
-  `127.0.0.1:8099/v1` when it is running (`ELUCID_OMNI_STT_URL` overrides; the omni audio model
-  is the fallback). Long audio is split into <=20 s chunks for the Whisper encoder (30 s table),
-  and the engine/server clamp/trim long audio so it can no longer crash the omni server.
-- `/v1/audio/speech` retries up to 3x and appends a period for bare tokens like `10` (the talker
-  otherwise samples EOS immediately). MiniCPM-o speaks English/Chinese best; no local engine has
-  Swedish synthesis yet.
+- **One open microphone** in blocks of 20 ms, resampled as a stream. Silero VAD finds
+  speech, and half a second before it is kept so that no first word is lost. Pausing turns
+  the microphone off.
+- **Recognition while speaking** with TinyASR. The language is chosen after about 0.9 s and
+  checked again at the end; languages of the system locale and country are preferred.
+- **The end of a sentence**: 224 ms of silence after a complete plain command, about 290 ms
+  when the end-of-turn head is sure, 320 to 450 ms by punctuation for languages without
+  that head, and over a second after a comma or a word like "and". Words that follow
+  within 2.5 s are joined to the question.
+- **Plain commands** are found by rules in `crates/engine/src/desktop.rs`. A short command
+  that is not understood is listened to again with the names of installed apps and known
+  sites in mind, and counts only when a command comes out.
+- **Speaking**: `crates/engine/src/fast_voice.rs` keeps Piper running. Without it the
+  configured speech endpoint is used.
+- **Talking over a reply**: a frequency-domain adaptive filter (`crates/speech/src/echo.rs`)
+  subtracts the reply from the microphone. The reply is ducked when somebody speaks and
+  stops at a stop word, a command or three new words. The first seconds of the first
+  reply are when it is least sure.
+- `/v1/audio/transcriptions` in the bridge forwards to a local speech.cpp server at
+  `127.0.0.1:8099/v1` when it is running (`ELUCID_OMNI_STT_URL` overrides).
+- When a client goes away the bridge closes the engine's session through
+  `POST /sessions/<id>/close`, which stops the model at the next token.
 
 ## Voice actions on the computer (2026-12-29)
 
@@ -105,8 +111,8 @@ command can actually act on this computer and report back (and the reply is read
   resumes after the spoken answer.
 - **Screen vision**: when “Look at the screen” is enabled, the screen capture is attached
   to the agent's first model call as well.
-- **No project open**: the agent needs an open project; without one voice mode falls back
-  to the read-only explanation path and tells the user to open a project.
+- **No project open**: the agent works from the home folder. Commands still ask first, and
+  project files are not available.
 - Verified live: “Open Livescore dot com in my browser” → agent requested `open_url` →
   spoken “yes” → LibreWolf opened https://livescore.com/ → answer “Livescore.com has been
   opened in your browser.” was spoken, with no clicks.

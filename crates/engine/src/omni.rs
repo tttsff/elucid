@@ -768,6 +768,11 @@ impl OmniRuntime {
                     }
                     Err(_) => {}
                 }
+            } else if bridge_health(settings.bridge_port) == Ok(true) {
+                // Left running by an Elucid that was closed the hard way: it
+                // serves this one just as well.
+                state = "ready".to_owned();
+                error = None;
             } else if state == "ready" || state == "starting" {
                 state = "stopped".to_owned();
             }
@@ -900,6 +905,46 @@ impl OmniRuntime {
     }
 }
 
+const SCREEN_WIDTH: u32 = 1280;
+
+/// Name and logical width of the screen the user is at, where the desktop tells.
+fn focused_screen() -> Option<(String, f64)> {
+    std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
+    let output = Command::new("hyprctl")
+        .args(["-j", "monitors"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let screens: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+    let screen = screens
+        .as_array()?
+        .iter()
+        .find(|screen| screen["focused"].as_bool() == Some(true))?;
+    let name = screen["name"].as_str()?.to_owned();
+    let is_turned = screen["transform"].as_i64().unwrap_or(0) % 2 == 1;
+    let side = if is_turned { "height" } else { "width" };
+    let width = screen[side].as_f64()? / screen["scale"].as_f64().filter(|scale| *scale > 0.0)?;
+    (width > 0.0).then_some((name, width))
+}
+
+/// Width and height from the frame header of a JPEG.
+fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut at = 2;
+    while at + 9 < bytes.len() {
+        if bytes[at] != 0xFF {
+            return None;
+        }
+        let marker = bytes[at + 1];
+        let pair = |at: usize| u32::from(u16::from_be_bytes([bytes[at], bytes[at + 1]]));
+        if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            return Some((pair(at + 7), pair(at + 5)));
+        }
+        at += 2 + pair(at + 2) as usize;
+    }
+    None
+}
+
 fn capture_screen() -> Result<ScreenCapture, EngineError> {
     use base64::Engine as _;
     #[cfg(target_os = "macos")]
@@ -934,15 +979,39 @@ fn capture_screen() -> Result<ScreenCapture, EngineError> {
         }
         let _ = fs::remove_file(&temp);
     }
-    let attempts: &[(&str, &[&str])] = &[
-        ("grim", &["-s", "1", "-t", "png", "-"]),
-        ("grim", &["-t", "png", "-"]),
-        ("import", &["-window", "root", "png:-"]),
-        ("scrot", &["-o", "-"]),
-    ];
+    // One screen, as wide as a vision model looks at it anyway, as JPEG: a third
+    // of the bytes, and up to half a second less before the answer.
+    let focused = focused_screen();
+    let jpeg = |scale: &str, screen: Option<&str>| {
+        let mut args = ["-t", "jpeg", "-q", "80", "-s", scale]
+            .map(str::to_owned)
+            .to_vec();
+        if let Some(screen) = screen {
+            args.extend(["-o".to_owned(), screen.to_owned()]);
+        }
+        args.push("-".to_owned());
+        ("grim", args)
+    };
+    let plain = |program: &'static str, args: &[&str]| {
+        (
+            program,
+            args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>(),
+        )
+    };
+    let mut attempts = Vec::new();
+    if let Some((name, width)) = &focused {
+        let scale = (f64::from(SCREEN_WIDTH) / width).min(1.0);
+        attempts.push(jpeg(&format!("{scale:.3}"), Some(name)));
+    }
+    attempts.extend([
+        jpeg("1", None),
+        plain("grim", &["-t", "png", "-"]),
+        plain("import", &["-window", "root", "png:-"]),
+        plain("scrot", &["-o", "-"]),
+    ]);
     for (program, args) in attempts {
         let Ok(output) = Command::new(program)
-            .args(*args)
+            .args(&args)
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
@@ -964,7 +1033,7 @@ fn capture_screen() -> Result<ScreenCapture, EngineError> {
                 u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]),
             )
         } else {
-            (0, 0)
+            jpeg_size(&bytes).unwrap_or((0, 0))
         };
         let mime = if is_png { "image/png" } else { "image/jpeg" };
         let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
@@ -1060,6 +1129,11 @@ impl Engine {
         settings.stt_language = String::new();
         if self.inner.tinyasr.ensure_ready().is_ok() {
             settings.stt_engine = "tinyasr".to_owned();
+        }
+        // The fast voice starts within a tenth of a second; the model needs
+        // several for the same sentence.
+        if self.inner.fast_voice.is_ready() {
+            settings.tts_engine = "fast".to_owned();
         }
         settings.tts_base_url = endpoint;
         settings.tts_model = OMNI_MODEL_ID.to_owned();

@@ -214,15 +214,17 @@ export function TinyAsrModelCard({
               {busy === 'default' ? 'Downloading…' : 'Download TinyASR'}
             </Button>
           ) : null}
-          <Button
-            variant={ready && !status?.active ? 'secondary' : 'outline'}
-            size="sm"
-            onClick={() => void applyForVoice()}
-            disabled={busy !== null || !ready}
-          >
-            <Mic size={14} aria-hidden="true" />
-            {busy === 'apply' ? 'Applying…' : 'Use TinyASR for speech input'}
-          </Button>
+          {status?.active ? null : (
+            <Button
+              variant={ready ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => void applyForVoice()}
+              disabled={busy !== null || !ready}
+            >
+              <Mic size={14} aria-hidden="true" />
+              {busy === 'apply' ? 'Applying…' : 'Use TinyASR for speech input'}
+            </Button>
+          )}
           {status ? (
             <Button
               variant="ghost"

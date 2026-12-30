@@ -476,16 +476,25 @@ impl Engine {
         session_id: &str,
     ) -> Result<(AgentSessionRecord, std::path::PathBuf), EngineError> {
         let root = self.agent_project().await?;
+        let session = self.agent_session_in(session_id, &root)?;
+        Ok((session, root))
+    }
+
+    fn agent_session_in(
+        &self,
+        session_id: &str,
+        root: &Path,
+    ) -> Result<AgentSessionRecord, EngineError> {
         let session = self
             .agent_store()
             .agent_session(session_id)?
             .ok_or_else(|| EngineError::Agent(format!("session not found: {session_id}")))?;
-        if session.project_root != root.to_string_lossy().into_owned() {
+        if session.project_root != root.to_string_lossy() {
             return Err(EngineError::Agent(
                 "the session belongs to another project".to_owned(),
             ));
         }
-        Ok((session, root))
+        Ok(session)
     }
 
     pub async fn agent_sessions(&self) -> Result<Vec<AgentSessionView>, EngineError> {
@@ -523,12 +532,39 @@ impl Engine {
         request: AgentSessionCreateRequest,
     ) -> Result<AgentSessionView, EngineError> {
         let root = self.agent_project().await?;
+        self.insert_agent_session(&root, request.mode)
+    }
+
+    /// Where voice mode works: the open project, or the home folder when there
+    /// is none. Project files are out of reach then, the computer is not.
+    async fn agent_voice_root(&self) -> Result<(std::path::PathBuf, bool), EngineError> {
+        if let Some(root) = self.active_project_root().await {
+            return Ok((root, true));
+        }
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .filter(|home| home.is_dir())
+            .ok_or(EngineError::ProjectNotOpen)?;
+        Ok((home, false))
+    }
+
+    /// A Build session for voice mode. Unlike the others it needs no project.
+    pub async fn agent_create_voice_session(&self) -> Result<AgentSessionView, EngineError> {
+        let (root, _) = self.agent_voice_root().await?;
+        self.insert_agent_session(&root, AgentMode::Build)
+    }
+
+    fn insert_agent_session(
+        &self,
+        root: &Path,
+        mode: AgentMode,
+    ) -> Result<AgentSessionView, EngineError> {
         let now = now_ms();
         let session = AgentSessionRecord {
             id: Uuid::new_v4().to_string(),
             project_root: root.to_string_lossy().into_owned(),
             title: "New agent session".to_owned(),
-            mode: request.mode.as_str().to_owned(),
+            mode: mode.as_str().to_owned(),
             provider_id: None,
             model: None,
             created_at_ms: now,
@@ -1079,6 +1115,11 @@ fn tool_summary(name: &str, arguments: &Value) -> String {
                 .and_then(Value::as_str)
                 .unwrap_or("unknown")
         ),
+        "desktop_control" => arguments
+            .get("command")
+            .and_then(Value::as_str)
+            .unwrap_or("Desktop control")
+            .to_owned(),
         "search_memory" => "Search memory".to_owned(),
         "write_memory" => "Propose memory write".to_owned(),
         "search_sessions" => "Search retained sessions".to_owned(),
@@ -2515,35 +2556,6 @@ impl Engine {
     }
 }
 
-fn find_agent_program_on_path(name: &str) -> Option<std::path::PathBuf> {
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .map(|directory| directory.join(name))
-            .find(|candidate| candidate.is_file())
-    })
-}
-
-fn spawn_agent_detached(
-    program: &std::path::Path,
-    args: &[String],
-    cwd: &std::path::Path,
-) -> Result<u32, String> {
-    let mut command = std::process::Command::new(program);
-    command
-        .args(args)
-        .current_dir(cwd)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    let child = command.spawn().map_err(|error| error.to_string())?;
-    Ok(child.id())
-}
-
 fn expand_home_path(raw: &str) -> std::path::PathBuf {
     if raw == "~" {
         return std::env::var_os("HOME")
@@ -2618,50 +2630,20 @@ impl Engine {
         if context.runtime.is_cancelled() {
             return tool_cancelled(summary);
         }
-        let mut candidates: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
-        let launchers: &[&str] = if cfg!(target_os = "macos") {
-            &["open"]
-        } else {
-            &["xdg-open", "gio"]
-        };
-        for launcher in launchers {
-            if let Some(program) = find_agent_program_on_path(launcher) {
-                let args = if *launcher == "gio" {
-                    vec!["open".to_owned(), url_text.clone()]
-                } else {
-                    vec![url_text.clone()]
-                };
-                candidates.push((program, args));
-            }
-        }
-        for browser in [
-            "librewolf",
-            "firefox",
-            "chromium",
-            "chromium-browser",
-            "google-chrome",
-            "brave-browser",
-        ] {
-            if let Some(program) = find_agent_program_on_path(browser) {
-                candidates.push((program, vec![url_text.clone()]));
-            }
-        }
-        for (program, args) in candidates {
-            if let Ok(pid) = spawn_agent_detached(&program, &args, context.project_root) {
-                return ToolOutcome {
-                    status: ToolStatus::Ok,
-                    summary: format!("Opened {url_text}"),
-                    content: format!(
-                        "Opened {url_text} in the user's browser ({} pid {pid}).",
-                        program.display()
-                    ),
-                    metadata: json!({
-                        "url": url_text,
-                        "program": program.to_string_lossy(),
-                        "pid": pid,
-                    }),
-                };
-            }
+        if let Some((program, pid)) = crate::desktop::open_url(&url_text, context.project_root) {
+            return ToolOutcome {
+                status: ToolStatus::Ok,
+                summary: format!("Opened {url_text}"),
+                content: format!(
+                    "Opened {url_text} in the user's browser ({} pid {pid}).",
+                    program.display()
+                ),
+                metadata: json!({
+                    "url": url_text,
+                    "program": program.to_string_lossy(),
+                    "pid": pid,
+                }),
+            };
         }
         tool_error(
             summary,
@@ -2728,19 +2710,19 @@ impl Engine {
         }
         let mut candidates: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
         if cfg!(target_os = "macos") {
-            if let Some(program) = find_agent_program_on_path("open") {
+            if let Some(program) = crate::desktop::on_path("open") {
                 candidates.push((program, vec![display.clone()]));
             }
         } else {
-            if let Some(program) = find_agent_program_on_path("xdg-open") {
+            if let Some(program) = crate::desktop::on_path("xdg-open") {
                 candidates.push((program, vec![display.clone()]));
             }
-            if let Some(program) = find_agent_program_on_path("gio") {
+            if let Some(program) = crate::desktop::on_path("gio") {
                 candidates.push((program, vec!["open".to_owned(), display.clone()]));
             }
         }
         for (program, args) in candidates {
-            if let Ok(pid) = spawn_agent_detached(&program, &args, context.project_root) {
+            if let Ok(pid) = crate::desktop::spawn_detached(&program, &args, context.project_root) {
                 return ToolOutcome {
                     status: ToolStatus::Ok,
                     summary: format!("Opened {display}"),
@@ -2804,7 +2786,7 @@ impl Engine {
                 context.project_root.join(path)
             }
         } else {
-            match find_agent_program_on_path(program) {
+            match crate::desktop::on_path(program) {
                 Some(path) => path,
                 None => {
                     return tool_error(
@@ -2852,7 +2834,7 @@ impl Engine {
         if context.runtime.is_cancelled() {
             return tool_cancelled(summary);
         }
-        match spawn_agent_detached(&resolved, &args, context.project_root) {
+        match crate::desktop::spawn_detached(&resolved, &args, context.project_root) {
             Ok(pid) => ToolOutcome {
                 status: ToolStatus::Ok,
                 summary: format!("Launched {program}"),
@@ -2959,6 +2941,25 @@ impl Engine {
         request: AgentSendRequest,
         sink: UnboundedSender<AgentStreamEvent>,
     ) -> Result<(), EngineError> {
+        self.agent_turn(request, sink, false).await
+    }
+
+    /// One spoken question or command, in a session from
+    /// [`Engine::agent_create_voice_session`].
+    pub async fn agent_send_voice(
+        &self,
+        request: AgentSendRequest,
+        sink: UnboundedSender<AgentStreamEvent>,
+    ) -> Result<(), EngineError> {
+        self.agent_turn(request, sink, true).await
+    }
+
+    async fn agent_turn(
+        &self,
+        request: AgentSendRequest,
+        sink: UnboundedSender<AgentStreamEvent>,
+        voice: bool,
+    ) -> Result<(), EngineError> {
         let prompt = request.prompt.trim().to_owned();
         if prompt.is_empty() {
             return Err(EngineError::Agent("the prompt is empty".to_owned()));
@@ -2974,7 +2975,14 @@ impl Engine {
                 "another agent turn is already running".to_owned(),
             ));
         };
-        let (session, root) = self.agent_project_session(&request.session_id).await?;
+        let (session, root, has_project) = if voice {
+            let (root, has_project) = self.agent_voice_root().await?;
+            let session = self.agent_session_in(&request.session_id, &root)?;
+            (session, root, has_project)
+        } else {
+            let (session, root) = self.agent_project_session(&request.session_id).await?;
+            (session, root, true)
+        };
         let (profile, view) = self.selected_profile(request.profile_id.as_deref()).await?;
         if !profile.is_local() && !request.consent_remote {
             return Err(EngineError::AiConsentRequired);
@@ -3008,8 +3016,17 @@ impl Engine {
         }
         let turn_id = Uuid::new_v4().to_string();
         let turn_started_ms = now_ms();
-        let mut turn = self
-            .build_agent_turn_context(
+        let mut turn = if voice {
+            let system = crate::agent_voice::voice_system_prompt(
+                &root,
+                has_project,
+                web_enabled,
+                search_enabled,
+            );
+            self.build_voice_turn_context(&root, system, &prompt, &turn_id, turn_started_ms)
+                .await?
+        } else {
+            self.build_agent_turn_context(
                 &root,
                 &profile,
                 mode,
@@ -3021,7 +3038,8 @@ impl Engine {
                 request.context_items.clone(),
                 false,
             )
-            .await?;
+            .await?
+        };
         let existing_records = store.agent_messages(&session.id)?;
         let (activations, requested_skill_deliveries) = self.agent_user_skill_activations(
             &root,
@@ -3168,7 +3186,10 @@ impl Engine {
                 });
                 return Ok(());
             }
-            let records = store.agent_messages(&session.id)?;
+            let mut records = store.agent_messages(&session.id)?;
+            if voice {
+                records = crate::agent_voice::recent_turns(records);
+            }
             let assembly = match assemble_agent_provider_messages(
                 &records, &turn, &profile, max_tokens, true,
             ) {
@@ -3285,7 +3306,15 @@ impl Engine {
                     return Ok(());
                 }
             };
-            match parse_agent_response(&raw) {
+            let parsed = match parse_agent_response(&raw) {
+                ParsedAgentResponse::Tool { text, name, .. }
+                    if voice && crate::agent_voice::is_unasked(&name, &text, &prompt) =>
+                {
+                    ParsedAgentResponse::Final(text)
+                }
+                parsed => parsed,
+            };
+            match parsed {
                 ParsedAgentResponse::Final(content) => {
                     if !content.is_empty() {
                         let _ = self
@@ -3358,9 +3387,17 @@ impl Engine {
                         search_enabled,
                         turn: Some(&turn),
                     };
-                    let outcome = self
-                        .execute_agent_tool(&context, &call_id, &name, &arguments)
-                        .await;
+                    let refused = voice
+                        .then(|| crate::agent_voice::voice_tool_error(&name, has_project))
+                        .flatten();
+                    let outcome = if let Some(refused) = refused {
+                        refused
+                    } else if voice && name == "desktop_control" {
+                        self.agent_desktop_control(&arguments).await
+                    } else {
+                        self.execute_agent_tool(&context, &call_id, &name, &arguments)
+                            .await
+                    };
                     let result_metadata = tool_result_metadata(&call_id, &name, &outcome);
                     self.agent_persist_message(
                         &session.id,

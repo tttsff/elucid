@@ -8,6 +8,7 @@ import {
   useMemo,
   useSyncExternalStore,
   type CSSProperties,
+  type ReactNode,
 } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
@@ -33,7 +34,6 @@ import {
   Sun,
   Waypoints,
 } from 'lucide-react'
-import { AiSheet } from './components/AiSheet'
 import { CommandPalette, type AppCommand } from './components/CommandPalette'
 import { CapabilityBadge } from './components/CapabilityBadge'
 import { parseArgs } from './args'
@@ -51,7 +51,6 @@ import { EditorWorkspaceService } from './workspace/editorWorkspace'
 import { WorkspaceUiStateService } from './workspace/uiState'
 import { IndexDialog } from './components/IndexDialog'
 import { KeymapDialog } from './components/KeymapDialog'
-import { ModelsDialog } from './components/ModelsDialog'
 import { RecentProjectsCard } from './components/RecentProjectsCard'
 import { rememberRecentProject } from './components/recentProjectsStore'
 import { PreviewPane } from './components/PreviewPane'
@@ -61,7 +60,6 @@ import { LaunchSettingsDialog } from './components/LaunchSettingsDialog'
 import { selectLaunch, type LaunchMode } from './launch'
 import { SessionPanel } from './components/SessionPanel'
 import { TopbarMenu } from './components/TopbarMenu'
-import { PluginsRemoteDialog } from './components/PluginsRemoteDialog'
 import { tauriPluginApi } from './plugins/api'
 import { PluginRuntime } from './plugins/runtime'
 import type { SkillsMemoryTab } from './components/SkillsMemoryDialog'
@@ -91,6 +89,8 @@ import {
   getStory,
   listActions,
   onProjectOpenRequest,
+  onVoiceModeRequest,
+  takeLaunchVoice,
   openExternal,
   setValuesMode,
   openProject,
@@ -129,6 +129,32 @@ const VoiceMode = lazy(() =>
     default: module.VoiceMode,
   })),
 )
+
+const AiSheet = lazy(() =>
+  import('./components/AiSheet').then((module) => ({
+    default: module.AiSheet,
+  })),
+)
+
+const ModelsDialog = lazy(() =>
+  import('./components/ModelsDialog').then((module) => ({
+    default: module.ModelsDialog,
+  })),
+)
+
+const PluginsRemoteDialog = lazy(() =>
+  import('./components/PluginsRemoteDialog').then((module) => ({
+    default: module.PluginsRemoteDialog,
+  })),
+)
+
+/** Loads a dialog the first time it opens and keeps it from then on, so that it
+ *  can also close the way it should. */
+function OnceOpened({ open, children }: { open: boolean; children: ReactNode }) {
+  const [opened, setOpened] = useState(open)
+  if (open && !opened) setOpened(true)
+  return opened ? <Suspense fallback={null}>{children}</Suspense> : null
+}
 
 const DataDialog = lazy(() =>
   import('./components/DataDialog').then((module) => ({
@@ -176,6 +202,7 @@ import type {
   TerminalResult,
 } from './types'
 import { confirmAction } from './confirm'
+import { pollDelay, unlessSame } from './polling'
 
 type BusyAction =
   | 'open'
@@ -187,8 +214,6 @@ type BusyAction =
   | 'restart'
   | 'values'
   | null
-
-const POLL_MS = 500
 
 function errorMessage(error: unknown): string {
   if (typeof error === 'string') return error
@@ -255,6 +280,8 @@ export default function App() {
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [voiceMode, setVoiceMode] = useState(false)
+  const voiceModeRef = useRef(voiceMode)
+  voiceModeRef.current = voiceMode
   const [voiceSetup, setVoiceSetup] = useState(false)
   const [modelsOpen, setModelsOpen] = useState(false)
   const [pluginsOpen, setPluginsOpen] = useState(false)
@@ -418,6 +445,30 @@ export default function App() {
         }
       })
       .catch(() => undefined)
+    // `elucid --voice` starts in voice mode; from a desktop shortcut it turns
+    // voice mode of the running window on and off.
+    const offs: Array<() => void> = []
+    const keep = (off: () => void) => {
+      if (cancelled) off()
+      else offs.push(off)
+    }
+    void Promise.resolve()
+      .then(() => takeLaunchVoice())
+      .then((wanted) => {
+        if (!wanted || cancelled) return
+        setVoiceSetup(false)
+        setVoiceMode(true)
+      })
+      .catch(() => undefined)
+    void Promise.resolve()
+      .then(() =>
+        onVoiceModeRequest(() => {
+          setVoiceSetup(false)
+          setVoiceMode((current) => !current)
+        }),
+      )
+      .then(keep)
+      .catch(() => undefined)
     void Promise.resolve()
       .then(() => onProjectOpenRequest(openRequested))
       .then((off) => {
@@ -427,6 +478,7 @@ export default function App() {
       .catch(() => undefined)
     return () => {
       cancelled = true
+      for (const off of offs) off()
       unlisten?.()
     }
   }, [])
@@ -532,7 +584,7 @@ export default function App() {
       try {
         const next = sortActions(await listActions())
         if (!mounted) return
-        setActions(next)
+        setActions(unlessSame(next))
         setActionPollError(null)
 
         const current = selectedActionRef.current
@@ -552,7 +604,7 @@ export default function App() {
       }
 
       if (mounted) {
-        timer = window.setTimeout(poll, POLL_MS)
+        timer = window.setTimeout(poll, pollDelay(voiceModeRef.current))
       }
     }
 
@@ -574,7 +626,7 @@ export default function App() {
       try {
         const next = await getStory(actionId)
         if (!mounted) return
-        setStory(next)
+        setStory(unlessSame(next))
         setStoryPollError(null)
         let selectedStep = selectedStepRef.current
         if (
@@ -600,7 +652,7 @@ export default function App() {
       }
 
       if (mounted) {
-        timer = window.setTimeout(poll, POLL_MS)
+        timer = window.setTimeout(poll, pollDelay(voiceModeRef.current))
       }
     }
 
@@ -633,7 +685,7 @@ export default function App() {
         const next = await getIndexStatus()
         if (!mounted) return
         if (next.root === projectRoot) {
-          setIndexStatus(next)
+          setIndexStatus(unlessSame<IndexStatus | null>(next))
           setIndexPollError(null)
           setSummary((current) => {
             if (!current || current.root !== projectRoot) return current
@@ -657,7 +709,7 @@ export default function App() {
       }
 
       if (mounted) {
-        timer = window.setTimeout(poll, POLL_MS)
+        timer = window.setTimeout(poll, pollDelay(voiceModeRef.current))
       }
     }
 
@@ -686,7 +738,7 @@ export default function App() {
         const next = await getSessionStatus()
         if (!mounted) return
         if (next && next.sessionId === activeSessionId) {
-          setSession(next)
+          setSession(unlessSame<SessionInfo | null>(next))
         } else if (next === null) {
           // The backend reports no active session: clear the stale preview/status.
           setSession(null)
@@ -695,7 +747,7 @@ export default function App() {
       } catch {
         // A transient status failure must not tear down the active preview.
       }
-      if (mounted) timer = window.setTimeout(poll, POLL_MS)
+      if (mounted) timer = window.setTimeout(poll, pollDelay(voiceModeRef.current))
     }
 
     void poll()
@@ -778,13 +830,13 @@ export default function App() {
       try {
         const next = await getSessionLogs(nodeId)
         if (mounted) {
-          setNodeLogs(next)
+          setNodeLogs(unlessSame(next))
           setNodeLogsError(null)
         }
       } catch (error) {
         if (mounted) setNodeLogsError(errorMessage(error))
       }
-      if (mounted) timer = window.setTimeout(poll, POLL_MS)
+      if (mounted) timer = window.setTimeout(poll, pollDelay(voiceModeRef.current))
     }
     void poll()
     return () => {
@@ -2606,24 +2658,26 @@ export default function App() {
           onOpenFile={openFileInEditor}
         />
       ) : null}
-      <AiSheet
-        key={aiTarget ? JSON.stringify(aiTarget) : 'no-ai-target'}
-        open={aiOpen}
-        onOpenChange={setAiOpen}
-        target={aiTarget}
-        valuesMode={session?.valuesMode ?? false}
-        side={aiTarget?.kind === 'search'}
-        onOpenSource={handleOpenStructureSource}
-        onProvidersChanged={() => {
-          setAgentProviderRevision((current) => current + 1)
-          void getCapabilities()
-            .then((next) => {
-              setCapabilities(next)
-              setCapabilitiesError(null)
-            })
-            .catch((error) => setCapabilitiesError(errorMessage(error)))
-        }}
-      />
+      <OnceOpened open={aiOpen}>
+        <AiSheet
+          key={aiTarget ? JSON.stringify(aiTarget) : 'no-ai-target'}
+          open={aiOpen}
+          onOpenChange={setAiOpen}
+          target={aiTarget}
+          valuesMode={session?.valuesMode ?? false}
+          side={aiTarget?.kind === 'search'}
+          onOpenSource={handleOpenStructureSource}
+          onProvidersChanged={() => {
+            setAgentProviderRevision((current) => current + 1)
+            void getCapabilities()
+              .then((next) => {
+                setCapabilities(next)
+                setCapabilitiesError(null)
+              })
+              .catch((error) => setCapabilitiesError(errorMessage(error)))
+          }}
+        />
+      </OnceOpened>
       <footer className="statusbar" aria-label="Status bar" hidden={zen || voiceMode || voiceSetup}>
         <span className={`status-mode${insertMode ? ' is-insert' : ''}`}>
           {insertMode ? 'INSERT' : 'NAVIGATE'}
@@ -2696,30 +2750,34 @@ export default function App() {
           />
         </Suspense>
       ) : null}
-      <PluginsRemoteDialog
-        open={pluginsOpen}
-        onOpenChange={setPluginsOpen}
-        onCatalogChanged={() => void refreshPluginCommands()}
-      />
-      <ModelsDialog
-        open={modelsOpen}
-        onOpenChange={(open) => {
-          setModelsOpen(open)
-          if (!open && typeof localStorage !== 'undefined') {
-            localStorage.setItem('elucid.models.intro.v1', '1')
-          }
-        }}
-        onStartVoice={() => {
-          setModelsOpen(false)
-          setVoiceSetup(false)
-          setVoiceMode(true)
-        }}
-        onOpenVoiceSetup={() => {
-          setModelsOpen(false)
-          setVoiceMode(false)
-          setVoiceSetup(true)
-        }}
-      />
+      <OnceOpened open={pluginsOpen}>
+        <PluginsRemoteDialog
+          open={pluginsOpen}
+          onOpenChange={setPluginsOpen}
+          onCatalogChanged={() => void refreshPluginCommands()}
+        />
+      </OnceOpened>
+      <OnceOpened open={modelsOpen}>
+        <ModelsDialog
+          open={modelsOpen}
+          onOpenChange={(open) => {
+            setModelsOpen(open)
+            if (!open && typeof localStorage !== 'undefined') {
+              localStorage.setItem('elucid.models.intro.v1', '1')
+            }
+          }}
+          onStartVoice={() => {
+            setModelsOpen(false)
+            setVoiceSetup(false)
+            setVoiceMode(true)
+          }}
+          onOpenVoiceSetup={() => {
+            setModelsOpen(false)
+            setVoiceMode(false)
+            setVoiceSetup(true)
+          }}
+        />
+      </OnceOpened>
       {keymapOpen ? (
         <KeymapDialog
           open

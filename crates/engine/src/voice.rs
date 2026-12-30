@@ -27,6 +27,8 @@ pub struct VoiceSettings {
     pub stt_model: String,
     pub stt_language_mode: LanguageMode,
     pub stt_language: String,
+    /// `endpoint`, or `fast` for the voice that runs on this computer.
+    pub tts_engine: String,
     pub tts_base_url: String,
     pub tts_model: String,
     pub tts_voice: String,
@@ -44,6 +46,7 @@ impl Default for VoiceSettings {
             stt_model: String::new(),
             stt_language_mode: LanguageMode::None,
             stt_language: String::new(),
+            tts_engine: "endpoint".to_owned(),
             tts_base_url: String::new(),
             tts_model: String::new(),
             tts_voice: String::new(),
@@ -133,9 +136,9 @@ pub struct VoiceInputDevice {
 
 struct ActiveVoiceCapture {
     session: CaptureSession,
-    request: SttRequest,
+    /// None: TinyASR, in this process.
+    request: Option<SttRequest>,
     endpoint_local: bool,
-    tinyasr: bool,
 }
 
 pub(crate) struct VoiceRuntime {
@@ -165,13 +168,10 @@ impl Engine {
 
     pub fn voice_status(&self) -> Result<VoiceStatus, EngineError> {
         let settings = self.voice_settings()?;
-        let stt_engine = if settings.stt_engine == "tinyasr" {
-            "tinyasr"
-        } else {
-            "endpoint"
-        };
-        let stt_configured = stt_engine == "tinyasr" || !settings.stt_base_url.trim().is_empty();
-        let tts_configured = !settings.tts_base_url.trim().is_empty();
+        let tinyasr = self.uses_tinyasr(&settings);
+        let stt_configured = tinyasr || !settings.stt_base_url.trim().is_empty();
+        let fast_voice = settings.tts_engine == "fast" && self.fast_voice().is_ready();
+        let tts_configured = fast_voice || !settings.tts_base_url.trim().is_empty();
         let input_backends = engine_speech::capture_backends()
             .into_iter()
             .map(|backend| VoiceInputBackend {
@@ -182,11 +182,10 @@ impl Engine {
         Ok(VoiceStatus {
             stt_configured,
             input_backends,
-            stt_local: stt_engine == "tinyasr"
-                || (stt_configured && is_loopback_url(&settings.stt_base_url)),
+            stt_local: tinyasr || (stt_configured && is_loopback_url(&settings.stt_base_url)),
             stt_has_key: env_secret("ENGINE_SPEECH_API_KEY").is_some(),
             tts_configured,
-            tts_local: tts_configured && is_loopback_url(&settings.tts_base_url),
+            tts_local: fast_voice || (tts_configured && is_loopback_url(&settings.tts_base_url)),
             tts_has_key: env_secret("ENGINE_TTS_API_KEY").is_some(),
             recording: self.inner_voice_runtime().recording.load(Ordering::SeqCst),
             max_seconds: MAX_VOICE_SECONDS,
@@ -227,6 +226,81 @@ impl Engine {
             .collect())
     }
 
+    /// TinyASR when it was chosen, and when it is here and nothing else was.
+    fn uses_tinyasr(&self, settings: &VoiceSettings) -> bool {
+        settings.stt_engine == "tinyasr"
+            || (settings.stt_base_url.trim().is_empty()
+                && self.tinyasr_runtime().ensure_ready().is_ok())
+    }
+
+    /// The endpoint that turns speech into text and whether it is on this
+    /// computer. None: TinyASR does it in this process.
+    pub(crate) fn voice_stt_request(
+        &self,
+        settings: &VoiceSettings,
+        consent_remote: bool,
+    ) -> Result<(Option<SttRequest>, bool), EngineError> {
+        if settings.stt_language_mode != LanguageMode::None
+            && settings.stt_language.trim().is_empty()
+        {
+            return Err(EngineError::Voice(
+                "a language hint is required for the selected language mode".to_owned(),
+            ));
+        }
+        if self.uses_tinyasr(settings) {
+            self.tinyasr_runtime().ensure_ready()?;
+            return Ok((None, true));
+        }
+        let base_url = settings.stt_base_url.trim().to_owned();
+        if base_url.is_empty() {
+            return Err(EngineError::Voice(
+                "speech-to-text is not configured".to_owned(),
+            ));
+        }
+        validate_base_url(&base_url)?;
+        let local = is_loopback_url(&base_url);
+        if !local && !consent_remote {
+            return Err(EngineError::Voice(
+                "remote speech-to-text requires explicit consent".to_owned(),
+            ));
+        }
+        let request = SttRequest {
+            base_url,
+            model: settings.stt_model.trim().to_owned(),
+            language_mode: settings.stt_language_mode,
+            language: settings.stt_language.trim().to_owned(),
+            api_key: env_secret("ENGINE_SPEECH_API_KEY"),
+            timeout_ms: STT_TIMEOUT_MS,
+        };
+        Ok((Some(request), local))
+    }
+
+    /// The endpoint that reads text aloud, as WAV. None: there is none.
+    pub(crate) fn voice_tts_request(
+        &self,
+        settings: &VoiceSettings,
+        consent_remote: bool,
+    ) -> Result<Option<TtsRequest>, EngineError> {
+        let base_url = settings.tts_base_url.trim().to_owned();
+        if base_url.is_empty() {
+            return Ok(None);
+        }
+        validate_base_url(&base_url)?;
+        if !is_loopback_url(&base_url) && !consent_remote {
+            return Err(EngineError::Voice(
+                "remote text-to-speech requires explicit consent".to_owned(),
+            ));
+        }
+        Ok(Some(TtsRequest {
+            base_url,
+            model: settings.tts_model.trim().to_owned(),
+            voice: settings.tts_voice.trim().to_owned(),
+            format: "wav".to_owned(),
+            api_key: env_secret("ENGINE_TTS_API_KEY"),
+            timeout_ms: TTS_TIMEOUT_MS,
+        }))
+    }
+
     pub async fn voice_start_recording(
         &self,
         consent_remote: bool,
@@ -239,33 +313,7 @@ impl Engine {
             ));
         }
         let settings = self.voice_settings()?;
-        let tinyasr = settings.stt_engine == "tinyasr";
-        let base_url = settings.stt_base_url.trim().to_owned();
-        let endpoint_local;
-        if tinyasr {
-            self.tinyasr_runtime().ensure_ready()?;
-            endpoint_local = true;
-        } else {
-            if base_url.is_empty() {
-                return Err(EngineError::Voice(
-                    "speech-to-text is not configured".to_owned(),
-                ));
-            }
-            validate_base_url(&base_url)?;
-            endpoint_local = is_loopback_url(&base_url);
-            if !endpoint_local && !consent_remote {
-                return Err(EngineError::Voice(
-                    "remote speech-to-text requires explicit consent".to_owned(),
-                ));
-            }
-        }
-        if settings.stt_language_mode != LanguageMode::None
-            && settings.stt_language.trim().is_empty()
-        {
-            return Err(EngineError::Voice(
-                "a language hint is required for the selected language mode".to_owned(),
-            ));
-        }
+        let (request, endpoint_local) = self.voice_stt_request(&settings, consent_remote)?;
         let device = settings.input_device.clone();
         let backend = settings.input_backend.clone();
         let session = tokio::task::spawn_blocking(move || {
@@ -279,19 +327,10 @@ impl Engine {
             max_seconds: MAX_VOICE_SECONDS,
             endpoint_local,
         };
-        let request = SttRequest {
-            base_url,
-            model: settings.stt_model.trim().to_owned(),
-            language_mode: settings.stt_language_mode,
-            language: settings.stt_language.trim().to_owned(),
-            api_key: env_secret("ENGINE_SPEECH_API_KEY"),
-            timeout_ms: STT_TIMEOUT_MS,
-        };
         *runtime.active.lock().await = Some(ActiveVoiceCapture {
             session,
             request,
             endpoint_local,
-            tinyasr,
         });
         runtime.recording.store(true, Ordering::SeqCst);
         Ok(info)
@@ -335,7 +374,6 @@ impl Engine {
             session,
             request,
             endpoint_local,
-            tinyasr,
         } = active;
         let info = session.info().clone();
         let captured = tokio::task::spawn_blocking(move || session.stop()).await??;
@@ -346,7 +384,9 @@ impl Engine {
             prepare_for_stt(samples, sample_rate, MAX_VOICE_SECONDS)
         })
         .await??;
-        let text = if tinyasr {
+        let text = if let Some(request) = request {
+            engine_speech::transcribe(&request, wav).await?
+        } else {
             let runtime = self.tinyasr_runtime();
             let settings = self.voice_settings()?;
             tokio::task::spawn_blocking(move || {
@@ -354,8 +394,6 @@ impl Engine {
             })
             .await??
             .text
-        } else {
-            engine_speech::transcribe(&request, wav).await?
         };
         Ok(VoiceTranscript {
             text,
@@ -390,31 +428,25 @@ impl Engine {
             ));
         }
         let settings = self.voice_settings()?;
-        let base_url = settings.tts_base_url.trim().to_owned();
-        if base_url.is_empty() {
-            return Err(EngineError::Voice(
-                "text-to-speech is not configured".to_owned(),
-            ));
+        let fast = self.fast_voice();
+        if settings.tts_engine == "fast" && fast.is_ready() {
+            let (samples, rate) = tokio::task::spawn_blocking(move || {
+                let language = crate::voice_live::spoken_language(&text, "en");
+                fast.speak(&text, language)
+            })
+            .await??;
+            let wav = engine_speech::encode_wav_pcm16(&samples, rate)?;
+            return Ok(VoiceAudio {
+                data_base64: base64::engine::general_purpose::STANDARD.encode(wav),
+                mime: "audio/wav".to_owned(),
+            });
         }
-        validate_base_url(&base_url)?;
-        let endpoint_local = is_loopback_url(&base_url);
-        if !endpoint_local && !request.consent_remote {
-            return Err(EngineError::Voice(
-                "remote text-to-speech requires explicit consent".to_owned(),
-            ));
+        let mut request = self
+            .voice_tts_request(&settings, request.consent_remote)?
+            .ok_or_else(|| EngineError::Voice("text-to-speech is not configured".to_owned()))?;
+        if !settings.tts_format.trim().is_empty() {
+            request.format = settings.tts_format.trim().to_owned();
         }
-        let request = TtsRequest {
-            base_url,
-            model: settings.tts_model.trim().to_owned(),
-            voice: settings.tts_voice.trim().to_owned(),
-            format: if settings.tts_format.trim().is_empty() {
-                "wav".to_owned()
-            } else {
-                settings.tts_format.trim().to_owned()
-            },
-            api_key: env_secret("ENGINE_TTS_API_KEY"),
-            timeout_ms: TTS_TIMEOUT_MS,
-        };
         let audio = engine_speech::synthesize(&request, &text).await?;
         Ok(VoiceAudio {
             data_base64: base64::engine::general_purpose::STANDARD.encode(audio.bytes),
@@ -431,6 +463,15 @@ fn validate_voice_settings(mut settings: VoiceSettings) -> Result<VoiceSettings,
     if !matches!(settings.stt_engine.as_str(), "endpoint" | "tinyasr") {
         return Err(EngineError::Voice(
             "speech-to-text engine must be endpoint or tinyasr".to_owned(),
+        ));
+    }
+    settings.tts_engine = settings.tts_engine.trim().to_ascii_lowercase();
+    if settings.tts_engine.is_empty() {
+        settings.tts_engine = "endpoint".to_owned();
+    }
+    if !matches!(settings.tts_engine.as_str(), "endpoint" | "fast") {
+        return Err(EngineError::Voice(
+            "text-to-speech engine must be endpoint or fast".to_owned(),
         ));
     }
     settings.stt_base_url = settings.stt_base_url.trim().to_owned();
@@ -531,7 +572,7 @@ fn env_secret(name: &str) -> Option<String> {
 
 /// Keep read-aloud focused on prose. Fenced code blocks are omitted and inline
 /// code markers are removed instead of speaking punctuation verbatim.
-fn speakable_text(raw: &str) -> String {
+pub(crate) fn speakable_text(raw: &str) -> String {
     let mut output = String::new();
     let mut in_fence = false;
     for line in raw.lines() {

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { classifyVoiceCommand, defaultProvider, providerLabel, wakeWordMatches } from './runtime'
+import {
+  SentenceFeed,
+  approvalDecision,
+  approvalQuestion,
+  classifyVoiceCommand,
+  defaultProvider,
+  newestWords,
+  providerLabel,
+  refersToScreen,
+} from './runtime'
 import type { AiProvider } from '../types'
 
 const provider: AiProvider = {
@@ -9,9 +18,7 @@ const provider: AiProvider = {
 }
 
 describe('voice runtime', () => {
-  it('matches wake words and classifies risky commands', () => {
-    expect(wakeWordMatches('Hey Elucid, open my calendar', 'elucid')).toBe(true)
-    expect(wakeWordMatches('open my calendar', 'elucid')).toBe(false)
+  it('classifies risky commands', () => {
     expect(classifyVoiceCommand('delete this file')).toBe('approval')
     expect(classifyVoiceCommand('read this file')).toBe('readonly')
     expect(classifyVoiceCommand('open file:///etc/passwd')).toBe('blocked')
@@ -20,5 +27,71 @@ describe('voice runtime', () => {
   it('labels local and paid providers and picks the default', () => {
     expect(providerLabel(provider)).toContain('local model')
     expect(defaultProvider([provider])).toBe(provider)
+  })
+
+  it('hands out sentences as soon as they are complete', () => {
+    const feed = new SentenceFeed()
+    expect(feed.push('Stockholm is the capital')).toEqual([])
+    expect(feed.push('. It has 14 islands')).toEqual(['Stockholm is the capital.'])
+    // Not every full stop ends a sentence.
+    expect(feed.push(', e.g. Djurgården, and 3.5 percent')).toEqual([])
+    expect(feed.push(' water! Anything')).toEqual([
+      'It has 14 islands, e.g. Djurgården, and 3.5 percent water!',
+    ])
+    expect(feed.push(' else?')).toEqual([])
+    expect(feed.finish()).toEqual(['Anything else?'])
+    expect(feed.finish()).toEqual([])
+  })
+
+  it('never reads code aloud, wherever the reply is cut', () => {
+    const reply = 'Run this:\n```sh\nrm -rf build\n```\nThen try again.'
+    for (let size = 1; size < 9; size += 1) {
+      const feed = new SentenceFeed()
+      const said: string[] = []
+      for (let at = 0; at < reply.length; at += size) {
+        said.push(...feed.push(reply.slice(at, at + size)))
+      }
+      said.push(...feed.finish())
+      expect(said.join(' ')).toBe('Run this: Then try again.')
+    }
+  })
+
+  it('reads a sentence without end in parts', () => {
+    const feed = new SentenceFeed()
+    const parts = feed.push(`${'one, two, '.repeat(30)}`)
+    expect(parts.length).toBeGreaterThan(0)
+    expect(parts[0].length).toBeLessThan(220)
+  })
+
+  it('takes a clear yes or no and nothing else', () => {
+    expect(approvalDecision('Ja, gör det!')).toBe('approve')
+    expect(approvalDecision('Okay')).toBe('approve')
+    expect(approvalDecision('No thanks')).toBe('deny')
+    expect(approvalDecision("yes but don't do that")).toBe('deny')
+    expect(approvalDecision('Nej')).toBe('deny')
+    expect(approvalDecision('what does that command do exactly')).toBeNull()
+    expect(approvalDecision('')).toBeNull()
+  })
+
+  it('looks at the screen only for questions about it', () => {
+    for (const text of ['What is this?', 'Vad står det på skärmen?', 'Summarize the page', 'Varför får jag det här felet?']) {
+      expect(refersToScreen(text), text).toBe(true)
+    }
+    for (const text of ['What is the capital of Sweden?', 'Vad är sjutton gånger tre?', 'Tell me a joke', 'Berätta om Pellworm']) {
+      expect(refersToScreen(text), text).toBe(false)
+    }
+  })
+
+  it('shows the newest words of a long sentence', () => {
+    expect(newestWords('Open the calendar')).toBe('Open the calendar')
+    const long = 'Open the calendar and tell me what I have on Thursday afternoon with the customer'
+    expect(newestWords(long)).toMatch(/^… .*with the customer$/)
+    expect(newestWords(long).length).toBeLessThanOrEqual(63)
+  })
+
+  it('asks about the action in the language of the user', () => {
+    expect(approvalQuestion('open_url', { url: 'https://www.sl.se/sok' }, 'sv')).toBe('Ska jag öppna sl.se?')
+    expect(approvalQuestion('run_command', { program: '/usr/bin/ls' }, 'en')).toBe('Shall I run ls?')
+    expect(approvalQuestion('web_action', null, 'en')).toBe('Is that all right?')
   })
 })

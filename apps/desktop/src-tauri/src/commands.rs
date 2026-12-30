@@ -8,10 +8,10 @@ use engine::{
     ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView,
     ApiWorkspaceSaveInput, ApiWorkspaceView, Capabilities, DaemonClient, DaemonResponse,
     EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent,
-    Engine, FileWriteRequest, GitCommandOutput, GitGutterView, GitTrustPreview, GitTrustRecord,
-    IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, LocalDataStatus,
-    LspTrustDecision, ManualStart, MediaOpenResult, MemoryClear, MemoryClearReport,
-    MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
+    Engine, FastVoiceStatus, FileWriteRequest, GitCommandOutput, GitGutterView, GitTrustPreview,
+    GitTrustRecord, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate,
+    LocalDataStatus, LspTrustDecision, ManualStart, MediaOpenResult, MemoryClear,
+    MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
     MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
     MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
     MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
@@ -25,9 +25,10 @@ use engine::{
     TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult,
     TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest,
     TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, TinyAsrStatus, UcmNode,
-    VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceRecordingLevel, VoiceSettings,
-    VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent,
-    WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
+    VoiceAudio, VoiceCaptureInfo, VoiceInputDevice, VoiceLiveEvent, VoiceOutcome, VoicePhase,
+    VoiceRecordingLevel, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript,
+    WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences,
+    WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
 use engine_noca::{NocaApproval, NocaAuditEntry, NocaTarget, NocaTargetProvider, NocaTask};
@@ -131,8 +132,8 @@ fn hyprland_float_topbar(pid: u32) -> Option<bool> {
          local mon = target.workspace.monitor\n\
          local scale = mon.scale or 1\n\
          local mw = mon.width / scale\n\
-         local x = math.max(0, math.floor((mw - 680) / 2))\n\
-         hl.dispatch(hl.dsp.window.move({{ x = x, y = 16, window = target }}))\n\
+         local x = (mon.x or 0) + math.max(0, math.floor((mw - 680) / 2))\n\
+         hl.dispatch(hl.dsp.window.move({{ x = x, y = (mon.y or 0) + 16, window = target }}))\n\
          hl.dispatch(hl.dsp.window.set_prop({{ window = target, prop = 'border_size', value = 0 }}))\n\
          return 'OK ' .. tostring(was)"
     );
@@ -183,6 +184,44 @@ pub async fn voice_window_mode(window: tauri::Window, active: bool) -> Result<()
         .map_err(|error| error.to_string())?
 }
 
+/// Make room below the bar for a question or an answer, or take it back.
+#[tauri::command]
+pub async fn voice_window_height(window: tauri::Window, height: u32) -> Result<(), String> {
+    let height = height.clamp(56, 360);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mode = VOICE_WINDOW_GEOMETRY
+            .lock()
+            .map_err(|error| error.to_string())?
+            .map(|(_, _, mode)| mode);
+        match mode {
+            // The overlay has the whole screen already.
+            None | Some(3) => Ok(()),
+            Some(1 | 2) => {
+                let script = format!(
+                    "local target = nil\n\
+                     for _, w in ipairs(hl.get_windows()) do\n\
+                       if w.pid == {pid} then target = w end\n\
+                     end\n\
+                     if not target then return 'NOTFOUND' end\n\
+                     local x, y = target.at.x, target.at.y\n\
+                     hl.dispatch(hl.dsp.window.resize({{ x = 680, y = {height}, window = target }}))\n\
+                     hl.dispatch(hl.dsp.window.move({{ x = x, y = y, window = target }}))\n\
+                     return 'OK'",
+                    pid = std::process::id(),
+                );
+                hyprland_repl(&script)
+                    .map(|_| ())
+                    .ok_or_else(|| "the desktop did not resize the bar".to_owned())
+            }
+            Some(_) => window
+                .set_size(LogicalSize::new(680.0, f64::from(height)))
+                .map_err(|error| error.to_string()),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 fn voice_window_mode_blocking(window: tauri::Window, active: bool) -> Result<(), String> {
     // Modes stored with the saved geometry:
     // 0 = compact native resize, 1 = compact after Hyprland float,
@@ -215,7 +254,7 @@ fn voice_window_mode_blocking(window: tauri::Window, active: bool) -> Result<(),
             })
             .unwrap_or(24.0);
         window
-            .set_position(LogicalPosition::new(x.max(0.0), 16.0))
+            .set_position(LogicalPosition::new(x, 16.0))
             .map_err(|error| error.to_string())?;
         window
             .set_always_on_top(true)
@@ -353,6 +392,14 @@ pub struct LaunchProjectState(pub std::sync::Mutex<Option<String>>);
 #[tauri::command]
 pub fn launch_project_path(state: tauri::State<'_, LaunchProjectState>) -> Option<String> {
     state.0.lock().ok().and_then(|slot| slot.clone())
+}
+
+/// Whether this start was `elucid --voice`. Answers yes once.
+pub struct LaunchVoiceState(pub std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+pub fn take_launch_voice(state: tauri::State<'_, LaunchVoiceState>) -> bool {
+    state.0.swap(false, std::sync::atomic::Ordering::SeqCst)
 }
 
 #[tauri::command]
@@ -2995,26 +3042,138 @@ pub fn delete_all_agent_data(engine: State<'_, Engine>) -> Result<AgentDeleteCou
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-pub async fn agent_send(
-    engine: State<'_, Engine>,
-    request: AgentSendRequest,
-    channel: Channel<AgentStreamEvent>,
-) -> Result<(), String> {
+/// Pass events on to the interface until the sender is done.
+fn forward<T>(
+    channel: Channel<T>,
+) -> (
+    tokio::sync::mpsc::UnboundedSender<T>,
+    tauri::async_runtime::JoinHandle<()>,
+)
+where
+    T: serde::Serialize + Clone + Send + Sync + 'static,
+{
     let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
-    let forward = tauri::async_runtime::spawn(async move {
+    let task = tauri::async_runtime::spawn(async move {
         while let Some(event) = receiver.recv().await {
             if channel.send(event).is_err() {
                 break;
             }
         }
     });
+    (sender, task)
+}
+
+#[tauri::command]
+pub async fn agent_send(
+    engine: State<'_, Engine>,
+    request: AgentSendRequest,
+    channel: Channel<AgentStreamEvent>,
+) -> Result<(), String> {
+    let (sender, forwarding) = forward(channel);
     let result = engine
         .agent_send(request, sender)
         .await
         .map_err(|error| error.to_string());
-    let _ = forward.await;
+    let _ = forwarding.await;
     result
+}
+
+#[tauri::command]
+pub async fn agent_create_voice_session(
+    engine: State<'_, Engine>,
+) -> Result<AgentSessionView, String> {
+    engine
+        .agent_create_voice_session()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_send_voice(
+    engine: State<'_, Engine>,
+    request: AgentSendRequest,
+    channel: Channel<AgentStreamEvent>,
+) -> Result<(), String> {
+    let (sender, forwarding) = forward(channel);
+    let result = engine
+        .agent_send_voice(request, sender)
+        .await
+        .map_err(|error| error.to_string());
+    let _ = forwarding.await;
+    result
+}
+
+/// Start listening. Events come until the conversation is stopped.
+#[tauri::command]
+pub async fn voice_live_start(
+    engine: State<'_, Engine>,
+    consent_remote: bool,
+    channel: Channel<VoiceLiveEvent>,
+) -> Result<(), String> {
+    let (sender, _) = forward(channel);
+    engine
+        .voice_live_start(consent_remote, sender)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_live_stop(engine: State<'_, Engine>) -> Result<(), String> {
+    engine
+        .voice_live_stop()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn voice_live_phase(engine: State<'_, Engine>, phase: VoicePhase) {
+    engine.voice_live_phase(phase);
+}
+
+#[tauri::command]
+pub fn voice_live_mute(engine: State<'_, Engine>, muted: bool) {
+    engine.voice_live_mute(muted);
+}
+
+#[tauri::command]
+pub fn voice_live_say(
+    engine: State<'_, Engine>,
+    text: String,
+    language: Option<String>,
+    more: bool,
+) {
+    engine.voice_live_say(&text, language.as_deref(), more);
+}
+
+#[tauri::command]
+pub async fn voice_typed(engine: State<'_, Engine>, text: String) -> Result<VoiceOutcome, String> {
+    engine
+        .voice_typed(text)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn voice_live_hush(engine: State<'_, Engine>) {
+    engine.voice_live_hush();
+}
+
+#[tauri::command]
+pub fn fast_voice_status(engine: State<'_, Engine>) -> FastVoiceStatus {
+    engine.fast_voice_status()
+}
+
+#[tauri::command]
+pub async fn prepare_fast_voice(engine: State<'_, Engine>) -> Result<FastVoiceStatus, String> {
+    engine
+        .prepare_fast_voice()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn use_fast_voice(engine: State<'_, Engine>, on: bool) -> Result<VoiceStatus, String> {
+    engine.use_fast_voice(on).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -3503,9 +3662,14 @@ pub fn tinyasr_use_for_voice(engine: State<'_, Engine>) -> Result<VoiceStatus, S
         .map_err(|error| error.to_string())
 }
 
+/// On a worker: taking the picture must not hold up the window.
 #[tauri::command]
-pub fn voice_capture_screen(engine: State<'_, Engine>) -> Result<ScreenCapture, String> {
-    engine.capture_screen().map_err(|error| error.to_string())
+pub async fn voice_capture_screen(engine: State<'_, Engine>) -> Result<ScreenCapture, String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || engine.capture_screen())
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

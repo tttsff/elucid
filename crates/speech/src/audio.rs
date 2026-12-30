@@ -154,6 +154,147 @@ pub fn resample_mono(
         .collect::<Vec<_>>())
 }
 
+/// Resamples a stream block by block, keeping the filter state in between.
+pub struct StreamResampler {
+    inner: Option<FftFixedIn<f32>>,
+    pending: Vec<f32>,
+}
+
+impl StreamResampler {
+    pub fn new(input_rate: u32, output_rate: u32) -> Result<Self, SpeechError> {
+        if input_rate == 0 || output_rate == 0 {
+            return Err(SpeechError::Capture(
+                "resampling requires non-zero sample rates".to_owned(),
+            ));
+        }
+        let inner = if input_rate == output_rate {
+            None
+        } else {
+            // 10 ms blocks: the delay stays far below one speech frame.
+            Some(
+                FftFixedIn::<f32>::new(
+                    input_rate as usize,
+                    output_rate as usize,
+                    (input_rate as usize / 100).max(1),
+                    1,
+                    1,
+                )
+                .map_err(|error| {
+                    SpeechError::Capture(format!("could not create the resampler: {error}"))
+                })?,
+            )
+        };
+        Ok(Self {
+            inner,
+            pending: Vec::new(),
+        })
+    }
+
+    pub fn push(&mut self, samples: &[f32]) -> Result<Vec<f32>, SpeechError> {
+        let Some(inner) = self.inner.as_mut() else {
+            return Ok(samples
+                .iter()
+                .map(|sample| if sample.is_finite() { *sample } else { 0.0 })
+                .collect());
+        };
+        // Sound servers do hand out NaN when streams come and go, and one of
+        // them would stay in the filter for good.
+        self.pending.extend(
+            samples
+                .iter()
+                .map(|sample| if sample.is_finite() { *sample } else { 0.0 }),
+        );
+        let mut output = Vec::new();
+        let mut used = 0;
+        loop {
+            let needed = inner.input_frames_next();
+            if self.pending.len() - used < needed {
+                break;
+            }
+            let produced = inner
+                .process(&[&self.pending[used..used + needed]], None)
+                .map_err(|error| SpeechError::Capture(format!("resampling failed: {error}")))?;
+            output.extend_from_slice(&produced[0]);
+            used += needed;
+        }
+        self.pending.drain(..used);
+        Ok(output)
+    }
+}
+
+/// Decode a PCM16, PCM32 or float WAV reply to mono samples and its rate.
+///
+/// Speech servers that stream write a placeholder data size, so the size in the
+/// header is only an upper bound here.
+pub fn decode_wav(bytes: &[u8]) -> Result<(Vec<f32>, u32), SpeechError> {
+    let malformed = |message: &str| SpeechError::Malformed(message.to_owned());
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err(malformed("the speech reply is not WAV audio"));
+    }
+    let u16_at = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+    let u32_at =
+        |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    let mut at = 12;
+    let mut format = None;
+    while at + 8 <= bytes.len() {
+        let id = &bytes[at..at + 4];
+        let size = u32_at(at + 4) as usize;
+        let body = at + 8;
+        let end = body.saturating_add(size).min(bytes.len());
+        if id == b"fmt " && end - body >= 16 {
+            let mut kind = u16_at(body);
+            if kind == 0xFFFE && end - body >= 26 {
+                kind = u16_at(body + 24);
+            }
+            format = Some((kind, u16_at(body + 2), u32_at(body + 4), u16_at(body + 14)));
+        } else if id == b"data" {
+            let Some((kind, channels, rate, bits)) = format else {
+                return Err(malformed("the WAV audio has no format"));
+            };
+            let data = &bytes[body..end];
+            let samples: Vec<f32> = match (kind, bits) {
+                (1, 16) => data
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|raw| f32::from(i16::from_le_bytes([raw[0], raw[1]])) / 32_768.0)
+                    .collect(),
+                (1, 32) => data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|raw| {
+                        i32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]) as f32
+                            / 2_147_483_648.0
+                    })
+                    .collect(),
+                (3, 32) => data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|raw| f32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]))
+                    .collect(),
+                _ => return Err(malformed("the WAV sample format is not supported")),
+            };
+            if rate == 0 || channels == 0 {
+                return Err(malformed("the WAV format is not valid"));
+            }
+            let channels = usize::from(channels);
+            let mono = if channels == 1 {
+                samples
+            } else {
+                samples
+                    .chunks_exact(channels)
+                    .map(|frame| frame.iter().sum::<f32>() / channels as f32)
+                    .collect()
+            };
+            return Ok((mono, rate));
+        }
+        at = body.saturating_add(size).saturating_add(size & 1);
+    }
+    Err(malformed("the WAV audio has no samples"))
+}
+
 pub fn encode_wav_pcm16(samples: &[f32], sample_rate: u32) -> Result<Vec<u8>, SpeechError> {
     let spec = hound::WavSpec {
         channels: 1,
@@ -209,6 +350,40 @@ mod tests {
         assert!(frames >= 16_000, "speech is kept: {frames}");
         assert!(frames < 16_000 * 2, "idle stretches are trimmed: {frames}");
         assert!(duration < 1500);
+    }
+
+    #[test]
+    fn stream_resampling_keeps_length_and_level_across_uneven_blocks() {
+        let samples = (0..48_000)
+            .map(|index| (index as f32 / 48_000.0 * std::f32::consts::TAU * 200.0).sin() * 0.5)
+            .collect::<Vec<_>>();
+        let mut resampler = StreamResampler::new(48_000, 16_000).unwrap();
+        let mut output = Vec::new();
+        for block in samples.chunks(777) {
+            output.extend(resampler.push(block).unwrap());
+        }
+        assert!(
+            (15_600..=16_000).contains(&output.len()),
+            "{}",
+            output.len()
+        );
+        let peak = output[4_000..12_000]
+            .iter()
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        assert!((peak - 0.5).abs() < 0.03, "{peak}");
+        let mut same = StreamResampler::new(16_000, 16_000).unwrap();
+        assert_eq!(same.push(&[0.1, 0.2]).unwrap(), vec![0.1, 0.2]);
+    }
+
+    #[test]
+    fn wav_replies_decode_even_with_a_streaming_data_size() {
+        let mut wav = encode_wav_pcm16(&[0.5, -0.5, 0.25], 22_050).unwrap();
+        let (samples, rate) = decode_wav(&wav).unwrap();
+        assert_eq!((samples.len(), rate), (3, 22_050));
+        assert!((samples[0] - 0.5).abs() < 0.001);
+        wav[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(decode_wav(&wav).unwrap().0.len(), 3);
+        assert!(decode_wav(b"ID3 not wav").is_err());
     }
 
     #[test]

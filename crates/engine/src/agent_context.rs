@@ -886,6 +886,30 @@ impl Engine {
         })
     }
 
+    /// A spoken turn: the small prompt, what the user asked to be remembered, and
+    /// no skills or attachments.
+    pub(crate) async fn build_voice_turn_context(
+        &self,
+        root: &Path,
+        system: String,
+        current_prompt: &str,
+        turn_id: &str,
+        turn_started_ms: i64,
+    ) -> Result<AgentTurnContext, EngineError> {
+        let memory = self.agent_memory_snapshot(root, true).await?;
+        Ok(AgentTurnContext {
+            system,
+            memory_message: memory.message,
+            memory_injected: memory.injected,
+            skills: crate::skills::AgentSkillsSnapshot::none(),
+            current_skill_activations: Vec::new(),
+            context_items: Vec::new(),
+            current_prompt: current_prompt.to_owned(),
+            turn_id: turn_id.to_owned(),
+            turn_started_ms,
+        })
+    }
+
     /// Validate and budget phase-5 items without persisting messages, updating
     /// memory last-used, applying drops, or calling a provider.
     pub async fn agent_preview_context(

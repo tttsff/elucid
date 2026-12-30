@@ -60,8 +60,18 @@ you.
 | --- | --- |
 | ![Voice setup](docs/screenshots/voice-setup.png) | ![Compact voice top bar](docs/screenshots/voice-mode.png) |
 
-- **Local speech-to-text.** TinyASR runs in-process in 75 languages. No cloud account and
-  no API key needed just to talk to Elucid.
+- **No project needed.** Start voice mode from the start screen, or bind `elucid --voice` to
+  a key in your desktop: it opens the bar, and the same key closes it again.
+- **Hears you as you speak.** TinyASR runs in-process in 75 languages. Words show while you
+  say them, and a finished sentence is told from a pause for thought.
+- **Plain commands need no model.** "Open YouTube", "set the volume to 40", "next song",
+  "workspace two", "what time is it": understood by rules, in English and Swedish, and
+  done about half a second after you stop talking. "Open the calendar and ..." opens it
+  while you are still talking.
+- **Answers at once, and can be interrupted.** On Linux a small voice (Piper, Swedish and
+  English, 153 MB) reads each sentence as soon as it is written; macOS uses its own voices.
+  Say "stop" or just talk over it: Elucid takes its own voice out of the microphone, so it
+  hears you through the speakers.
 - **A local omni model that sees the screen.** MiniCPM-o 5.5 adds chat, vision and speech
   on your own machine (Linux Vulkan, macOS Metal build steps in
   [local omni voice](docs/local-omni-voice.md) and [docs/macos.md](docs/macos.md)).
@@ -70,7 +80,8 @@ you.
   Keys are stored in the OS keychain.
 - **Approval-aware.** Voice drives the same agent as the Agent tab: file writes and
   commands still need explicit approval, approval prompts are read aloud, and **Pause
-  listening** or **Stop looking at the screen** are one click away.
+  listening** turns the microphone off, and the screen is only looked at when a question
+  is about it.
 - **Dictation everywhere.** Use Dictate in the Agent composer for quick prompts, or start
   voice mode from the top bar or command palette for hands-free work.
 - **Private by default.** No telemetry. With local models, audio and screen captures never

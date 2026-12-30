@@ -14403,101 +14403,6 @@ body:has(.app-shell.is-voice-mode),
 .app-shell.is-voice-mode {
   background: transparent;
 }
-.voice-topbar {
-  position: relative;
-  flex: 0 0 56px;
-  height: 56px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 0 12px;
-  border: 1px solid var(--chrome-hairline);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--chrome-bg) 94%, transparent);
-  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.28);
-}
-.voice-topbar-identity {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-.voice-topbar-identity > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.voice-topbar-identity strong {
-  color: var(--ink-primary);
-  font-size: 0.75rem;
-  font-weight: 620;
-  line-height: 1.1;
-}
-.voice-topbar-identity span:not(.voice-status-dot) {
-  overflow: hidden;
-  max-width: 190px;
-  color: var(--ink-muted);
-  font-size: 0.6875rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.voice-status-dot {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--ink-success);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-success) 12%, transparent);
-}
-.voice-status-dot.is-recording {
-  background: var(--ink-danger);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-danger) 14%, transparent);
-  animation: breathe 1.2s ease-in-out infinite;
-}
-.voice-topbar-state {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ink-muted);
-  font-size: 0.6875rem;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.voice-topbar-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 3px;
-}
-.voice-topbar-actions .topbar-action {
-  width: 30px;
-  height: 30px;
-}
-.voice-topbar-approval {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink-warning);
-  font-size: 0.6875rem;
-}
-.voice-topbar-approval button {
-  padding: 3px 6px;
-  border: 1px solid var(--hairline);
-  border-radius: 5px;
-  background: var(--panel);
-  color: var(--ink-primary);
-  font-size: 0.6875rem;
-}
-.voice-topbar-error {
-  max-width: 180px;
-  overflow: hidden;
-  color: var(--ink-danger);
-  font-size: 0.6875rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .voice-setup-hint {
   margin: 5px 0 0;
   color: var(--ink-muted);
@@ -14556,13 +14461,6 @@ body:has(.app-shell.is-voice-mode),
   height: 12px;
 }
 
-/* Let the desktop receive input outside the compact voice topbar. */
-.app-shell.is-voice-mode {
-  pointer-events: none;
-}
-.app-shell.is-voice-mode > .voice-topbar {
-  pointer-events: auto;
-}
 .voice-send-button {
   align-self: flex-end;
   width: auto;
@@ -15332,21 +15230,6 @@ input[type="radio"] {
   gap: 18px;
 }
 
-/* Voice mode: when the window is a full-screen overlay (compositor ignored
-   the compact resize), center the topbar like the compact window. */
-@media (min-height: 140px) {
-  .app-shell.is-voice-mode {
-    align-items: center;
-    padding-top: 16px;
-  }
-
-  .app-shell.is-voice-mode > .voice-topbar {
-    pointer-events: auto;
-    width: min(680px, calc(100% - 32px));
-    flex: 0 0 56px;
-  }
-}
-
 /* Problems panel (bottom panel tab). */
 .problems-panel {
   flex: 1;
@@ -15638,26 +15521,6 @@ input[type="radio"] {
   cursor: not-allowed;
 }
 
-/* Voice overlay: keep the compact bar readable by moving the error below it. */
-@media (min-height: 140px) {
-  .app-shell.is-voice-mode > .voice-topbar .voice-topbar-error {
-    position: absolute;
-    top: calc(100% + 8px);
-    left: 50%;
-    max-width: min(680px, calc(100vw - 32px));
-    overflow: visible;
-    padding: 5px 10px;
-    border: 1px solid color-mix(in srgb, var(--ink-danger) 40%, transparent);
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--chrome-bg) 92%, transparent);
-    text-align: center;
-    text-overflow: clip;
-    white-space: normal;
-    transform: translateX(-50%);
-    pointer-events: auto;
-  }
-}
-
 /* AI provider rows: let long model ids wrap cleanly. */
 .ai-provider-meta {
   flex-wrap: wrap;
@@ -15668,18 +15531,6 @@ input[type="radio"] {
 .ai-provider-meta svg {
   flex: 0 0 auto;
   margin-top: 2px;
-}
-
-/* Voice topbar: the status slot hosts the error text so the bar never
-   squeezes the microphone state out of the compact 680px topbar. */
-.voice-topbar-state > .voice-topbar-error {
-  display: block;
-  max-width: none;
-  overflow: hidden;
-  font-size: 0.6875rem;
-  color: var(--ink-danger);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Local omni voice model (MiniCPM-o 5.5) */
@@ -16065,4 +15916,288 @@ input[type="radio"] {
 .recent-project-remove:hover {
   background: rgba(255, 255, 255, 0.06);
   color: var(--foreground);
+}
+
+/* ==========================================================================
+   Voice bar
+   One calm line above the desktop: what is heard is the headline, the state is
+   the caption, and a card below holds questions and answers.
+   ========================================================================== */
+.app-shell.is-voice-mode {
+  align-items: center;
+  pointer-events: none;
+}
+.voice-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 680px;
+  overflow: hidden;
+  border: 1px solid var(--chrome-hairline);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--chrome-bg) 96%, transparent);
+  pointer-events: auto;
+}
+.voice-bar {
+  --voice-tone: var(--signal);
+  display: flex;
+  flex: 0 0 54px;
+  align-items: center;
+  gap: 12px;
+  height: 54px;
+  padding: 0 10px 0 14px;
+}
+.voice-bar[data-status='thinking'] {
+  --voice-tone: var(--stage-network);
+}
+.voice-bar[data-status='speaking'] {
+  --voice-tone: var(--stage-ui);
+}
+.voice-bar[data-status='approval'] {
+  --voice-tone: var(--ink-warning);
+}
+.voice-bar[data-status='paused'],
+.voice-bar[data-status='off'] {
+  --voice-tone: var(--ink-faint);
+}
+.voice-orb {
+  --level: 0;
+  position: relative;
+  display: grid;
+  flex: 0 0 26px;
+  height: 26px;
+  place-items: center;
+}
+.voice-orb::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--voice-tone);
+  content: '';
+  opacity: calc(0.14 + var(--level) * 0.34);
+  transform: scale(calc(0.62 + var(--level) * 0.5));
+  transition:
+    transform 110ms ease-out,
+    opacity 110ms ease-out,
+    background-color 180ms ease;
+}
+.voice-orb > span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--voice-tone);
+  transition: background-color 180ms ease;
+}
+.voice-bar[data-status='thinking'] .voice-orb > span,
+.voice-bar[data-status='starting'] .voice-orb > span {
+  animation: breathe 1.1s ease-in-out infinite;
+}
+.voice-bar-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.voice-bar-text p {
+  overflow: hidden;
+  margin: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.voice-said {
+  color: var(--ink-primary);
+  font-size: 0.875rem;
+  font-weight: 520;
+  line-height: 1.3;
+}
+.voice-said.is-idle {
+  color: var(--ink-muted);
+  font-weight: 450;
+}
+.voice-label {
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  line-height: 1.35;
+}
+.voice-note {
+  color: var(--ink-success);
+}
+.voice-bar-form {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.voice-bar-form input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--input);
+  border-radius: 9px;
+  outline: none;
+  background: var(--chrome-field);
+  color: var(--ink-primary);
+  font-size: 0.8125rem;
+}
+.voice-bar-form input:focus-visible {
+  border-color: color-mix(in srgb, var(--ring) 55%, transparent);
+}
+.voice-bar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+}
+.voice-bar-actions .topbar-action {
+  width: 32px;
+  height: 32px;
+}
+.voice-setup-button,
+.voice-ask button,
+.voice-problem button {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--chrome-field);
+  color: var(--ink-primary);
+  font-size: 0.75rem;
+  font-weight: 540;
+}
+.voice-setup-button:hover,
+.voice-ask button:hover,
+.voice-problem button:hover {
+  background: var(--chrome-field-hover);
+}
+.voice-ask button.is-primary {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.voice-ask button.is-primary:hover {
+  background: color-mix(in srgb, var(--primary) 88%, var(--background));
+}
+.voice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 260px;
+  padding: 12px 16px 14px;
+  overflow: auto;
+  border-top: 1px solid var(--chrome-hairline);
+}
+.voice-card p {
+  margin: 0;
+}
+.voice-ask,
+.voice-problem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.voice-ask p {
+  display: -webkit-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-primary);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.voice-problem {
+  color: var(--ink-danger);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+.voice-problem span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.voice-reply {
+  color: var(--ink-primary);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-orb::before,
+  .voice-orb > span {
+    animation: none;
+    transition: none;
+  }
+}
+/* A compositor that did not shrink the window shows the bar over the whole
+   screen: keep it off the edge. */
+@media (min-height: 420px) {
+  .app-shell.is-voice-mode {
+    padding-top: 16px;
+  }
+}
+
+/* Voice setup */
+.voice-models-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.voice-try {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.voice-try > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+}
+.voice-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.voice-examples button {
+  padding: 5px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink-body);
+  font-size: 0.75rem;
+}
+.voice-examples button:hover {
+  color: var(--ink-primary);
+  background: var(--chrome-field-hover);
+}
+.voice-note-line {
+  margin: 0;
+  color: var(--ink-success);
+  font-size: 0.78rem;
+}
+.voice-advanced {
+  padding: 12px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.voice-advanced > summary {
+  color: var(--ink-body);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.voice-advanced[open] > summary {
+  margin-bottom: 14px;
+}
+@media (max-width: 900px) {
+  .voice-models-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.omni-model-icon {
+  color: var(--ink-accent);
 }

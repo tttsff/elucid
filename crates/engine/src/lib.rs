@@ -2,14 +2,17 @@ mod agent;
 mod agent_context;
 mod agent_memory;
 mod agent_skills;
+mod agent_voice;
 mod ai;
 mod api;
 mod attachments;
 #[cfg(unix)]
 mod daemon;
+mod desktop;
 mod editor_lsp;
 mod engine;
 mod error;
+mod fast_voice;
 mod git;
 mod index;
 mod local_data;
@@ -34,6 +37,7 @@ mod structure;
 mod testing;
 mod tinyasr;
 mod voice;
+mod voice_live;
 mod web;
 mod workspace;
 
@@ -59,6 +63,7 @@ pub use attachments::{
 };
 #[cfg(unix)]
 pub use daemon::{DaemonClient, DaemonRequest, DaemonResponse, DaemonSubscription, SessionDaemon};
+pub use desktop::VoiceControl;
 pub use editor_lsp::{
     EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorLspService, EditorLspSubscription,
 };
@@ -95,6 +100,7 @@ pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use engine_workspace::git::GitCommandOutput;
 pub use engine_workspace::git_trust::{GitTrustPreview, GitTrustRecord};
 pub use error::EngineError;
+pub use fast_voice::{FastVoiceState, FastVoiceStatus};
 pub use git::{EngineGitService, GitGutterView};
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
 pub use local_data::{
@@ -170,6 +176,7 @@ pub use voice::{
     VoiceAudio, VoiceCaptureInfo, VoiceInputBackend, VoiceInputDevice, VoiceRecordingLevel,
     VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript,
 };
+pub use voice_live::{VoiceLiveEvent, VoiceOutcome, VoicePhase};
 pub use web::{WebSettings, WebStatus};
 pub use workspace::{
     WorkspaceError, WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences,

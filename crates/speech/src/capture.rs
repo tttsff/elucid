@@ -9,6 +9,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
+/// Audio callbacks queued between the device thread and its reader. Several
+/// seconds at usual callback sizes, so a busy recognizer never loses speech.
+const BLOCK_QUEUE: usize = 1_024;
 
 #[derive(Debug, Clone)]
 pub struct InputDevice {
@@ -84,17 +87,7 @@ impl CaptureSession {
         backend: Option<&str>,
     ) -> Result<Self, SpeechError> {
         let max_seconds = max_seconds.clamp(1, 60);
-        let host = host_for(backend)?;
-        let selected = match device.map(str::trim).filter(|value| !value.is_empty()) {
-            Some(name) => host
-                .input_devices()
-                .map_err(|error| SpeechError::Capture(error.to_string()))?
-                .find(|candidate| candidate.to_string() == name)
-                .ok_or_else(|| SpeechError::InputDeviceNotFound(name.to_owned()))?,
-            None => host
-                .default_input_device()
-                .ok_or(SpeechError::NoInputDevice)?,
-        };
+        let selected = select_input(device, backend)?;
         let config = selected
             .default_input_config()
             .map_err(|error| SpeechError::Capture(error.to_string()))?;
@@ -108,7 +101,7 @@ impl CaptureSession {
             channels,
         };
         let (ready_tx, ready_rx) = sync_channel::<CaptureInfo>(1);
-        let (sample_tx, sample_rx) = sync_channel::<f32>(16_384);
+        let (sample_tx, sample_rx) = sync_channel::<Vec<f32>>(BLOCK_QUEUE);
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = Arc::clone(&stop);
         let dropped = Arc::new(AtomicU64::new(0));
@@ -149,26 +142,29 @@ impl CaptureSession {
                     && started.elapsed() < Duration::from_secs(u64::from(max_seconds))
                 {
                     match sample_rx.recv_timeout(Duration::from_millis(25)) {
-                        Ok(sample) => {
-                            samples.push(sample);
-                            window_sq += f64::from(sample) * f64::from(sample);
-                            window_peak = window_peak.max(sample.abs());
-                            window_count += 1;
-                            if window_count >= window_len {
-                                let rms = (window_sq / window_count as f64).sqrt() as f32;
-                                worker_levels.publish(rms, window_peak, samples.len() as u64);
-                                window_sq = 0.0;
-                                window_peak = 0.0;
-                                window_count = 0;
+                        Ok(block) => {
+                            for &sample in &block {
+                                window_sq += f64::from(sample) * f64::from(sample);
+                                window_peak = window_peak.max(sample.abs());
+                                window_count += 1;
+                                if window_count >= window_len {
+                                    let rms = (window_sq / window_count as f64).sqrt() as f32;
+                                    let total = samples.len() + block.len();
+                                    worker_levels.publish(rms, window_peak, total as u64);
+                                    window_sq = 0.0;
+                                    window_peak = 0.0;
+                                    window_count = 0;
+                                }
                             }
+                            samples.extend_from_slice(&block);
                         }
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                     }
                 }
                 drop(stream);
-                while let Ok(sample) = sample_rx.try_recv() {
-                    samples.push(sample);
+                while let Ok(block) = sample_rx.try_recv() {
+                    samples.extend_from_slice(&block);
                 }
                 if let Ok(error) = worker_error.lock()
                     && let Some(error) = error.as_ref()
@@ -245,6 +241,162 @@ impl CaptureSession {
     }
 }
 
+/// A microphone that stays open and hands out mono blocks at the device rate.
+///
+/// Hands-free listening keeps one of these for the whole conversation, so the
+/// first word is never lost to a device that is still opening.
+pub struct MicStream {
+    stop: Arc<AtomicBool>,
+    join: Option<JoinHandle<()>>,
+    info: CaptureInfo,
+    blocks: std::sync::mpsc::Receiver<Vec<f32>>,
+    error: Arc<Mutex<Option<String>>>,
+}
+
+impl MicStream {
+    pub fn start(device: Option<&str>, backend: Option<&str>) -> Result<Self, SpeechError> {
+        let selected = select_input(device, backend)?;
+        let config = selected
+            .default_input_config()
+            .map_err(|error| SpeechError::Capture(error.to_string()))?;
+        let sample_format = config.sample_format();
+        let info = CaptureInfo {
+            device: selected.to_string(),
+            sample_rate: config.sample_rate(),
+            channels: config.channels(),
+        };
+        let channels = info.channels;
+        let quick = quick_config(&config);
+        let stream_config: StreamConfig = config.into();
+        let (block_tx, blocks) = sync_channel::<Vec<f32>>(BLOCK_QUEUE);
+        let (ready_tx, ready_rx) = sync_channel::<Result<(), SpeechError>>(1);
+        let stop = Arc::new(AtomicBool::new(false));
+        let error = Arc::new(Mutex::new(None::<String>));
+        let worker_stop = Arc::clone(&stop);
+        let worker_error = Arc::clone(&error);
+        let join = std::thread::Builder::new()
+            .name("engine-speech-mic".to_owned())
+            .spawn(move || {
+                // The stream is not `Send` on every host: it lives and dies here.
+                let open = |config: &StreamConfig| {
+                    build_stream(
+                        &selected,
+                        sample_format,
+                        config,
+                        channels,
+                        block_tx.clone(),
+                        Arc::new(AtomicU64::new(0)),
+                        Arc::clone(&worker_error),
+                        Arc::clone(&worker_stop),
+                    )
+                };
+                let stream = open(&quick)
+                    .or_else(|_| open(&stream_config))
+                    .and_then(|stream| {
+                        stream
+                            .play()
+                            .map_err(|error| SpeechError::Capture(error.to_string()))?;
+                        Ok(stream)
+                    });
+                let stream = match stream {
+                    Ok(stream) => stream,
+                    Err(error) => {
+                        let _ = ready_tx.send(Err(error));
+                        return;
+                    }
+                };
+                let _ = ready_tx.send(Ok(()));
+                while !worker_stop.load(Ordering::SeqCst) {
+                    std::thread::park_timeout(Duration::from_millis(200));
+                }
+                drop(stream);
+            })
+            .map_err(|error| SpeechError::Capture(error.to_string()))?;
+        match ready_rx.recv_timeout(READY_TIMEOUT) {
+            Ok(Ok(())) => Ok(Self {
+                stop,
+                join: Some(join),
+                info,
+                blocks,
+                error,
+            }),
+            Ok(Err(error)) => {
+                let _ = join.join();
+                Err(error)
+            }
+            Err(_) => {
+                stop.store(true, Ordering::SeqCst);
+                Err(SpeechError::Capture(
+                    "the microphone did not become ready in time".to_owned(),
+                ))
+            }
+        }
+    }
+
+    pub fn info(&self) -> &CaptureInfo {
+        &self.info
+    }
+
+    /// The next block, `None` when nothing arrived in time, or the device error
+    /// that ended the stream.
+    pub fn next_block(&self, timeout: Duration) -> Result<Option<Vec<f32>>, SpeechError> {
+        match self.blocks.recv_timeout(timeout) {
+            Ok(block) => Ok(Some(block)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                if !self.stop.load(Ordering::SeqCst) =>
+            {
+                Ok(None)
+            }
+            Err(_) => {
+                let message = self
+                    .error
+                    .lock()
+                    .ok()
+                    .and_then(|slot| slot.clone())
+                    .unwrap_or_else(|| "the microphone stopped".to_owned());
+                Err(SpeechError::Capture(message))
+            }
+        }
+    }
+}
+
+impl Drop for MicStream {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(join) = self.join.take() {
+            join.thread().unpark();
+            let _ = join.join();
+        }
+    }
+}
+
+/// The device's own format in blocks of about 20 ms. Left to itself, PulseAudio
+/// hands out sound six times a second, and every block is that late.
+pub(crate) fn quick_config(config: &cpal::SupportedStreamConfig) -> StreamConfig {
+    let mut wanted = config.config();
+    let frames = (config.sample_rate() / 50).max(1);
+    let frames = match config.buffer_size() {
+        cpal::SupportedBufferSize::Range { min, max } if min <= max => frames.clamp(*min, *max),
+        _ => frames,
+    };
+    wanted.buffer_size = cpal::BufferSize::Fixed(frames);
+    wanted
+}
+
+fn select_input(device: Option<&str>, backend: Option<&str>) -> Result<cpal::Device, SpeechError> {
+    let host = host_for(backend)?;
+    match device.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(name) => host
+            .input_devices()
+            .map_err(|error| SpeechError::Capture(error.to_string()))?
+            .find(|candidate| candidate.to_string() == name)
+            .ok_or_else(|| SpeechError::InputDeviceNotFound(name.to_owned())),
+        None => host
+            .default_input_device()
+            .ok_or(SpeechError::NoInputDevice),
+    }
+}
+
 impl Drop for CaptureSession {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
@@ -283,7 +435,7 @@ pub fn capture_backends() -> Vec<CaptureBackendInfo> {
     }
 }
 
-fn host_for(backend: Option<&str>) -> Result<cpal::Host, SpeechError> {
+pub(crate) fn host_for(backend: Option<&str>) -> Result<cpal::Host, SpeechError> {
     let selected = backend
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -335,7 +487,7 @@ fn build_stream(
     format: SampleFormat,
     config: &StreamConfig,
     channels: u16,
-    sender: SyncSender<f32>,
+    sender: SyncSender<Vec<f32>>,
     dropped: Arc<AtomicU64>,
     error: Arc<Mutex<Option<String>>>,
     stop: Arc<AtomicBool>,
@@ -374,7 +526,7 @@ fn build_typed_stream<T>(
     device: &cpal::Device,
     config: &StreamConfig,
     channels: u16,
-    sender: SyncSender<f32>,
+    sender: SyncSender<Vec<f32>>,
     dropped: Arc<AtomicU64>,
     error: Arc<Mutex<Option<String>>>,
     stop: Arc<AtomicBool>,
@@ -388,18 +540,20 @@ where
         .build_input_stream::<T, _, _>(
             *config,
             move |data, _| {
-                for frame in data.chunks(frame_channels) {
-                    let mut sum = 0.0_f32;
-                    for &sample in frame {
-                        sum += sample.to_sample::<f32>();
-                    }
-                    let mono = sum / frame_channels as f32;
-                    match sender.try_send(mono) {
-                        Ok(()) => {}
-                        Err(TrySendError::Full(_)) => {
-                            dropped.fetch_add(1, Ordering::Relaxed);
-                        }
-                        Err(TrySendError::Disconnected(_)) => return,
+                // One block per callback: a channel send per sample costs far
+                // more than the mixing itself.
+                let mono = data
+                    .chunks(frame_channels)
+                    .map(|frame| {
+                        let sum: f32 = frame.iter().map(|sample| sample.to_sample::<f32>()).sum();
+                        sum / frame_channels as f32
+                    })
+                    .collect::<Vec<f32>>();
+                let frames = mono.len() as u64;
+                match sender.try_send(mono) {
+                    Ok(()) | Err(TrySendError::Disconnected(_)) => {}
+                    Err(TrySendError::Full(_)) => {
+                        dropped.fetch_add(frames, Ordering::Relaxed);
                     }
                 }
             },

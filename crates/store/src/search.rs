@@ -233,10 +233,12 @@ impl Store {
         })
     }
 
+    /// The first `limit` chunks without a current vector.
     pub fn chunks_missing_vectors(
         &self,
         project_root: &std::path::Path,
         info: &EmbeddingModelInfo,
+        limit: usize,
     ) -> Result<Vec<SearchChunk>, StoreError> {
         let root_text = path_text(project_root);
         let dimension = i64::try_from(info.dimension)
@@ -256,7 +258,8 @@ impl Store {
                      AND v.dimension = ?5
                      AND v.content_hash = c.content_hash
                )
-             ORDER BY c.id"
+             ORDER BY c.id
+             LIMIT ?6"
         );
         let mut statement = conn.prepare(&sql)?;
         let rows = statement.query_map(
@@ -265,7 +268,8 @@ impl Store {
                 &info.id,
                 &info.version,
                 &info.prompt_version,
-                dimension
+                dimension,
+                i64::try_from(limit).unwrap_or(i64::MAX)
             ],
             row_to_chunk,
         )?;

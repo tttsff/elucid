@@ -1303,6 +1303,8 @@ export type VoiceSettings = {
   sttModel: string
   sttLanguageMode: VoiceLanguageMode
   sttLanguage: string
+  /** `fast`: the voice on this computer. Anything else: the endpoint. */
+  ttsEngine?: string
   ttsBaseUrl: string
   ttsModel: string
   ttsVoice: string
@@ -1364,6 +1366,54 @@ export type VoiceInputDevice = {
 export type VoiceSpeakRequest = {
   text: string
   consentRemote: boolean
+}
+
+/** What the agent is doing, for the listener. */
+export type VoicePhase = 'idle' | 'busy' | 'approval'
+
+export type VoiceControl = 'stop' | 'sleep' | 'exit' | 'repeat'
+
+/** What came of a command before any model was asked. */
+export type VoiceOutcome = {
+  /** What is left for the agent. Empty when everything is done. */
+  rest: string
+  done: string[]
+  failed: string | null
+  control: VoiceControl | null
+}
+
+export type VoiceLiveEvent =
+  | { type: 'ready'; device: string; streaming: boolean }
+  | { type: 'level'; level: number }
+  | { type: 'hearing' }
+  | { type: 'partial'; text: string }
+  | { type: 'nothing' }
+  | { type: 'early'; label: string }
+  | ({
+      type: 'heard'
+      text: string
+      language: string
+      phase: VoicePhase
+      pauseMs: number
+      recognizedMs: number
+    } & VoiceOutcome)
+  | { type: 'speaking'; text: string }
+  | { type: 'quiet'; interrupted: boolean }
+  | { type: 'problem'; message: string }
+  | { type: 'stopped'; error: string | null }
+
+export type FastVoiceStatus = {
+  state: 'unsupported' | 'missing' | 'downloading' | 'ready' | 'failed'
+  bytesDownloaded: number
+  totalBytes: number
+  error: string | null
+  name: string
+  languages: string[]
+  license: string
+  pageUrl: string
+  /** The voices come with the system. */
+  builtIn: boolean
+  active: boolean
 }
 
 export type VoiceAudio = {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { Search, Settings } from 'lucide-react'
 import type { Theme } from '../theme'
 import { terminalScrollback } from '../terminal/title'
@@ -7,11 +7,7 @@ import type {
   TerminalWorkspaceController,
 } from '../terminal/workspace'
 import { TerminalTabs } from './TerminalTabs'
-import {
-  TerminalView,
-  type TerminalSearchHandle,
-  type TerminalSearchOptions,
-} from './TerminalView'
+import type { TerminalSearchHandle, TerminalSearchOptions } from './TerminalView'
 import { TerminalSearchBar } from './TerminalSearchBar'
 import { TerminalHistorySettings } from './TerminalHistorySettings'
 import { DormantTerminalView } from './DormantTerminalView'
@@ -23,6 +19,12 @@ import {
   type DormantTerminalRecord,
 } from '../terminal/historyStore'
 import type { WorkspacePreferences } from '../types'
+
+// The terminal emulator is a quarter of the code of the app, and many visits
+// never open a terminal.
+const TerminalView = lazy(() =>
+  import('./TerminalView').then((module) => ({ default: module.TerminalView })),
+)
 import { confirmAction } from '../confirm'
 
 export type TerminalCommandRequest = {
@@ -514,18 +516,20 @@ export function TerminalWorkspace({
                 else panelRefs.current.delete(tab.id)
               }}
             >
-              <TerminalView
-                tab={tab}
-                controller={controller}
-                theme={theme}
-                scrollback={scrollback}
-                active={tab.id === activeId}
-                onSearchReady={(handle) => {
-                  handlesRef.current.set(tab.id, handle)
-                }}
-                onSearchResults={handleSearchResults}
-                onSnapshot={(data) => handleSnapshot(tab.id, data)}
-              />
+              <Suspense fallback={null}>
+                <TerminalView
+                  tab={tab}
+                  controller={controller}
+                  theme={theme}
+                  scrollback={scrollback}
+                  active={tab.id === activeId}
+                  onSearchReady={(handle) => {
+                    handlesRef.current.set(tab.id, handle)
+                  }}
+                  onSearchResults={handleSearchResults}
+                  onSnapshot={(data) => handleSnapshot(tab.id, data)}
+                />
+              </Suspense>
             </div>
           ))
         )}

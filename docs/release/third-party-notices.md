@@ -21,6 +21,9 @@ notice, the aggregate CycloneDX SBOM and the OpenTelemetry Java agent licence re
 | CodeMirror 6, @codemirror/* and @lezer/highlight | Editable code workspace (lazy-loaded, bundled in desktop packages) | MIT |
 | RapiDoc 15.2.1 | Lazy-loaded read-only OpenAPI 3.x/Swagger 2.0 documentation viewer; Try-it, auth, mock and MCP disabled | MIT |
 | cpal 0.18.2, hound 3.5.1, rubato 0.16.2, PulseAudio 0.3.2 and ALSA backend crates | Native agent voice capture, in-memory WAV conversion and resampling | Apache-2.0 (cpal, hound); Apache-2.0 or MIT (alsa); MIT (rubato, pulseaudio) |
+| realfft 3.5.1 (rustfft) | Echo cancellation in voice mode | MIT (MIT or Apache-2.0) |
+| Piper 2023.11.14-2 (rhasspy/piper) with ONNX Runtime and eSpeak NG | Optional fast voice on Linux; a separate program, downloaded only after an explicit user action and not bundled | MIT; ONNX Runtime MIT; eSpeak NG GPL-3.0 |
+| Piper voices `sv_SE-nst-medium` and `en_US-ljspeech-medium` | Optional voices for it, downloaded with it | CC0 (NST); public domain (LJ Speech) |
 | keyring 3.6.3 with native platform backends, dbus-secret-service 4.2.1 | OS-keychain storage for AI/API secrets; session fallback when unavailable | MIT/Apache-2.0; uses D-Bus Secret Service on Linux, Keychain on macOS |
 | xterm.js 6, @xterm/addon-fit, @xterm/addon-search 0.16.0 and @xterm/addon-web-links 0.12.0 | Interactive multi-tab PTY terminal workspace with search and safe URL links (lazy-loaded, bundled in desktop packages) | MIT |
 | Vitest, Testing Library, oxlint, jsdom | UI tests | MIT / Apache-2.0 / ISC |

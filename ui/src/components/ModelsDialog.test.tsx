@@ -39,6 +39,13 @@ vi.mock('../api', () => ({
   applyOmniForVoice: vi.fn(),
   getTinyAsrStatus: vi.fn(),
   prepareTinyAsrModel: vi.fn(),
+  getFastVoiceStatus: vi.fn().mockResolvedValue({
+    state: 'missing', bytesDownloaded: 0, totalBytes: 153_000_000, error: null, name: 'Piper',
+    languages: ['sv', 'en'], license: 'MIT', pageUrl: '', builtIn: false, active: false,
+  }),
+  prepareFastVoice: vi.fn().mockResolvedValue({ state: 'ready' }),
+  applyFastVoice: vi.fn().mockResolvedValue({ settings: {} }),
+  speakText: vi.fn(),
   applyTinyAsrForVoice: vi.fn(),
   openExternal: vi.fn().mockResolvedValue(undefined),
 }))

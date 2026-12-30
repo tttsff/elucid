@@ -146,7 +146,11 @@ import type {
   ScreenCapture,
   VoiceAudio,
   VoiceCaptureInfo,
+  FastVoiceStatus,
   VoiceInputDevice,
+  VoiceLiveEvent,
+  VoiceOutcome,
+  VoicePhase,
   VoiceRecordingLevel,
   VoiceSettings,
   VoiceSpeakRequest,
@@ -269,6 +273,16 @@ export function openValidatedLink(url: string): Promise<void> {
 
 export function getLaunchProjectPath(): Promise<string | null> {
   return invoke<string | null>('launch_project_path')
+}
+
+/** Whether this start was `elucid --voice`. Answers yes once. */
+export function takeLaunchVoice(): Promise<boolean> {
+  return invoke<boolean>('take_launch_voice')
+}
+
+/** A later `elucid --voice`, for example from a desktop shortcut. */
+export function onVoiceModeRequest(handler: () => void): Promise<() => void> {
+  return listen('voice-mode-request', () => handler())
 }
 
 export function clearLaunchProjectPath(): Promise<void> {
@@ -577,6 +591,59 @@ export function cancelVoiceRecording(): Promise<void> {
 
 export function speakText(request: VoiceSpeakRequest): Promise<VoiceAudio> {
   return invoke<VoiceAudio>('voice_speak', { request })
+}
+
+/** Start a hands-free conversation. Events come until it is stopped. */
+export async function startVoiceLive(
+  consentRemote: boolean,
+  onEvent: (event: VoiceLiveEvent) => void,
+): Promise<void> {
+  const channel = new Channel<VoiceLiveEvent>()
+  channel.onmessage = onEvent
+  await invoke<void>('voice_live_start', { consentRemote, channel })
+}
+
+export function stopVoiceLive(): Promise<void> {
+  return invoke<void>('voice_live_stop')
+}
+
+export function setVoicePhase(phase: VoicePhase): Promise<void> {
+  return invoke<void>('voice_live_phase', { phase })
+}
+
+/** Turn the microphone off and on without ending the conversation. */
+export function muteVoiceLive(muted: boolean): Promise<void> {
+  return invoke<void>('voice_live_mute', { muted })
+}
+
+/** Read one more piece of a reply. `more`: the reply is not complete yet. */
+export function sayVoiceLive(
+  text: string,
+  language: string | null,
+  more: boolean,
+): Promise<void> {
+  return invoke<void>('voice_live_say', { text, language, more })
+}
+
+export function hushVoiceLive(): Promise<void> {
+  return invoke<void>('voice_live_hush')
+}
+
+/** A typed command, with the same shortcuts as a spoken one. */
+export function runTypedCommand(text: string): Promise<VoiceOutcome> {
+  return invoke<VoiceOutcome>('voice_typed', { text })
+}
+
+export function getFastVoiceStatus(): Promise<FastVoiceStatus> {
+  return invoke<FastVoiceStatus>('fast_voice_status')
+}
+
+export function prepareFastVoice(): Promise<FastVoiceStatus> {
+  return invoke<FastVoiceStatus>('prepare_fast_voice')
+}
+
+export function applyFastVoice(on: boolean): Promise<VoiceStatus> {
+  return invoke<VoiceStatus>('use_fast_voice', { on })
 }
 
 export function getOmniModelStatus(): Promise<OmniModelStatus> {
@@ -890,6 +957,20 @@ export async function sendAgentMessage(
   const channel = new Channel<AgentStreamEvent>()
   channel.onmessage = onEvent
   await invoke<void>('agent_send', { request, channel })
+}
+
+/** A session for voice mode. It needs no open project. */
+export function createVoiceSession(): Promise<AgentSessionView> {
+  return invoke<AgentSessionView>('agent_create_voice_session')
+}
+
+export async function sendVoiceMessage(
+  request: AgentSendRequest,
+  onEvent: (event: AgentStreamEvent) => void,
+): Promise<void> {
+  const channel = new Channel<AgentStreamEvent>()
+  channel.onmessage = onEvent
+  await invoke<void>('agent_send_voice', { request, channel })
 }
 
 export function approveAgentTool(

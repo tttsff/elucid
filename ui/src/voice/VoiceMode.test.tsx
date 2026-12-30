@@ -1,269 +1,175 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { VoiceMode } from './VoiceMode'
 import {
   approveAgentTool,
-  createAgentSession,
-  explainWithAi,
-  getVoiceRecordingLevel,
-  sendAgentMessage,
-  speakText,
-  startVoiceRecording,
-  stopVoiceRecording,
+  getAiProviders,
+  getOmniRuntimeStatus,
+  getVoiceStatus,
+  runTypedCommand,
+  sendVoiceMessage,
+  startVoiceLive,
+  stopVoiceLive,
 } from '../api'
-import type { AiProvider, VoiceStatus } from '../types'
+import type { AgentStreamEvent, AiProvider, VoiceLiveEvent, VoiceStatus } from '../types'
+import { VoiceMode } from './VoiceMode'
 
-const { provider, status } = vi.hoisted(() => {
-  const provider: AiProvider = {
-  id: 'local', name: 'Local', kind: 'open_ai_compatible', baseUrl: 'http://127.0.0.1:8080/v1',
-  model: 'qwen', timeoutMs: 1000, contextTokens: 1000, isDefault: true,
-  local: true, hasKey: false, keyPersisted: false,
-}
-
-const status = {
-  settings: {}, inputBackends: [], sttConfigured: true, sttLocal: true,
-  sttHasKey: false, ttsConfigured: true, ttsLocal: true, ttsHasKey: false,
-  recording: false, maxSeconds: 60,
-} as unknown as VoiceStatus
-  return { provider, status }
-})
+const { provider, status } = vi.hoisted(() => ({
+  provider: {
+    id: 'local', name: 'Local', kind: 'open_ai_compatible', baseUrl: 'http://127.0.0.1:8080/v1',
+    model: 'qwen', timeoutMs: 1000, contextTokens: 1000, isDefault: true,
+    local: true, hasKey: false, keyPersisted: false,
+  } as AiProvider,
+  status: {
+    settings: { sttEngine: 'tinyasr' }, inputBackends: [], sttConfigured: true, sttLocal: true,
+    sttHasKey: false, ttsConfigured: true, ttsLocal: true, ttsHasKey: false,
+    recording: false, maxSeconds: 60,
+  } as unknown as VoiceStatus,
+}))
 
 vi.mock('../api', () => ({
-  getAiProviders: vi.fn().mockResolvedValue([provider]),
-  getVoiceStatus: vi.fn().mockResolvedValue(status),
+  getAiProviders: vi.fn(),
+  getVoiceStatus: vi.fn(),
+  getOmniRuntimeStatus: vi.fn(),
+  startOmniRuntime: vi.fn(),
+  setVoiceSettings: vi.fn().mockResolvedValue(status),
   listAiModels: vi.fn().mockResolvedValue(['qwen']),
   saveAiProvider: vi.fn().mockResolvedValue(provider),
-  startVoiceRecording: vi.fn().mockResolvedValue({}),
-  stopVoiceRecording: vi.fn().mockResolvedValue({ text: 'delete this file' }),
-  getVoiceRecordingLevel: vi.fn().mockResolvedValue({
-    recording: true, rms: 0.001, peak: 0.002, elapsedMs: 0, device: 'mock',
-  }),
-  speakText: vi.fn().mockResolvedValue({ dataBase64: 'AAAA', mime: 'audio/wav' }),
-  explainWithAi: vi.fn().mockResolvedValue(undefined),
-  cancelAi: vi.fn().mockResolvedValue(undefined),
+  startVoiceLive: vi.fn(),
+  stopVoiceLive: vi.fn().mockResolvedValue(undefined),
+  setVoicePhase: vi.fn().mockResolvedValue(undefined),
+  muteVoiceLive: vi.fn().mockResolvedValue(undefined),
+  sayVoiceLive: vi.fn().mockResolvedValue(undefined),
+  hushVoiceLive: vi.fn().mockResolvedValue(undefined),
+  runTypedCommand: vi.fn(),
+  createVoiceSession: vi.fn().mockResolvedValue({ id: 'session-1' }),
+  sendVoiceMessage: vi.fn(),
   cancelAgent: vi.fn().mockResolvedValue(undefined),
-  cancelVoiceRecording: vi.fn().mockResolvedValue(undefined),
-  createAgentSession: vi.fn().mockResolvedValue({
-    id: 'session-1', projectRoot: '/project', title: 'Voice', mode: 'build',
-    providerId: null, model: null, createdAtMs: 0, updatedAtMs: 0,
-  }),
-  sendAgentMessage: vi.fn(),
   approveAgentTool: vi.fn().mockResolvedValue(undefined),
-  setVoiceSettings: vi.fn().mockResolvedValue(status),
-  captureScreen: vi.fn().mockResolvedValue({ dataUrl: 'data:image/png;base64,AAAA', width: 640, height: 400, source: 'grim' }),
-  getOmniModelStatus: vi.fn().mockResolvedValue({
-    state: 'missing', bytesDownloaded: 0, totalBytes: 25000000000, error: null, directory: null,
-    modelId: 'minicpm-o-5.5', name: 'MiniCPM-o 5.5', license: 'Apache-2.0', source: 'openbmb/MiniCPM-o-5_5-gguf', version: 'openbmb/MiniCPM-o-5_5-gguf@409762fc',
-  }),
-  getOmniRuntimeStatus: vi.fn().mockResolvedValue({
-    state: 'stopped', ready: false, endpoint: 'http://127.0.0.1:8088/v1', error: null,
-    binaryPath: '', bridgePort: 8088, omniPort: 19095,
-    model: { state: 'missing', bytesDownloaded: 0, totalBytes: 25000000000, error: null, directory: null, modelId: 'minicpm-o-5.5', name: 'MiniCPM-o 5.5', license: 'Apache-2.0', source: 'openbmb/MiniCPM-o-5_5-gguf', version: 'v' },
-  }),
-  getOmniRuntimeSettings: vi.fn().mockResolvedValue({ binaryPath: '', bridgePort: 8088, omniPort: 19095, threads: 8, contextSize: 16384, gpuLayers: 99 }),
-  setOmniRuntimeSettings: vi.fn(),
-  prepareOmniModel: vi.fn(),
-  applyOmniModelDirectory: vi.fn(),
-  startOmniRuntime: vi.fn(),
-  stopOmniRuntime: vi.fn(),
-  applyOmniForVoice: vi.fn(),
-  getTinyAsrStatus: vi.fn().mockResolvedValue({
-    state: 'missing', bytesDownloaded: 0, totalBytes: 78000000, error: null, directory: null,
-    modelId: 'tinyasr', name: 'TinyASR', license: 'Apache-2.0',
-    source: 'TelegramMessenger/TinyASR · INT4 Zipformer speech-to-text',
-    version: 'TelegramMessenger/TinyASR@0b8ad96c',
-    pageUrl: 'https://huggingface.co/TelegramMessenger/TinyASR',
-    installedPacks: [], packs: [], active: false,
-  }),
-  prepareTinyAsrModel: vi.fn(),
-  applyTinyAsrForVoice: vi.fn(),
-  openExternal: vi.fn().mockResolvedValue(undefined),
+  captureScreen: vi.fn(),
 }))
+vi.mock('../components/OmniVoiceModelCard', () => ({ OmniVoiceModelCard: () => <p>MiniCPM card</p> }))
+vi.mock('../components/TinyAsrModelCard', () => ({ TinyAsrModelCard: () => <p>TinyASR card</p> }))
+vi.mock('../components/FastVoiceCard', () => ({ FastVoiceCard: () => <p>Fast voice card</p> }))
+vi.mock('./voiceWindow', () => ({ setVoiceWindowHeight: vi.fn().mockResolvedValue(undefined) }))
 
-vi.mock('../noca/api', () => ({
-  tauriNocaApi: { undo: vi.fn().mockResolvedValue(null) },
-}))
-
-class MockAudio {
-  src: string
-  onended: (() => void) | null = null
-  onerror: (() => void) | null = null
-  play = vi.fn(async () => {
-    window.setTimeout(() => this.onended?.(), 0)
-  })
-  pause = vi.fn()
-  constructor(src = '') {
-    this.src = src
-  }
-}
+let hear: (event: VoiceLiveEvent) => void = () => undefined
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.stubGlobal('Audio', MockAudio)
-  Object.defineProperty(URL, 'createObjectURL', {
-    value: vi.fn(() => 'blob:mock'),
-    configurable: true,
+  sessionStorage.clear()
+  localStorage.clear()
+  vi.mocked(getAiProviders).mockResolvedValue([provider])
+  vi.mocked(getVoiceStatus).mockResolvedValue(status)
+  vi.mocked(startVoiceLive).mockImplementation(async (_consent, onEvent) => {
+    hear = onEvent
+    onEvent({ type: 'ready', device: 'mic', streaming: true })
   })
-  Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true })
-  vi.mocked(getVoiceRecordingLevel).mockResolvedValue({
-    recording: true, rms: 0.001, peak: 0.002, elapsedMs: 0, device: 'mock',
-  })
-  vi.mocked(startVoiceRecording).mockResolvedValue({} as never)
-  vi.mocked(stopVoiceRecording).mockResolvedValue({
-    text: 'delete this file', durationMs: 1200, device: 'mock', endpointLocal: true, droppedFrames: 0,
-  })
-  vi.mocked(speakText).mockResolvedValue({ dataBase64: 'AAAA', mime: 'audio/wav' })
-  vi.mocked(explainWithAi).mockResolvedValue(undefined)
-  vi.mocked(createAgentSession).mockResolvedValue({
-    id: 'session-1', projectRoot: '/project', title: 'Voice', mode: 'build',
-    providerId: null, model: null, createdAtMs: 0, updatedAtMs: 0,
-  })
-  vi.mocked(approveAgentTool).mockResolvedValue(undefined)
-  vi.mocked(sendAgentMessage).mockResolvedValue(undefined)
+  vi.mocked(sendVoiceMessage).mockResolvedValue(undefined)
+  vi.mocked(runTypedCommand).mockImplementation(async (text) => ({
+    rest: text, done: [], failed: null, control: null,
+  }))
 })
 
 describe('VoiceMode', () => {
-  it('renders only the compact topbar and starts hands-free listening', async () => {
-    render(<VoiceMode compact onExit={() => undefined} onSetup={() => undefined} />)
+  it('shows one bar, listens at once and shows words as they are said', async () => {
+    const { unmount } = render(<VoiceMode compact onExit={() => undefined} onSetup={() => undefined} />)
     expect(await screen.findByRole('button', { name: 'Pause listening' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Exit voice mode' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('Transcript or type a command')).not.toBeInTheDocument()
     expect(screen.queryByText('Voice setup')).not.toBeInTheDocument()
-    await waitFor(() => expect(startVoiceRecording).toHaveBeenCalled())
+    await waitFor(() => expect(startVoiceLive).toHaveBeenCalledOnce())
+    act(() => hear({ type: 'partial', text: 'Open the cal' }))
+    expect(screen.getByText('Open the cal')).toBeInTheDocument()
+    unmount()
+    expect(stopVoiceLive).toHaveBeenCalled()
   })
 
-  it('listens continuously, answers without a wake word and speaks the reply', async () => {
-    const levels = [
-      { recording: true, rms: 0.25, peak: 0.5, elapsedMs: 100, device: 'mock' },
-      { recording: true, rms: 0.25, peak: 0.5, elapsedMs: 200, device: 'mock' },
-      { recording: true, rms: 0.25, peak: 0.5, elapsedMs: 300, device: 'mock' },
-      { recording: true, rms: 0.25, peak: 0.5, elapsedMs: 400, device: 'mock' },
-      { recording: true, rms: 0.25, peak: 0.5, elapsedMs: 500, device: 'mock' },
-      { recording: true, rms: 0.001, peak: 0.002, elapsedMs: 700, device: 'mock' },
-      { recording: true, rms: 0.001, peak: 0.002, elapsedMs: 1900, device: 'mock' },
-    ]
-    vi.mocked(getVoiceRecordingLevel).mockImplementation(async () => {
-      const next = levels.shift()
-      return next ?? { recording: true, rms: 0.001, peak: 0.002, elapsedMs: 6000, device: 'mock' }
+  it('listens without any AI model', async () => {
+    vi.mocked(getAiProviders).mockResolvedValue([])
+    const onSetup = vi.fn()
+    render(<VoiceMode compact onExit={() => undefined} onSetup={onSetup} />)
+    await waitFor(() => expect(startVoiceLive).toHaveBeenCalled())
+    act(() =>
+      hear({
+        type: 'heard', text: 'Who are you?', language: 'en', rest: 'Who are you?', done: [],
+        failed: null, control: null, phase: 'idle', pauseMs: 288, recognizedMs: 20,
+      }),
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('Connect an AI model')
+    fireEvent.click(screen.getByRole('button', { name: 'Connect a model' }))
+    expect(onSetup).toHaveBeenCalled()
+  })
+
+  it('leads to the setup when speech is missing', async () => {
+    vi.mocked(getVoiceStatus).mockResolvedValue({ ...status, sttConfigured: false })
+    const onSetup = vi.fn()
+    render(<VoiceMode compact onExit={() => undefined} onSetup={onSetup} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up speech' }))
+    expect(onSetup).toHaveBeenCalled()
+    expect(startVoiceLive).not.toHaveBeenCalled()
+  })
+
+  it('hears commands while the local model is still loading', async () => {
+    vi.mocked(getAiProviders).mockResolvedValue([{ ...provider, name: 'Local MiniCPM-o 5.5' }])
+    vi.mocked(getOmniRuntimeStatus).mockResolvedValue({
+      state: 'starting', ready: false, model: { state: 'ready' },
+    } as never)
+    render(<VoiceMode compact onExit={() => undefined} />)
+    await waitFor(() => expect(startVoiceLive).toHaveBeenCalled())
+    act(() =>
+      hear({
+        type: 'heard', text: 'Volume up', language: 'en', rest: '', done: ['Volume 50 %'],
+        failed: null, control: null, phase: 'idle', pauseMs: 224, recognizedMs: 20,
+      }),
+    )
+    expect(screen.getByText(/Volume 50 %/)).toBeInTheDocument()
+  })
+
+  it('asks in the bar and takes a click', async () => {
+    let say: (event: AgentStreamEvent) => void = () => undefined
+    vi.mocked(sendVoiceMessage).mockImplementation((_request, onEvent) => {
+      say = onEvent
+      return new Promise(() => undefined)
     })
-    vi.mocked(stopVoiceRecording).mockResolvedValue({
-      text: 'Vad är klockan?', durationMs: 1300, device: 'mock', endpointLocal: true, droppedFrames: 0,
-    })
-    vi.mocked(sendAgentMessage).mockImplementation(async (_request, onEvent) => {
-      onEvent({ type: 'delta', text: 'Klockan är ' })
+    render(<VoiceMode compact onExit={() => undefined} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Type instead' }))
+    const input = screen.getByRole('textbox', { name: 'Type a command' })
+    fireEvent.change(input, { target: { value: 'list my files' } })
+    fireEvent.submit(input)
+    await waitFor(() => expect(sendVoiceMessage).toHaveBeenCalled())
+    act(() =>
+      say({
+        type: 'approval_requested', callId: 'call-1', tool: 'run_command', summary: 'Run ls -la',
+        details: { kind: 'runCommand', program: 'ls', args: ['-la'], cwd: '/' }, diff: null,
+      }),
+    )
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Run ls -la')
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(approveAgentTool).toHaveBeenCalledWith('call-1', 'approve'))
+  })
+
+  it('carries consent from the setup page to the bar', async () => {
+    const setup = render(<VoiceMode onExit={() => undefined} />)
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Allow remote speech/ }))
+    setup.unmount()
+    render(<VoiceMode compact onExit={() => undefined} />)
+    await waitFor(() => expect(startVoiceLive).toHaveBeenCalledWith(true, expect.any(Function)))
+  })
+
+  it('answers a typed question on the setup page', async () => {
+    vi.mocked(sendVoiceMessage).mockImplementation(async (_request, onEvent) => {
+      onEvent({ type: 'delta', text: '391.' })
       onEvent({
         type: 'message',
-        message: {
-          id: 'm1', sessionId: 'session-1', role: 'assistant',
-          content: 'Klockan är tolv.', metadata: null, createdAtMs: 0,
-        },
+        message: { id: 'm', sessionId: 'session-1', role: 'assistant', content: '391.', metadata: null, createdAtMs: 0 },
       })
       onEvent({ type: 'done', sessionId: 'session-1' })
     })
-    render(<VoiceMode compact onExit={() => undefined} />)
-    await waitFor(
-      () => expect(sendAgentMessage).toHaveBeenCalledWith(
-        expect.objectContaining({ prompt: 'Vad är klockan?', sessionId: 'session-1' }),
-        expect.any(Function),
-      ),
-      { timeout: 4000 },
-    )
-    await waitFor(
-      () => expect(speakText).toHaveBeenCalledWith(
-        expect.objectContaining({ text: 'Klockan är tolv.' }),
-      ),
-      { timeout: 4000 },
-    )
-    // Listening resumes automatically after the reply has been spoken.
-    await waitFor(() => expect(vi.mocked(startVoiceRecording).mock.calls.length).toBeGreaterThanOrEqual(2), {
-      timeout: 4000,
-    })
-  })
-
-  it('asks for approval before a tool action and continues after approving', async () => {
-    let captured: ((event: import('../types').AgentStreamEvent) => void) | null = null
-    vi.mocked(sendAgentMessage).mockImplementation(async (_request, onEvent) => {
-      captured = onEvent
-      onEvent({
-        type: 'approval_requested', callId: 'call-1', tool: 'run_command',
-        summary: 'Run rm tmp.txt', details: { kind: 'runCommand', program: 'rm', args: ['tmp.txt'], cwd: '/project' }, diff: null,
-      })
-    })
-    vi.mocked(approveAgentTool).mockImplementation(async () => {
-      captured?.({
-        type: 'message',
-        message: {
-          id: 'm2', sessionId: 'session-1', role: 'assistant',
-          content: 'Deleted tmp.txt.', metadata: null, createdAtMs: 0,
-        },
-      })
-      captured?.({ type: 'done', sessionId: 'session-1' })
-    })
-    render(<VoiceMode onExit={() => undefined} />)
+    render(<VoiceMode onExit={() => undefined} onStart={() => undefined} />)
     expect(await screen.findByText('Local · local model · qwen')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Transcript or type a command'), {
-      target: { value: 'delete this file' },
+      target: { value: 'What is 17 times 23?' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-    expect(await screen.findByText(/Approve this action/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
-    await waitFor(() => expect(approveAgentTool).toHaveBeenCalledWith('call-1', 'approve'))
-    expect(await screen.findByText('Deleted tmp.txt.')).toBeInTheDocument()
-  })
-
-  it('accepts a spoken yes to approve a pending tool action', async () => {
-    let captured: ((event: import('../types').AgentStreamEvent) => void) | null = null
-    const speech = [
-      100, 200, 300, 400, 500, 700, 1900,
-      2100, 2200, 2300, 2400, 2500, 2700, 3900,
-    ]
-    const bin = (elapsedMs: number) => ({
-      recording: true,
-      rms: elapsedMs % 1000 === 700 || elapsedMs % 1000 === 900 ? 0.001 : 0.25,
-      peak: 0.5,
-      elapsedMs,
-      device: 'mock',
-    })
-    vi.mocked(getVoiceRecordingLevel).mockImplementation(async () => {
-      const next = speech.shift()
-      return next === undefined
-        ? { recording: true, rms: 0.001, peak: 0.002, elapsedMs: 9000, device: 'mock' }
-        : bin(next)
-    })
-    vi.mocked(stopVoiceRecording)
-      .mockResolvedValueOnce({
-        text: 'open livescore.com', durationMs: 500, device: 'mock', endpointLocal: true, droppedFrames: 0,
-      })
-      .mockResolvedValueOnce({
-        text: 'yes', durationMs: 400, device: 'mock', endpointLocal: true, droppedFrames: 0,
-      })
-    vi.mocked(sendAgentMessage).mockImplementation(async (_request, onEvent) => {
-      captured = onEvent
-      onEvent({
-        type: 'approval_requested', callId: 'call-9', tool: 'open_url',
-        summary: 'Open https://livescore.com in the browser',
-        details: { kind: 'openUrl', url: 'https://livescore.com/' }, diff: null,
-      })
-    })
-    vi.mocked(approveAgentTool).mockImplementation(async () => {
-      captured?.({
-        type: 'message',
-        message: {
-          id: 'm3', sessionId: 'session-1', role: 'assistant',
-          content: 'Opened livescore.com.', metadata: null, createdAtMs: 0,
-        },
-      })
-      captured?.({ type: 'done', sessionId: 'session-1' })
-    })
-    render(<VoiceMode compact onExit={() => undefined} />)
-    await waitFor(() => expect(approveAgentTool).toHaveBeenCalledWith('call-9', 'approve'), {
-      timeout: 5000,
-    })
-    await waitFor(
-      () => expect(speakText).toHaveBeenCalledWith(
-        expect.objectContaining({ text: 'Opened livescore.com.' }),
-      ),
-      { timeout: 4000 },
-    )
+    expect(await screen.findByText('391.')).toBeInTheDocument()
   })
 })

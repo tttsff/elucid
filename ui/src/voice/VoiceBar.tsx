@@ -1,0 +1,268 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { Eye, EyeOff, Keyboard, Mic, MicOff, Settings, Square, X } from 'lucide-react'
+import { speakableText } from '../voice'
+import type { ConversationStatus } from './conversation'
+import { newestWords } from './runtime'
+import { useVoice } from './useVoice'
+import { setVoiceWindowHeight } from './voiceWindow'
+
+const BAR_HEIGHT = 56
+/** An answer stays readable this long after it has been read aloud. */
+const ANSWER_STAYS_MS = 8_000
+
+const LABELS: Record<ConversationStatus, string> = {
+  off: 'Off',
+  starting: 'Opening the microphone…',
+  listening: 'Listening',
+  hearing: 'Listening',
+  thinking: 'Thinking…',
+  approval: 'Waiting for your yes or no',
+  speaking: 'Speaking',
+  paused: 'Paused',
+}
+
+export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: () => void }) {
+  const voice = useVoice({ onExit, startModel: true })
+  const { conversation, state, status, provider, startingModel } = voice
+  const [typing, setTyping] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [isAnswerOld, setIsAnswerOld] = useState(false)
+  const [isPointed, setIsPointed] = useState(false)
+  const orb = useRef<HTMLSpanElement>(null)
+  const card = useRef<HTMLDivElement>(null)
+
+  const canListen = status?.sttConfigured ?? false
+  // A recognizer of its own hears at once; one that is part of the local model
+  // has to wait for it.
+  const waitsForModel = startingModel && status?.settings?.sttEngine !== 'tinyasr'
+  useEffect(() => {
+    if (!canListen || waitsForModel) return
+    void conversation.start()
+    return () => {
+      void conversation.stop()
+    }
+  }, [canListen, waitsForModel, conversation])
+
+  useEffect(
+    () =>
+      conversation.onLevel((level) => {
+        orb.current?.style.setProperty('--level', level.toFixed(2))
+      }),
+    [conversation],
+  )
+
+  const error = state.error ?? voice.loadError
+  const isAnswering = state.status === 'thinking' || state.status === 'speaking'
+  useEffect(() => {
+    setIsAnswerOld(false)
+    if (!state.answer || isAnswering) return
+    const timer = window.setTimeout(() => setIsAnswerOld(true), ANSWER_STAYS_MS)
+    return () => window.clearTimeout(timer)
+  }, [state.answer, isAnswering])
+
+  const answer = state.answer && (!isAnswerOld || isPointed) ? speakableText(state.answer) : ''
+  const hasCard = Boolean(state.approval || state.needsConsent || error || answer)
+  useLayoutEffect(() => {
+    const height = hasCard && card.current ? card.current.offsetHeight : 0
+    void setVoiceWindowHeight(BAR_HEIGHT + height)
+  }, [hasCard, answer, error, state.approval, state.needsConsent])
+
+  // Escape twice stops everything, as the hint says.
+  useEffect(() => {
+    let before = 0
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (event.timeStamp - before < 600) conversation.halt()
+      before = event.timeStamp
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [conversation])
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const text = draft
+    setDraft('')
+    void conversation.type(text)
+  }
+
+  const isPaused = state.status === 'paused' || state.status === 'off'
+  const isBusy = isAnswering || state.status === 'approval'
+  const label =
+    status && !canListen
+      ? 'Speech is not set up yet'
+      : waitsForModel
+        ? 'Starting the local model…'
+        : startingModel && state.status === 'thinking'
+          ? 'Starting the local model…'
+          : LABELS[state.status]
+  const said = state.heard || state.note
+
+  return (
+    <div
+      className="voice-shell"
+      onMouseEnter={() => setIsPointed(true)}
+      onMouseLeave={() => setIsPointed(false)}
+    >
+      <header className="voice-bar" aria-label="Voice mode" data-status={state.status}>
+        <span ref={orb} className="voice-orb" aria-hidden="true">
+          <span />
+        </span>
+        {typing ? (
+          <form className="voice-bar-form" onSubmit={submit}>
+            <input
+              autoFocus
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder="Type a command or a question"
+              aria-label="Type a command"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </form>
+        ) : (
+          <div className="voice-bar-text">
+            <p className={said ? 'voice-said' : 'voice-said is-idle'} title={said || undefined}>
+              {(state.status === 'hearing' ? newestWords(said) : said) || (isPaused ? 'Press the microphone to talk' : 'Say something')}
+            </p>
+            <p className="voice-label" role="status">
+              {label}
+              {state.note && state.note !== said ? (
+                <span className="voice-note"> · {state.note}</span>
+              ) : null}
+            </p>
+          </div>
+        )}
+        <div className="voice-bar-actions">
+          {isBusy ? (
+            <button
+              type="button"
+              className="topbar-action"
+              onClick={() => conversation.halt()}
+              aria-label="Stop agent"
+              title="Stop (or say “stop”)"
+            >
+              <Square size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+          {status && !canListen && onSetup ? (
+            <button type="button" className="voice-setup-button" onClick={onSetup}>
+              Set up speech
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`topbar-action${isPaused ? '' : ' is-active'}`}
+              onClick={() => conversation.toggleListening()}
+              aria-label={isPaused ? 'Start listening' : 'Pause listening'}
+              aria-pressed={!isPaused}
+              title={isPaused ? 'Listen again' : 'Turn the microphone off'}
+            >
+              {isPaused ? (
+                <MicOff size={16} aria-hidden="true" />
+              ) : (
+                <Mic size={16} aria-hidden="true" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            className={`topbar-action${typing ? ' is-active' : ''}`}
+            onClick={() => setTyping((current) => !current)}
+            aria-label="Type instead"
+            aria-pressed={typing}
+            title="Type instead"
+          >
+            <Keyboard size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`topbar-action${voice.includeScreen ? ' is-active' : ''}`}
+            onClick={() => void voice.setIncludeScreen(!voice.includeScreen)}
+            aria-label={voice.includeScreen ? 'Stop looking at the screen' : 'Look at the screen'}
+            aria-pressed={voice.includeScreen}
+            title={
+              voice.includeScreen
+                ? 'Elucid looks when you ask about the screen'
+                : 'Let Elucid look when you ask about the screen'
+            }
+          >
+            {voice.includeScreen ? (
+              <Eye size={16} aria-hidden="true" />
+            ) : (
+              <EyeOff size={16} aria-hidden="true" />
+            )}
+          </button>
+          {onSetup ? (
+            <button
+              type="button"
+              className="topbar-action"
+              onClick={onSetup}
+              aria-label="Voice settings"
+              title={
+                provider ? `Voice settings · ${provider.name} · ${provider.model}` : 'Voice settings'
+              }
+            >
+              <Settings size={16} aria-hidden="true" />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="topbar-action"
+            onClick={onExit}
+            aria-label="Exit voice mode"
+            title="Exit voice mode"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+      {hasCard ? (
+        <div ref={card} className="voice-card">
+          {state.approval ? (
+            <div className="voice-ask" role="alertdialog" aria-label="Approval required">
+              <p title={state.approval.summary}>{state.approval.summary}</p>
+              <button type="button" onClick={() => void conversation.decide('deny')}>
+                Deny
+              </button>
+              <button
+                type="button"
+                className="is-primary"
+                onClick={() => void conversation.decide('approve')}
+              >
+                Approve
+              </button>
+            </div>
+          ) : null}
+          {state.needsConsent && provider ? (
+            <div className="voice-ask" role="alertdialog" aria-label="Consent required">
+              <p>Send what you say to {provider.name}? It runs outside this computer.</p>
+              <button type="button" onClick={() => conversation.halt()}>
+                No
+              </button>
+              <button type="button" className="is-primary" onClick={voice.allowRemote}>
+                Allow until Elucid closes
+              </button>
+            </div>
+          ) : null}
+          {error ? (
+            <p className="voice-problem" role="alert">
+              <span>{error}</span>
+              {onSetup && !provider ? (
+                <button type="button" onClick={onSetup}>
+                  Connect a model
+                </button>
+              ) : null}
+            </p>
+          ) : null}
+          {answer ? (
+            <p className="voice-reply" aria-live="polite">
+              {answer}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
