@@ -234,6 +234,15 @@ jobs:
         working-directory: apps/desktop
         run: ../../ui/node_modules/.bin/tauri build --ci --bundles ${{ matrix.bundles }}
 
+      - name: Package macOS app archive for the installer
+        if: runner.os == 'macOS'
+        run: |
+          APP=$(ls -d target/release/bundle/macos/*.app | head -n 1)
+          NAME=$(basename "$APP" .app)
+          ARCH=$(uname -m)
+          mkdir -p dist-mac
+          tar -czf "dist-mac/${NAME}-macos-${ARCH}.app.tar.gz" -C "$(dirname "$APP")" "$(basename "$APP")"
+
       - name: Upload bundles
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -248,6 +257,7 @@ jobs:
             target/release/bundle/pacman/.SRCINFO
             target/release/bundle/dmg/*.dmg
             target/release/bundle/macos/*.app
+            dist-mac/*.app.tar.gz
 
   release:
     name: Publish GitHub release
@@ -276,7 +286,10 @@ jobs:
               --title "Elucid $GITHUB_REF_NAME" \
               --notes-file CHANGELOG.md
           fi
+          mkdir -p assets
           find dist -type f \( \
             -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
             -o -name '*.dmg' -o -name '*.tar.gz' -o -name 'PKGBUILD' -o -name '.SRCINFO' \
-            \) -print0 | xargs -0 -r gh release upload "$GITHUB_REF_NAME" --clobber
+            \) -exec cp {} assets/ \;
+          ( cd assets && sha256sum * > SHA256SUMS && cat SHA256SUMS )
+          gh release upload "$GITHUB_REF_NAME" assets/* --clobber

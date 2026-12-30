@@ -35,6 +35,16 @@ Elucid is a local-first desktop tool for seeing what actually happens when you u
 
 Prebuilt bundles are attached to GitHub releases when a version tag (`v*`) is pushed: `.deb`, `.rpm`, AppImage, Arch source and macOS `.app`/`.dmg` (built by CI in `.github/workflows/ci.yml`). Download the on-device models you want inside the app — **Models & AI** opens on first run (and from the start screen) with one-click downloads, model links, provider presets and **Set up local voice**.
 
+### Install with curl
+
+Linux (x86_64) and macOS (Apple Silicon):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/scripts/install.sh | sh
+```
+
+The script downloads the latest release's AppImage (installed as `~/.local/bin/elucid`) or macOS `.app` archive (installed to `~/Applications`), verifies its SHA-256 against the release's `SHA256SUMS`, and clears the quarantine flag on the unsigned macOS build for that app only. Set `ELUCID_VERSION=v0.1.0` to pin a release, `ELUCID_DIR` to change the install directory, or `ELUCID_REPO=owner/repo` when installing from a fork. Replace `OWNER/REPO` with this repository's GitHub path. Intel Macs and Linux arm64 build from source (see below). The `.dmg`, `.deb`, `.rpm`, AppImage and Arch source are also attached directly to each release page.
+
 ### Build from source
 
 Prerequisites: Rust 1.100.1, Node.js 24+ and the Tauri 2 prerequisites ([details](#prerequisites)):

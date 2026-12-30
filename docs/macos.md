@@ -1,8 +1,20 @@
 # macOS notes
 
 Elucid runs on macOS 11+ using the system WebKit. Builds are produced by the
-CI macOS job (`.app`/`.dmg`); signing and notarization need your Apple
-Developer credentials.
+CI macOS job (`.app`/`.dmg`, Apple Silicon); signing and notarization need your
+Apple Developer credentials.
+
+## Install a release build
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/scripts/install.sh | sh
+```
+
+The installer unpacks the latest release's `.app` archive into `~/Applications`
+and clears the quarantine flag for that app only. Because release builds are
+not yet notarized, Gatekeeper would otherwise block them; Control-click → Open
+also works, and the `.dmg` on the release page can be dragged to Applications
+manually. Intel Macs and other architectures build from source below.
 
 ## Build from source
 
