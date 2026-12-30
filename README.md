@@ -48,7 +48,17 @@ Linux (x86_64) and macOS (Apple Silicon):
 curl -fsSL https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.sh | sh
 ```
 
-The script downloads the latest release's AppImage (installed as `~/.local/bin/elucid`) or macOS `.app` archive (installed to `~/Applications`), verifies its SHA-256 against the release's `SHA256SUMS`, and clears the quarantine flag on the unsigned macOS build for that app only. Set `ELUCID_VERSION=v0.1.0` to pin a release, `ELUCID_DIR` to change the install directory, or `ELUCID_REPO=owner/repo` when installing from a fork. Intel Macs and Linux arm64 build from source (see below). The `.dmg`, `.deb`, `.rpm`, AppImage and Arch source are also attached directly to each release page.
+The script downloads the latest release, verifies its SHA-256 against the release's `SHA256SUMS`, installs the AppImage payload under `~/.local/share/elucid/` (Linux) or the `.app` bundle into `~/Applications` (macOS), clears the quarantine flag on the unsigned macOS build for that app only, and adds an `elucid` command to `~/.local/bin`:
+
+```sh
+elucid            # start Elucid
+elucid update     # download and install the latest release
+elucid --version  # print the installed version
+elucid --help     # usage
+elucid uninstall  # remove the app and the command
+```
+
+Set `ELUCID_VERSION=v0.1.0` to pin a release, `ELUCID_DIR` (command directory), `ELUCID_DATA_DIR` (Linux payload) or `ELUCID_APP_DIR` (macOS applications) to change locations, or `ELUCID_REPO=owner/repo` when installing from a fork. Intel Macs and Linux arm64 build from source (see below). The `.dmg`, `.deb`, `.rpm`, AppImage and Arch source are also attached directly to each release page.
 
 ### Build from source
 

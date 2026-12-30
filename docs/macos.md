@@ -10,11 +10,21 @@ Apple Developer credentials.
 curl -fsSL https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.sh | sh
 ```
 
-The installer unpacks the latest release's `.app` archive into `~/Applications`
-and clears the quarantine flag for that app only. Because release builds are
-not yet notarized, Gatekeeper would otherwise block them; Control-click → Open
-also works, and the `.dmg` on the release page can be dragged to Applications
-manually. Intel Macs and other architectures build from source below.
+The installer unpacks the latest release's `.app` archive into `~/Applications`,
+clears the quarantine flag for that app only, and installs an `elucid` command
+in `~/.local/bin`:
+
+```sh
+elucid            # start Elucid
+elucid update     # download and install the latest release
+elucid --version  # print the installed version
+elucid uninstall  # remove the app and the command
+```
+
+Because release builds are not yet notarized, Gatekeeper would otherwise block
+them; Control-click → Open also works, and the `.dmg` on the release page can be
+dragged to Applications manually. Intel Macs and other architectures build from
+source below.
 
 ## Build from source
 
