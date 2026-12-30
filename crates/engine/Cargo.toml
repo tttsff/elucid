@@ -48,6 +48,9 @@ rustix = { version = "1", features = ["fs", "net", "process"] }
 similar = "3"
 sysinfo = "0.40"
 
+[build-dependencies]
+cc = "1"
+
 [dev-dependencies]
 engine-adapters = { path = "../adapters" }
 rusqlite = { version = "0.44", features = ["bundled"] }

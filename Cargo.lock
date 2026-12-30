@@ -1439,6 +1439,7 @@ name = "engine"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "cc",
  "engine-adapter-api",
  "engine-adapters",
  "engine-ai",
