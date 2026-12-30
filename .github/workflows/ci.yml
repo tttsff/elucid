@@ -60,6 +60,7 @@ jobs:
             librsvg2-dev \
             libxdo-dev \
             libssl-dev \
+            libasound2-dev \
             pkg-config \
             patchelf
 
@@ -221,6 +222,7 @@ jobs:
             librsvg2-dev \
             libxdo-dev \
             libssl-dev \
+            libasound2-dev \
             pkg-config \
             patchelf
 

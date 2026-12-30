@@ -19,12 +19,13 @@ else
   exit 1
 fi
 checksum_ok() {
-  local file="$1"
+  local file="$1" actual=""
   if [ "$SHA256_CMD" = "sha256sum" ]; then
-    printf '%s  %s\n' "$SHA256" "$file" | sha256sum --check --status
+    actual="$(sha256sum "$file" 2>/dev/null | awk '{print $1}')" || return 1
   else
-    printf '%s  %s\n' "$SHA256" "$file" | shasum -a 256 --check --status
+    actual="$(shasum -a 256 "$file" 2>/dev/null | awk '{print $1}')" || return 1
   fi
+  [ -n "$actual" ] && [ "$actual" = "$SHA256" ]
 }
 
 mkdir -p "$(dirname "$DEST")"
