@@ -171,6 +171,8 @@ pub fn run() -> tauri::Result<()> {
             commands::execute_plugin_command,
             commands::list_plugins,
             commands::register_plugin,
+            commands::register_plugin_from_path,
+            commands::list_remote_hosts,
             commands::trust_plugin,
             commands::enable_plugin,
             commands::disable_plugin,

@@ -9,6 +9,7 @@ describe('RemoteController', () => {
       revokeHost: vi.fn().mockResolvedValue(undefined),
       status: vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false),
       connect: vi.fn().mockResolvedValue(undefined),
+      list: vi.fn().mockResolvedValue([{ host: 'example.test', paired: true }]),
     }
     const controller = new RemoteController(api)
     await controller.pinHost('example.test', 'ssh-ed25519', 'key')
@@ -19,5 +20,8 @@ describe('RemoteController', () => {
     expect(api.pinHost).toHaveBeenCalledWith('example.test', 'ssh-ed25519', 'key')
     expect(api.connect).toHaveBeenCalledWith('example.test')
     expect(api.revokeHost).toHaveBeenCalledWith('example.test')
+    await expect(controller.list()).resolves.toEqual([
+      { host: 'example.test', paired: true },
+    ])
   })
 })

@@ -50,6 +50,17 @@ describe('PluginRuntime', () => {
     expect(pluginApi.execute).toHaveBeenCalledWith('example.plugin', 'hello', { value: 1 })
   })
 
+  it('executes a registered command through its catalog id', async () => {
+    const pluginApi = api()
+    const runtime = new PluginRuntime(pluginApi)
+    await runtime.load()
+    await expect(
+      runtime.executeRegisteredCommand('example.plugin.hello', { a: 1 }),
+    ).resolves.toBe(true)
+    expect(pluginApi.execute).toHaveBeenCalledWith('example.plugin', 'hello', { a: 1 })
+    await expect(runtime.executeRegisteredCommand('missing', {})).resolves.toBe(false)
+  })
+
   it('allows only granted hook capabilities', async () => {
     const runtime = new PluginRuntime(api())
     await runtime.load()

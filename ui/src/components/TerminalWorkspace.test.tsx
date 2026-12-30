@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MockInstance } from 'vitest'
 import { openExternal } from '../api'
@@ -19,6 +19,10 @@ import {
   TerminalWorkspace,
   type TerminalCommandRequest,
 } from './TerminalWorkspace'
+import {
+  loadDormantTerminals,
+  saveDormantTerminals,
+} from '../terminal/historyStore'
 
 const xterm = vi.hoisted(() => ({
   terminals: [] as MockTerminal[],
@@ -185,6 +189,15 @@ vi.mock('@xterm/addon-search', () => ({
   },
 }))
 
+
+vi.mock('@xterm/addon-serialize', () => ({
+  SerializeAddon: class {
+    serialize() {
+      return 'snapshot-from-serialize'
+    }
+  },
+}))
+
 vi.mock('@xterm/addon-web-links', () => ({
   WebLinksAddon: class {
     handler: (event: { preventDefault: () => void }, uri: string) => void
@@ -241,11 +254,19 @@ function Harness({
   commands = null,
   shellIntegration = true,
   onShellIntegrationChange,
+  historyPreferences = null,
+  projectRoot = undefined,
 }: {
   theme?: Theme
   commands?: TerminalCommandRequest | null
   shellIntegration?: boolean
   onShellIntegrationChange?: (value: boolean) => void
+  historyPreferences?: {
+    rememberWorkspace: boolean
+    rememberTerminalHistory: boolean
+    keepRawFileCheckpoints: boolean
+  } | null
+  projectRoot?: string
 }) {
   const controller: TerminalWorkspaceController = useTerminalWorkspace({
     client,
@@ -260,6 +281,8 @@ function Harness({
       commands={commands}
       shellIntegration={shellIntegration}
       onShellIntegrationChange={onShellIntegrationChange}
+      historyPreferences={historyPreferences}
+      projectRoot={projectRoot}
     />
   )
 }
@@ -363,7 +386,7 @@ describe('TerminalWorkspace', () => {
     render(<Harness />)
     await addTwoTerminals()
     fireEvent.click(screen.getByRole('button', { name: 'Close Terminal 2' }))
-    expect(confirmSpy).toHaveBeenCalled()
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalled())
     expect(screen.getByRole('tab', { name: /Terminal 2/ })).toBeInTheDocument()
     expect(client.close).not.toHaveBeenCalled()
 
@@ -593,7 +616,7 @@ describe('TerminalWorkspace', () => {
 
     // Cancel keeps every tab; the kept tab stays and nothing closes.
     fireEvent.click(closeOthers)
-    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(1))
     expect(screen.getByRole('tab', { name: /Terminal 1/ })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /Terminal 2/ })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /Terminal 3/ })).toBeInTheDocument()
@@ -809,4 +832,39 @@ describe('TerminalWorkspace', () => {
       screen.getByRole('button', { name: 'New terminal' }),
     )
   })
+
+  it('shows saved dormant terminal history and starts a fresh shell from it', async () => {
+    window.localStorage.clear()
+    saveDormantTerminals('/repo', [
+      {
+        id: 'old-tab',
+        title: 'Terminal 1',
+        cwd: '/repo',
+        history: { data: 'old output line', savedAtMs: Date.now() },
+      },
+    ])
+    render(
+      <Harness
+        projectRoot="/repo"
+        historyPreferences={{
+          rememberWorkspace: true,
+          rememberTerminalHistory: true,
+          keepRawFileCheckpoints: false,
+        }}
+      />,
+    )
+    const history = await screen.findByRole('region', {
+      name: 'Previous terminal history',
+    })
+    expect(within(history).getByText(/old output line/)).toBeInTheDocument()
+    expect(within(history).getByRole('region', { name: /Dormant terminal/ })).toBeInTheDocument()
+
+    fireEvent.click(within(history).getByRole('button', { name: 'Start shell' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Previous terminal history' })).toBeNull(),
+    )
+    expect(loadDormantTerminals('/repo')).toEqual([])
+    window.localStorage.clear()
+  })
+
 })

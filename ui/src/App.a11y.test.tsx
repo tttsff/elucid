@@ -29,6 +29,7 @@ vi.mock('./api', () => ({
   deleteFolder: vi.fn(),
   getFileOutline: vi.fn(),
   getIndexReport: vi.fn(),
+  gitGutter: vi.fn().mockResolvedValue({ path: '', documentVersion: 1, savedHash: '', output: { stdout: '', stderr: '', code: 0 }, suppressed: true, reason: null }),
   getLanguageServers: vi.fn(),
   getSearchStatus: vi.fn(),
   getStructureOverview: vi.fn(),

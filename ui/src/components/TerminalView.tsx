@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
+import { SerializeAddon } from '@xterm/addon-serialize'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
@@ -12,6 +13,7 @@ import {
   parseOsc133State,
 } from '../terminal/osc'
 import { terminalScrollback } from '../terminal/title'
+import { stripTerminalAnsi, TERMINAL_HISTORY_IDLE_MS } from '../terminal/history'
 import type {
   TerminalPromptState,
   TerminalTab,
@@ -39,6 +41,7 @@ export type TerminalViewProps = {
   scrollback?: number
   onSearchReady?: (handle: TerminalSearchHandle) => void
   onSearchResults?: (resultCount: number) => void
+  onSnapshot?: (data: string) => void
 }
 
 // The single authoritative xterm theme mapping for terminal views.
@@ -144,6 +147,7 @@ export function TerminalView({
   scrollback,
   onSearchReady,
   onSearchResults,
+  onSnapshot,
 }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const terminalRef = useRef<Terminal | null>(null)
@@ -151,10 +155,13 @@ export function TerminalView({
   const controllerRef = useRef(controller)
   const onSearchReadyRef = useRef(onSearchReady)
   const onSearchResultsRef = useRef(onSearchResults)
+  const onSnapshotRef = useRef(onSnapshot)
+  const serializeRef = useRef<SerializeAddon | null>(null)
   useEffect(() => {
     controllerRef.current = controller
     onSearchReadyRef.current = onSearchReady
     onSearchResultsRef.current = onSearchResults
+    onSnapshotRef.current = onSnapshot
   })
 
   useEffect(() => {
@@ -177,6 +184,11 @@ export function TerminalView({
     const search = new SearchAddon()
     terminal.loadAddon(fit)
     terminal.loadAddon(search)
+    if (onSnapshotRef.current || onSnapshot) {
+      const serialize = new SerializeAddon()
+      serializeRef.current = serialize
+      terminal.loadAddon(serialize)
+    }
     terminal.loadAddon(
       new WebLinksAddon((event, uri) => {
         openTerminalUrl(uri, event)
@@ -254,6 +266,16 @@ export function TerminalView({
       dataDisposable.dispose()
       resizeDisposable.dispose()
       resultsDisposable.dispose()
+      const serialize = serializeRef.current
+      if (serialize && onSnapshotRef.current) {
+        try {
+          const snapshot = stripTerminalAnsi(serialize.serialize())
+          if (snapshot.trim().length > 0) onSnapshotRef.current(snapshot)
+        } catch {
+          // A disposed terminal cannot be serialized; keep the last idle snapshot.
+        }
+      }
+      serializeRef.current = null
       terminal.dispose()
       terminalRef.current = null
     }
@@ -265,11 +287,27 @@ export function TerminalView({
   // Subscribe to the controller for this tab's events; attaching flushes
   // any early output buffered before the view mounted.
   useEffect(() => {
+    let snapshotTimer: ReturnType<typeof setTimeout> | undefined
+    const scheduleSnapshot = () => {
+      const serialize = serializeRef.current
+      if (!serialize || !onSnapshotRef.current) return
+      if (snapshotTimer !== undefined) clearTimeout(snapshotTimer)
+      snapshotTimer = setTimeout(() => {
+        snapshotTimer = undefined
+        try {
+          const snapshot = stripTerminalAnsi(serialize.serialize())
+          if (snapshot.trim().length > 0) onSnapshotRef.current?.(snapshot)
+        } catch {
+          // Ignore serialization races during disposal.
+        }
+      }, TERMINAL_HISTORY_IDLE_MS)
+    }
     const detach = controllerRef.current.attach(tab.id, (event) => {
       const terminal = terminalRef.current
       if (!terminal) return
       if (event.type === 'output') {
         terminal.write(event.data)
+        scheduleSnapshot()
         return
       }
       terminal.write(
@@ -279,8 +317,12 @@ export function TerminalView({
             : `exit code ${event.code ?? 'unknown'}`
         }]\r\n`,
       )
+      scheduleSnapshot()
     })
-    return detach
+    return () => {
+      if (snapshotTimer !== undefined) clearTimeout(snapshotTimer)
+      detach()
+    }
   }, [tab.id])
 
   // A restart bumps `generation` on the same tab identity: reset the xterm

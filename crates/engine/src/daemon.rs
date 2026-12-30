@@ -10,8 +10,10 @@ use engine_noca::computer_use::{
     NocaOperation, NocaOperationRequest, NocaRuntime, TerpPilotRuntime,
 };
 use engine_noca::{NocaControlPlane, NocaMcpServer, NocaTargetProvider};
-use engine_plugin::{PluginCapability, PluginManifest, PluginRegistration, PluginRegistry};
-use engine_remote::{HostKeyPin, RemotePairing, SshClientTransport};
+use engine_plugin::{
+    PluginCapability, PluginManifest, PluginRegistration, PluginRegistry, PluginState,
+};
+use engine_remote::{HostKeyPin, RemotePairing, RemotePairingSnapshot, SshClientTransport};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
@@ -380,10 +382,12 @@ impl SessionDaemon {
         let terminals = Arc::new(TerminalManager::default());
         let events = Arc::new(EventHub::default());
         let sessions = Arc::new(Mutex::new(HashMap::new()));
-        let plugins = Arc::new(Mutex::new(PluginRegistry::new()));
+        let plugins = Arc::new(Mutex::new(load_plugins(&data_dir.join("plugins.json"))));
         let noca = Arc::new(Mutex::new(NocaControlPlane::new()));
         let noca_runtime: Arc<dyn NocaRuntime> = Arc::new(TerpPilotRuntime::from_env());
-        let remote = Arc::new(Mutex::new(RemotePairing::new()));
+        let remote = Arc::new(Mutex::new(load_remote_pairing(
+            &data_dir.join("remote-hosts.json"),
+        )));
         let context = DaemonContext {
             terminals: Arc::clone(&terminals),
             events: Arc::clone(&events),
@@ -560,6 +564,63 @@ impl SessionDaemon {
 impl Drop for SessionDaemon {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+fn load_plugins(path: &Path) -> PluginRegistry {
+    let mut registry = PluginRegistry::new();
+    let Ok(text) = fs::read_to_string(path) else {
+        return registry;
+    };
+    let Ok(entries) = serde_json::from_str::<Vec<PluginRegistration>>(&text) else {
+        return registry;
+    };
+    for entry in entries {
+        if registry
+            .register_at(entry.manifest.clone(), entry.root.clone())
+            .is_err()
+        {
+            continue;
+        }
+        if entry.state != PluginState::Disabled
+            && registry
+                .trust(&entry.manifest.id, entry.granted.clone())
+                .is_ok()
+            && entry.state == PluginState::Enabled
+        {
+            let _ = registry.enable(&entry.manifest.id);
+        }
+    }
+    registry
+}
+
+fn save_plugins(context: &DaemonContext) {
+    let entries: Vec<PluginRegistration> = match context.plugins.lock() {
+        Ok(registry) => registry.list().cloned().collect(),
+        Err(_) => return,
+    };
+    if let Ok(json) = serde_json::to_vec_pretty(&entries) {
+        let _ = write_private_file(&context.data_dir.join("plugins.json"), &json);
+    }
+}
+
+fn load_remote_pairing(path: &Path) -> RemotePairing {
+    let Ok(text) = fs::read_to_string(path) else {
+        return RemotePairing::new();
+    };
+    match serde_json::from_str::<RemotePairingSnapshot>(&text) {
+        Ok(snapshot) => RemotePairing::restore(snapshot),
+        Err(_) => RemotePairing::new(),
+    }
+}
+
+fn save_remote_pairing(context: &DaemonContext) {
+    let snapshot = match context.remote.lock() {
+        Ok(pairing) => pairing.snapshot(),
+        Err(_) => return,
+    };
+    if let Ok(json) = serde_json::to_vec_pretty(&snapshot) {
+        let _ = write_private_file(&context.data_dir.join("remote-hosts.json"), &json);
     }
 }
 
@@ -1037,7 +1098,10 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                         .map_err(|error| error.to_string())
                 });
             match result {
-                Ok(()) => DaemonResponse::success(serde_json::json!({ "registered": true })),
+                Ok(()) => {
+                    save_plugins(context);
+                    DaemonResponse::success(serde_json::json!({ "registered": true }))
+                }
                 Err(error) => DaemonResponse::failure(error),
             }
         }
@@ -1058,7 +1122,10 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                         .map_err(|error| error.to_string())
                 });
             match result {
-                Ok(()) => DaemonResponse::success(serde_json::json!({ "trusted": true })),
+                Ok(()) => {
+                    save_plugins(context);
+                    DaemonResponse::success(serde_json::json!({ "trusted": true }))
+                }
                 Err(error) => DaemonResponse::failure(error),
             }
         }
@@ -1082,7 +1149,10 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                     result.map_err(|error| error.to_string())
                 });
             match result {
-                Ok(()) => DaemonResponse::success(serde_json::json!({ "updated": true })),
+                Ok(()) => {
+                    save_plugins(context);
+                    DaemonResponse::success(serde_json::json!({ "updated": true }))
+                }
                 Err(error) => DaemonResponse::failure(error),
             }
         }
@@ -1308,7 +1378,10 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                         })
                 });
             match result {
-                Ok(()) => DaemonResponse::success(serde_json::json!({ "pinned": true })),
+                Ok(()) => {
+                    save_remote_pairing(context);
+                    DaemonResponse::success(serde_json::json!({ "pinned": true }))
+                }
                 Err(error) => DaemonResponse::failure(error),
             }
         }
@@ -1329,7 +1402,10 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                         .map_err(|error| error.to_string())
                 });
             match result {
-                Ok(()) => DaemonResponse::success(serde_json::json!({ "revoked": true })),
+                Ok(()) => {
+                    save_remote_pairing(context);
+                    DaemonResponse::success(serde_json::json!({ "revoked": true }))
+                }
                 Err(error) => DaemonResponse::failure(error),
             }
         }
@@ -1377,6 +1453,29 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 .map(|pairing| pairing.is_paired(&payload.host))
                 .unwrap_or(false);
             DaemonResponse::success(serde_json::json!({ "paired": paired }))
+        }
+        "listRemoteHosts" => {
+            let result = context
+                .remote
+                .lock()
+                .map_err(|_| "remote pairing unavailable".to_owned())
+                .map(|pairing| {
+                    pairing
+                        .snapshot()
+                        .pins
+                        .keys()
+                        .map(|host| {
+                            serde_json::json!({
+                                "host": host,
+                                "paired": pairing.is_paired(host),
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                });
+            match result {
+                Ok(hosts) => DaemonResponse::success(serde_json::Value::Array(hosts)),
+                Err(error) => DaemonResponse::failure(error),
+            }
         }
         "nocaLook" | "nocaAct" | "nocaCheck" | "nocaTask" | "nocaStop" => {
             let Some(payload) = request

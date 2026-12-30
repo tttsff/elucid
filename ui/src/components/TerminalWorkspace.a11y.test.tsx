@@ -79,6 +79,15 @@ vi.mock('@xterm/addon-search', () => ({
   },
 }))
 
+
+vi.mock('@xterm/addon-serialize', () => ({
+  SerializeAddon: class {
+    serialize() {
+      return 'snapshot-from-serialize'
+    }
+  },
+}))
+
 vi.mock('@xterm/addon-web-links', () => ({
   WebLinksAddon: class {
     constructor(_handler: unknown) {}

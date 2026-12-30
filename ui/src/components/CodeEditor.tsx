@@ -14,6 +14,7 @@ import { forceLinting, linter } from '@codemirror/lint'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { shikiLanguageFor } from '../syntax'
+import { createGitGutterExtension, type GitGutterMark } from '../editor/gitGutter'
 import type { LspDiagnostic } from '../lspClient'
 import { toCodeMirrorDiagnostics } from '../lspDiagnostics'
 import type { Theme } from '../theme'
@@ -43,6 +44,7 @@ export type CodeEditorProps = {
   onSave?: () => void
   onFocusRequestHandled?: () => void
   testDecorations?: TestEditorDecoration[]
+  gitGutter?: GitGutterMark[]
   onRunTest?: (itemId: string, profileId: string) => void
   onCursorLineChange?: (line: number) => void
   reveal?: CodeEditorReveal | null
@@ -67,6 +69,7 @@ export type CodeEditorProps = {
 }
 
 const EMPTY_TEST_DECORATIONS: TestEditorDecoration[] = []
+const EMPTY_GIT_GUTTER: GitGutterMark[] = []
 
 const highlightStyle = HighlightStyle.define([
   {
@@ -513,6 +516,7 @@ export function CodeEditor({
   onSave,
   onFocusRequestHandled,
   testDecorations = EMPTY_TEST_DECORATIONS,
+  gitGutter = EMPTY_GIT_GUTTER,
   onRunTest,
   onCursorLineChange,
   reveal = null,
@@ -538,6 +542,7 @@ export function CodeEditor({
   const testMenuRef = useRef<TestMenuRequest | null>(null)
   const languageCompartment = useMemo(() => new Compartment(), [])
   const testDecorationsCompartment = useMemo(() => new Compartment(), [])
+  const gitGutterCompartment = useMemo(() => new Compartment(), [])
   const lintCompartment = useMemo(() => new Compartment(), [])
   const diagnosticsRef = useRef(diagnostics)
   const onCompletionRequestRef = useRef(onCompletionRequest)
@@ -615,6 +620,7 @@ export function CodeEditor({
         syntaxHighlighting(highlightStyle),
         languageCompartment.of([]),
         testDecorationsCompartment.of([]),
+        gitGutterCompartment.of(createGitGutterExtension(gitGutter)),
         lintCompartment.of(
           linter(
             (view) =>
@@ -767,6 +773,16 @@ export function CodeEditor({
   }, [testDecorations, testDecorationsCompartment, decorationCallbacks])
 
   useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: gitGutterCompartment.reconfigure(
+        createGitGutterExtension(gitGutter),
+      ),
+    })
+  }, [gitGutter, gitGutterCompartment])
+
+  useEffect(() => {
     if (!reveal) return
     const view = viewRef.current
     if (!view) return
@@ -863,6 +879,7 @@ export function CodeEditor({
         }`}
         data-language={language ?? 'text'}
         data-test-decoration-count={testDecorations.length}
+        data-git-gutter-count={gitGutter.length}
       />
       {testMenu && typeof document !== 'undefined'
         ? createPortal(

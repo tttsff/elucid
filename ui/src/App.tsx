@@ -25,6 +25,7 @@ import {
   Moon,
   Palette,
   PanelLeftOpen,
+  Plug,
   PanelRightOpen,
   Search as SearchIcon,
   Settings,
@@ -59,6 +60,9 @@ import { LaunchSettingsDialog } from './components/LaunchSettingsDialog'
 import { selectLaunch, type LaunchMode } from './launch'
 import { SessionPanel } from './components/SessionPanel'
 import { TopbarMenu } from './components/TopbarMenu'
+import { PluginsRemoteDialog } from './components/PluginsRemoteDialog'
+import { tauriPluginApi } from './plugins/api'
+import { PluginRuntime } from './plugins/runtime'
 import type { SkillsMemoryTab } from './components/SkillsMemoryDialog'
 import { TerminalPane } from './components/TerminalPane'
 import type { TerminalCommandRequest } from './components/TerminalWorkspace'
@@ -170,6 +174,7 @@ import type {
   TerminalCommand,
   TerminalResult,
 } from './types'
+import { confirmAction } from './confirm'
 
 type BusyAction =
   | 'open'
@@ -251,11 +256,18 @@ export default function App() {
   const [voiceMode, setVoiceMode] = useState(false)
   const [voiceSetup, setVoiceSetup] = useState(false)
   const [modelsOpen, setModelsOpen] = useState(false)
+  const [pluginsOpen, setPluginsOpen] = useState(false)
+  const [pluginCommands, setPluginCommands] = useState<AppCommand[]>([])
+  const pluginRuntimeRef = useRef<PluginRuntime | null>(null)
   const [searchMode, setSearchMode] = useState<'hybrid' | 'literal' | 'regex'>('hybrid')
   const [aiOpen, setAiOpen] = useState(false)
   const [agentProviderRevision, setAgentProviderRevision] = useState(0)
   const [workspaceFileRevision, setWorkspaceFileRevision] = useState(0)
   const [editorDirtyPaths, setEditorDirtyPaths] = useState<string[]>([])
+  const [editorLocation, setEditorLocation] = useState<{
+    path: string
+    line: number
+  } | null>(null)
   const [quickOpenOpen, setQuickOpenOpen] = useState(false)
   const [editorOpenRequest, setEditorOpenRequest] = useState<EditorOpenRequest | null>(null)
   const editorOpenTokenRef = useRef(0)
@@ -447,13 +459,15 @@ export default function App() {
           parts.push('The Skills & memory dialog has unsaved changes')
         }
         if (parts.length === 0) return
-        if (
-          !window.confirm(
-            `${parts.join(' ')} Closing Elucid will discard them. Save them first if you want to keep the changes. Close anyway?`,
+        event.preventDefault()
+        void (async () => {
+          const confirmed = await confirmAction(
+            `${parts.join('. ')}. Closing Elucid will discard them. Save them first if you want to keep the changes. Close anyway?`,
           )
-        ) {
-          event.preventDefault()
-        }
+          if (confirmed) {
+            await getCurrentWindow().destroy()
+          }
+        })()
       })
       .then((stop) => {
         if (disposed) stop()
@@ -867,12 +881,12 @@ export default function App() {
     }
   }, [locationPath, selectedStepId, structureLocation])
 
-  function discardSkillsMemoryIfNeeded(): boolean {
+  async function discardSkillsMemoryIfNeeded(): Promise<boolean> {
     if (!skillsMemoryDirtyRef.current) return true
     if (
-      !window.confirm(
+      !(await confirmAction(
         'The Skills & memory dialog has unsaved changes. Discard them and continue?',
-      )
+      ))
     ) {
       return false
     }
@@ -882,18 +896,19 @@ export default function App() {
     return true
   }
 
-  function openSkillsMemory(tab: SkillsMemoryTab) {
+  async function openSkillsMemory(tab: SkillsMemoryTab) {
     if (
       skillsMemoryOpen &&
       skillsMemoryDirtyRef.current &&
-      tab !== skillsMemoryTab &&
-      !window.confirm(
-        'The Skills & memory dialog has unsaved changes. Discard them and switch tabs?',
-      )
+      tab !== skillsMemoryTab
     ) {
-      return
-    }
-    if (skillsMemoryOpen && skillsMemoryDirtyRef.current && tab !== skillsMemoryTab) {
+      if (
+        !(await confirmAction(
+          'The Skills & memory dialog has unsaved changes. Discard them and switch tabs?',
+        ))
+      ) {
+        return
+      }
       skillsMemoryDirtyRef.current = false
       setSkillsRevision((current) => current + 1)
     }
@@ -902,8 +917,8 @@ export default function App() {
     setPaletteOpen(false)
   }
 
-  function handleSkillsMemoryOpenChange(open: boolean) {
-    if (!open && !discardSkillsMemoryIfNeeded()) return
+  async function handleSkillsMemoryOpenChange(open: boolean) {
+    if (!open && !(await discardSkillsMemoryIfNeeded())) return
     setSkillsMemoryOpen(open)
     if (!open) {
       skillsMemoryDirtyRef.current = false
@@ -915,7 +930,7 @@ export default function App() {
     sessionId: string,
     root: string | null,
   ) {
-    if (!discardSkillsMemoryIfNeeded()) return
+    if (!(await discardSkillsMemoryIfNeeded())) return
     setSkillsMemoryOpen(false)
     setPendingOpenSession({ sessionId, projectRoot: root })
     if (root && root !== projectRoot) {
@@ -972,13 +987,13 @@ export default function App() {
 
   async function openProjectAt(path: string) {
     if (operationRef.current || session) return
-    if (!discardSkillsMemoryIfNeeded()) return
+    if (!(await discardSkillsMemoryIfNeeded())) return
     const unsaved = unsavedPromptParts(editorDirtyRef.current, apiDirtyRef.current)
     if (unsaved.length > 0) {
       if (
-        !window.confirm(
-          `${unsaved.join(' ')} Opening another project will discard them. Save them first if you want to keep the changes. Open anyway?`,
-        )
+        !(await confirmAction(
+          `${unsaved.join('. ')}. Opening another project will discard them. Save them first if you want to keep the changes. Open anyway?`,
+        ))
       ) {
         return
       }
@@ -988,9 +1003,9 @@ export default function App() {
       terminalSessionsRef.current.live > 0
     ) {
       if (
-        !window.confirm(
+        !(await confirmAction(
           'Open terminal sessions will end when you open another project. Their shells and running processes will be terminated. Open anyway?',
-        )
+        ))
       ) {
         return
       }
@@ -1000,13 +1015,13 @@ export default function App() {
       const runs = activeTestState.activeRuns
       const watches = activeTestState.activeWatches
       if (
-        !window.confirm(
+        !(await confirmAction(
           `Active test runs and watches will be stopped when you open another project (${runs} run${
             runs === 1 ? '' : 's'
           }, ${watches} watch${
             watches === 1 ? '' : 'es'
           }). Their processes will be terminated. Open anyway?`,
-        )
+        ))
       ) {
         return
       }
@@ -1407,6 +1422,33 @@ export default function App() {
   const launchError =
     commandError ?? (runPlanView === null ? runPlanError : null)
 
+  const refreshPluginCommands = useCallback(async () => {
+    const runtime = pluginRuntimeRef.current ?? new PluginRuntime(tauriPluginApi)
+    pluginRuntimeRef.current = runtime
+    try {
+      await runtime.load()
+      setPluginCommands(
+        runtime.availableCommands().map((command) => ({
+          id: `plugin.${command.id}`,
+          label: command.label,
+          detail: 'Plugin command',
+          shortcut: '',
+          run: () => {
+            void runtime
+              .executeRegisteredCommand(command.id, {})
+              .catch(() => undefined)
+          },
+        })),
+      )
+    } catch {
+      setPluginCommands([])
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshPluginCommands()
+  }, [refreshPluginCommands])
+
   const commands: AppCommand[] = [
     {
       id: 'palette.open',
@@ -1623,6 +1665,13 @@ export default function App() {
       shortcut: keymap['design.open'] ?? '',
       run: () => setDesignOpen(true),
     },
+    {
+      id: 'plugins.open',
+      label: 'Open plugins and remote hosts',
+      shortcut: '',
+      run: () => setPluginsOpen(true),
+    },
+    ...pluginCommands,
     {
       id: 'view.code',
       label: 'Show the Code tab',
@@ -2150,6 +2199,12 @@ export default function App() {
                   onSelect: () => setDesignOpen(true),
                 },
                 {
+                  id: 'plugins',
+                  label: 'Plugins & remote hosts',
+                  icon: <Plug size={15} aria-hidden="true" />,
+                  onSelect: () => setPluginsOpen(true),
+                },
+                {
                   id: 'shortcuts',
                   label: 'Keyboard shortcuts',
                   icon: <Keyboard size={15} aria-hidden="true" />,
@@ -2427,6 +2482,7 @@ export default function App() {
                     openRequest={editorOpenRequest}
                     onDirtyChange={handleEditorDirtyChange}
                     onDirtyPathsChange={setEditorDirtyPaths}
+                    onActiveLocationChange={setEditorLocation}
                     zen={zen}
                     terminalCommand={terminalCommand}
                     onTerminalSessionsChange={handleTerminalSessionsChange}
@@ -2571,6 +2627,14 @@ export default function App() {
         <span className="statusbar-project">
           {project?.name ?? 'No project open'}
         </span>
+        {editorLocation ? (
+          <span className="statusbar-editor" title={editorLocation.path}>
+            {editorLocation.path.split('/').pop()}:{editorLocation.line}
+            {editorDirtyPaths.length > 0
+              ? ` · ${editorDirtyPaths.length} unsaved`
+              : ''}
+          </span>
+        ) : null}
         <span className="statusbar-spacer" />
         <span className="statusbar-hint">
           <kbd>{keymap['help.open'] ?? '?'}</kbd> Help
@@ -2628,6 +2692,11 @@ export default function App() {
           />
         </Suspense>
       ) : null}
+      <PluginsRemoteDialog
+        open={pluginsOpen}
+        onOpenChange={setPluginsOpen}
+        onCatalogChanged={() => void refreshPluginCommands()}
+      />
       <ModelsDialog
         open={modelsOpen}
         onOpenChange={(open) => {

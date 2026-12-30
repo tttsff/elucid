@@ -7,6 +7,7 @@ import { useDialogFocusReturn } from '../focusReturn'
 import type { LaunchMode } from '../launch'
 import type { RunPlan, RunPlanView } from '../types'
 import { RunPlanEditor } from './RunPlanEditor'
+import { confirmAction } from '../confirm'
 
 export type LaunchSettingsDialogProps = {
   open: boolean
@@ -73,15 +74,21 @@ export function LaunchSettingsDialog({
     setPlanDirty(false)
   }
 
-  function requestOpenChange(nextOpen: boolean) {
-    if (!nextOpen && planDirty && !window.confirm(CLOSE_DISCARD_MESSAGE)) return
+  async function requestOpenChange(nextOpen: boolean) {
+    if (
+      !nextOpen &&
+      planDirty &&
+      !(await confirmAction(CLOSE_DISCARD_MESSAGE))
+    ) {
+      return
+    }
     onOpenChange(nextOpen)
   }
 
-  function selectMode(nextMode: LaunchMode): boolean {
+  async function selectMode(nextMode: LaunchMode): Promise<boolean> {
     if (nextMode === mode) return true
     if (mode === 'plan' && planDirty) {
-      if (!window.confirm(TAB_DISCARD_MESSAGE)) return false
+      if (!(await confirmAction(TAB_DISCARD_MESSAGE))) return false
       // The tabpanel unmounts the editor, so its draft is already discarded.
       setPlanDirty(false)
     }
@@ -104,9 +111,9 @@ export function LaunchSettingsDialog({
     if (nextIndex === null) return
     event.preventDefault()
     const nextMode = MODES[nextIndex] ?? mode
-    if (selectMode(nextMode)) {
-      tabRefs.current[nextMode]?.focus()
-    }
+    void selectMode(nextMode).then((changed) => {
+      if (changed) tabRefs.current[nextMode]?.focus()
+    })
   }
 
   return (
@@ -154,7 +161,7 @@ export function LaunchSettingsDialog({
                     aria-controls={panelId(tab)}
                     tabIndex={selected ? 0 : -1}
                     className={`code-tab${selected ? ' is-active' : ''}`}
-                    onClick={() => selectMode(tab)}
+                    onClick={() => void selectMode(tab)}
                   >
                     {modeLabel(tab)}
                   </button>
@@ -242,7 +249,7 @@ export function LaunchSettingsDialog({
 
           <footer className="web-access-footer">
             <div className="web-access-actions">
-              <Button type="button" size="sm" onClick={() => requestOpenChange(false)}>
+              <Button type="button" size="sm" onClick={() => void requestOpenChange(false)}>
                 Done
               </Button>
             </div>

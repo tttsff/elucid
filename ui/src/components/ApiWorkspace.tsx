@@ -44,6 +44,7 @@ import type {
 import type { Theme } from '../theme'
 import { ApiHistoryPanel } from './ApiHistoryPanel'
 import { Button } from './ui/button'
+import { confirmAction } from '../confirm'
 
 const OpenApiDocs = lazy(() => import('./OpenApiDocs'))
 
@@ -351,9 +352,9 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
     setNotice(null)
   }
 
-  function deleteSelectedRequest() {
+  async function deleteSelectedRequest() {
     if (!selectedRequest) return
-    if (!window.confirm(`Delete request "${selectedRequest.name}"?`)) return
+    if (!(await confirmAction(`Delete request "${selectedRequest.name}"?`))) return
     const id = selectedRequest.id
     setWorkspace((current) => {
       if (!current) return current
@@ -445,9 +446,9 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
     const status = secretStatuses[variable.name]
     if (variable.secret && status?.present) {
       if (
-        !window.confirm(
+        !(await confirmAction(
           `Remove secret variable "${variable.name}" and clear its stored secret?`,
-        )
+        ))
       ) {
         return
       }
@@ -508,7 +509,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
   }
 
   async function clearSecretValue(name: string) {
-    if (!window.confirm(`Clear the stored secret for ${name}?`)) return
+    if (!(await confirmAction(`Clear the stored secret for ${name}?`))) return
     setSecretBusy(name)
     setError(null)
     setNotice(null)
@@ -543,9 +544,14 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
     }
   }
 
-  function reloadWorkspace() {
+  async function reloadWorkspace() {
     if (saving) return
-    if (dirty && !window.confirm('Discard unsaved API workspace changes and reload from disk?')) {
+    if (
+      dirty &&
+      !(await confirmAction(
+        'Discard unsaved API workspace changes and reload from disk?',
+      ))
+    ) {
       return
     }
     loadedRef.current = false
@@ -701,7 +707,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
             <div className="api-state api-state-error" role="alert">
               <CircleAlert size={22} aria-hidden="true" />
               <p>{error ?? 'The API workspace could not be loaded.'}</p>
-              <Button variant="outline" size="sm" onClick={reloadWorkspace}>
+              <Button variant="outline" size="sm" onClick={() => void reloadWorkspace()}>
                 Try again
               </Button>
             </div>
@@ -756,7 +762,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
           <Button
             variant="ghost"
             size="sm"
-            onClick={reloadWorkspace}
+            onClick={() => void reloadWorkspace()}
             disabled={saving || loading}
           >
             <RefreshCw size={14} aria-hidden="true" />
@@ -826,12 +832,10 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
             </div>
 
             {workspace.collections.length === 0 ? (
-              <div className="api-sidebar-empty">
-                <p>No requests yet.</p>
-                <p className="api-muted">
-                  Create one here or import an OpenAPI 3 document from the docs tab.
-                </p>
-              </div>
+              <p className="api-sidebar-empty api-muted">
+                <strong>No requests yet.</strong> Use New, or import an OpenAPI 3
+                document from the docs tab.
+              </p>
             ) : (
               <div className="api-collections">
                 {workspace.collections.map((collection) => (
@@ -1032,7 +1036,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={deleteSelectedRequest}
+                        onClick={() => void deleteSelectedRequest()}
                         aria-label={`Delete request ${selectedRequest.name}`}
                       >
                         <Trash2 size={14} aria-hidden="true" />

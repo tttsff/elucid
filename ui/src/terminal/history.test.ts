@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { TerminalHistoryCapture, TERMINAL_HISTORY_MAX_PER_TAB } from './history'
+import {
+  stripTerminalAnsi,
+  TerminalHistoryCapture,
+  TERMINAL_HISTORY_MAX_PER_TAB,
+} from './history'
 
 describe('TerminalHistoryCapture', () => {
   it('captures, flushes, expires and enforces project bounds', () => {
@@ -23,5 +27,13 @@ describe('TerminalHistoryCapture', () => {
     expect(callback).not.toHaveBeenCalled()
     capture.clear()
     expect(capture.entriesSnapshot().size).toBe(0)
+  })
+})
+
+describe('stripTerminalAnsi', () => {
+  it('keeps readable text and drops SGR, OSC and control sequences', () => {
+    const input =
+      '\u001b[32;1m➜\u001b[0m \u001b]0;title\u0007echo hi\r\n\u001b[31merror\u001b[0m\u0001'
+    expect(stripTerminalAnsi(input)).toBe('➜ echo hi\nerror')
   })
 })

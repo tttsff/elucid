@@ -1,4 +1,4 @@
-import type { RemoteApi } from './api'
+import type { RemoteApi, RemoteHostView } from './api'
 
 export class RemoteController {
   private readonly api: RemoteApi
@@ -21,5 +21,9 @@ export class RemoteController {
 
   connect(host: string) {
     return this.api.connect(host)
+  }
+
+  list(): Promise<RemoteHostView[]> {
+    return this.api.list()
   }
 }

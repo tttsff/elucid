@@ -80,6 +80,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 
 const tauriClose = vi.hoisted(() => ({
   handlers: [] as Array<(event: { preventDefault: () => void }) => void>,
+  destroy: [] as Array<() => Promise<void>>,
 }))
 
 vi.mock('@tauri-apps/api/window', () => ({
@@ -90,6 +91,9 @@ vi.mock('@tauri-apps/api/window', () => ({
         return () => {}
       },
     ),
+    destroy: vi.fn(async () => {
+      tauriClose.destroy.push(async () => {})
+    }),
   }),
 }))
 
@@ -225,6 +229,7 @@ vi.mock('./api', () => ({
   deleteIndex: vi.fn(),
   deleteFolder: vi.fn(),
   getCapabilities: vi.fn(),
+  gitGutter: vi.fn().mockResolvedValue({ path: '', documentVersion: 1, savedHash: '', output: { stdout: '', stderr: '', code: 0 }, suppressed: true, reason: null }),
   getAiProviders: vi.fn().mockResolvedValue([]),
   getLaunchProjectPath: vi.fn().mockResolvedValue(null),
   clearLaunchProjectPath: vi.fn().mockResolvedValue(undefined),
@@ -1740,14 +1745,22 @@ describe('editor tab', () => {
     const handler = tauriClose.handlers.at(-1)!
     const confirm = vi.mocked(window.confirm)
     confirm.mockReturnValue(false)
+    tauriClose.destroy.length = 0
     const prevented = { preventDefault: vi.fn() }
     handler(prevented)
     expect(prevented.preventDefault).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        expect.stringContaining('open editor tab has unsaved changes'),
+      ),
+    )
+    expect(tauriClose.destroy).toHaveLength(0)
 
     confirm.mockReturnValue(true)
     const allowed = { preventDefault: vi.fn() }
     handler(allowed)
-    expect(allowed.preventDefault).not.toHaveBeenCalled()
+    expect(allowed.preventDefault).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(tauriClose.destroy).toHaveLength(1))
   })
 })
 
@@ -3246,6 +3259,7 @@ describe('tools menu', () => {
       'Skills & memory',
       'Data & diagnostics',
       'Design & components',
+      'Plugins & remote hosts',
       'Keyboard shortcuts?',
     ])
 

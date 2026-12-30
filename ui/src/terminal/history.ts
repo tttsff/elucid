@@ -3,6 +3,19 @@ export const TERMINAL_HISTORY_MAX_PER_TAB = 128 * 1024
 export const TERMINAL_HISTORY_MAX_PER_PROJECT = 1024 * 1024
 export const TERMINAL_HISTORY_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
+/** Remove terminal escape sequences and control characters for a plain-text view. */
+export function stripTerminalAnsi(input: string): string {
+  return input
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+    .replace(/\u001b[PX^_][\s\S]*?(?:\u001b\\|\u0007)/g, '')
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\u001b[()][0-9A-Za-z]/g, '')
+    .replace(/\u001b[@-Z\\-_]/g, '')
+    .replace(/\r/g, '')
+    .replace(/\u0008/g, '')
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
+}
+
 export type DormantTerminalHistory = {
   data: string
   savedAtMs: number

@@ -27,6 +27,7 @@ import type {
   WorkspacePreferences,
 } from '../types'
 import { useDialogFocusReturn } from '../focusReturn'
+import { confirmAction } from '../confirm'
 
 export type DataDialogProps = {
   open: boolean
@@ -168,7 +169,7 @@ export function DataDialog({ open, onOpenChange }: DataDialogProps) {
   }, [open])
 
   async function purgeCheckpoints() {
-    if (!window.confirm('Purge all raw file checkpoint content? This cannot be undone.')) return
+    if (!(await confirmAction('Purge all raw file checkpoint content? This cannot be undone.'))) return
     setBusy(true)
     try {
       await purgeRawCheckpoints()

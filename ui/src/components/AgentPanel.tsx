@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toolCallStatus } from '../agent/toolStatus'
-import { HunkReview } from './HunkReview'
 import {
   Bot,
   CircleAlert,
@@ -45,9 +44,6 @@ import {
 import type {
   AgentApprovalDecision,
   AgentApprovalDetails,
-  AgentChangeSetDecision,
-  AgentChangeSetResult,
-  AgentChangeSetView,
   AgentDiscoverTestsDetails,
   AgentFileChangeView,
   AgentRunTestsDetails,
@@ -87,13 +83,6 @@ export type AgentPanelProps = {
   skillsRevision?: number
   initialSessionId?: string
   onInitialSessionHandled?: () => void
-  hunkReview?: {
-    view: AgentChangeSetView
-    busy?: boolean
-    interrupted?: boolean
-    result?: AgentChangeSetResult | null
-    onDecision: (decision: AgentChangeSetDecision) => void
-  }
 }
 
 type ApprovalRequest = Extract<
@@ -879,7 +868,6 @@ export function AgentPanel({
   skillsRevision = 0,
   initialSessionId,
   onInitialSessionHandled,
-  hunkReview,
 }: AgentPanelProps) {
   const [sessions, setSessions] = useState<AgentSessionView[]>([])
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
@@ -1959,15 +1947,6 @@ export function AgentPanel({
           </div>
         ) : (
           <>
-          {hunkReview ? (
-            <HunkReview
-              view={hunkReview.view}
-              busy={hunkReview.busy ?? false}
-              interrupted={hunkReview.interrupted}
-              result={hunkReview.result}
-              onDecision={hunkReview.onDecision}
-            />
-          ) : null}
           <div className="agent-conversation">
             {messages.map((message) => {
               if (message.role === 'user') {

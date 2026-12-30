@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react'
 import {
+  gitGutter,
   createFolder,
   deleteFile,
   deleteFolder,
@@ -63,6 +64,8 @@ import { SymbolQuickOpen } from './SymbolQuickOpen'
 import { EditorSettingsDialog } from './EditorSettingsDialog'
 import { GoToLineDialog } from './GoToLineDialog'
 import { isMarkdownPath, MarkdownPreview } from './MarkdownPreview'
+import { confirmAction } from '../confirm'
+import { parseGitGutterDiff, type GitGutterMark } from '../editor/gitGutter'
 import { ImageView } from './ImageView'
 import { GitChangesView } from './GitChangesView'
 import type { DocumentLock } from '../documentOperations'
@@ -413,6 +416,7 @@ export type EditorPaneProps = {
   onQuickOpen?: () => void
   quickOpenShortcut?: string
   onDirtyPathsChange?: (paths: string[]) => void
+  onActiveLocationChange?: (location: { path: string; line: number } | null) => void
 }
 
 type EditorTab = {
@@ -774,6 +778,7 @@ export function EditorPane({
   onQuickOpen,
   quickOpenShortcut,
   onDirtyPathsChange,
+  onActiveLocationChange,
 }: EditorPaneProps) {
   const [sessionRevision, setSessionRevision] = useState(0)
   useEffect(() => session?.subscribe(() => setSessionRevision((value) => value + 1)), [session])
@@ -794,6 +799,8 @@ export function EditorPane({
   const [cursorLine, setCursorLine] = useState(1)
   const [markdownPreview, setMarkdownPreview] = useState(false)
   const [markdownError, setMarkdownError] = useState<string | null>(null)
+  const [gitGutterMarks, setGitGutterMarks] = useState<GitGutterMark[]>([])
+  const gutterVersionRef = useRef(new Map<string, number>())
   const [revealRequest, setRevealRequest] = useState<TestRevealState | null>(
     null,
   )
@@ -964,6 +971,7 @@ export function EditorPane({
     setMarkdownPreview(false)
     setMarkdownError(null)
   }, [activePath])
+
   useEffect(() => {
     onTestActivityChangeRef.current = onTestActivityChange
   }, [onTestActivityChange])
@@ -1090,6 +1098,43 @@ export function EditorPane({
     [editableFiles, report],
   )
   const activeTab = tabs.find((tab) => tab.path === activePath) ?? null
+  const activeEditorPath = activeTab?.path ?? null
+  useEffect(() => {
+    onActiveLocationChange?.(
+      activeEditorPath ? { path: activeEditorPath, line: cursorLine } : null,
+    )
+  }, [activeEditorPath, cursorLine, onActiveLocationChange])
+
+  const cleanSavedHash =
+    activeTab !== null && activeTab.content === activeTab.savedContent
+      ? activeTab.fileHash
+      : null
+  useEffect(() => {
+    let cancelled = false
+    const path = activeTab?.path ?? null
+    if (!path || !projectRoot || !cleanSavedHash) {
+      setGitGutterMarks([])
+      return
+    }
+    const versions = gutterVersionRef.current
+    const version = (versions.get(path) ?? 0) + 1
+    versions.set(path, version)
+    void gitGutter(path, version, cleanSavedHash)
+      .then((view) => {
+        if (cancelled) return
+        if (view.suppressed || view.output.code !== 0) {
+          setGitGutterMarks([])
+          return
+        }
+        setGitGutterMarks(parseGitGutterDiff(view.output.stdout))
+      })
+      .catch(() => {
+        if (!cancelled) setGitGutterMarks([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeTab?.path, cleanSavedHash, projectRoot, fileRevision])
 
   useEffect(() => {
     lspController.start()
@@ -1576,9 +1621,9 @@ export function EditorPane({
     if (!activeTab || activeTab.loading || activeTab.saving) return
     if (
       activeTab.content !== activeTab.savedContent &&
-      !window.confirm(
+      !(await confirmAction(
         `Reload ${activeTab.path} from disk and discard your unsaved changes?`,
-      )
+      ))
     ) {
       return
     }
@@ -3502,6 +3547,7 @@ export function EditorPane({
                     onSave={() => void saveActiveTab()}
                     onFocusRequestHandled={clearEditorFocusRequest}
                     testDecorations={activeTestDecorations}
+                    gitGutter={gitGutterMarks}
                     diagnostics={activeLspDiagnostics}
                     onCompletionRequest={requestCompletion}
                     onMultiCursorCompletionRequest={requestMultiCursorCompletion}
@@ -3638,6 +3684,7 @@ export function EditorPane({
                 scrollback={terminalSettings.scrollback}
                 onScrollbackChange={setScrollback}
                 loadHistoryPreferences
+                projectRoot={projectRoot ?? ''}
               />
             ),
           },

@@ -161,6 +161,15 @@ vi.mock('@xterm/addon-search', () => ({
   },
 }))
 
+
+vi.mock('@xterm/addon-serialize', () => ({
+  SerializeAddon: class {
+    serialize() {
+      return 'snapshot-from-serialize'
+    }
+  },
+}))
+
 vi.mock('@xterm/addon-web-links', () => ({
   WebLinksAddon: class {
     handler: (event: { preventDefault: () => void }, uri: string) => void
@@ -306,6 +315,22 @@ describe('TerminalView', () => {
     expect(term.writes).toContain('hello\r\n')
     act(() => listener({ type: 'exit', code: 0, signal: null }))
     expect(term.writes.some((data) => data.includes('shell exited'))).toBe(true)
+  })
+
+  it('flushes a serialized snapshot on unmount when capture is enabled', () => {
+    const controller = fakeController()
+    const onSnapshot = vi.fn()
+    const view = render(
+      <TerminalView
+        tab={tab()}
+        controller={controller}
+        theme="dark"
+        active
+        onSnapshot={onSnapshot}
+      />,
+    )
+    view.unmount()
+    expect(onSnapshot).toHaveBeenCalledWith('snapshot-from-serialize')
   })
 
   it('routes input and resize to the controller', () => {

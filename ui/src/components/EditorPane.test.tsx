@@ -15,6 +15,7 @@ import {
   deleteFile,
   deleteFolder,
   getIndexReport,
+  gitGutter,
   openTerminal,
   readFile,
   renameFile,
@@ -51,6 +52,7 @@ vi.mock('../api', () => ({
   deleteFolder: vi.fn(),
   getIndexReport: vi.fn(),
   gitDiff: vi.fn(),
+  gitGutter: vi.fn().mockResolvedValue({ path: '', documentVersion: 1, savedHash: '', output: { stdout: '', stderr: '', code: 0 }, suppressed: true, reason: null }),
   gitStatus: vi.fn().mockResolvedValue({ stdout: '', stderr: '', code: 0 }),
   gitTrustGrant: vi.fn(),
   gitTrustPreview: vi.fn(),
@@ -77,6 +79,7 @@ vi.mock('./CodeEditor', () => ({
     onChange,
     ariaLabel,
     testDecorations,
+    gitGutter,
     reveal,
     onCursorLineChange,
     onRunTest,
@@ -97,6 +100,7 @@ vi.mock('./CodeEditor', () => ({
         supported: boolean
       }>
     }>
+    gitGutter?: Array<{ line: number; kind: string }>
     reveal?: { line: number; column?: number; token: number } | null
     onCursorLineChange?: (line: number) => void
     onRunTest?: (itemId: string, profileId: string) => void
@@ -120,6 +124,7 @@ vi.mock('./CodeEditor', () => ({
     return (
       <>
         <textarea
+          data-git-gutter={JSON.stringify(gitGutter ?? [])}
           aria-label={ariaLabel ?? 'Code editor'}
           value={value}
           data-test-decorations={JSON.stringify(
@@ -250,6 +255,7 @@ const mockGetIndexReport = vi.mocked(getIndexReport)
 const mockOpenTerminal = vi.mocked(openTerminal)
 const mockCloseTerminal = vi.mocked(closeTerminal)
 const mockReadFile = vi.mocked(readFile)
+const mockGitGutter = vi.mocked(gitGutter)
 const mockWriteFile = vi.mocked(writeFile)
 const mockDeleteFile = vi.mocked(deleteFile)
 const mockRenameFile = vi.mocked(renameFile)
@@ -884,6 +890,14 @@ let ptySeq = 0
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(gitGutter).mockResolvedValue({
+    path: '',
+    documentVersion: 1,
+    savedHash: '',
+    output: { stdout: '', stderr: '', code: 0 },
+    suppressed: true,
+    reason: null,
+  })
   window.localStorage.clear()
   ptySeq = 0
   mockGetIndexReport.mockResolvedValue(indexReportFixture())
@@ -1341,6 +1355,33 @@ describe('EditorPane', () => {
     expect(
       screen.queryByRole('group', { name: 'Markdown view' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('shows git gutter marks for clean saved files', async () => {
+    mockGitGutter.mockResolvedValue({
+      path: 'src/app.ts',
+      documentVersion: 1,
+      savedHash: 'hash-src/app.ts',
+      output: { stdout: '@@ -1,0 +2,1 @@\n+added\n', stderr: '', code: 0 },
+      suppressed: false,
+      reason: null,
+    })
+    renderEditor()
+    await openFile()
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    await waitFor(() =>
+      expect(editor).toHaveAttribute(
+        'data-git-gutter',
+        JSON.stringify([{ line: 2, kind: 'added' }]),
+      ),
+    )
+    expect(mockGitGutter).toHaveBeenCalledWith(
+      'src/app.ts',
+      expect.any(Number),
+      'hash-src/app.ts',
+    )
   })
 
   it('offers Quick open from the empty editor state', async () => {

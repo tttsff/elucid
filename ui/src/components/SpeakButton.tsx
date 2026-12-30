@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { speakText } from '../api'
 import { STOP_SPEECH_EVENT, speakableText, stopActiveSpeech } from '../voice'
 import type { VoiceStatus } from '../types'
+import { confirmAction } from '../confirm'
 
 export type SpeakButtonProps = {
   text: string
@@ -76,9 +77,9 @@ export function SpeakButton({
     const remote = !voiceStatus.ttsLocal
     if (
       remote &&
-      !window.confirm(
+      !(await confirmAction(
         'Send this reply text to the remote text-to-speech endpoint?',
-      )
+      ))
     ) {
       return
     }

@@ -6,6 +6,7 @@ import {
   workspaceSnapshotList,
 } from '../api'
 import type { WorkspacePreferences, WorkspaceSnapshotSummary } from '../types'
+import { confirmAction } from '../confirm'
 
 export function ResumeCard({
   onResume,
@@ -49,7 +50,7 @@ export function ResumeCard({
   }
 
   async function forget(candidate: WorkspaceSnapshotSummary) {
-    if (!window.confirm(`Forget the saved workspace for ${candidate.projectRoot}?`)) return
+    if (!(await confirmAction(`Forget the saved workspace for ${candidate.projectRoot}?`))) return
     setBusy(true)
     try {
       await workspaceSnapshotForgetGlobal(candidate.id)

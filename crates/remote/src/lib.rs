@@ -149,4 +149,31 @@ impl RemotePairing {
     pub fn is_paired(&self, host: &str) -> bool {
         self.pins.contains_key(host) && !self.revoked.contains(host)
     }
+
+    pub fn snapshot(&self) -> RemotePairingSnapshot {
+        RemotePairingSnapshot {
+            pins: self.pins.clone(),
+            revoked: self.revoked.clone(),
+        }
+    }
+
+    /// Restore persisted pairing state through the validating pin/revoke paths.
+    pub fn restore(snapshot: RemotePairingSnapshot) -> Self {
+        let mut pairing = Self::default();
+        for (host, pin) in snapshot.pins {
+            if HostKeyPin::new(pin.algorithm.clone(), pin.key.clone()).is_ok() {
+                let _ = pairing.pin_host(&host, pin);
+            }
+        }
+        for host in snapshot.revoked {
+            let _ = pairing.revoke(&host);
+        }
+        pairing
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemotePairingSnapshot {
+    pub pins: BTreeMap<String, HostKeyPin>,
+    pub revoked: BTreeSet<String>,
 }

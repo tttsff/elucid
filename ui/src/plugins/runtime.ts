@@ -10,6 +10,10 @@ export class PluginRuntime {
   private readonly api: PluginApi
   private readonly registrations = new Map<string, PluginRegistration>()
   private readonly commands = new CommandRegistry()
+  private readonly commandTargets = new Map<
+    string,
+    { pluginId: string; commandId: string }
+  >()
   private readonly views = new Map<string, PluginView>()
   private readonly hooks = new Map<
     string,
@@ -23,6 +27,7 @@ export class PluginRuntime {
   async load(): Promise<void> {
     this.registrations.clear()
     this.commands.clear()
+    this.commandTargets.clear()
     this.views.clear()
     this.hooks.clear()
     const registrations = await this.api.list()
@@ -32,8 +37,10 @@ export class PluginRuntime {
       this.registrations.set(id, registration)
       if (await this.api.can(id, 'commands')) {
         for (const command of registration.manifest.commands) {
+          const fullId = `${id}.${command.id}`
+          this.commandTargets.set(fullId, { pluginId: id, commandId: command.id })
           this.commands.register({
-            id: `${id}.${command.id}`,
+            id: fullId,
             label: command.title,
             run: async (context) => {
               await this.executeCommand(id, command.id, context)
@@ -55,6 +62,16 @@ export class PluginRuntime {
 
   allowedViews(): PluginView[] {
     return [...this.views.values()]
+  }
+
+  /** Run a command from the catalog command list (id is `pluginId.commandId`). */
+  async executeRegisteredCommand(
+    fullId: string,
+    context: unknown = {},
+  ): Promise<boolean> {
+    const target = this.commandTargets.get(fullId)
+    if (!target) return false
+    return this.executeCommand(target.pluginId, target.commandId, context)
   }
 
   async executeCommand(

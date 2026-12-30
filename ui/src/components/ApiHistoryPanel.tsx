@@ -9,6 +9,7 @@ import {
 import { addressClassLabel, errorMessage, formatBytes, formatTimestamp, statusTone } from '../apiFormat'
 import type { ApiHistoryEntry, ApiOriginGrant } from '../types'
 import { Button } from './ui/button'
+import { confirmAction } from '../confirm'
 
 export type ApiHistoryPanelProps = {
   onError: (message: string | null) => void
@@ -49,7 +50,7 @@ export function ApiHistoryPanel({ onError }: ApiHistoryPanelProps) {
   }
 
   async function handleClearHistory() {
-    if (!window.confirm('Clear all stored API request history for this project?')) return
+    if (!(await confirmAction('Clear all stored API request history for this project?'))) return
     setBusy('history')
     setError(null)
     onError(null)

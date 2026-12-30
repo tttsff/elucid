@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { DormantTerminalHistory } from '../terminal/history'
+import { stripTerminalAnsi, type DormantTerminalHistory } from '../terminal/history'
 
 export function DormantTerminalView({
   tab,
@@ -13,7 +13,7 @@ export function DormantTerminalView({
   onClear: (id: string) => void
 }) {
   const [query, setQuery] = useState('')
-  const history = tab.history?.data ?? ''
+  const history = stripTerminalAnsi(tab.history?.data ?? '')
   const visible = query ? history.split('\n').filter((line) => line.includes(query)) : history.split('\n')
   return (
     <section className="dormant-terminal" aria-label={`Dormant terminal ${tab.title}`}>

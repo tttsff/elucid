@@ -14,7 +14,16 @@ import {
 } from './TerminalView'
 import { TerminalSearchBar } from './TerminalSearchBar'
 import { TerminalHistorySettings } from './TerminalHistorySettings'
+import { DormantTerminalView } from './DormantTerminalView'
+import {
+  clearDormantTerminals,
+  loadDormantTerminals,
+  saveDormantTerminals,
+  upsertDormantTerminal,
+  type DormantTerminalRecord,
+} from '../terminal/historyStore'
 import type { WorkspacePreferences } from '../types'
+import { confirmAction } from '../confirm'
 
 export type TerminalCommandRequest = {
   id: 'toggle' | 'new' | 'search'
@@ -32,6 +41,7 @@ export type TerminalWorkspaceProps = {
   historyPreferences?: WorkspacePreferences | null
   onHistoryPreferencesChange?: (preferences: WorkspacePreferences, purgeCount: number) => void
   loadHistoryPreferences?: boolean
+  projectRoot?: string
 }
 
 const DEFAULT_SEARCH_OPTIONS: TerminalSearchOptions = {
@@ -69,6 +79,7 @@ export function TerminalWorkspace({
   historyPreferences,
   onHistoryPreferencesChange,
   loadHistoryPreferences = false,
+  projectRoot = '',
 }: TerminalWorkspaceProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const settingsRef = useRef<HTMLDivElement | null>(null)
@@ -86,11 +97,88 @@ export function TerminalWorkspace({
 
   const [searchOpen, setSearchOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [localPreferences, setLocalPreferences] =
+    useState<WorkspacePreferences | null>(historyPreferences ?? null)
+  const [dormant, setDormant] = useState<DormantTerminalRecord[]>([])
+  const dormantRef = useRef<DormantTerminalRecord[]>([])
+  dormantRef.current = dormant
+  const preferences = historyPreferences ?? localPreferences
+  const rememberHistory = preferences?.rememberTerminalHistory ?? false
+  const projectRootRef = useRef(projectRoot)
+  projectRootRef.current = projectRoot
+  const rememberHistoryRef = useRef(rememberHistory)
+  rememberHistoryRef.current = rememberHistory
+  const preferencesLoaded = preferences !== null
   const [query, setQuery] = useState('')
   const [options, setOptions] = useState<TerminalSearchOptions>(
     DEFAULT_SEARCH_OPTIONS,
   )
   const [announcement, setAnnouncement] = useState('')
+
+  useEffect(() => {
+    if (!loadHistoryPreferences || historyPreferences || localPreferences) return
+    let active = true
+    void import('../api')
+      .then(async (api) => {
+        if (typeof api.workspacePreferences !== 'function') return
+        const next = await api.workspacePreferences()
+        if (active) setLocalPreferences(next)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [loadHistoryPreferences, historyPreferences, localPreferences])
+
+  useEffect(() => {
+    if (!preferencesLoaded) return
+    if (!projectRoot) {
+      setDormant([])
+      return
+    }
+    if (!rememberHistory) {
+      clearDormantTerminals(projectRoot)
+      setDormant([])
+      return
+    }
+    setDormant(loadDormantTerminals(projectRoot))
+  }, [projectRoot, rememberHistory, preferencesLoaded])
+
+  const handleSnapshot = useCallback((tabId: string, data: string) => {
+    const root = projectRootRef.current
+    if (!rememberHistoryRef.current || !root || data.trim().length === 0) return
+    const tab = controllerRef.current.tabs.find((candidate) => candidate.id === tabId)
+    const next = upsertDormantTerminal(dormantRef.current, {
+      id: tabId,
+      title: tab?.title ?? 'Terminal',
+      cwd: tab?.cwd ?? '',
+      history: { data, savedAtMs: Date.now() },
+    })
+    dormantRef.current = next
+    saveDormantTerminals(root, next)
+    setDormant(next)
+  }, [])
+
+  const clearDormant = useCallback((id?: string) => {
+    const root = projectRootRef.current
+    const current = dormantRef.current
+    const next = id ? current.filter((record) => record.id !== id) : []
+    dormantRef.current = next
+    if (root) {
+      if (next.length === 0) clearDormantTerminals(root)
+      else saveDormantTerminals(root, next)
+    }
+    setDormant(next)
+  }, [])
+
+  const startDormant = useCallback(
+    (record: DormantTerminalRecord) => {
+      clearDormant(record.id)
+      void controllerRef.current.addTab()
+    },
+    [clearDormant],
+  )
+
 
   const { tabs, activeId } = controller
   const activeTab = tabs.find((tab) => tab.id === activeId) ?? null
@@ -118,14 +206,14 @@ export function TerminalWorkspace({
     void controllerRef.current.addTab()
   }, [])
 
-  const requestClose = useCallback((id: string) => {
+  const requestClose = useCallback(async (id: string) => {
     const tab = controllerRef.current.tabs.find((tab) => tab.id === id)
     if (!tab) return
     if (
       isLive(tab) &&
-      !window.confirm(
+      !(await confirmAction(
         `Close ${tab.title}? The running shell and its processes will be terminated.`,
-      )
+      ))
     ) {
       return
     }
@@ -137,7 +225,7 @@ export function TerminalWorkspace({
     void controllerRef.current.closeTab(id)
   }, [])
 
-  const requestCloseOthers = useCallback((id: string) => {
+  const requestCloseOthers = useCallback(async (id: string) => {
     const tabsToClose = controllerRef.current.tabs.filter(
       (tab) => tab.id !== id,
     )
@@ -145,9 +233,9 @@ export function TerminalWorkspace({
     const anyLive = tabsToClose.some((tab) => isLive(tab))
     if (
       anyLive &&
-      !window.confirm(
+      !(await confirmAction(
         'Close other terminals? The running shells and their processes will be terminated.',
-      )
+      ))
     ) {
       return
     }
@@ -156,14 +244,14 @@ export function TerminalWorkspace({
     }
   }, [])
 
-  const requestRestart = useCallback((id: string) => {
+  const requestRestart = useCallback(async (id: string) => {
     const tab = controllerRef.current.tabs.find((tab) => tab.id === id)
     if (!tab) return
     if (
       isLive(tab) &&
-      !window.confirm(
+      !(await confirmAction(
         `Restart ${tab.title}? The running shell and its processes will be terminated.`,
-      )
+      ))
     ) {
       return
     }
@@ -320,8 +408,11 @@ export function TerminalWorkspace({
             />
           </label>
           <TerminalHistorySettings
-            preferences={historyPreferences}
-            onChange={onHistoryPreferencesChange}
+            preferences={preferences}
+            onChange={(next, purgeCount) => {
+              setLocalPreferences(next)
+              onHistoryPreferencesChange?.(next, purgeCount)
+            }}
             loadPreferences={loadHistoryPreferences}
           />
           {activeTab?.status === 'running' && !activeTab.shellIntegration ? (
@@ -332,6 +423,10 @@ export function TerminalWorkspace({
         </div>
       ) : null}
     </div>
+  )
+
+  const visibleDormant = dormant.filter(
+    (record) => !tabs.some((tab) => tab.id === record.id),
   )
 
   return (
@@ -373,6 +468,37 @@ export function TerminalWorkspace({
             >
               New terminal
             </button>
+            {rememberHistory && visibleDormant.length > 0 ? (
+              <section
+                className="terminal-dormant"
+                aria-label="Previous terminal history"
+              >
+                <header className="terminal-dormant-head">
+                  <h4>Previous terminal history</h4>
+                  <button
+                    type="button"
+                    className="terminal-dormant-clear"
+                    onClick={() => clearDormant()}
+                  >
+                    Clear all
+                  </button>
+                </header>
+                {visibleDormant.map((record) => (
+                  <DormantTerminalView
+                    key={record.id}
+                    tab={{
+                      id: record.id,
+                      title: record.title,
+                      cwd: record.cwd,
+                      history: record.history,
+                    }}
+                    projectRoot={projectRoot}
+                    onStart={() => startDormant(record)}
+                    onClear={(id) => clearDormant(id)}
+                  />
+                ))}
+              </section>
+            ) : null}
           </div>
         ) : (
           tabs.map((tab) => (
@@ -398,6 +524,7 @@ export function TerminalWorkspace({
                   handlesRef.current.set(tab.id, handle)
                 }}
                 onSearchResults={handleSearchResults}
+                onSnapshot={(data) => handleSnapshot(tab.id, data)}
               />
             </div>
           ))

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { workspaceSetPreferences } from '../api'
 import type { WorkspacePreferences } from '../types'
+import { confirmAction } from '../confirm'
 
 export function TerminalHistorySettings({
   preferences,
@@ -34,7 +35,7 @@ export function TerminalHistorySettings({
 
   async function toggle(checked: boolean) {
     if (!current) return
-    if (!checked && !window.confirm('Disable terminal history and purge all saved history?')) return
+    if (!checked && !(await confirmAction('Disable terminal history and purge all saved history?'))) return
     const next = { ...current, rememberTerminalHistory: checked }
     const report = await workspaceSetPreferences(next)
     setCurrent(next)

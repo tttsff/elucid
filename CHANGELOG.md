@@ -7,6 +7,20 @@ All notable changes to Elucid are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Plugins & remote hosts dialog** (Tools menu and command palette): register
+  a `plugin.json` manifest, trust selected capabilities, enable/disable/revoke,
+  run plugin commands (also listed in the command palette), and pin/check/
+  connect/revoke SSH hosts. Plugin registrations and host pins are persisted
+  in the session daemon data directory so they survive restarts, and pinned
+  hosts are listed with check/connect/revoke actions.
+- **Restorable terminal history**: with "Remember terminal history" enabled,
+  terminal output is snapshotted while idle and on close, bounded per tab and
+  project with 7-day expiry, and offered as a read-only dormant view (search,
+  copy, start a fresh shell) on the next visit.
+- **Git gutter marks** in the editor for added/changed/deleted lines of clean
+  saved files (read-only, only when the project is Git-trusted).
+- **Editor context in the status bar** (file name, cursor line, unsaved count)
+  and a simpler API sidebar empty state.
 - **Literal find-and-replace** in the project search: search literally, review
   the match/file plan, apply through the shared dirty-buffer guard, and undo
   in-session (match case and whole word supported; regex/hybrid never replace).
@@ -49,6 +63,16 @@ All notable changes to Elucid are documented here. The format follows
 - Search overlay placeholder/status copy polished.
 
 ### Fixed
+- **Confirmation dialogs work in the desktop shell.** All guarded actions
+  (closing a live terminal, the unsaved-changes window-close guard, project
+  switches, API request/secret/history deletes, launch and Skills & memory
+  guards) go through one `confirmAction` helper that uses the native message
+  dialog inside Tauri and falls back to `window.confirm` elsewhere — plain
+  `window.confirm` is ignored in WebKitGTK/WKWebView and silently cancelled
+  those prompts.
+- Terminal history is stripped of ANSI/control sequences before display, and
+  the terminal empty/dormant view scrolls and stays inside the bottom panel
+  instead of overflowing over the editor.
 - Workspace passes `cargo fmt --all --check` and
   `cargo clippy --workspace --all-targets -- -D warnings` cleanly.
 - Dialog layouts no longer overflow horizontally (model cards stack inside the

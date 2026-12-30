@@ -335,7 +335,7 @@ fn voice_window_mode_blocking(window: tauri::Window, active: bool) -> Result<(),
     Ok(())
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartupStatus {
     pub error: Option<String>,
@@ -889,15 +889,70 @@ pub async fn list_plugins(
 pub async fn register_plugin(
     state: State<'_, DaemonTerminalState>,
     manifest: PluginManifest,
+    root: Option<String>,
 ) -> Result<(), String> {
+    let client = plugin_client(&state)?;
+    let payload = match root {
+        Some(root) if !root.trim().is_empty() => {
+            serde_json::json!({ "manifest": manifest, "root": root })
+        }
+        _ => serde_json::json!({ "manifest": manifest }),
+    };
+    let response = client
+        .request("registerPlugin", Some(payload))
+        .map_err(|error| error.to_string())?;
+    plugin_unit_response(response)
+}
+
+/// Register a plugin from a `plugin.json` file; the manifest's directory becomes the plugin root.
+#[tauri::command]
+pub async fn register_plugin_from_path(
+    state: State<'_, DaemonTerminalState>,
+    path: String,
+) -> Result<(), String> {
+    let manifest_path = std::path::PathBuf::from(&path);
+    let metadata = std::fs::metadata(&manifest_path).map_err(|error| error.to_string())?;
+    if !metadata.is_file() {
+        return Err("plugin manifest path is not a file".to_owned());
+    }
+    if metadata.len() > engine_plugin::MAX_MANIFEST_BYTES as u64 {
+        return Err("plugin manifest is too large".to_owned());
+    }
+    let bytes = std::fs::read(&manifest_path).map_err(|error| error.to_string())?;
+    let manifest = engine_plugin::parse_manifest(&bytes).map_err(|error| error.to_string())?;
+    let root = manifest_path
+        .parent()
+        .map(|parent| parent.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let client = plugin_client(&state)?;
     let response = client
         .request(
             "registerPlugin",
-            Some(serde_json::json!({ "manifest": manifest })),
+            Some(serde_json::json!({ "manifest": manifest, "root": root })),
         )
         .map_err(|error| error.to_string())?;
     plugin_unit_response(response)
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteHostView {
+    pub host: String,
+    pub paired: bool,
+}
+
+#[tauri::command]
+pub async fn list_remote_hosts(
+    state: State<'_, DaemonTerminalState>,
+) -> Result<Vec<RemoteHostView>, String> {
+    let client = plugin_client(&state)?;
+    let response = client
+        .request("listRemoteHosts", None)
+        .map_err(|error| error.to_string())?;
+    if !response.ok {
+        return Err(daemon_error(response));
+    }
+    serde_json::from_value(response.result).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
