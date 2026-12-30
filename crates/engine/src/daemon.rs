@@ -557,7 +557,7 @@ impl SessionDaemon {
     fn shutdown(&mut self) {
         if let Ok(mut sessions) = self.sessions.lock() {
             for (_, mut session) in sessions.drain() {
-                let _ = session.stop(Duration::from_secs(2));
+                let _ = session.stop(Duration::from_secs(15));
             }
         }
         self.terminals.close_all();
@@ -653,8 +653,8 @@ fn request_on_socket(
     payload: Option<serde_json::Value>,
 ) -> Result<DaemonResponse, EngineError> {
     let stream = UnixStream::connect(socket_path)?;
-    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+    stream.set_read_timeout(Some(Duration::from_secs(15)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(15)))?;
     let request = DaemonRequest {
         token: token.into(),
         command: command.into(),
@@ -681,8 +681,8 @@ fn subscribe_terminal_on_socket(
     terminal_id: &str,
 ) -> Result<DaemonSubscription, EngineError> {
     let stream = UnixStream::connect(socket_path)?;
-    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+    stream.set_read_timeout(Some(Duration::from_secs(15)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(15)))?;
     let request = DaemonRequest {
         token: token.to_owned(),
         command: "subscribeTerminal".into(),
@@ -825,8 +825,8 @@ fn bounded_plugin_output(bytes: &[u8]) -> String {
 }
 
 fn handle_connection(mut stream: UnixStream, expected_token: &str, context: &DaemonContext) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
     if !peer_is_owner(&stream) {
         write_response(&mut stream, DaemonResponse::failure("unauthorized"));
         return;
