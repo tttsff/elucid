@@ -254,8 +254,10 @@ impl Store {
         let db_path = data_dir.join("engine.db");
         let mut conn = Connection::open(db_path)?;
 
+        // Set the busy timeout before switching journal mode: a concurrent writer can
+        // otherwise fail journal_mode with SQLITE_BUSY before the timeout applies.
+        conn.execute_batch("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;")?;
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS schema_migrations (
                 version INTEGER PRIMARY KEY NOT NULL,
