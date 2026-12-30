@@ -31,6 +31,10 @@ your other windows. Talk to it while you work: it hears you, looks at your scree
 ask, answers out loud and can drive the coding agent, without leaving the app in front of
 you.
 
+![Elucid voice mode: voice setup and the compact voice bar](docs/media/voice-mode.gif)
+
+[Watch the voice mode demo as MP4](docs/media/voice-mode.mp4) (21 s).
+
 | Voice setup (TinyASR + MiniCPM-o) | Compact voice bar |
 | --- | --- |
 | ![Voice setup](docs/screenshots/voice-setup.png) | ![Compact voice top bar](docs/screenshots/voice-mode.png) |
@@ -58,6 +62,12 @@ Exit voice mode with one click; Elucid restores the normal window and keeps your
 | Start screen | Models & AI |
 | --- | --- |
 | ![Start screen](docs/screenshots/start.png) | ![Models & AI dialog](docs/screenshots/models-and-ai.png) |
+
+## App tour
+
+![Elucid app tour: Story and source, code, structure, editor, agent, command palette, themes and starting a project](docs/media/app-tour.gif)
+
+[Watch the app tour as MP4](docs/media/app-tour.mp4) (54 s).
 
 ## Install
 
@@ -98,6 +108,31 @@ Open a project directly from the command line (or with macOS "Open with"):
 elucid /path/to/project
 elucid --project /path/to/project
 ```
+
+### Install with your AI agent
+
+Paste this prompt to a coding agent with shell access (Claude Code, Codex, Cursor, Gemini
+CLI, opencode or similar) and it will install Elucid for you:
+
+```text
+Install Elucid on this computer from its official GitHub repository (tttsff/elucid).
+1. Check my platform with `uname -s` and `uname -m`.
+2. On Linux x86_64 or macOS Apple Silicon run:
+   curl -fsSL https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.sh | sh
+   It verifies SHA-256 against the release's SHA256SUMS and installs the app plus an
+   `elucid` command in ~/.local/bin (on macOS Elucid.app in ~/Applications, clearing the
+   quarantine flag for that app only, because the build is unsigned).
+3. Add ~/.local/bin to my PATH if needed, then confirm `elucid --version` works.
+4. Tell me: `elucid` starts the app, `elucid /path/to/project` opens a project,
+   `elucid update` installs the latest release and `elucid uninstall` removes it.
+   If my OS or CPU has no prebuilt package, build from source following the
+   "Build from source" section of https://github.com/tttsff/elucid#build-from-source.
+   Never skip the checksum verification, and only download Elucid from
+   https://github.com/tttsff/elucid.
+```
+
+The full copy-paste version with platform notes is in
+[docs/install-prompt.md](docs/install-prompt.md).
 
 ### macOS notes
 
