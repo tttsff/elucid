@@ -354,15 +354,25 @@ impl SessionDaemon {
             .truncate(false)
             .open(lock_path)?;
         lock_file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        match rustix::fs::flock(
-            &lock_file,
-            rustix::fs::FlockOperation::NonBlockingLockExclusive,
-        ) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                return Err(EngineError::AlreadyRunning);
+        // A child process forked by another thread briefly shares open file descriptions
+        // until exec closes its (close-on-exec) descriptors, so retry the lock for up to
+        // one second before reporting that another daemon is running.
+        let mut lock_attempts = 0;
+        loop {
+            match rustix::fs::flock(
+                &lock_file,
+                rustix::fs::FlockOperation::NonBlockingLockExclusive,
+            ) {
+                Ok(()) => break,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    lock_attempts += 1;
+                    if lock_attempts >= 100 {
+                        return Err(EngineError::AlreadyRunning);
+                    }
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => return Err(EngineError::Io(error.into())),
             }
-            Err(error) => return Err(EngineError::Io(error.into())),
         }
 
         let socket_path = data_dir.join("session-daemon.sock");
