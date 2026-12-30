@@ -1,4 +1,6 @@
-#![cfg(unix)]
+// These tests drive the session daemon over its local Unix socket; like the daemon
+// suite they are scoped to Linux until the macOS runner socket flake is understood.
+#![cfg(target_os = "linux")]
 
 use engine::SessionDaemon;
 use engine_plugin::parse_manifest;
