@@ -256,6 +256,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: elucid-0.1-${{ matrix.os }}
+          include-hidden-files: true
           if-no-files-found: error
           path: |
             target/release/bundle/deb/*.deb
@@ -301,4 +302,4 @@ jobs:
             -o -name '*.dmg' -o -name '*.tar.gz' -o -name 'PKGBUILD' -o -name '.SRCINFO' \
             \) -exec cp {} assets/ \;
           ( cd assets && sha256sum * > SHA256SUMS && cat SHA256SUMS )
-          gh release upload "$GITHUB_REF_NAME" assets/* --clobber
+          find assets -maxdepth 1 -type f -print0 | xargs -0 -r gh release upload "$GITHUB_REF_NAME" --clobber

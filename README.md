@@ -5,10 +5,8 @@
 <h1 align="center">Elucid</h1>
 
 <p align="center">
+  <strong>Talk to your computer. See what your app is really doing.</strong><br />
   A local-first AI desktop workspace with a hands-free voice and screen agent built in.
-  Talk to your computer, and see what actually happens inside your project, from a UI
-  event through the network and backend code to data, side by side with the source it
-  came from.
 </p>
 
 <p align="center">
@@ -18,9 +16,19 @@
   <img src="https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS-8b97aa.svg" alt="Platforms: Linux and macOS" />
 </p>
 
-Elucid is a local-first AI desktop workspace with a hands-free voice and screen agent built in. Talk to your computer: it listens, sees your screen, answers out loud and helps you work on your project, using local TinyASR and MiniCPM-o models or any provider you choose. Under the hood it also shows what actually happens when you use a project, from a UI event through the network and backend code to data, side by side with the source it came from: preview browser with recorder, source-linked Story, code search and editing, API workspace, plugins and terminal, all on your machine with no telemetry.
+Elucid is a local-first AI desktop workspace with a hands-free voice and screen agent built in. Talk to your computer: it listens, looks at your screen when you ask, answers out loud and helps you work on your project, with local TinyASR and MiniCPM-o models or any provider you choose. Beneath the conversation it also shows what actually happens when you use a project, from a UI event through the network and backend code to data, side by side with the source it came from. The preview browser and recorder, source-linked Story, code search and editing, API workspace, plugins and terminal all live on your machine with no telemetry.
 
-[Voice mode](#voice-mode) · [Features](#features) · [Screenshots](#screenshots) · [Install](#install) · [Models and AI](#models-voice-and-ai-providers) · [Build from source](#build-from-source) · [Testing](#testing-and-quality-gates) · [Contributing](#contributing)
+<p align="center">
+  <a href="#voice-mode">Voice mode</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#app-tour">App tour</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#models-voice-and-ai-providers">Models and AI</a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="#testing-and-quality-gates">Testing</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
 
 ![Elucid workspace: Story, source and preview side by side](docs/screenshots/workspace.png)
 
@@ -84,10 +92,12 @@ Exit voice mode with one click; Elucid restores the normal window and keeps your
 
 ## Install
 
-Prebuilt bundles are built by CI (`.github/workflows/ci.yml`) and attached to every
-release on the [releases page](https://github.com/tttsff/elucid/releases): `.deb`, `.rpm`,
-AppImage and Arch source (`PKGBUILD`/`.SRCINFO`) for Linux x86_64, and `.dmg` plus an
-`.app` archive for macOS (Apple Silicon).
+Elucid runs on Linux (x86_64, WebKitGTK 4.1) and macOS 11+ (Apple Silicon, system WebKit).
+Prebuilt bundles are built by CI (`.github/workflows/ci.yml`) and attached to every release
+on the [releases page](https://github.com/tttsff/elucid/releases): `.deb`, `.rpm`, AppImage
+and Arch source (`.tar.gz` with `PKGBUILD`) for Linux, and `.dmg` plus an `.app` archive for
+macOS. The `.deb` and `.rpm` declare their runtime dependencies; the AppImage needs FUSE 2
+(`libfuse2`/`libfuse2t64` on Debian/Ubuntu).
 
 ### Install with curl
 
@@ -160,7 +170,8 @@ model server (`llama-omni-server`) is built with Metal from source instructions 
 1. **Pick models (optional).** On first run the **Models & AI** dialog opens with one-click
    downloads for EmbeddingGemma 2 (semantic search) and the local voice models, or connect
    Anthropic, OpenAI, Gemini, OpenRouter, Ollama, LM Studio or any OpenAI-compatible
-   endpoint. Search and the agent work without any model downloads.
+   endpoint. Code search (BM25, literal, regex), editing and the workspace work without any
+   downloads; the agent needs a provider or a local model.
 2. **Open a project.** Choose a folder on the start screen or pass it on the command line.
    Elucid indexes it in the background and shows structure, search and code.
 3. **Start it and click around.** Start the project from the toolbar (one-click detected
