@@ -144,9 +144,9 @@ jobs:
   # competes for the single macOS runner slot; branch pushes cover Linux and
   # version tags package and publish the macOS bundles.
   test-macos:
-    name: macos-latest
+    name: macos-15
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
