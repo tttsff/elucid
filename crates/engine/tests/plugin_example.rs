@@ -6,8 +6,19 @@ use serde_json::json;
 use std::path::PathBuf;
 use tempfile::tempdir;
 
+/// Serialize daemon tests: each starts its own listener, threads and child
+/// processes, and parallel runs on loaded CI runners can starve the 2 s socket
+/// timeouts or fork while another daemon is stopping.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[test]
 fn example_plugin_runs_through_the_daemon_catalog() {
+    let _serial = serial();
     let dir = tempdir().unwrap();
     let daemon = SessionDaemon::start(dir.path()).unwrap();
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/plugin-example");
@@ -43,6 +54,7 @@ fn example_plugin_runs_through_the_daemon_catalog() {
 
 #[test]
 fn plugin_registry_state_survives_a_daemon_restart() {
+    let _serial = serial();
     let dir = tempdir().unwrap();
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/plugin-example");
     let manifest = parse_manifest(include_bytes!(
@@ -88,6 +100,7 @@ fn plugin_registry_state_survives_a_daemon_restart() {
 
 #[test]
 fn remote_host_pins_survive_a_daemon_restart() {
+    let _serial = serial();
     let dir = tempdir().unwrap();
     {
         let daemon = SessionDaemon::start(dir.path()).unwrap();

@@ -4,8 +4,19 @@ use engine::SessionDaemon;
 use std::fs;
 use tempfile::tempdir;
 
+/// Serialize daemon tests: each starts its own listener, threads and child
+/// processes, and parallel runs on loaded CI runners can starve the 2 s socket
+/// timeouts or fork while another daemon is stopping.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[test]
 fn daemon_authenticates_the_owner_and_rejects_a_wrong_token() {
+    let _serial = serial();
     let dir = tempdir().unwrap();
     let daemon = SessionDaemon::start(dir.path()).unwrap();
 
@@ -25,6 +36,7 @@ fn daemon_authenticates_the_owner_and_rejects_a_wrong_token() {
 
 #[test]
 fn daemon_is_single_instance_and_restarts_after_stop() {
+    let _serial = serial();
     use engine::EngineError;
 
     let dir = tempdir().unwrap();
@@ -46,6 +58,7 @@ fn daemon_is_single_instance_and_restarts_after_stop() {
 
 #[test]
 fn daemon_terminal_operations_use_the_daemon_owned_manager() {
+    let _serial = serial();
     use engine::{EngineError, TerminalEvent, TerminalOpenRequest};
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
@@ -101,6 +114,7 @@ fn daemon_terminal_operations_use_the_daemon_owned_manager() {
 
 #[test]
 fn daemon_ipc_supports_terminal_lifecycle() {
+    let _serial = serial();
     use engine::TerminalInfo;
     use serde_json::json;
 
@@ -146,6 +160,7 @@ fn daemon_ipc_supports_terminal_lifecycle() {
 
 #[test]
 fn daemon_terminal_events_survive_client_reconnect() {
+    let _serial = serial();
     use engine::{TerminalEvent, TerminalInfo};
     use serde_json::json;
     use std::time::{Duration, Instant};
@@ -232,6 +247,7 @@ fn daemon_terminal_events_survive_client_reconnect() {
 
 #[test]
 fn daemon_client_connects_to_a_running_daemon() {
+    let _serial = serial();
     use engine::DaemonClient;
 
     let dir = tempdir().unwrap();
@@ -243,6 +259,7 @@ fn daemon_client_connects_to_a_running_daemon() {
 
 #[test]
 fn daemon_owns_supervised_run_sessions() {
+    let _serial = serial();
     use engine_domain::SessionId;
     use engine_launch::{
         NodeKind, Ownership, PlanSource, RUN_PLAN_SCHEMA_VERSION, ReadinessCheck, RunCommand,
@@ -354,6 +371,7 @@ fn daemon_test_run_plan() -> engine_launch::RunPlan {
 
 #[test]
 fn daemon_ipc_supports_run_session_lifecycle() {
+    let _serial = serial();
     use engine_domain::SessionId;
     use serde_json::json;
 
@@ -399,6 +417,7 @@ fn daemon_ipc_supports_run_session_lifecycle() {
 
 #[test]
 fn daemon_ipc_supports_plugin_trust_and_capabilities() {
+    let _serial = serial();
     use serde_json::json;
 
     let dir = tempdir().unwrap();
@@ -452,6 +471,7 @@ fn daemon_ipc_supports_plugin_trust_and_capabilities() {
 
 #[test]
 fn daemon_executes_only_granted_plugin_commands() {
+    let _serial = serial();
     use serde_json::json;
 
     let dir = tempdir().unwrap();
@@ -500,6 +520,7 @@ fn daemon_executes_only_granted_plugin_commands() {
 
 #[test]
 fn daemon_ipc_supports_noca_control_plane() {
+    let _serial = serial();
     use serde_json::json;
 
     let dir = tempdir().unwrap();
@@ -541,6 +562,7 @@ fn daemon_ipc_supports_noca_control_plane() {
 
 #[test]
 fn daemon_ipc_supports_remote_pairing() {
+    let _serial = serial();
     use serde_json::json;
 
     let dir = tempdir().unwrap();
@@ -569,6 +591,7 @@ fn daemon_ipc_supports_remote_pairing() {
 
 #[test]
 fn daemon_clients_share_terminal_state() {
+    let _serial = serial();
     use engine::DaemonClient;
     use engine::TerminalInfo;
     use serde_json::json;
@@ -616,6 +639,7 @@ fn daemon_clients_share_terminal_state() {
 
 #[test]
 fn daemon_ipc_supports_noca_mcp() {
+    let _serial = serial();
     use serde_json::json;
 
     let dir = tempdir().unwrap();
