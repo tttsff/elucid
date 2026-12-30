@@ -50,6 +50,11 @@ vi.mock('../api', () => ({
   deleteFile: vi.fn(),
   deleteFolder: vi.fn(),
   getIndexReport: vi.fn(),
+  gitDiff: vi.fn(),
+  gitStatus: vi.fn().mockResolvedValue({ stdout: '', stderr: '', code: 0 }),
+  gitTrustGrant: vi.fn(),
+  gitTrustPreview: vi.fn(),
+  gitTrustRevoke: vi.fn(),
   openTerminal: vi.fn(),
   readFile: vi.fn(),
   renameFile: vi.fn(),
@@ -1297,6 +1302,47 @@ describe('EditorPane', () => {
     expect(screen.getByText('No file open')).toBeInTheDocument()
   })
 
+  it('toggles a rendered Markdown preview and follows project links', async () => {
+    mockReadFile.mockImplementation(async (path) => ({
+      path,
+      content:
+        path === 'README.md'
+          ? '# Project\n\nSome **bold** text and a [guide](src/app.ts).\n'
+          : (files[path as keyof typeof files] ?? ''),
+      fileHash: `hash-${path}`,
+    }))
+    renderEditor()
+    const user = await openFile('README.md')
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing README.md',
+    })
+    expect(editor).toHaveValue(
+      '# Project\n\nSome **bold** text and a [guide](src/app.ts).\n',
+    )
+    await user.click(screen.getByRole('button', { name: 'Preview' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Project' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('bold')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('textbox', { name: 'Editing README.md' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(
+      screen.getByRole('textbox', { name: 'Editing README.md' }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Preview' }))
+    await user.click(await screen.findByRole('link', { name: 'guide' }))
+    expect(
+      await screen.findByRole('textbox', { name: 'Editing src/app.ts' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('group', { name: 'Markdown view' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('offers Quick open from the empty editor state', async () => {
     const onQuickOpen = vi.fn()
     renderEditor(true, undefined, {
@@ -1761,6 +1807,7 @@ describe('EditorPane', () => {
     renderEditor(true, undefined, { testClient: client })
     const explorerTab = screen.getByRole('tab', { name: 'Explorer' })
     const testsTab = screen.getByRole('tab', { name: 'Tests' })
+    const changesTab = screen.getByRole('tab', { name: 'Changes' })
     explorerTab.focus()
     expect(explorerTab).toHaveAttribute('tabindex', '0')
     expect(testsTab).toHaveAttribute('tabindex', '-1')
@@ -1772,16 +1819,37 @@ describe('EditorPane', () => {
     await waitFor(() =>
       expect(client.discover).toHaveBeenCalledTimes(1),
     )
+    await user.keyboard('{ArrowRight}')
+    expect(changesTab).toHaveAttribute('aria-selected', 'true')
+    expect(changesTab).toHaveFocus()
+    await user.keyboard('{ArrowLeft}')
+    expect(testsTab).toHaveAttribute('aria-selected', 'true')
+    expect(testsTab).toHaveFocus()
     await user.keyboard('{ArrowLeft}')
     expect(explorerTab).toHaveAttribute('aria-selected', 'true')
     expect(explorerTab).toHaveFocus()
     await user.keyboard('{End}')
-    expect(testsTab).toHaveAttribute('aria-selected', 'true')
-    expect(testsTab).toHaveFocus()
+    expect(changesTab).toHaveAttribute('aria-selected', 'true')
+    expect(changesTab).toHaveFocus()
     await user.keyboard('{Home}')
     expect(explorerTab).toHaveAttribute('aria-selected', 'true')
     expect(explorerTab).toHaveFocus()
     expect(client.discover).toHaveBeenCalledTimes(1)
+  })
+
+  it('loads Git changes lazily when the Changes view is opened', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    expect(
+      screen.queryByRole('region', { name: 'Git changes' }),
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Changes' }))
+    expect(
+      await screen.findByRole('region', { name: 'Git changes' }),
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByText('No local changes in this repository.'),
+    ).toBeInTheDocument()
   })
 
   it('opens Test Results on a user run and keeps the terminal mounted', async () => {

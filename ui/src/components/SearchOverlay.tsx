@@ -18,19 +18,30 @@ import {
 } from 'react'
 import { Button } from '@/components/ui/button'
 import {
+  getIndexReport,
   getSearchStatus,
   prepareSearchModel,
+  replaceApply,
+  replaceCancel,
+  replacePrepare,
+  replaceUndo,
   searchProject,
   useSearchModelDirectory as selectSearchModelDirectory,
+  workspaceConfirmReplace,
+  workspaceDirtyProbeResponse,
 } from '../api'
+import { editableProjectFiles } from '../fileTree'
 import { useDialogFocusReturn } from '../focusReturn'
 import type {
   ModelAssetState,
+  ReplaceOutcome,
+  ReplacePlan,
   SearchMode,
   SearchResponse,
   SearchResult,
   SearchStatus,
 } from '../types'
+import { ReplaceReview } from './ReplaceReview'
 
 export type SearchOverlayProps = {
   open: boolean
@@ -41,6 +52,8 @@ export type SearchOverlayProps = {
   onExplainSearch?: (query: string) => void
   mode?: SearchMode
   onModeChange?: (mode: SearchMode) => void
+  dirtyPaths?: string[]
+  onFilesChanged?: () => void
 }
 
 const POLL_MS = 500
@@ -103,6 +116,8 @@ export function SearchOverlay({
   onExplainSearch,
   mode: controlledMode,
   onModeChange,
+  dirtyPaths = [],
+  onFilesChanged,
 }: SearchOverlayProps) {
   const { popupRef, finalFocus } = useDialogFocusReturn()
   const baseId = useId()
@@ -134,6 +149,17 @@ export function SearchOverlay({
   const [directory, setDirectory] = useState('')
   const modelBusyRef = useRef<ModelAction>(null)
 
+  const [replaceText, setReplaceText] = useState('')
+  const [replaceCase, setReplaceCase] = useState(false)
+  const [replaceWord, setReplaceWord] = useState(false)
+  const [replaceBusy, setReplaceBusy] = useState(false)
+  const [replaceError, setReplaceError] = useState<string | null>(null)
+  const [replacePlan, setReplacePlan] = useState<ReplacePlan | null>(null)
+  const [replaceOutcome, setReplaceOutcome] = useState<ReplaceOutcome | null>(
+    null,
+  )
+  const [replaceUndone, setReplaceUndone] = useState(false)
+
   const results = response?.results ?? []
   const activeResult = activeIndex === null ? null : (results[activeIndex] ?? null)
   const listboxId = `${baseId}-results`
@@ -159,6 +185,13 @@ export function SearchOverlay({
   useEffect(() => {
     modelBusyRef.current = modelBusy
   }, [modelBusy])
+
+  useEffect(() => {
+    setReplacePlan(null)
+    setReplaceOutcome(null)
+    setReplaceUndone(false)
+    setReplaceError(null)
+  }, [mode, query, replaceText, replaceCase, replaceWord])
 
   useEffect(() => {
     if (!open) return
@@ -267,6 +300,10 @@ export function SearchOverlay({
       setHasSearched(false)
       setActiveIndex(null)
       setActionError(null)
+      setReplacePlan(null)
+      setReplaceOutcome(null)
+      setReplaceUndone(false)
+      setReplaceError(null)
     }
     onOpenChange(next)
   }
@@ -318,6 +355,105 @@ export function SearchOverlay({
     } else if (event.key === 'Enter' && activeResult) {
       event.preventDefault()
       openResult(activeResult)
+    }
+  }
+
+  async function prepareReplace() {
+    const text = query.trim()
+    if (!projectOpen || mode !== 'literal' || text.length === 0) return
+    if (replaceBusy) return
+    setReplaceBusy(true)
+    setReplaceError(null)
+    setReplaceOutcome(null)
+    setReplaceUndone(false)
+    setReplacePlan(null)
+    try {
+      const report = await getIndexReport()
+      const paths = editableProjectFiles(report.files).map(
+        (file) => file.relativePath,
+      )
+      if (paths.length === 0) {
+        setReplaceError('No editable files are available to replace.')
+        return
+      }
+      const plan = await replacePrepare({
+        paths,
+        query: {
+          query: text,
+          caseSensitive: replaceCase,
+          wholeWord: replaceWord,
+        },
+        replacement: replaceText,
+      })
+      setReplacePlan(plan)
+    } catch (error) {
+      setReplaceError(errorMessage(error))
+    } finally {
+      setReplaceBusy(false)
+    }
+  }
+
+  async function applyReplace() {
+    if (!replacePlan || replaceBusy) return
+    const plan = replacePlan
+    setReplaceBusy(true)
+    setReplaceError(null)
+    try {
+      const commit = await replaceApply(plan.id)
+      const dirty = dirtyPaths.filter((path) => commit.probe.paths.includes(path))
+      await workspaceDirtyProbeResponse({
+        requestId: commit.probe.requestId,
+        generation: commit.probe.generation,
+        dirtyPaths: dirty,
+      })
+      if (dirty.length > 0) {
+        await replaceCancel(commit.applyId)
+        setReplaceError(
+          `Save or close unsaved changes before replacing: ${dirty.join(', ')}`,
+        )
+        return
+      }
+      const outcome = await workspaceConfirmReplace(
+        commit.applyId,
+        commit.probe.generation,
+        [],
+      )
+      setReplaceOutcome(outcome)
+      onFilesChanged?.()
+    } catch (error) {
+      setReplaceError(errorMessage(error))
+    } finally {
+      setReplaceBusy(false)
+    }
+  }
+
+  async function undoReplace() {
+    if (!replacePlan || replaceBusy) return
+    setReplaceBusy(true)
+    setReplaceError(null)
+    try {
+      await replaceUndo(replacePlan.id)
+      setReplaceOutcome(null)
+      setReplaceUndone(true)
+      onFilesChanged?.()
+    } catch (error) {
+      setReplaceError(errorMessage(error))
+    } finally {
+      setReplaceBusy(false)
+    }
+  }
+
+  function cancelReplace() {
+    setReplacePlan(null)
+    setReplaceOutcome(null)
+    setReplaceUndone(false)
+    setReplaceError(null)
+  }
+
+  function handleReplaceKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      void prepareReplace()
     }
   }
 
@@ -422,6 +558,75 @@ export function SearchOverlay({
                   </span>
                 </div>
               </form>
+
+              {mode === 'literal' ? (
+                <div className="search-replace" aria-label="Literal replace">
+                  <div className="search-replace-row">
+                    <input
+                      className="search-replace-input"
+                      type="text"
+                      value={replaceText}
+                      onChange={(event) => setReplaceText(event.target.value)}
+                      onKeyDown={handleReplaceKeyDown}
+                      placeholder="Replace matches with…"
+                      aria-label="Replace with"
+                      autoComplete="off"
+                      spellCheck={false}
+                      maxLength={MAX_QUERY_CHARS}
+                      disabled={!projectOpen}
+                    />
+                    <label className="search-replace-option">
+                      <input
+                        type="checkbox"
+                        checked={replaceCase}
+                        onChange={(event) => setReplaceCase(event.target.checked)}
+                        disabled={!projectOpen}
+                      />
+                      Match case
+                    </label>
+                    <label className="search-replace-option">
+                      <input
+                        type="checkbox"
+                        checked={replaceWord}
+                        onChange={(event) => setReplaceWord(event.target.checked)}
+                        disabled={!projectOpen}
+                      />
+                      Whole word
+                    </label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="search-replace-submit"
+                      disabled={
+                        !projectOpen ||
+                        query.trim().length === 0 ||
+                        replaceBusy
+                      }
+                      onClick={() => void prepareReplace()}
+                    >
+                      Review replace…
+                    </Button>
+                  </div>
+                  {replacePlan ? (
+                    <ReplaceReview
+                      plan={replacePlan}
+                      busy={replaceBusy}
+                      onApply={() => void applyReplace()}
+                      onUndo={() => void undoReplace()}
+                      onCancel={cancelReplace}
+                      outcome={replaceOutcome}
+                      undone={replaceUndone}
+                      error={replaceError}
+                    />
+                  ) : replaceError ? (
+                    <p className="search-banner is-error" role="alert">
+                      <CircleAlert size={15} aria-hidden="true" />
+                      {replaceError}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
 
               {!projectOpen ? (
                 <p className="search-banner is-warning" role="status">

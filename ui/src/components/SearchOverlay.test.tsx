@@ -4,13 +4,21 @@ import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  getIndexReport,
   getSearchStatus,
   prepareSearchModel,
+  replaceApply,
+  replaceCancel,
+  replacePrepare,
+  replaceUndo,
   searchProject,
   useSearchModelDirectory,
+  workspaceConfirmReplace,
+  workspaceDirtyProbeResponse,
 } from '../api'
 import type {
   ModelAssetStatus,
+  ReplacePlan,
   SearchResponse,
   SearchResult,
   SearchStatus,
@@ -18,16 +26,30 @@ import type {
 import { SearchOverlay } from './SearchOverlay'
 
 vi.mock('../api', () => ({
+  getIndexReport: vi.fn(),
   getSearchStatus: vi.fn(),
   prepareSearchModel: vi.fn(),
+  replaceApply: vi.fn(),
+  replaceCancel: vi.fn(),
+  replacePrepare: vi.fn(),
+  replaceUndo: vi.fn(),
   searchProject: vi.fn(),
   useSearchModelDirectory: vi.fn(),
+  workspaceConfirmReplace: vi.fn(),
+  workspaceDirtyProbeResponse: vi.fn(),
 }))
 
 const mockGetSearchStatus = vi.mocked(getSearchStatus)
 const mockPrepareSearchModel = vi.mocked(prepareSearchModel)
 const mockSearchProject = vi.mocked(searchProject)
 const mockUseSearchModelDirectory = vi.mocked(useSearchModelDirectory)
+const mockGetIndexReport = vi.mocked(getIndexReport)
+const mockReplacePrepare = vi.mocked(replacePrepare)
+const mockReplaceApply = vi.mocked(replaceApply)
+const mockReplaceCancel = vi.mocked(replaceCancel)
+const mockReplaceUndo = vi.mocked(replaceUndo)
+const mockConfirmReplace = vi.mocked(workspaceConfirmReplace)
+const mockDirtyProbeResponse = vi.mocked(workspaceDirtyProbeResponse)
 
 const model: ModelAssetStatus = {
   state: 'ready',
@@ -100,6 +122,16 @@ const response: SearchResponse = {
   tookMs: 4,
   semanticUsed: true,
   warnings: [],
+}
+
+const replacePlan: ReplacePlan = {
+  id: 'replace-1',
+  query: { query: 'checkoutCart', caseSensitive: true, wholeWord: false },
+  replacement: 'buyCart',
+  matches: [{ path: 'web/src/cart.ts', start: 0, end: 12 }],
+  baseHashes: { 'web/src/cart.ts': 'base' },
+  baseDocuments: { 'web/src/cart.ts': 'old' },
+  afterHashes: { 'web/src/cart.ts': 'after' },
 }
 
 const missingStatus = makeStatus({
@@ -201,6 +233,46 @@ beforeEach(() => {
   mockSearchProject.mockResolvedValue(response)
   mockPrepareSearchModel.mockResolvedValue(makeStatus())
   mockUseSearchModelDirectory.mockResolvedValue(makeStatus())
+  mockGetIndexReport.mockResolvedValue({
+    root: '/repo',
+    indexedAtMs: 100,
+    includeExcluded: false,
+    files: [
+      {
+        relativePath: 'web/src/cart.ts',
+        language: 'typescript',
+        state: 'parsed',
+        reason: null,
+        size: 10,
+        fileHash: 'hash-cart',
+        encoding: 'utf-8',
+      },
+    ],
+    directories: [],
+    errors: [],
+    providers: [],
+    ucmNodes: 1,
+    ucmEdges: 0,
+  })
+  mockReplacePrepare.mockResolvedValue(replacePlan)
+  mockReplaceApply.mockResolvedValue({
+    applyId: 'replace-replace-1',
+    kind: 'replace',
+    paths: ['web/src/cart.ts'],
+    probe: {
+      requestId: 'probe-1',
+      generation: 2,
+      paths: ['web/src/cart.ts'],
+    },
+  })
+  mockReplaceCancel.mockResolvedValue(undefined)
+  mockReplaceUndo.mockResolvedValue({ 'web/src/cart.ts': 'old' })
+  mockConfirmReplace.mockResolvedValue({
+    documents: { 'web/src/cart.ts': 'new' },
+    applied: 1,
+    skipped: 0,
+  })
+  mockDirtyProbeResponse.mockResolvedValue(undefined)
 })
 
 describe('SearchOverlay', () => {
@@ -532,4 +604,98 @@ describe('SearchOverlay', () => {
     await user.click(screen.getByRole('button', { name: 'Close' }))
     expect(second.onOpenChange).toHaveBeenCalledWith(false)
   })
+
+  it('previews, applies and undoes a literal replace through the dirty probe', async () => {
+    const user = userEvent.setup()
+    const onFilesChanged = vi.fn()
+    render(
+      <SearchOverlay
+        open
+        onOpenChange={vi.fn()}
+        projectOpen
+        indexRevision={100}
+        onOpenSource={vi.fn()}
+        dirtyPaths={['other.ts']}
+        onFilesChanged={onFilesChanged}
+      />,
+    )
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    await user.click(within(dialog).getByRole('button', { name: 'Literal' }))
+    const input = within(dialog).getByRole('searchbox', { name: 'Search query' })
+    await user.type(input, 'checkoutCart{Enter}')
+    await within(dialog).findByRole('option', { name: /web\/src\/cart\.ts:7/ })
+    const replaceInput = within(dialog).getByRole('textbox', {
+      name: 'Replace with',
+    })
+    await user.type(replaceInput, 'buyCart')
+    await user.click(
+      within(dialog).getByRole('checkbox', { name: 'Match case' }),
+    )
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Review replace…' }),
+    )
+    const review = await within(dialog).findByRole('region', {
+      name: 'Review literal replace',
+    })
+    expect(mockReplacePrepare).toHaveBeenCalledWith({
+      paths: ['web/src/cart.ts'],
+      query: { query: 'checkoutCart', caseSensitive: true, wholeWord: false },
+      replacement: 'buyCart',
+    })
+    expect(within(review).getByText('1 match in 1 file')).toBeInTheDocument()
+
+    await user.click(within(review).getByRole('button', { name: 'Apply replace' }))
+    await waitFor(() =>
+      expect(mockConfirmReplace).toHaveBeenCalledWith(
+        'replace-replace-1',
+        2,
+        [],
+      ),
+    )
+    expect(mockDirtyProbeResponse).toHaveBeenCalledWith({
+      requestId: 'probe-1',
+      generation: 2,
+      dirtyPaths: [],
+    })
+    expect(onFilesChanged).toHaveBeenCalledTimes(1)
+    expect(await within(review).findByText(/Replaced 1 match/)).toBeInTheDocument()
+
+    await user.click(within(review).getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(mockReplaceUndo).toHaveBeenCalledWith('replace-1'))
+    expect(await within(review).findByText(/Restored 1 file/)).toBeInTheDocument()
+  })
+
+  it('blocks a replace when a target file has unsaved editor changes', async () => {
+    const user = userEvent.setup()
+    render(
+      <SearchOverlay
+        open
+        onOpenChange={vi.fn()}
+        projectOpen
+        indexRevision={100}
+        onOpenSource={vi.fn()}
+        dirtyPaths={['web/src/cart.ts']}
+      />,
+    )
+    const dialog = await screen.findByRole('dialog', { name: 'Search project' })
+    await user.click(within(dialog).getByRole('button', { name: 'Literal' }))
+    const input = within(dialog).getByRole('searchbox', { name: 'Search query' })
+    await user.type(input, 'checkoutCart{Enter}')
+    await within(dialog).findByRole('option', { name: /web\/src\/cart\.ts:7/ })
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Review replace…' }),
+    )
+    const review = await within(dialog).findByRole('region', {
+      name: 'Review literal replace',
+    })
+    await user.click(within(review).getByRole('button', { name: 'Apply replace' }))
+    await waitFor(() =>
+      expect(mockReplaceCancel).toHaveBeenCalledWith('replace-replace-1'),
+    )
+    expect(mockConfirmReplace).not.toHaveBeenCalled()
+    expect(await within(review).findByRole('alert')).toHaveTextContent(
+      'Save or close unsaved changes before replacing: web/src/cart.ts',
+    )
+  })
+
 })

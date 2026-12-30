@@ -62,6 +62,9 @@ import { ProblemsPanel, type ProblemItem } from './ProblemsPanel'
 import { SymbolQuickOpen } from './SymbolQuickOpen'
 import { EditorSettingsDialog } from './EditorSettingsDialog'
 import { GoToLineDialog } from './GoToLineDialog'
+import { isMarkdownPath, MarkdownPreview } from './MarkdownPreview'
+import { ImageView } from './ImageView'
+import { GitChangesView } from './GitChangesView'
 import type { DocumentLock } from '../documentOperations'
 import { CommandRegistry } from '../workspace/commands'
 import { DecorationLaneRegistry } from '../workspace/decorationLanes'
@@ -134,7 +137,7 @@ export const LEGACY_EDITOR_SIDEBAR_STORAGE_KEY = SIDEBAR_STORAGE_KEY_V1
 
 const sidebarStorageOwner = new SidebarStorageOwner()
 
-export type EditorSidebarView = 'explorer' | 'tests'
+export type EditorSidebarView = 'explorer' | 'tests' | 'git'
 
 function loadEditorSidebarView(): EditorSidebarView {
   try {
@@ -409,6 +412,7 @@ export type EditorPaneProps = {
   session?: WorkspaceSession
   onQuickOpen?: () => void
   quickOpenShortcut?: string
+  onDirtyPathsChange?: (paths: string[]) => void
 }
 
 type EditorTab = {
@@ -769,6 +773,7 @@ export function EditorPane({
   session,
   onQuickOpen,
   quickOpenShortcut,
+  onDirtyPathsChange,
 }: EditorPaneProps) {
   const [sessionRevision, setSessionRevision] = useState(0)
   useEffect(() => session?.subscribe(() => setSessionRevision((value) => value + 1)), [session])
@@ -787,6 +792,8 @@ export function EditorPane({
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [pendingFolderDelete, setPendingFolderDelete] = useState<string | null>(null)
   const [cursorLine, setCursorLine] = useState(1)
+  const [markdownPreview, setMarkdownPreview] = useState(false)
+  const [markdownError, setMarkdownError] = useState<string | null>(null)
   const [revealRequest, setRevealRequest] = useState<TestRevealState | null>(
     null,
   )
@@ -812,6 +819,7 @@ export function EditorPane({
     const registry = new SidebarRegistry()
     registry.register({ id: 'explorer', label: 'Explorer', order: 10 })
     registry.register({ id: 'tests', label: 'Tests', order: 20 })
+    registry.register({ id: 'git', label: 'Changes', order: 30 })
     return registry
   }, [])
   const commandRegistry = useMemo(() => new CommandRegistry(), [])
@@ -874,6 +882,9 @@ export function EditorPane({
   const [testsOpened, setTestsOpened] = useState(
     () => loadEditorSidebarView() === 'tests',
   )
+  const [gitOpened, setGitOpened] = useState(
+    () => loadEditorSidebarView() === 'git',
+  )
   const sidebarTabRefs = useRef<Array<HTMLButtonElement | null>>([])
   const terminalToggleRef = useRef<HTMLButtonElement | null>(null)
   const panelToggleRef = useRef<HTMLButtonElement | null>(null)
@@ -919,6 +930,7 @@ export function EditorPane({
   }, [sidebarView])
   useEffect(() => {
     if (sidebarView === 'tests') setTestsOpened(true)
+    if (sidebarView === 'git') setGitOpened(true)
   }, [sidebarView])
   useEffect(() => {
     sidebarRegistry.activate(sidebarView)
@@ -949,6 +961,8 @@ export function EditorPane({
   }, [terminalCommand, toggleTerminalPanel, openPanelTab])
   useEffect(() => {
     setCursorLine(1)
+    setMarkdownPreview(false)
+    setMarkdownError(null)
   }, [activePath])
   useEffect(() => {
     onTestActivityChangeRef.current = onTestActivityChange
@@ -963,6 +977,17 @@ export function EditorPane({
   useEffect(() => {
     onDirtyChange?.(dirtyTabs)
   }, [dirtyTabs, onDirtyChange])
+
+  const dirtyPathsKey = tabs
+    .filter((tab) => tab.content !== tab.savedContent)
+    .map((tab) => tab.path)
+    .sort()
+    .join('\n')
+  useEffect(() => {
+    onDirtyPathsChange?.(
+      dirtyPathsKey.length > 0 ? dirtyPathsKey.split('\n') : [],
+    )
+  }, [dirtyPathsKey, onDirtyPathsChange])
 
   const terminalOpenCount = terminalController.tabs.length
   const terminalLiveCount = terminalController.liveCount
@@ -2082,7 +2107,11 @@ export function EditorPane({
   }
   const editorPaneStyle = {
     '--editor-sidebar-width':
-      sidebarView === 'tests' ? 'clamp(240px, 24vw, 280px)' : '190px',
+      sidebarView === 'tests'
+        ? 'clamp(240px, 24vw, 280px)'
+        : sidebarView === 'git'
+          ? 'clamp(260px, 26vw, 340px)'
+          : 'clamp(220px, 21vw, 260px)',
   } as CSSProperties
 
   const allProblemItems = useMemo(
@@ -2812,6 +2841,23 @@ export function EditorPane({
                 </span>
               ) : null}
             </button>
+            <button
+              ref={(element) => {
+                sidebarTabRefs.current[2] = element
+              }}
+              type="button"
+              role="tab"
+              id="editor-sidebar-tab-git"
+              aria-selected={sidebarView === 'git'}
+              aria-controls="editor-sidebar-panel-git"
+              tabIndex={sidebarView === 'git' ? 0 : -1}
+              className={`editor-sidebar-tab${
+                sidebarView === 'git' ? ' is-active' : ''
+              }`}
+              onClick={() => setSidebarView('git')}
+            >
+              Changes
+            </button>
           </div>
           <button
             ref={panelToggleRef}
@@ -2980,6 +3026,21 @@ export function EditorPane({
               rerunFailedReason={testWorkspace.rerunFailedReason}
               canStop={canStop}
               actions={testActions}
+            />
+          ) : null}
+        </div>
+        <div
+          className="editor-sidebar-panel"
+          role="tabpanel"
+          id="editor-sidebar-panel-git"
+          aria-labelledby="editor-sidebar-tab-git"
+          hidden={sidebarView !== 'git'}
+        >
+          {gitOpened ? (
+            <GitChangesView
+              active={active && sidebarView === 'git'}
+              activePath={activePath}
+              refreshKey={fileRevision}
             />
           ) : null}
         </div>
@@ -3173,6 +3234,30 @@ export function EditorPane({
                 <span role="status" className="editor-lock-reason">
                   Write locked: {lockReason}
                 </span>
+              ) : null}
+              {isMarkdownPath(activeTab.path) ? (
+                <div
+                  className="editor-view-toggle"
+                  role="group"
+                  aria-label="Markdown view"
+                >
+                  <button
+                    type="button"
+                    className="editor-view-toggle-button"
+                    aria-pressed={!markdownPreview}
+                    onClick={() => setMarkdownPreview(false)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="editor-view-toggle-button"
+                    aria-pressed={markdownPreview}
+                    onClick={() => setMarkdownPreview(true)}
+                  >
+                    Preview
+                  </button>
+                </div>
               ) : null}
               <Button
                 type="button"
@@ -3385,6 +3470,26 @@ export function EditorPane({
                     </div>
                   }
                 >
+                  {isMarkdownPath(activeTab.path) && markdownPreview ? (
+                    <div className="markdown-preview-host">
+                      {markdownError ? (
+                        <p className="editor-markdown-error" role="alert">
+                          {markdownError}
+                        </p>
+                      ) : null}
+                      <MarkdownPreview
+                        content={activeTab.content}
+                        basePath={activeTab.path}
+                        onOpenProjectLink={(path) => {
+                          void openFile(path, null)
+                        }}
+                        renderProjectImage={(path) => (
+                          <ImageView path={path} onError={setMarkdownError} />
+                        )}
+                        onError={setMarkdownError}
+                      />
+                    </div>
+                  ) : (
                   <CodeEditor
                     key={activeTab.path}
                     value={activeTab.content}
@@ -3414,6 +3519,7 @@ export function EditorPane({
                     onOpenTest={openTestFailure}
                     onRevealHandled={clearRevealRequest}
                   />
+                  )}
                 </Suspense>
               )}
                 {activeCompletion && activeCompletion.items.length > 0 ? (

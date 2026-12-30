@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { MarkdownPreview, isMdxPath } from './MarkdownPreview'
+import { MarkdownPreview, isMdxPath, resolveMarkdownPath } from './MarkdownPreview'
 import { LinkConfirmDialog } from './LinkConfirmDialog'
 import { openValidatedLink } from '../api'
 
@@ -31,6 +31,41 @@ describe('MarkdownPreview', () => {
     fireEvent.click(screen.getByRole('link', { name: 'project' }))
     expect(onOpenProjectLink).toHaveBeenCalledWith('src/a.ts')
     expect(onError).toHaveBeenCalledWith(expect.stringContaining('Blocked remote image'))
+  })
+
+  it('resolves project-relative Markdown targets and rejects escapes', () => {
+    expect(resolveMarkdownPath('docs/screenshots/start.png', 'README.md')).toBe(
+      'docs/screenshots/start.png',
+    )
+    expect(resolveMarkdownPath('./guide.md#intro', 'docs/README.md')).toBe(
+      'docs/guide.md',
+    )
+    expect(resolveMarkdownPath('../guide.md', 'docs/README.md')).toBe('guide.md')
+    expect(resolveMarkdownPath('/src/app.ts', 'docs/README.md')).toBe('src/app.ts')
+    expect(resolveMarkdownPath('../../escape.md', 'docs/page.md')).toBeNull()
+    expect(resolveMarkdownPath('https://example.com/x', 'README.md')).toBeNull()
+    expect(resolveMarkdownPath('#anchor', 'README.md')).toBeNull()
+  })
+
+  it('resolves links and renders local images relative to the file', () => {
+    const onOpenProjectLink = vi.fn()
+    const renderProjectImage = vi.fn((path: string) => (
+      <span data-testid="project-image">{path}</span>
+    ))
+    render(
+      <MarkdownPreview
+        basePath="docs/README.md"
+        content={'[guide](guide.md)\n\n![shot](screenshots/start.png)'}
+        onOpenProjectLink={onOpenProjectLink}
+        renderProjectImage={renderProjectImage}
+      />,
+    )
+    fireEvent.click(screen.getByRole('link', { name: 'guide' }))
+    expect(onOpenProjectLink).toHaveBeenCalledWith('docs/guide.md')
+    expect(screen.getByTestId('project-image')).toHaveTextContent(
+      'docs/screenshots/start.png',
+    )
+    expect(renderProjectImage).toHaveBeenCalledWith('docs/screenshots/start.png')
   })
 
   it('excludes MDX and supports dialog cancel', () => {

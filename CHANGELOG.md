@@ -7,6 +7,16 @@ All notable changes to Elucid are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Literal find-and-replace** in the project search: search literally, review
+  the match/file plan, apply through the shared dirty-buffer guard, and undo
+  in-session (match case and whole word supported; regex/hybrid never replace).
+- **Markdown preview** in the editor: an Edit/Preview toggle for `.md`/`.mdx`
+  files with GFM tables, code blocks, validated external links, project-relative
+  links that open in the editor, and local images through the safe media
+  reader.
+- **Changes (read-only Git)** sidebar view in the editor: opt-in per-project
+  trust, branch and changed-file list from `git status --porcelain=v2`, and the
+  selected file's diff. Elucid never runs Git writes.
 - **TinyASR speech-to-text**: local, in-process speech recognition for voice
   mode (75 languages, ~78 MB default language packs, sha256-verified download
   from `TelegramMessenger/TinyASR`), with automatic language detection.
@@ -28,6 +38,9 @@ All notable changes to Elucid are documented here. The format follows
   workflow.
 
 ### Changed
+- Typography floor: every explicit UI font size is now at least 11 px (the
+  shared label size), so metadata, badges and hints are legible on HiDPI and
+  low-DPI displays alike.
 - Voice model context raised from 32k to **65,536** tokens (existing installs
   migrate automatically) so long conversations are not cut off.
 - Long text-to-speech replies are split into sentence chunks and joined, so

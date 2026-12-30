@@ -255,6 +255,7 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false)
   const [agentProviderRevision, setAgentProviderRevision] = useState(0)
   const [workspaceFileRevision, setWorkspaceFileRevision] = useState(0)
+  const [editorDirtyPaths, setEditorDirtyPaths] = useState<string[]>([])
   const [quickOpenOpen, setQuickOpenOpen] = useState(false)
   const [editorOpenRequest, setEditorOpenRequest] = useState<EditorOpenRequest | null>(null)
   const editorOpenTokenRef = useRef(0)
@@ -2425,6 +2426,7 @@ export default function App() {
                     active={codeTab === 'editor'}
                     openRequest={editorOpenRequest}
                     onDirtyChange={handleEditorDirtyChange}
+                    onDirtyPathsChange={setEditorDirtyPaths}
                     zen={zen}
                     terminalCommand={terminalCommand}
                     onTerminalSessionsChange={handleTerminalSessionsChange}
@@ -2528,6 +2530,8 @@ export default function App() {
         indexRevision={indexStatus?.indexedAtMs ?? null}
         mode={searchMode}
         onModeChange={setSearchMode}
+        dirtyPaths={editorDirtyPaths}
+        onFilesChanged={() => setWorkspaceFileRevision((current) => current + 1)}
         onOpenSource={handleOpenStructureSource}
         onExplainSearch={(query) => {
           setAiTarget({ kind: 'search', query })

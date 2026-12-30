@@ -1,7 +1,7 @@
 export const SIDEBAR_STORAGE_KEY_V1 = 'engine.workspace.editorSidebar.v1'
 export const SIDEBAR_STORAGE_KEY_V2 = 'engine.workspace.editorSidebar.v2'
 
-export type SidebarViewId = 'explorer' | 'tests'
+export type SidebarViewId = 'explorer' | 'tests' | 'git'
 
 export type SidebarViewDefinition = {
   id: SidebarViewId
@@ -104,7 +104,9 @@ export class SidebarStorageOwner {
 function parseView(raw: string): SidebarViewId {
   try {
     const parsed = JSON.parse(raw) as { view?: unknown }
-    return parsed.view === 'tests' ? 'tests' : 'explorer'
+    if (parsed.view === 'tests') return 'tests'
+    if (parsed.view === 'git') return 'git'
+    return 'explorer'
   } catch {
     return 'explorer'
   }
