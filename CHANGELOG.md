@@ -7,6 +7,10 @@ All notable changes to Elucid are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **`elucid` command line and curl installer**: `scripts/install.sh` downloads the
+  latest release, verifies `SHA256SUMS`, installs the Linux AppImage payload or
+  the macOS `.app` bundle and adds an `elucid` launcher with `elucid update`,
+  `--version`, `--help` and `uninstall`.
 - **Plugins & remote hosts dialog** (Tools menu and command palette): register
   a `plugin.json` manifest, trust selected capabilities, enable/disable/revoke,
   run plugin commands (also listed in the command palette), and pin/check/
