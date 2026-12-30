@@ -6,6 +6,8 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
 ### Added
 - **Wake word** (default “Elucid”, 1 to 60 minutes or always listening): says “sleep” to
   end the session; works in English and Swedish and with a wake word of your choice.

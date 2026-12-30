@@ -2126,7 +2126,7 @@ export default function App() {
               <Waypoints size={15} />
             </span>
             <span className="brand-name">Elucid</span>
-            <span className="brand-badge">0.1</span>
+            <span className="brand-badge">0.2</span>
           </div>
           <span className="topbar-divider" aria-hidden="true" />
           <div className="topbar-context">
