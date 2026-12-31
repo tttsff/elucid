@@ -1,190 +1,225 @@
-<p align="center">
-  <img src="docs/media/logo.png" alt="Elucid logo" width="120" height="120" />
+<div align="center">
+
+<img src="docs/media/logo.png" alt="Elucid logo" width="108" height="108" />
+
+# Elucid
+
+**Talk to your computer. Control everything. See what your code really does.**
+
+A local-first AI desktop workspace with a hands-free voice agent that drives your real
+screen, shell, files, browser, windows and apps on **Linux (Wayland/Hyprland)** and **macOS**.
+
+<p>
+  <a href="https://github.com/tttsff/elucid/actions/workflows/ci.yml"><img src="https://github.com/tttsff/elucid/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+  <a href="https://github.com/tttsff/elucid/releases/latest"><img src="https://img.shields.io/github/v/release/tttsff/elucid?color=6366f1&label=release" alt="Latest release" /></a>
+  <img src="https://img.shields.io/badge/platform-Linux%20%28Wayland%29%20%C2%B7%20macOS-1f2937" alt="Platforms" />
+  <img src="https://img.shields.io/badge/voice-SV%20%C2%B7%20EN%20%C2%B7%2075%20languages-0f766e" alt="Languages" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Source--Available-f59e0b" alt="License: Source-Available" /></a>
 </p>
 
-<h1 align="center">Elucid</h1>
-
-<p align="center">
-  <strong>Talk to your computer. See what your app is really doing.</strong><br />
-  A local-first AI desktop workspace with a hands-free voice and screen agent built in.
+<p>
+  <a href="#say-it-watch-it-happen"><strong>Examples</strong></a> ·
+  <a href="#voice-mode"><strong>Voice mode</strong></a> ·
+  <a href="#why-elucid"><strong>Why Elucid</strong></a> ·
+  <a href="#the-workspace"><strong>Workspace</strong></a> ·
+  <a href="#install"><strong>Install</strong></a> ·
+  <a href="#models-and-ai"><strong>Models</strong></a> ·
+  <a href="#privacy-and-safety"><strong>Privacy</strong></a> ·
+  <a href="#for-developers"><strong>Build</strong></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/tttsff/elucid/actions/workflows/ci.yml"><img src="https://github.com/tttsff/elucid/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Source--Available-f59e0b.svg" alt="License: Source-Available" /></a>
-  <a href="https://github.com/tttsff/elucid/releases"><img src="https://img.shields.io/github/v/release/tttsff/elucid?include_prereleases&amp;label=release" alt="Latest release" /></a>
-  <img src="https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS-8b97aa.svg" alt="Platforms: Linux and macOS" />
-</p>
+<br />
 
-Elucid is a local-first AI desktop workspace with a hands-free voice and screen agent built in. Talk to your computer: say “Elucid” to wake it, keep talking hands-free, teach it your voice, set commands for later and have it read the web in the background. It listens, looks at your screen when you ask, answers out loud and helps you work on your project, with local TinyASR and MiniCPM-o models or any provider you choose. Beneath the conversation it also shows what actually happens when you use a project, from a UI event through the network and backend code to data, side by side with the source it came from. The preview browser and recorder, source-linked Story, code search and editing, API workspace, plugins and terminal all live on your machine with no telemetry.
+<img src="docs/screenshots/workspace.png" alt="Elucid workspace: Story, source and preview side by side" width="100%" />
 
-<p align="center">
-  <a href="#whats-new">What's new</a> ·
-  <a href="#voice-mode">Voice mode</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#screenshots">Screenshots</a> ·
-  <a href="#app-tour">App tour</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#models-voice-and-ai-providers">Models and AI</a> ·
-  <a href="#build-from-source">Build from source</a> ·
-  <a href="#testing-and-quality-gates">Testing</a> ·
-  <a href="#contributing">Contributing</a>
-</p>
+</div>
 
-![Elucid workspace: Story, source and preview side by side](docs/screenshots/workspace.png)
+---
 
-## What's new
+## One app. Two superpowers.
 
-- **Full computer control by voice (Linux Wayland/Hyprland & macOS).** Run shell commands
-  (`bash`), read or write any local file, list/focus/close/move/resize windows, read text on
-  screen with OCR click coordinates (`grim` + `tesseract`), click/scroll/drag with exact
-  absolute coordinates (`/dev/uinput`), type in any keyboard layout (including Swedish `åäö`),
-  read/write the clipboard, and manage reminders.
-- **Voice routines.** Say “when I say good morning, open Firefox and open YouTube” to save a
-  zero-latency, zero-token shortcut, or manage routines in Voice setup.
-- **Background watchers (Wayland & macOS).** “Tell me when this build finishes” watches a
-  window, on-screen text, or a PID in the background and notifies you aloud when it happens.
-- **Hands-free voice with tighter safety.** Wake word (“Elucid”), optional Voice ID (blocks
-  early actions until verified), spoken approvals that never self-approve while reading aloud,
-  a password-manager privacy shield for OCR, live tool activity, rich approval cards, 1-click
-  copy, and response latency readouts.
-- **Commands for later & background reading.** “Can you remind me to stretch in 50 minutes?”,
-  recurring daily/weekday reminders, and “in the background, read example.com” via Obscura.
+1. **Hands-free voice computer control.** Say *“Elucid”* from any app (or press a hotkey bound
+   to `elucid --voice`). It listens locally, clicks real buttons via OCR, types Swedish and
+   Unicode into any window, runs shell commands, edits any file, manages windows, saves
+   instant routines, watches your screen in the background and answers out loud.
+2. **A visual, source-linked coding workspace.** Open a project, click in the embedded
+   preview and watch the real action flow from **UI → Network → Backend → Data** right beside
+   the exact source lines, with hybrid code search, Git diff, API client, terminal and Test
+   Explorer built in.
 
-## Features
+Zero telemetry. Local models optional and sha256-verified. Bring your own API key whenever
+you want.
 
-- **Voice and screen agent.** Hands-free always-on-top voice bar with a wake word (“Elucid”), optional Voice ID, instant local commands in English and Swedish, a fast on-device voice (Piper) that reads answers sentence by sentence and can be interrupted by talking over it, scheduled commands and reminders, background web reading, local speech-to-text (TinyASR, 75 languages), the local MiniCPM-o 5.5 omni model that sees your screen, answers and speaks, or any API provider with your own key. Drive the agent by voice, approve writes and commands out loud, pause listening or stop screen viewing with one click, and dictate in the composer. Long answers are spoken in full with a 65,536-token voice context.
-- **See a real action end to end.** Open a project, start it in one click (or with a custom manual command) and click in the embedded preview. Elucid records the browser action, network calls, backend spans (OTLP, JVM/Spring, React adapter) and database/SQL steps, then shows them as a Story beside the exact source lines.
-- **Search and understand the codebase.** Hybrid semantic search with EmbeddingGemma 2 (optional download; BM25, literal and regex search always work), literal find-and-replace with review and in-session undo, structure/architecture overview, Quick Open and optional LSP.
-- **Edit, run and test.** Read-only source view with Shiki highlighting, file explorer and editor (CodeMirror) with safe saves, Markdown preview, a read-only Changes (Git) view with opt-in trust and Git gutter marks, a multi-tab terminal workspace with restorable history, Test Explorer (Vitest/JUnit) and session logs/restart/stop.
-- **AI where you want it.** Any provider: Anthropic, OpenAI, Google Gemini, OpenRouter, Ollama, LM Studio, llama.cpp/Strata or a custom OpenAI-compatible endpoint. Explain actions/steps/files with citations, or hand work to a coding agent with per-action approvals and session-wide undo. API keys live in the OS keychain.
-- **Native API workspace.** Build HTTP requests with variables and secrets, import OpenAPI specs, browse docs and history, with explicit consent before contacting a new origin.
-- **Local plugins and remote hosts.** A small plugin catalog in the session daemon: add a `plugin.json` manifest, grant only the capabilities you trust, enable it and run its commands (also in the command palette); see `fixtures/plugin-example/plugin.json`. Remote hosts are paired by pinning their SSH host key, verified through the system `ssh` client with strict host-key checking; revoke at any time. Both catalogs persist in the daemon data directory.
-- **Multi-tab terminal with restorable history.** Shell tabs with search and safe links; with "Remember terminal history" on, closed/idle sessions are saved locally (bounded, 7-day expiry) and offered as a searchable, read-only view that can open a fresh shell.
-- **Keyboard-first and accessible.** Command palette for everything, remappable keymap, dark/light/high-contrast themes, focus-trapped dialogs and an axe-core accessibility suite.
-- **Local and private by default.** Data stays on your machine; captured values are off by default and redacted at capture time; remote endpoints require explicit consent; model downloads are sha256-verified.
+---
+
+## Say it. Watch it happen.
+
+| You say | What Elucid does |
+| --- | --- |
+| *“Press Reject all”* | Reads the real screen with OCR (`screen_text`), finds the exact button coordinates and clicks it. |
+| *“Type freehand in my terminal”* | Focuses the terminal window and pastes layout-independently (Swedish `åäö`, symbols, quotes) with Enter. |
+| *“Close LibreWolf”* | Finds the matching window and closes it cleanly (after asking first). |
+| *“Check what’s inside `~/notes.txt`”* | Reads any file on your computer, even with no project open (secrets redacted). |
+| *“Run `git status` and summarize it”* | Runs a real `bash` command with pipes, `&&`, globs and timeouts after approval. |
+| *“When I say good morning, open Firefox and volume 40”* | Saves a zero-latency, zero-token voice routine you can trigger anytime. |
+| *“Tell me when this build finishes”* | Watches a window, on-screen text or PID in the background (Wayland & macOS) and tells you aloud. |
+| *“Can you remind me to stretch in 50 minutes?”* | Schedules a persistent reminder with a desktop notification and spoken alert. |
+| *“In the background, read example.com”* | Fetches the page via Obscura while keeping the mic open, then summarizes it out loud. |
+| *“Öppna YouTube och sätt volymen på 40”* | Runs instantly in ~0.5 s with **no AI call** (rules in English and Swedish). |
+
+---
 
 ## Voice mode
 
-Elucid's voice mode is a voice and screen agent that lives in a compact bar pinned above
-your other windows. Talk to it while you work: it hears you, looks at your screen when you
-ask, answers out loud and can drive the coding agent, without leaving the app in front of
-you.
+<div align="center">
+  <img src="docs/media/voice-mode.gif" alt="Elucid voice mode: setup and floating voice bar" width="100%" />
+  <br />
+  <sub><a href="docs/media/voice-mode.mp4">Watch full MP4 demo (21 s)</a></sub>
+</div>
 
-![Elucid voice mode: voice setup and the compact voice bar](docs/media/voice-mode.gif)
+<br />
 
-[Watch the voice mode demo as MP4](docs/media/voice-mode.mp4) (21 s).
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Full desktop control</h3>
+      Controls your real machine with zero <code>unsafe</code> Rust: <code>bash</code> shell,
+      read/write any local file, list/focus/close/move/resize windows, OCR click coordinates
+      (<code>grim -s 1</code> + <code>tesseract</code>), exact absolute mouse clicks
+      (<code>/dev/uinput</code>), layout-independent typing (<code>wl-copy</code> with
+      clipboard restore), keyboard shortcuts and clipboard access.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Voice routines &amp; schedules</h3>
+      Define instant shortcuts by voice (<em>“when I say work mode, …”</em>) and manage them
+      right in Voice setup. One-shot and recurring reminders work in English and Swedish,
+      persist across restarts, notify your desktop and speak aloud when voice mode is open.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Background watchers</h3>
+      Watch a window opening or closing, text appearing or disappearing on screen, or a
+      process PID exiting. Works natively on <strong>Linux Wayland/Hyprland</strong> and
+      <strong>macOS</strong>, notifying you both visually and out loud.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Fast, interruptible local speech</h3>
+      TinyASR transcribes in-process across <strong>75 languages</strong>. Piper reads
+      replies sentence by sentence on Linux (English &amp; Swedish, 30 to 100 ms per sentence);
+      macOS uses system voices. Talk over Elucid or say <em>“stop”</em> to interrupt cleanly
+      with echo cancellation.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Wake word &amp; optional Voice ID</h3>
+      Say <em>“Elucid”</em> once, talk hands-free for 5 minutes (configurable 1 to 60 min, or
+      always on), then say <em>“sleep”</em>. Enable optional Voice ID (26 MB on-device
+      WeSpeaker model) so commands, questions and spoken approvals must match your voice.
+      Early actions are skipped whenever Voice ID is active.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Transparent, responsive bar</h3>
+      Live tool-step progress right inside the floating bar, rich approval cards showing the
+      exact command/path/text, single <code>Esc</code> to deny an approval or close typing,
+      1-click <strong>Copy</strong> on replies, live response latency readout, and a live
+      <strong>Computer control</strong> readiness panel in Voice setup.
+    </td>
+  </tr>
+</table>
 
-| Voice setup (TinyASR + MiniCPM-o) | Compact voice bar |
+<div align="center">
+  <table>
+    <tr>
+      <td align="center"><img src="docs/screenshots/voice-setup.png" alt="Voice setup" /><br /><sub><strong>Voice setup</strong> · models, wake word, Voice ID, routines &amp; capabilities</sub></td>
+      <td align="center"><img src="docs/screenshots/voice-mode.png" alt="Compact voice bar" /><br /><sub><strong>Floating bar</strong> · always on top, minimal footprint, instant exit</sub></td>
+    </tr>
+  </table>
+</div>
+
+---
+
+## Why Elucid
+
+| Capability | Elucid |
 | --- | --- |
-| ![Voice setup](docs/screenshots/voice-setup.png) | ![Compact voice top bar](docs/screenshots/voice-mode.png) |
+| **Linux Wayland / Hyprland** | First-class native support (`/dev/uinput` absolute pointer, `hyprctl`, `grim`, `wl-copy`) |
+| **macOS (Apple Silicon)** | Native WebKit shell, `osascript`, `screencapture`, `pbcopy`/`pbpaste`, Metal omni guide |
+| **Shell & any local file** | Full `bash -lc` and read/write anywhere on disk, with or without a project |
+| **OCR button clicking** | Built-in `screen_text` finds logical `(x, y)` coordinates on scaled displays |
+| **Routines & watchers** | Zero-token custom routines + Wayland/macOS window, OCR and PID watchers |
+| **Local AI + BYOK** | MiniCPM-o 5.5 + TinyASR + Piper + WeSpeaker, or Anthropic / OpenAI / Gemini / OpenRouter / Ollama / LM Studio |
+| **Bilingual voice** | English and Swedish built in (plus 75 recognition languages) |
+| **Full coding workspace** | Live UI-to-DB Story tracing, hybrid code search, editor, Git diff, API client, terminal & tests |
 
-- **No project needed.** Start voice mode from the start screen, or bind `elucid --voice` to
-  a key in your desktop: it opens the bar, and the same key closes it again.
-- **Wake word.** Say “Elucid” once, then keep talking for five minutes without saying it again
-  (1 to 60 minutes, or off to listen always). Say “sleep” to end the session. The name is not in
-  the recognizer's vocabulary, so it is expected while Elucid waits for it, and mentions such
-  as “the Elucid team” are not mistaken for it.
-- **Voice ID (optional).** Read three sentences aloud and Elucid learns your voice from a 26 MB
-  on-device model. Only a small fingerprint is stored, never the audio. With Voice ID on,
-  commands, questions and spoken yes/no must sound like you.
-- **Commands for later.** Say “in 20 minutes, remind me to stretch”, “at 15:30 open the
-  calendar” or “every weekday at 9, open YouTube”. Plain commands run on time; anything else
-  becomes a desktop notification (and is read aloud when voice mode is open).
-- **Reads the web in the background.** “In the background, read example.com and tell me what
-  it says” (or “sök på nätet efter …”) fetches the page through Obscura when it is installed and
-  otherwise directly, while you can keep talking. Only the page text is handed to your model.
-- **What can I say?** Ask for help, or say “vad kan jag säga”, to hear a few examples.
-- **Hears you as you speak.** TinyASR runs in-process in 75 languages. Words show while you
-  say them, and a finished sentence is told from a pause for thought.
-- **Plain commands need no model.** "Open YouTube", "set the volume to 40", "next song",
-  "workspace two", "what time is it": understood by rules, in English and Swedish, and
-  done about half a second after you stop talking. "Open the calendar and ..." opens it
-  while you are still talking.
-- **Answers at once, and can be interrupted.** On Linux a small voice (Piper, Swedish and
-  English, 153 MB) reads each sentence as soon as it is written; macOS uses its own voices.
-  Say "stop" or just talk over it: Elucid takes its own voice out of the microphone, so it
-  hears you through the speakers.
-- **A local omni model that sees the screen.** MiniCPM-o 5.5 adds chat, vision and speech
-  on your own machine (Linux Vulkan, macOS Metal build steps in
-  [local omni voice](docs/local-omni-voice.md) and [docs/macos.md](docs/macos.md)).
-- **Bring your own key, or stay fully local.** Voice setup has presets for Anthropic,
-  OpenAI, Google Gemini, OpenRouter, Ollama, LM Studio and any OpenAI-compatible server.
-  Keys are stored in the OS keychain.
-- **Full computer control, approval-aware.** Voice can run shell commands, read/write any
-  local file (even with no project open), inspect/focus/close/move/resize windows, find
-  on-screen buttons with OCR (`screen_text`), type layout-independently (including Swedish
-  `åäö`), press shortcuts, click/scroll/drag, access the clipboard, create reminders, save
-  routines, and watch windows/screen text/PIDs in the background (Wayland and macOS). Live
-  tool progress shows in the bar, risky actions require explicit approval with full details
-  (single `Esc` denies), password managers are excluded from OCR, and a spoken “yes” over
-  an approval prompt being read aloud is ignored. Voice setup shows live backend readiness
-  on your machine.
-- **Dictation everywhere.** Use Dictate in the Agent composer for quick prompts, or start
-  voice mode from the top bar or command palette for hands-free work.
-- **Private by default.** No telemetry. With local models, audio and screen captures never
-  leave your machine.
+---
 
-Exit voice mode with one click; Elucid restores the normal window and keeps your session.
+## The workspace
 
-## Screenshots
+<div align="center">
+  <img src="docs/media/app-tour.gif" alt="Elucid app tour" width="100%" />
+  <br />
+  <sub><a href="docs/media/app-tour.mp4">Watch full MP4 app tour (54 s)</a></sub>
+</div>
 
-| Start screen | Models & AI |
-| --- | --- |
-| ![Start screen](docs/screenshots/start.png) | ![Models & AI dialog](docs/screenshots/models-and-ai.png) |
+<br />
 
-## App tour
+- **Story & live tracing.** Start a project and click inside the embedded preview. Follow
+  every UI event, network request, backend span (OTLP, JVM/Spring, React) and SQL query
+  beside the exact source lines, and **Pin** important actions so retention cleanup keeps them.
+- **Search & structure.** Hybrid semantic search with EmbeddingGemma 2 (optional), BM25,
+  literal and regex search, literal find-and-replace with review/undo, Quick Open and LSP.
+- **Editor, Git & tests.** CodeMirror editor with safe saves, Markdown preview, read-only
+  Git Changes & gutter marks (opt-in trust), Test Explorer (Vitest/JUnit) and log viewer.
+- **API workspace.** Build HTTP requests with variables and keychain secrets, import OpenAPI
+  specs, browse docs and history with explicit per-origin consent.
+- **Multi-tab terminal.** Restorable searchable history (local, 7-day expiry, opt-in) with
+  safe links and command status.
+- **Plugins & remote hosts.** Capability-scoped daemon plugins (`plugin.json`) and SSH
+  remote hosts verified with pinned host keys.
+- **Accessible & fast.** Command palette, remappable keymap, dark/light/high-contrast themes,
+  focus-trapped dialogs and an automated axe-core accessibility suite.
 
-![Elucid app tour: Story and source, code, structure, editor, agent, command palette, themes and starting a project](docs/media/app-tour.gif)
+<div align="center">
+  <table>
+    <tr>
+      <td align="center"><img src="docs/screenshots/start.png" alt="Start screen" /><br /><sub><strong>Start screen</strong> · voice mode, models and recent projects</sub></td>
+      <td align="center"><img src="docs/screenshots/models-and-ai.png" alt="Models & AI dialog" /><br /><sub><strong>Models &amp; AI</strong> · one-click local voice setup or any API key</sub></td>
+    </tr>
+  </table>
+</div>
 
-[Watch the app tour as MP4](docs/media/app-tour.mp4) (54 s).
+---
 
 ## Install
 
-Elucid runs on Linux (x86_64, WebKitGTK 4.1) and macOS 11+ (Apple Silicon, system WebKit).
-Prebuilt bundles are built by CI (`.github/workflows/ci.yml`) and attached to every release
-on the [releases page](https://github.com/tttsff/elucid/releases): `.deb`, `.rpm`, AppImage
-and Arch source (`.tar.gz` with `PKGBUILD`) for Linux, and `.dmg` plus an `.app` archive for
-macOS. The `.deb` and `.rpm` declare their runtime dependencies; the AppImage needs FUSE 2
-(`libfuse2`/`libfuse2t64` on Debian/Ubuntu).
+Prebuilt releases for **Linux (x86_64)** and **macOS (Apple Silicon, macOS 11+)** are built
+by CI and attached to every [GitHub release](https://github.com/tttsff/elucid/releases)
+(`.deb`, `.rpm`, AppImage, Arch `PKGBUILD` tarball, `.dmg` and `.app` archive, all with
+`SHA256SUMS`).
 
-### Install with curl
-
-Linux (x86_64) and macOS (Apple Silicon):
+### One-line install (curl)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.sh | sh
 ```
 
-The script downloads the latest release, verifies its SHA-256 against the release's
-`SHA256SUMS`, installs the AppImage payload under `~/.local/share/elucid/` (Linux) or the
-`.app` bundle into `~/Applications` (macOS), clears the quarantine flag on the unsigned
-macOS build for that app only, and adds an `elucid` command to `~/.local/bin`:
+Verifies `SHA256SUMS`, installs the app (`~/.local/share/elucid/` on Linux,
+`~/Applications/Elucid.app` on macOS, clearing quarantine on the unsigned app only), and
+adds `elucid` to `~/.local/bin`:
 
 ```sh
-elucid            # start Elucid
-elucid update     # download and install the latest release
-elucid --version  # print the installed version
-elucid --help     # usage
-elucid uninstall  # remove the app and the command
+elucid                     # open Elucid
+elucid --voice             # jump straight into the floating voice bar (great for a hotkey)
+elucid /path/to/project    # open a project directly
+elucid update              # update to the latest release
+elucid --version           # print version
+elucid uninstall           # remove Elucid
 ```
 
-Set `ELUCID_VERSION=v0.1.0` to pin a release, `ELUCID_DIR` (command directory),
-`ELUCID_DATA_DIR` (Linux payload) or `ELUCID_APP_DIR` (macOS applications) to change
-locations, or `ELUCID_REPO=owner/repo` when installing from a fork. Intel Macs and Linux
-arm64 build from source (see below).
-
-Open a project directly from the command line (or with macOS "Open with"):
-
-```sh
-elucid /path/to/project
-elucid --project /path/to/project
-```
-
-### Install with your AI agent
-
-Paste this prompt to a coding agent with shell access (Claude Code, Codex, Cursor, Gemini
-CLI, opencode or similar) and it will install Elucid for you:
+<details>
+<summary><strong>Or paste this prompt into your AI coding agent</strong></summary>
 
 ```text
 Install Elucid on this computer from its official GitHub repository (tttsff/elucid).
@@ -195,208 +230,154 @@ Install Elucid on this computer from its official GitHub repository (tttsff/eluc
    `elucid` command in ~/.local/bin (on macOS Elucid.app in ~/Applications, clearing the
    quarantine flag for that app only, because the build is unsigned).
 3. Add ~/.local/bin to my PATH if needed, then confirm `elucid --version` works.
-4. Tell me: `elucid` starts the app, `elucid /path/to/project` opens a project,
-   `elucid update` installs the latest release and `elucid uninstall` removes it.
-   If my OS or CPU has no prebuilt package, build from source following the
-   "Build from source" section of https://github.com/tttsff/elucid#build-from-source.
-   Never skip the checksum verification, and only download Elucid from
+4. Tell me: `elucid` starts the app, `elucid --voice` opens voice mode,
+   `elucid /path/to/project` opens a project, `elucid update` updates and
+   `elucid uninstall` removes it.
+   If my OS or CPU has no prebuilt package, build from source following
+   https://github.com/tttsff/elucid#for-developers.
+   Never skip checksum verification, and only download Elucid from
    https://github.com/tttsff/elucid.
 ```
 
-The full copy-paste version with platform notes is in
-[docs/install-prompt.md](docs/install-prompt.md).
+See [docs/install-prompt.md](docs/install-prompt.md) for the full guide.
 
-### macOS notes
+</details>
 
-Elucid runs on macOS 11+ using the system WebKit. Release builds are not signed or
-notarized yet (signing requires an Apple Developer account); the curl installer clears the
-quarantine flag for the installed app, and Control-click → Open also works. The local voice
-model server (`llama-omni-server`) is built with Metal from source instructions in
-[docs/macos.md](docs/macos.md); TinyASR speech-to-text works out of the box.
+<details>
+<summary><strong>Installer overrides &amp; macOS notes</strong></summary>
 
-## Getting started
+- Pin a version with `ELUCID_VERSION=v0.2.1`, change paths with `ELUCID_DIR`,
+  `ELUCID_DATA_DIR` or `ELUCID_APP_DIR`, or install from a fork with `ELUCID_REPO=owner/repo`.
+- **macOS:** Release builds are currently unsigned (Control-click → Open also works).
+  TinyASR works out of the box; build `llama-omni-server` with Metal following
+  [docs/macos.md](docs/macos.md) for local MiniCPM-o voice.
+- **Linux AppImage:** Requires FUSE 2 (`libfuse2` / `libfuse2t64` on Debian/Ubuntu).
 
-1. **Pick models (optional).** On first run the **Models & AI** dialog opens with one-click
-   downloads for EmbeddingGemma 2 (semantic search) and the local voice models, or connect
-   Anthropic, OpenAI, Gemini, OpenRouter, Ollama, LM Studio or any OpenAI-compatible
-   endpoint. Code search (BM25, literal, regex), editing and the workspace work without any
-   downloads; the agent needs a provider or a local model.
-2. **Open a project.** Choose a folder on the start screen or pass it on the command line.
-   Elucid indexes it in the background and shows structure, search and code.
-3. **Start it and click around.** Start the project from the toolbar (one-click detected
-   plan or a manual command) and use the embedded preview. Each interaction becomes a
-   **Story** with UI, network, backend and data steps linked to source.
-4. **Or ask the agent.** Ask/Plan modes are read-only; Build asks for approval before every
-   file write and command, with session-wide undo.
-5. **Go hands-free.** Start voice mode for a compact always-on-top bar that listens, sees
-   the screen when asked, and reads approvals aloud.
+</details>
 
-## Models, voice and AI providers
+---
 
-Elucid runs on-device models for code search (EmbeddingGemma 2), local voice
-(MiniCPM-o 5.5: chat, speech, vision) and speech-to-text (TinyASR, 75 languages),
-and can also use any hosted API (Anthropic, OpenAI, Google Gemini, OpenRouter) or
-local OpenAI-compatible server (Ollama, LM Studio, llama.cpp/Strata). The
-**Models & AI** dialog opens on the first run (and from the start screen) with
-download buttons, model links and one-click local voice setup. Model download
-links and Linux/macOS notes are in [local omni voice](docs/local-omni-voice.md):
+## Models and AI
 
-- EmbeddingGemma 2: <https://huggingface.co/google/embeddinggemma-2>
-- MiniCPM-o 5.5: <https://huggingface.co/openbmb/MiniCPM-o-5_5-gguf>
-- TinyASR: <https://huggingface.co/TelegramMessenger/TinyASR>
+Use local models, hosted APIs, or both. API keys live exclusively in the OS keychain.
 
-## Privacy and security
+| Model | Purpose | Where |
+| --- | --- | --- |
+| [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) | Fast in-process STT (75 languages) | On-device |
+| [Piper](https://github.com/rhasspy/piper) | Low-latency streaming TTS (EN & SV) | On-device (Linux) |
+| [WeSpeaker ResNet34](https://huggingface.co/onnx-community/wespeaker-voxceleb-resnet34-LM) | Optional Voice ID (26 MB, fingerprint only) | On-device |
+| [MiniCPM-o 5.5](https://huggingface.co/openbmb/MiniCPM-o-5_5-gguf) | Local omni chat, vision & speech | On-device ([guide](docs/local-omni-voice.md)) |
+| [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) | Hybrid semantic code search | On-device |
+| Anthropic / OpenAI / Gemini / OpenRouter / Ollama / LM Studio | Cloud or local OpenAI-compatible models | Your key / endpoint |
 
-- **Local by default.** Projects, indexes, sessions, terminal history and settings live on
-  your machine in the application data directory (for example
-  `~/.local/share/dev.engine.desktop` on Linux and
-  `~/Library/Application Support/dev.engine.desktop` on macOS). There is no telemetry.
-- **Capture is redacted and opt-in.** Captured request/response values are off by default
-  and redacted at capture time; remote endpoints, providers and API origins require
-  explicit consent; external links are confirmed and remote images stay blocked.
-- **Secrets stay in the OS keychain.** Provider API keys and API-workspace secrets are
-  stored in the OS keychain, never in project files or logs.
-- **Safe edits and desktop control.** Git is read-only and opt-in per project, and Elucid
-  never writes to Git. Find-and-replace is literal only. Shell commands, file writes, local
-  file reads, closing windows, clipboard access, and keyboard/mouse input require explicit
-  approval with full command/path/text shown. Password managers are excluded from OCR and
-  screen watchers, early actions are skipped when Voice ID is enabled, and spoken approvals
-  cannot fire while Elucid is still reading the prompt aloud. Plugins receive only the
-  capabilities you grant, and remote hosts require pinned SSH host keys.
+---
 
-## Workspace layout
+## Privacy and safety
+
+- **Local by default.** No telemetry. Indexes, sessions, terminal history, routines and
+  schedules live on your machine (`~/.local/share/dev.engine.desktop` on Linux,
+  `~/Library/Application Support/dev.engine.desktop` on macOS).
+- **Explicit approvals.** Shell commands, file reads/writes outside a project, closing
+  windows, clipboard access and keyboard/mouse input ask for approval with the exact
+  command/path/text shown. Single `Esc` denies immediately.
+- **Echo-safe approvals & Voice ID.** A spoken *“yes”* while Elucid is still reading an
+  approval prompt aloud is ignored. Early actions are skipped whenever Voice ID is active.
+- **Password-manager shield.** `1Password`, `Bitwarden`, `KeePassXC`, `gnome-keyring`,
+  `kwallet`, `seahorse`, `Enpass`, `Proton Pass`, `Dashlane` and `LastPass` are excluded
+  from OCR and screen watchers.
+- **Secrets & Git safety.** API keys live in the OS keychain, captured values are redacted
+  and opt-in, Git is read-only and opt-in per project, and remote hosts require pinned SSH
+  host keys.
+
+---
+
+## For developers
+
+<details>
+<summary><strong>Workspace layout</strong></summary>
 
 ```text
-apps/desktop/src-tauri   Tauri 2 desktop shell (Cargo package `elucid`), permissions, IPC and shutdown
-agents/browser           Out-of-tree browser recorder injected by the preview proxy
-agents/jvm               JVM agent, Spring/React adapters and OpenTelemetry build tooling
-crates/                  Rust workspace (see below)
+apps/desktop/src-tauri   Tauri 2 desktop shell (`elucid`), permissions, IPC and lifecycle
+crates/engine            Core runtime: agent, voice, computer control, routines, schedules
+crates/speech            Audio capture, playback and acoustic echo cancellation
+crates/store             SQLite store (WAL + busy_timeout)
+crates/ai                Provider clients (Anthropic, OpenAI, Gemini, OpenAI-compatible)
+crates/search            EmbeddingGemma 2 + BM25 hybrid code search
+crates/testing           Vitest / JUnit / CTRF discovery and runner
+crates/secrets           Secret scanning and redaction
 ui/                      React 19 + TypeScript + Vite frontend
-fixtures/                Owned reference projects used by tests and demos
-docs/                    Platform and voice guides, third-party notices and SBOMs
-.github/workflows        Linux/macOS CI, packaging and release publishing
+agents/                  Browser recorder and JVM OpenTelemetry extension
 ```
 
-Rust crates: `domain` (IDs, Actions, Steps, Stories, source references), `code` (file
-accounting, decoding, UCM assembly), `ucm` (Universal Code Model graph and queries),
-`store` (SQLite persistence and index snapshots), `evidence` (OTLP normalization, source
-maps, action assembly), `gateway` (loopback ingest and preview proxy), `languages`
-(bundled grammar pack, detection and optional LSP), `search` (chunking, BM25/hybrid/
-literal/regex retrieval and EmbeddingGemma 2 runtime), `http` (native API requests with
-policy, DNS-pinned execution and approval boundary), `launch` (process supervision and
-crash-safe session records), `speech` (native capture and OpenAI-compatible STT/TTS),
-`plugin`, `remote`, `noca`, `workspace`, `adapters` and the `engine` facade plus
-`engine-daemon` binary.
+</details>
 
-More detail is in the [UI README](ui/README.md), [launch README](crates/launch/README.md),
-[languages README](crates/languages/README.md), [search README](crates/search/README.md)
-and [reference fixture README](fixtures/web-sql/README.md).
+<details>
+<summary><strong>Build from source</strong></summary>
 
-## Build from source
-
-### Prerequisites
-
-- Rust with `rustup`; the repository pins **Rust 1.100.1** in `rust-toolchain.toml` and
-  needs `rustfmt` and `clippy`.
-- **Node.js 24 or newer** and npm.
-- **JDK 21** and **Maven** (for the bundled JVM agent resources and JVM test suites).
-- A graphical session to run the Tauri window; automated tests do not need a display.
-- Playwright Chromium for fixture browser tests:
-  `(cd fixtures/web-sql && npx playwright install chromium)`.
-- Linux also needs the Tauri 2 webview and build prerequisites. On Debian/Ubuntu:
+Prerequisites: **Rust 1.100.1** (`rust-toolchain.toml`), **Node.js 24+**, **JDK 21 + Maven**
+(for the bundled JVM agent), and WebKitGTK 4.1 deps on Linux (or Xcode CLI tools on macOS).
 
 ```sh
-sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-  librsvg2-dev libxdo-dev libssl-dev libasound2-dev pkg-config patchelf
-```
-
-On Arch/CachyOS install `webkit2gtk-4.1`, `gtk3`, `librsvg`, `pkgconf`, `patchelf` and
-`base-devel`. macOS uses the system WebKit and needs the Xcode command-line tools.
-
-### Build and run
-
-Run from the repository root:
-
-```sh
-# Frontend assets (embedded by the desktop shell at compile time)
 npm ci --prefix ui
 npm --prefix ui run build
-
-# Resources the desktop shell bundles (OpenTelemetry Java agent and JVM extension)
 scripts/prepare-jvm-agent.sh
 mvn -B -q -DskipTests -f agents/jvm/pom.xml package
-
-# Release daemon and the desktop app
 cargo build --release -p engine --bin engine-daemon
 cargo run --release -p elucid
 ```
 
-Run the built binary directly, or with a project to open on start:
+Optional Linux tools for full voice computer control (all auto-detected): `hyprctl`,
+`grim`, `tesseract`, `wl-copy`/`wl-paste`, `/dev/uinput` write access with `python3`
+(or `wtype`/`ydotool`/`xdotool`), `wpctl`/`pactl`, `busctl`, `brightnessctl`, `notify-send`.
 
-```sh
-target/release/elucid /path/to/project
-```
+</details>
 
-To produce installers locally (same command CI uses):
-
-```sh
-cd apps/desktop
-../../ui/node_modules/.bin/tauri build --ci
-```
-
-For fixture development also install and build the reference fixtures:
-
-```sh
-npm ci --prefix fixtures/web-sql && npm --prefix fixtures/web-sql run build
-npm ci --prefix fixtures/web-generic && npm --prefix fixtures/web-generic run build
-```
-
-## Testing and quality gates
+<details>
+<summary><strong>Testing and quality gates</strong></summary>
 
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-npm --prefix ui test -- --run
+cargo deny check licenses
 npm --prefix ui run lint
+npm --prefix ui test -- --run
 npm --prefix ui run build
 ```
 
-CI additionally runs the fixture browser flow (`npm --prefix fixtures/web-sql run test:e2e`)
-and the JVM/Spring/React adapter suites (JDK 21 + Maven). `.github/workflows/ci.yml` runs
-the matrix on Linux and macOS, packages the installers and publishes a draft GitHub
-release (with `SHA256SUMS`) for every `v*` tag.
+</details>
 
-## Troubleshooting
+<details>
+<summary><strong>Troubleshooting</strong></summary>
 
-- **`pkg-config` cannot find `webkit2gtk-4.1`.** Install the Linux prerequisites above and
-  check `pkg-config --modversion webkit2gtk-4.1`.
-- **Tauri reports missing frontend assets (`ui/dist`).** Run `npm --prefix ui run build`
-  before any Cargo command that builds the desktop shell.
-- **Tauri reports a missing resource (`target/release/engine-daemon`, JVM agent or JVM
-  extension).** Run the resource steps in [Build and run](#build-and-run) first.
-- **Playwright cannot launch Chromium.** Run
-  `(cd fixtures/web-sql && npx playwright install chromium)` (add `--with-deps` on Linux).
-- **A previous session stayed behind after a crash.** Elucid removes stale session records
-  on the next start; they live under the application data directory's `sessions/` folder.
+- **Missing `ui/dist`:** run `npm --prefix ui run build` before building the desktop crate.
+- **Missing daemon or JVM resources:** run the resource steps under *Build from source*.
+- **No clicks/typing on Wayland:** ensure your user can write `/dev/uinput` (or install
+  `wtype`/`ydotool`). Check **Voice setup → Computer control** for live backend status.
+- **Legacy compatibility names:** `dev.engine.desktop`, `engine.db`, `engine-daemon` and
+  `crates/engine` are preserved internally so existing data, models and installs keep working.
+
+</details>
+
+---
 
 ## Contributing
 
-Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup,
-the checks CI runs and pull-request expectations, and
-[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community guidelines. Security issues:
-[SECURITY.md](SECURITY.md).
+Bug reports, ideas, docs fixes and pull requests are welcome. Read
+[CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and
+[SECURITY.md](SECURITY.md) before opening a PR.
 
 ## License
 
-Elucid is source-available under the [Elucid Source-Available License](LICENSE).
-Anyone may download, build and run Elucid freely on their own computer for personal,
-non-commercial use, and fork the repository to submit pull requests or bug reports.
-Selling, redistributing or commercial use requires explicit written permission from the
-copyright holder. Third-party
-notices, the OpenTelemetry
-Java agent licence report and CycloneDX SBOMs are under [docs/release](docs/release/) and
-are bundled with release packages under `notices/`.
+Elucid is licensed under the [Elucid Source-Available License](LICENSE):
 
-The application identifier (`dev.engine.desktop`) and crate and binary names such as
-`engine-daemon` are kept for compatibility with existing installs and scripts.
+- **Free to run** on your own computer for personal, non-commercial use.
+- **Free to read, fork and contribute** pull requests back to this repository.
+- **No selling, redistribution or commercial use** without prior written permission.
+
+Third-party notices and CycloneDX SBOMs live in [docs/release](docs/release/).
+
+<div align="center">
+  <br />
+  <sub>Made by <a href="https://github.com/tttsff">tttsff</a> · <a href="https://github.com/tttsff/elucid/releases">Releases</a> · <a href="CHANGELOG.md">Changelog</a></sub>
+</div>
