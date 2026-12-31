@@ -1099,12 +1099,19 @@ async fn watch_runs_coalesce_ignore_report_writes_and_stop_on_config_change() {
         changed_files.iter().any(|file| file == "src/example.txt"),
         "changed files should be project-relative: {changed_files:?}"
     );
-    assert!(
-        tokio::time::timeout(Duration::from_millis(500), rx.recv())
-            .await
-            .is_err(),
-        "no extra rerun after the coalesced run"
-    );
+    // Ignore any trailing status events (e.g. Watching) and assert no *new* Started/rerun fires.
+    let quiet_until = Instant::now() + Duration::from_millis(500);
+    while let Some(remaining) = quiet_until.checked_duration_since(Instant::now()) {
+        match tokio::time::timeout(remaining, rx.recv()).await {
+            Ok(Some(ev)) => {
+                assert!(
+                    !matches!(ev.event, TestServiceEventKind::Started { .. }),
+                    "no extra rerun after the coalesced run"
+                );
+            }
+            _ => break,
+        }
+    }
 
     // A .engine/tests.json change refreshes roots (including new ones),
     // invalidates the catalog and stops active watches without auto-executing
