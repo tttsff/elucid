@@ -677,7 +677,7 @@ impl Engine {
     }
 
     #[cfg(not(unix))]
-    pub fn set_daemon_client(&self, _client: Option<DaemonClient>) {}
+    pub fn set_daemon_client(&self, _client: Option<crate::daemon::DaemonClient>) {}
 
     pub(crate) fn retention_store(&self) -> Arc<Store> {
         Arc::clone(&self.inner.store)
