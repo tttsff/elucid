@@ -1115,7 +1115,9 @@ fn default_handler(kind: &str) -> Option<String> {
 }
 
 fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
 }
 
 fn user_folder(name: &str) -> Option<PathBuf> {
@@ -1182,7 +1184,31 @@ fn installed_apps() -> Vec<DesktopApp> {
     apps
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn installed_apps() -> Vec<DesktopApp> {
+    let mut apps = Vec::new();
+    for (name, exec, cat) in [
+        ("Notepad", "notepad.exe", "TextEditor"),
+        ("Calculator", "calc.exe", "Calculator"),
+        ("Explorer", "explorer.exe", "FileManager"),
+        ("Terminal", "wt.exe", "TerminalEmulator"),
+        ("PowerShell", "powershell.exe", "TerminalEmulator"),
+        ("Paint", "mspaint.exe", "Graphics"),
+        ("Edge", "msedge.exe", "WebBrowser"),
+    ] {
+        apps.push(DesktopApp {
+            id: exec.to_owned(),
+            name: name.to_owned(),
+            names: vec![key(name)],
+            categories: vec![cat.to_owned()],
+            window_class: key(name),
+            exec: exec.to_owned(),
+        });
+    }
+    apps
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn installed_apps() -> Vec<DesktopApp> {
     let mut roots = Vec::new();
     match std::env::var_os("XDG_DATA_HOME") {
@@ -1204,7 +1230,7 @@ fn installed_apps() -> Vec<DesktopApp> {
     apps
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn read_entries(folder: &Path, seen: &mut HashSet<String>, apps: &mut Vec<DesktopApp>) {
     let mut paths = std::fs::read_dir(folder)
         .into_iter()
@@ -1344,6 +1370,24 @@ pub(crate) fn notify(title: &str, body: &str) {
     if !on_hyprland() || cfg!(target_os = "macos") {
         // Still works on desktops with notify-send, and macOS has its own below.
     }
+    if cfg!(target_os = "windows") {
+        let _ = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &format!(
+                    "Add-Type -AssemblyName System.Windows.Forms; $n=New-Object System.Windows.Forms.NotifyIcon; $n.Icon=[System.Drawing.SystemIcons]::Information; $n.Visible=$true; $n.ShowBalloonTip(4000,'{}','{}','Info'); Start-Sleep -Seconds 4; $n.Dispose()",
+                    title.replace('\'', "''"),
+                    body.replace('\'', "''"),
+                ),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        return;
+    }
     if cfg!(target_os = "macos") {
         let escape = |text: &str| text.replace('\\', "\\\\").replace('"', "\\\"");
         let script = format!(
@@ -1436,6 +1480,9 @@ pub(crate) fn focus(app: &DesktopApp) -> bool {
 }
 
 fn launch(app: &DesktopApp) -> Result<(), String> {
+    if cfg!(target_os = "windows") {
+        return spawn("cmd", &["/C", "start", "", &app.exec]);
+    }
     if cfg!(target_os = "macos") {
         return spawn("open", &["-a", &app.id]);
     }
@@ -1445,7 +1492,9 @@ fn launch(app: &DesktopApp) -> Result<(), String> {
 
 /// Open an address with the user's browser. The launcher that took it.
 pub(crate) fn open_url(url: &str, cwd: &Path) -> Option<(PathBuf, u32)> {
-    let launchers: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
+    let launchers: &[(&str, &[&str])] = if cfg!(target_os = "windows") {
+        &[("cmd", &["/C", "start", ""])]
+    } else if cfg!(target_os = "macos") {
         &[("open", &[])]
     } else {
         &[
@@ -1473,9 +1522,21 @@ pub(crate) fn open_url(url: &str, cwd: &Path) -> Option<(PathBuf, u32)> {
 }
 
 pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|folder| folder.join(name))
-        .find(|candidate| candidate.is_file())
+    let path_var = std::env::var_os("PATH")?;
+    for folder in std::env::split_paths(&path_var) {
+        let direct = folder.join(name);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        #[cfg(target_os = "windows")]
+        if !name.to_ascii_lowercase().ends_with(".exe") {
+            let exe = folder.join(format!("{name}.exe"));
+            if exe.is_file() {
+                return Some(exe);
+            }
+        }
+    }
+    None
 }
 
 pub(crate) fn run(step: &Step, speech: Speech) -> Result<Done, String> {
@@ -1558,7 +1619,9 @@ pub(crate) fn run(step: &Step, speech: Speech) -> Result<Done, String> {
             )))
         }
         Step::CloseWindow => {
-            if cfg!(target_os = "macos") {
+            if cfg!(target_os = "windows") {
+                crate::computer::send_key_combo("alt+f4")?;
+            } else if cfg!(target_os = "macos") {
                 output(
                     "osascript",
                     &["-e", "tell application \"System Events\" to keystroke \"w\" using command down"],
@@ -1773,6 +1836,27 @@ fn other_window(action: &str) -> Result<(), String> {
 /// The new level, or none when the sound is off.
 fn set_volume(volume: Volume) -> Result<Option<u32>, String> {
     let failed = || "the volume could not be changed".to_owned();
+    if cfg!(target_os = "windows") {
+        let vk = match volume {
+            Volume::Up => "0xAF",
+            Volume::Down => "0xAE",
+            Volume::Mute | Volume::Unmute => "0xAD",
+            Volume::To(_) => "0xAF",
+        };
+        let ps = format!(
+            "Add-Type 'using System; using System.Runtime.InteropServices; public class K {{ [DllImport(\"user32.dll\")] public static extern void keybd_event(byte v, byte s, uint f, UIntPtr e); }}'; [K]::keybd_event({vk},0,0,[UIntPtr]::Zero); [K]::keybd_event({vk},0,2,[UIntPtr]::Zero)"
+        );
+        output(
+            "powershell.exe",
+            &["-NoProfile", "-NonInteractive", "-Command", &ps],
+        )
+        .ok_or_else(failed)?;
+        return Ok(if volume == Volume::Mute {
+            None
+        } else {
+            Some(50)
+        });
+    }
     if cfg!(target_os = "macos") {
         let script = match volume {
             Volume::Up => {
@@ -1833,6 +1917,22 @@ fn set_volume(volume: Volume) -> Result<Option<u32>, String> {
 }
 
 fn media_key(media: Media) -> Result<(), String> {
+    if cfg!(target_os = "windows") {
+        let vk = match media {
+            Media::Play | Media::Pause => "0xB3",
+            Media::Next => "0xB0",
+            Media::Previous => "0xB1",
+        };
+        let ps = format!(
+            "Add-Type 'using System; using System.Runtime.InteropServices; public class K {{ [DllImport(\"user32.dll\")] public static extern void keybd_event(byte v, byte s, uint f, UIntPtr e); }}'; [K]::keybd_event({vk},0,0,[UIntPtr]::Zero); [K]::keybd_event({vk},0,2,[UIntPtr]::Zero)"
+        );
+        output(
+            "powershell.exe",
+            &["-NoProfile", "-NonInteractive", "-Command", &ps],
+        )
+        .ok_or_else(|| "the player did not answer".to_owned())?;
+        return Ok(());
+    }
     if cfg!(target_os = "macos") {
         let cmd = match media {
             Media::Play => "play",

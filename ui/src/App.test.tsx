@@ -958,7 +958,7 @@ describe('App index integration', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    expect(screen.getByText('0.2')).toBeInTheDocument()
+    expect(screen.getByText('0.3')).toBeInTheDocument()
     await openProjectViaPath(user, '/repo')
 
     await waitFor(() => {

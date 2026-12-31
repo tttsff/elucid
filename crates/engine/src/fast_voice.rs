@@ -224,7 +224,7 @@ impl FastVoice {
     }
 
     pub fn is_ready(&self) -> bool {
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", target_os = "windows")) {
             return true;
         }
         piper_archive().is_some()
@@ -235,7 +235,7 @@ impl FastVoice {
     }
 
     pub fn status(&self) -> FastVoiceStatus {
-        let built_in = cfg!(target_os = "macos");
+        let built_in = cfg!(any(target_os = "macos", target_os = "windows"));
         let total = if built_in { 0 } else { total_bytes() };
         let progress = self.progress();
         let (state, bytes) = if self.is_ready() {
@@ -410,7 +410,9 @@ impl FastVoice {
             std::process::id(),
             self.serial.fetch_add(1, Ordering::Relaxed)
         ));
-        let spoken = if cfg!(target_os = "macos") {
+        let spoken = if cfg!(target_os = "windows") {
+            say_windows(&text, &path)
+        } else if cfg!(target_os = "macos") {
             say(&text, voice_language(language), &path)
         } else {
             self.piper(&text, voice_language(language), &path)
@@ -488,6 +490,28 @@ fn sound_folder() -> PathBuf {
         .map(PathBuf::from)
         .filter(|folder| folder.is_dir())
         .unwrap_or_else(std::env::temp_dir)
+}
+
+fn say_windows(text: &str, out: &Path) -> Result<(), EngineError> {
+    let escaped_text = text.replace('\'', "''");
+    let escaped_path = out.to_string_lossy().replace('\'', "''");
+    let ps = format!(
+        "Add-Type -AssemblyName System.Speech;          $s=New-Object System.Speech.Synthesis.SpeechSynthesizer;          $s.SetOutputToWaveFile('{escaped_path}');          $s.Speak('{escaped_text}');          $s.Dispose()"
+    );
+    let status = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| EngineError::Voice(format!("Windows speech failed: {e}")))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(EngineError::Voice(
+            "Windows SpeechSynthesizer failed.".to_owned(),
+        ))
+    }
 }
 
 fn say(text: &str, language: &str, path: &Path) -> Result<(), EngineError> {

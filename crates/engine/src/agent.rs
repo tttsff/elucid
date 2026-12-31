@@ -542,6 +542,7 @@ impl Engine {
             return Ok((root, true));
         }
         let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
             .map(std::path::PathBuf::from)
             .filter(|home| home.is_dir())
             .ok_or(EngineError::ProjectNotOpen)?;
@@ -2873,7 +2874,17 @@ impl Engine {
             return tool_cancelled(summary);
         }
         let mut candidates: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
-        if cfg!(target_os = "macos") {
+        if cfg!(target_os = "windows") {
+            candidates.push((
+                std::path::PathBuf::from("cmd"),
+                vec![
+                    "/C".to_owned(),
+                    "start".to_owned(),
+                    String::new(),
+                    display.clone(),
+                ],
+            ));
+        } else if cfg!(target_os = "macos") {
             if let Some(program) = crate::desktop::on_path("open") {
                 candidates.push((program, vec![display.clone()]));
             }

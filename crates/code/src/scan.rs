@@ -16,6 +16,7 @@ use engine_ucm::{
 };
 use ignore::WalkBuilder;
 use percent_encoding::{NON_ALPHANUMERIC, percent_encode};
+#[cfg(unix)]
 use rustix::fs::{CWD, Mode, OFlags, openat};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -587,10 +588,61 @@ fn scan_project_with_registry_cached_with_lsp(
     })
 }
 
+#[cfg(unix)]
 pub(crate) struct SecureRoot {
     dir: File,
 }
 
+#[cfg(not(unix))]
+pub(crate) struct SecureRoot {
+    root: PathBuf,
+}
+
+#[cfg(not(unix))]
+impl SecureRoot {
+    pub(crate) fn open(root: &Path) -> io::Result<Self> {
+        let meta = fs::symlink_metadata(root)?;
+        if !meta.is_dir() || meta.file_type().is_symlink() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "project root is not a directory",
+            ));
+        }
+        Ok(Self {
+            root: root.to_path_buf(),
+        })
+    }
+
+    pub(crate) fn open_file(&self, relative: &Path) -> io::Result<File> {
+        let mut current = self.root.clone();
+        let components = relative.components().collect::<Vec<_>>();
+        if components.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "empty relative file path",
+            ));
+        }
+        for component in components {
+            let Component::Normal(name) = component else {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "path contains a non-normal component",
+                ));
+            };
+            current.push(name);
+            let meta = fs::symlink_metadata(&current)?;
+            if meta.file_type().is_symlink() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "refusing to follow symlink",
+                ));
+            }
+        }
+        File::open(&current)
+    }
+}
+
+#[cfg(unix)]
 impl SecureRoot {
     pub(crate) fn open(root: &Path) -> io::Result<Self> {
         let fd = openat(

@@ -19,10 +19,14 @@
 
 use crate::model::TestCommand;
 use crate::provider::{CommandRunner, TestError};
+#[cfg(unix)]
 use nix::errno::Errno;
+#[cfg(unix)]
 use nix::sys::signal::{Signal, killpg};
+#[cfg(unix)]
 use nix::unistd::Pid;
 use std::io::Read;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -397,8 +401,9 @@ impl ProcessRunner {
             .envs(command.env.iter().map(|(key, value)| (key, value)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        spawn.process_group(0);
         let mut child = spawn.spawn()?;
         let pid = child.id();
         let pgid = pid;
@@ -601,6 +606,7 @@ fn monitor_loop(
     }
 }
 
+#[cfg(unix)]
 fn group_exists(pgid: u32) -> bool {
     let Ok(raw) = i32::try_from(pgid) else {
         return false;
@@ -621,6 +627,7 @@ enum KillPhase {
     Escalated { deadline: Instant },
 }
 
+#[cfg(unix)]
 fn signal_group(pgid: u32, signal: Signal) -> Result<(), TestError> {
     let Ok(raw) = i32::try_from(pgid) else {
         return Err(TestError::Signal(format!(
@@ -860,6 +867,30 @@ fn deliver_text<F: FnMut(&str)>(
             }
         }
     }
+}
+
+#[cfg(not(unix))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(clippy::upper_case_acronyms)]
+enum Signal {
+    SIGTERM,
+    SIGKILL,
+}
+
+#[cfg(not(unix))]
+fn group_exists(_pgid: u32) -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+fn signal_group(pgid: u32, _signal: Signal) -> Result<(), TestError> {
+    let _ = Command::new("taskkill")
+        .args(["/PID", &pgid.to_string(), "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    Ok(())
 }
 
 #[cfg(test)]

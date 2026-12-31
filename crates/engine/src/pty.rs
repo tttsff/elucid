@@ -1,7 +1,9 @@
 //! Interactive pseudo-terminal sessions for the in-app shell.
 
 use crate::error::EngineError;
+#[cfg(unix)]
 use nix::sys::signal::{Signal, kill, killpg};
+#[cfg(unix)]
 use nix::unistd::Pid as NixPid;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
@@ -356,6 +358,21 @@ impl TerminalManager {
     }
 }
 
+#[cfg(not(unix))]
+fn terminate_terminal_session(
+    shell_pid: Option<u32>,
+    _foreground_pgid: Option<i32>,
+    killer: &mut (dyn ChildKiller + Send + Sync),
+) {
+    let _ = killer.kill();
+    if let Some(pid) = shell_pid {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .status();
+    }
+}
+
+#[cfg(unix)]
 fn terminate_terminal_session(
     shell_pid: Option<u32>,
     foreground_pgid: Option<i32>,

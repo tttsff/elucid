@@ -268,7 +268,9 @@ pub(crate) fn voice_system_prompt(
     web_enabled: bool,
     search_enabled: bool,
 ) -> String {
-    let system = if cfg!(target_os = "macos") {
+    let system = if cfg!(target_os = "windows") {
+        "Windows"
+    } else if cfg!(target_os = "macos") {
         "macOS"
     } else {
         "Linux"

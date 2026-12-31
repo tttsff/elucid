@@ -82,6 +82,36 @@ impl LocalNow {
 
 fn local_now_from_epoch(epoch_ms: i64) -> Option<LocalNow> {
     let seconds = epoch_ms.div_euclid(1000);
+    if cfg!(target_os = "windows") {
+        let out = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &format!(
+                    "$d=[DateTimeOffset]::FromUnixTimeSeconds({seconds}).ToLocalTime(); $wd=[int]$d.DayOfWeek; if($wd -eq 0){{$wd=7}}; \"$($d.Hour) $($d.Minute) $wd\""
+                ),
+            ])
+            .output()
+            .ok()?;
+        if out.status.success() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let mut parts = text.split_whitespace();
+            if let (Some(hour), Some(minute), Some(weekday)) = (
+                parts.next().and_then(|v| v.parse().ok()),
+                parts.next().and_then(|v| v.parse().ok()),
+                parts.next().and_then(|v| v.parse().ok()),
+            ) {
+                return Some(LocalNow {
+                    epoch_ms,
+                    hour,
+                    minute,
+                    weekday,
+                });
+            }
+        }
+        return None;
+    }
     // Local time from the system: the one place the time zone lives. GNU date
     // takes `-d @seconds`; BSD date (macOS) takes `-r seconds`.
     let attempts: [Vec<String>; 2] = [

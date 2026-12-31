@@ -3,13 +3,17 @@ use crate::plan::{
 };
 use crate::supervisor::{LaunchError, ProcessSpec, RunningProcess, start_node_process};
 use engine_domain::SessionId;
+#[cfg(unix)]
 use nix::unistd::Uid;
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
-use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
+#[cfg(unix)]
+use std::fs::Permissions;
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::net::{TcpListener, TcpStream};
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -819,7 +823,10 @@ fn try_lock_port(port: u16) -> Result<Option<File>, LaunchError> {
 }
 
 fn port_lock_dir() -> Result<PathBuf, LaunchError> {
+    #[cfg(unix)]
     let uid = Uid::effective().as_raw();
+    #[cfg(not(unix))]
+    let uid: u32 = 0;
     let mut candidates = Vec::new();
     if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|value| !value.is_empty()) {
         candidates.push(PathBuf::from(runtime).join(format!("engine-port-locks-{uid}")));
@@ -847,20 +854,25 @@ fn ensure_port_lock_dir(directory: &Path, uid: u32) -> Result<(), LaunchError> {
                     "port reservation directory is not a directory".to_owned(),
                 ));
             }
-            if metadata.uid() != uid {
-                return Err(LaunchError::Port(
-                    "port reservation directory is owned by another user".to_owned(),
-                ));
+            #[cfg(unix)]
+            {
+                if metadata.uid() != uid {
+                    return Err(LaunchError::Port(
+                        "port reservation directory is owned by another user".to_owned(),
+                    ));
+                }
+                let mut permissions = metadata.permissions();
+                if permissions.mode() & 0o077 != 0 {
+                    permissions.set_mode(0o700);
+                    fs::set_permissions(directory, permissions).map_err(|error| {
+                        LaunchError::Port(format!(
+                            "could not secure the port reservation directory: {error}"
+                        ))
+                    })?;
+                }
             }
-            let mut permissions = metadata.permissions();
-            if permissions.mode() & 0o077 != 0 {
-                permissions.set_mode(0o700);
-                fs::set_permissions(directory, permissions).map_err(|error| {
-                    LaunchError::Port(format!(
-                        "could not secure the port reservation directory: {error}"
-                    ))
-                })?;
-            }
+            #[cfg(not(unix))]
+            let _ = uid;
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             match fs::create_dir(directory) {
@@ -872,6 +884,7 @@ fn ensure_port_lock_dir(directory: &Path, uid: u32) -> Result<(), LaunchError> {
                     )));
                 }
             }
+            #[cfg(unix)]
             fs::set_permissions(directory, Permissions::from_mode(0o700)).map_err(|error| {
                 LaunchError::Port(format!(
                     "could not secure the port reservation directory: {error}"
@@ -946,12 +959,15 @@ fn bounded_output(
     label: &str,
     timeout: Duration,
 ) -> Result<std::process::Output, LaunchError> {
-    use std::os::unix::process::CommandExt;
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     let mut child = command
         .spawn()
         .map_err(|error| LaunchError::Compose(format!("{label} could not start: {error}")))?;
@@ -960,6 +976,7 @@ fn bounded_output(
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if Instant::now() >= deadline => {
+                #[cfg(unix)]
                 if let Ok(raw) = i32::try_from(child.id())
                     && raw > 1
                 {
@@ -967,6 +984,15 @@ fn bounded_output(
                         nix::unistd::Pid::from_raw(raw),
                         nix::sys::signal::Signal::SIGKILL,
                     );
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = Command::new("taskkill")
+                        .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
                 }
                 let _ = child.kill();
                 let _ = child.wait();

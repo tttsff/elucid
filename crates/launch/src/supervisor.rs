@@ -1,12 +1,17 @@
 use crate::session_record::SessionRecord;
 use engine_domain::SessionId;
+#[cfg(unix)]
 use nix::errno::Errno;
+#[cfg(unix)]
 use nix::sys::signal::{Signal, kill as nix_kill, killpg};
+#[cfg(unix)]
 use nix::sys::wait::{WaitPidFlag, WaitStatus, waitpid};
+#[cfg(unix)]
 use nix::unistd::{Pid, getpgid};
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -123,7 +128,7 @@ impl RunningProcess {
         }
 
         if process_group_exists(self.pgid) {
-            signal_group(self.pgid, Signal::SIGTERM)?;
+            terminate_group(self.pgid, false)?;
         }
 
         let deadline = Instant::now() + grace;
@@ -140,7 +145,7 @@ impl RunningProcess {
 
         if !self.leader_reaped || process_group_exists(self.pgid) {
             if process_group_exists(self.pgid) {
-                let _ = signal_group(self.pgid, Signal::SIGKILL);
+                let _ = terminate_group(self.pgid, true);
             }
             if !self.leader_reaped {
                 let _ = self.child.kill();
@@ -227,8 +232,9 @@ pub fn start_node_process(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .process_group(0)
         .env("ENGINE_SESSION_ID", session_id.to_string());
+    #[cfg(unix)]
+    command.process_group(0);
     let mut child = command.spawn()?;
     let pid = child.id();
     let pgid = pid;
@@ -421,6 +427,7 @@ fn record_matches(record: &SessionRecord, identity: &ProcessIdentity) -> bool {
         && record.process_start_time == identity.start_time
 }
 
+#[cfg(unix)]
 fn process_group_exists(pgid: u32) -> bool {
     let Ok(pgid_raw) = i32::try_from(pgid) else {
         return false;
@@ -447,13 +454,13 @@ fn terminate_stale_group(leader_pid: Option<u32>, pgid: u32) -> bool {
     }
 
     if group_live {
-        let _ = signal_group(pgid, Signal::SIGTERM);
+        let _ = terminate_group(pgid, false);
     }
     if wait_for_group_cleanup(leader_pid, pgid, CLEANUP_GRACE) {
         return true;
     }
     if process_group_exists(pgid) {
-        let _ = signal_group(pgid, Signal::SIGKILL);
+        let _ = terminate_group(pgid, true);
     }
     wait_for_group_cleanup(leader_pid, pgid, CLEANUP_KILL_GRACE)
 }
@@ -508,10 +515,17 @@ fn group_session_marker(system: &mut System, record: &SessionRecord) -> SessionM
         let Ok(pid_raw) = i32::try_from(pid.as_u32()) else {
             continue;
         };
-        let Ok(group) = getpgid(Some(Pid::from_raw(pid_raw))) else {
-            continue;
-        };
-        if group.as_raw() != pgid_raw {
+        #[cfg(unix)]
+        {
+            let Ok(group) = getpgid(Some(Pid::from_raw(pid_raw))) else {
+                continue;
+            };
+            if group.as_raw() != pgid_raw {
+                continue;
+            }
+        }
+        #[cfg(not(unix))]
+        if pid_raw != pgid_raw {
             continue;
         }
         group_found = true;
@@ -536,6 +550,7 @@ fn group_session_marker(system: &mut System, record: &SessionRecord) -> SessionM
     }
 }
 
+#[cfg(unix)]
 fn reap_or_gone(pid_raw: i32) -> bool {
     let pid = Pid::from_raw(pid_raw);
     match waitpid(pid, Some(WaitPidFlag::WNOHANG)) {
@@ -587,6 +602,7 @@ fn inspect_process(system: &mut System, pid: u32) -> Option<ProcessIdentity> {
     })
 }
 
+#[cfg(unix)]
 fn signal_group(pgid: u32, signal: Signal) -> Result<(), LaunchError> {
     let raw = i32::try_from(pgid)
         .map_err(|_| LaunchError::Signal(format!("process group {pgid} is out of range")))?;
@@ -603,7 +619,7 @@ fn signal_group(pgid: u32, signal: Signal) -> Result<(), LaunchError> {
 }
 
 fn stop_unrecorded_child(child: &mut Child, pgid: u32) {
-    let _ = signal_group(pgid, Signal::SIGKILL);
+    let _ = terminate_group(pgid, true);
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -631,4 +647,43 @@ fn drain_reader<R: Read + Send + 'static>(reader: R, logs: Arc<Mutex<VecDeque<St
             Err(_) => break,
         }
     }
+}
+
+#[cfg(unix)]
+fn terminate_group(pgid: u32, force: bool) -> Result<(), LaunchError> {
+    signal_group(
+        pgid,
+        if force {
+            Signal::SIGKILL
+        } else {
+            Signal::SIGTERM
+        },
+    )
+}
+
+#[cfg(not(unix))]
+fn process_group_exists(pgid: u32) -> bool {
+    if pgid == 0 {
+        return false;
+    }
+    let Ok(mut system) = System::new() else {
+        return false;
+    };
+    inspect_process(&mut system, pgid).is_some()
+}
+
+#[cfg(not(unix))]
+fn reap_or_gone(pid_raw: i32) -> bool {
+    u32::try_from(pid_raw).map_or(true, |pid| !process_group_exists(pid))
+}
+
+#[cfg(not(unix))]
+fn terminate_group(pgid: u32, _force: bool) -> Result<(), LaunchError> {
+    let _ = Command::new("taskkill")
+        .args(["/PID", &pgid.to_string(), "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    Ok(())
 }

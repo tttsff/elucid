@@ -2489,6 +2489,45 @@ pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
                     ),
                 });
             }
+            #[cfg(target_os = "windows")]
+            {
+                let px = xy.map(|p| p.0.round() as i32).unwrap_or(0);
+                let py = xy.map(|p| p.1.round() as i32).unwrap_or(0);
+                let win_decl = "Add-Type 'using System; using System.Runtime.InteropServices; public class M { [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int x, int y); [DllImport(\"user32.dll\")] public static extern void mouse_event(uint f, int dx, int dy, int d, UIntPtr e); }';";
+                let ps = match kind {
+                    "move" | "hover" => {
+                        format!("{win_decl} [M]::SetCursorPos({px},{py}) | Out-Null")
+                    }
+                    "click" => {
+                        let (down, up) = match button {
+                            "right" => ("0x0008", "0x0010"),
+                            "middle" => ("0x0020", "0x0040"),
+                            _ => ("0x0002", "0x0004"),
+                        };
+                        format!(
+                            "{win_decl} [M]::SetCursorPos({px},{py}) | Out-Null; Start-Sleep -Milliseconds 30; for($i=0;$i -lt {clicks};$i++){ { [M]::mouse_event({down},0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 35; [M]::mouse_event({up},0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 50 } }"
+                        )
+                    }
+                    "long_press" => format!(
+                        "{win_decl} [M]::SetCursorPos({px},{py}) | Out-Null; [M]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds {duration_ms}; [M]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)"
+                    ),
+                    "scroll" => {
+                        let wheel = delta * 120;
+                        format!("{win_decl} [M]::mouse_event(0x0800,0,0,{wheel},[UIntPtr]::Zero)")
+                    }
+                    "drag" => {
+                        let px2 = xy2.map(|p| p.0.round() as i32).unwrap_or(px);
+                        let py2 = xy2.map(|p| p.1.round() as i32).unwrap_or(py);
+                        format!(
+                            "{win_decl} [M]::SetCursorPos({px},{py}) | Out-Null; [M]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [M]::SetCursorPos({px2},{py2}) | Out-Null; Start-Sleep -Milliseconds 60; [M]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)"
+                        )
+                    }
+                    _ => return Err(format!("Unsupported Windows mouse action: {action}")),
+                };
+                run_powershell(&ps)?;
+                return Ok(format!("{action} at ({px}, {py})"));
+            }
+            #[cfg(not(target_os = "windows"))]
             Err(
                 "No mouse input backend available (need writable /dev/uinput and python3)."
                     .to_owned(),
@@ -2497,10 +2536,6 @@ pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
         _ => Err(format!("Unknown computer_input action '{action}'.")),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Camera capture (Linux v4l2 + macOS avfoundation via ffmpeg)
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -2520,6 +2555,34 @@ pub struct CameraCapture {
 }
 
 pub fn list_cameras() -> Vec<CameraDevice> {
+    #[cfg(target_os = "windows")]
+    {
+        let Some(ffmpeg) = on_path("ffmpeg").or_else(|| on_path("ffmpeg.exe")) else {
+            return Vec::new();
+        };
+        let out = Command::new(ffmpeg)
+            .args(["-list_devices", "true", "-f", "dshow", "-i", "dummy"])
+            .stdin(Stdio::null())
+            .output()
+            .ok();
+        let mut cams = Vec::new();
+        if let Some(o) = out {
+            let text = String::from_utf8_lossy(&o.stderr);
+            for line in text.lines() {
+                if line.contains("(video)")
+                    && let Some(first) = line.find('"')
+                    && let Some(end) = line[first + 1..].find('"')
+                {
+                    let name = line[first + 1..first + 1 + end].to_owned();
+                    cams.push(CameraDevice {
+                        id: format!("video={name}"),
+                        name,
+                    });
+                }
+            }
+        }
+        return cams;
+    }
     if cfg!(target_os = "macos") {
         if on_path("ffmpeg").is_some() {
             return vec![CameraDevice {
@@ -2614,7 +2677,9 @@ pub fn capture_camera(preferred_device: Option<&str>) -> Result<CameraCapture, S
             .unwrap_or(0)
     ));
     let tmp_str = tmp.to_string_lossy().into_owned();
-    let input_args: Vec<&str> = if cfg!(target_os = "macos") {
+    let input_args: Vec<&str> = if cfg!(target_os = "windows") {
+        vec!["-f", "dshow", "-i", &chosen.id]
+    } else if cfg!(target_os = "macos") {
         vec!["-f", "avfoundation", "-framerate", "30", "-i", &chosen.id]
     } else {
         vec!["-f", "v4l2", "-i", &chosen.id]
@@ -2782,6 +2847,17 @@ pub(crate) fn set_mic_mute(muted: bool) -> Result<(), String> {
 
 /// Read-only PC diagnostics (CPU, RAM, disk, battery, top processes, audio).
 pub(crate) fn system_info() -> Value {
+    #[cfg(target_os = "windows")]
+    {
+        let info = run_powershell(
+            "$os=Get-CimInstance Win32_OperatingSystem; $d=Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='C:'\"; $p=Get-Process | Sort-Object CPU -Descending | Select-Object -First 5 | ForEach-Object { \"$($_.ProcessName) $([math]::Round($_.CPU,1))s\" }; @{ memory=\"$([math]::Round(($os.TotalVisibleMemorySize-$os.FreePhysicalMemory)/1MB,1))GiB used of $([math]::Round($os.TotalVisibleMemorySize/1MB,1))GiB\"; diskC=\"$([math]::Round(($d.Size-$d.FreeSpace)/1GB,1))G used of $([math]::Round($d.Size/1GB,1))G ($([math]::Round($d.FreeSpace/1GB,1))G free)\"; topProcesses=$p } | ConvertTo-Json -Compress",
+        );
+        if let Ok(raw) = info
+            && let Ok(parsed) = serde_json::from_str::<Value>(&raw)
+        {
+            return parsed;
+        }
+    }
     let load = std::fs::read_to_string("/proc/loadavg").ok().and_then(|t| {
         let mut p = t.split_whitespace();
         Some(format!("{} / {} / {}", p.next()?, p.next()?, p.next()?))
@@ -2971,7 +3047,14 @@ impl CameraLive {
             "-loglevel".to_owned(),
             "error".to_owned(),
         ];
-        if cfg!(target_os = "macos") {
+        if cfg!(target_os = "windows") {
+            args.extend([
+                "-f".to_owned(),
+                "dshow".to_owned(),
+                "-i".to_owned(),
+                chosen.id.clone(),
+            ]);
+        } else if cfg!(target_os = "macos") {
             args.extend([
                 "-f".to_owned(),
                 "avfoundation".to_owned(),

@@ -1,6 +1,3 @@
-#[cfg(not(unix))]
-compile_error!("engine-launch currently supports Unix targets only (Linux and macOS)");
-
 pub mod detect;
 pub mod plan;
 mod run;
@@ -19,7 +16,7 @@ pub use supervisor::{
     cleanup_stale_sessions, start_node_process, start_process,
 };
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::session_record::SessionRecord;

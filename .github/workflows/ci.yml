@@ -317,6 +317,8 @@ jobs:
             bundles: deb,rpm,appimage,pacman
           - os: macos-latest
             bundles: app,dmg
+          - os: windows-latest
+            bundles: nsis,msi
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -342,6 +344,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Prepare bundled JVM evidence artifacts
+        shell: bash
         run: |
           scripts/prepare-jvm-agent.sh
           mvn -B -q -DskipTests -f agents/jvm/pom.xml package
@@ -368,10 +371,16 @@ jobs:
         run: npm --prefix ui run build
 
       - name: Build release daemon for desktop resources
-        run: cargo build --release -p engine --bin engine-daemon
+        shell: bash
+        run: |
+          cargo build --release -p engine --bin engine-daemon
+          if [ "$RUNNER_OS" = "Windows" ] && [ -f target/release/engine-daemon.exe ] && [ ! -f target/release/engine-daemon ]; then
+            cp target/release/engine-daemon.exe target/release/engine-daemon
+          fi
 
       - name: Build Tauri bundle
         working-directory: apps/desktop
+        shell: bash
         run: ../../ui/node_modules/.bin/tauri build --ci --bundles ${{ matrix.bundles }}
 
       - name: Package macOS app archive for the installer
@@ -399,6 +408,8 @@ jobs:
             target/release/bundle/dmg/*.dmg
             target/release/bundle/macos/*.app
             dist-mac/*.app.tar.gz
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
 
   release:
     name: Publish GitHub release
@@ -430,7 +441,7 @@ jobs:
           mkdir -p assets
           find dist -type f \( \
             -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
-            -o -name '*.dmg' -o -name '*.tar.gz' -o -name 'PKGBUILD' -o -name '.SRCINFO' \
+            -o -name '*.dmg' -o -name '*.tar.gz' -o -name '*.exe' -o -name '*.msi' -o -name 'PKGBUILD' -o -name '.SRCINFO' \
             \) -exec cp {} assets/ \;
           ( cd assets && sha256sum * > SHA256SUMS && cat SHA256SUMS )
           find assets -maxdepth 1 -type f -print0 | xargs -0 -r gh release upload "$GITHUB_REF_NAME" --clobber

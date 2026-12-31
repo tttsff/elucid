@@ -12,11 +12,13 @@ engine-ucm = { path = "../ucm" }
 ignore = "0.4"
 notify = "9"
 percent-encoding = "2"
-rustix = { version = "1", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 thiserror = "2"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 tempfile = "3"

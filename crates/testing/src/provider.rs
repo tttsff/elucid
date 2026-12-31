@@ -21,6 +21,7 @@ use crate::vitest::{VitestProvider, VitestReportParser};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -640,7 +641,7 @@ impl ArtifactStamp {
                 exists: true,
                 modified: metadata.modified().ok(),
                 len: metadata.len(),
-                inode: metadata.ino(),
+                inode: metadata_inode(&metadata),
             },
             Err(_) => Self {
                 path: path.to_path_buf(),
@@ -658,7 +659,7 @@ impl ArtifactStamp {
             exists: true,
             modified: metadata.modified().ok(),
             len: metadata.len(),
-            inode: metadata.ino(),
+            inode: metadata_inode(metadata),
         }
     }
 
@@ -974,6 +975,16 @@ fn scope_root_id(scope: &TestScope) -> Option<&str> {
         | TestScope::Items { root_id, .. }
         | TestScope::Failed { root_id, .. } => Some(root_id),
     }
+}
+
+#[cfg(unix)]
+fn metadata_inode(metadata: &fs::Metadata) -> u64 {
+    metadata.ino()
+}
+
+#[cfg(not(unix))]
+fn metadata_inode(_metadata: &fs::Metadata) -> u64 {
+    0
 }
 
 #[cfg(test)]

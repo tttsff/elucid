@@ -76,9 +76,9 @@ you want.
 ## Voice mode
 
 <div align="center">
-  <img src="docs/media/voice-mode.gif" alt="Elucid voice mode: setup and floating voice bar" width="100%" />
+  <img src="docs/media/voice-mode.gif" alt="Elucid voice mode: opening the floating bar and turning on real-time live camera vision with Live describe" width="100%" />
   <br />
-  <sub><a href="docs/media/voice-mode.mp4">Watch full MP4 demo (21 s)</a></sub>
+  <sub><a href="docs/media/voice-mode.mp4">Watch full MP4 demo (18 s)</a></sub>
 </div>
 
 <br />
@@ -148,7 +148,7 @@ you want.
   <table>
     <tr>
       <td align="center"><img src="docs/screenshots/voice-setup.png" alt="Voice setup" /><br /><sub><strong>Voice setup</strong> · models, wake word, Voice ID, routines &amp; capabilities</sub></td>
-      <td align="center"><img src="docs/screenshots/voice-mode.png" alt="Compact voice bar" /><br /><sub><strong>Floating bar</strong> · always on top, minimal footprint, instant exit</sub></td>
+      <td align="center"><img src="docs/screenshots/voice-mode.png" alt="Floating voice bar with live camera preview" /><br /><sub><strong>Floating bar &amp; live camera</strong> · LIVE preview, Live describe, Describe now, Turn into code, Save notes</sub></td>
     </tr>
   </table>
 </div>

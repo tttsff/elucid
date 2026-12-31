@@ -6,6 +6,15 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
+### Added
+- **Native Windows 10/11 support:** full cross-platform workspace (`#[cfg(unix)]`/`#[cfg(windows)]` fallbacks across `code`, `workspace`, `testing`, `launch`, `engine`), Windows native `scripts/install.ps1` (SHA-256 verified), `windows-latest` CI packaging (`.exe` NSIS + `.msi`), PowerShell shell execution, Win32 mouse/keyboard/window control (`SetCursorPos`/`mouse_event`/`SendKeys`/`SetForegroundWindow`), Windows clipboard, screenshot capture, SAPI `System.Speech` TTS, `dshow` webcam capture, and Windows volume/media keys.
+- **SkyCUA-inspired GUI reliability:** post-action screen verification (`screen_fingerprint` + `screen_diff_percent`), `screenChanged` / `WARNING: screen did NOT change` feedback and repeat-action `[LOOP DETECTED]` notifications, `[0..999]` normalized coordinates (`normalized: true`), compound `type` with `(x, y)` + `clear` + multiline `enter`, directional `scroll` (`direction`/`amount` incl. horizontal `REL_HWHEEL`), `triple_click`, `long_press`, `hover`, `hotkey`, `wait`, and fused single-session `batch` (up to 8 steps, one approval).
+- **Reliable colored HTML button clicking:** pure-Rust same-color connected-component button pill detector (`detect_and_ocr_buttons`) with parallel per-button `--psm 7` OCR using `min(R,G,B)` inversion for white-on-orange/blue/green/dark buttons, ROI-band + pass prioritization, multi-workspace `self_window_rects` scoping, and pre-click target window focus (`focus_window_at`).
+- **Real-time live camera in Voice Mode:** continuous ~5 fps webcam MJPEG stream (`CameraLive`, RGB cameras before IR), pulsing LIVE preview, automatic **Live describe** in an isolated session (so room descriptions never pollute commands), and 1-tap **Describe now** / **Turn into code** / **Save notes** chips.
+- **Voice & workspace polish:** Voice history drawer with Copy & Re-run + ↑/↓ recall when typing, Agent reply Copy + Markdown transcript export, Story pane **All / Errors / Pinned** filters + search, Code pane **Copy ref**, frosted-glass voice bar with status glow, `click_text`, `system_info`, instant browser/scroll/edit/audio/dictation commands, voice routines, Wayland/macOS watchers, password-manager OCR shield, and `elucid --version`.
+
 ## [0.2.2] - 2026-12-31
 
 ### Added

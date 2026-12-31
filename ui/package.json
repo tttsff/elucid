@@ -2,7 +2,7 @@
   "name": "engine-ui",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "type": "module",
   "engines": {
     "node": ">=24"
