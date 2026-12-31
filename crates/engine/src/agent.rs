@@ -1124,6 +1124,24 @@ pub(crate) fn tool_summary(name: &str, arguments: &Value) -> String {
                 "Read clipboard".to_owned()
             }
         }
+        "save_routine" => {
+            let trigger = arguments
+                .get("trigger")
+                .and_then(Value::as_str)
+                .unwrap_or("routine");
+            format!("Save routine: {trigger}")
+        }
+        "watch_condition" => {
+            let kind = arguments
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("watch");
+            let target = arguments
+                .get("target")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            format!("Watch {kind}: {target}")
+        }
         "set_reminder" => {
             let cmd = arguments
                 .get("command")

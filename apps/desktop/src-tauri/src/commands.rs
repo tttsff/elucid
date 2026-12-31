@@ -3730,6 +3730,29 @@ pub fn remove_schedule(engine: State<'_, Engine>, id: String) -> Result<bool, St
 }
 
 #[tauri::command]
+pub fn list_routines(engine: State<'_, Engine>) -> Result<Vec<engine::VoiceRoutine>, String> {
+    engine.list_routines().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn add_routine(
+    engine: State<'_, Engine>,
+    trigger: String,
+    steps: Vec<String>,
+) -> Result<engine::VoiceRoutine, String> {
+    engine
+        .add_routine(&trigger, steps)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn remove_routine(engine: State<'_, Engine>, id: String) -> Result<bool, String> {
+    engine
+        .remove_routine(&id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn computer_capabilities(engine: State<'_, Engine>) -> engine::ComputerCapabilities {
     engine.computer_capabilities()
 }

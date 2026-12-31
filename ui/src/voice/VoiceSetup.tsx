@@ -5,7 +5,10 @@ import {
   getComputerCapabilities,
   getVoiceIdStatus,
   listAiModels,
+  addRoutine,
+  listRoutines,
   listSchedules,
+  removeRoutine,
   prepareVoiceIdModel,
   removeSchedule,
   resetVoiceId,
@@ -18,7 +21,7 @@ import { FastVoiceCard } from '../components/FastVoiceCard'
 import { OmniVoiceModelCard } from '../components/OmniVoiceModelCard'
 import { TinyAsrModelCard } from '../components/TinyAsrModelCard'
 import { Button } from '../components/ui/button'
-import type { ComputerCapabilities, Schedule, VoiceIdStatus, VoiceSettings, VoiceStatus } from '../types'
+import type { ComputerCapabilities, VoiceRoutine, Schedule, VoiceIdStatus, VoiceSettings, VoiceStatus } from '../types'
 import { errorMessage } from './conversation'
 import type { ConversationStatus } from './conversation'
 import { providerLabel } from './runtime'
@@ -94,6 +97,10 @@ export function VoiceSetup({
   const [schedules, setSchedules] = useState<Schedule[]>([])
   const [schedulesError, setSchedulesError] = useState<string | null>(null)
   const [caps, setCaps] = useState<ComputerCapabilities | null>(null)
+  const [routines, setRoutines] = useState<VoiceRoutine[]>([])
+  const [routineTrigger, setRoutineTrigger] = useState('')
+  const [routineSteps, setRoutineSteps] = useState('')
+  const [routinesError, setRoutinesError] = useState<string | null>(null)
   const providerId = provider?.id ?? null
 
   const settings = status?.settings
@@ -124,6 +131,7 @@ export function VoiceSetup({
     void reloadVoiceId()
     void reloadSchedules()
     void getComputerCapabilities().then(setCaps).catch(() => setCaps(null))
+    void listRoutines().then(setRoutines).catch(() => setRoutines([]))
   }, [reloadVoiceId, reloadSchedules])
 
   useEffect(() => {
@@ -608,6 +616,84 @@ export function VoiceSetup({
           <p className="search-banner is-error" role="alert">
             {setupError}
           </p>
+        ) : null}
+      </div>
+
+      <div className="voice-mode-section">
+        <div className="section-head">
+          <p className="section-kicker">Shortcuts</p>
+          <h2 className="section-title">Voice routines</h2>
+        </div>
+        <p className="voice-setup-copy">
+          Say “when I say good morning, open Firefox and open YouTube” to save a zero-latency
+          shortcut, or add one below.
+        </p>
+        <form
+          className="voice-routine-form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const trigger = routineTrigger.trim()
+            const steps = routineSteps
+              .split(',')
+              .map((step) => step.trim())
+              .filter(Boolean)
+            if (!trigger || steps.length === 0) return
+            void addRoutine(trigger, steps)
+              .then((saved) => {
+                setRoutines((current) => [
+                  ...current.filter((item) => item.trigger.toLowerCase() !== saved.trigger.toLowerCase()),
+                  saved,
+                ])
+                setRoutineTrigger('')
+                setRoutineSteps('')
+                setRoutinesError(null)
+              })
+              .catch((reason: unknown) => setRoutinesError(errorMessage(reason)))
+          }}
+        >
+          <input
+            value={routineTrigger}
+            onChange={(event) => setRoutineTrigger(event.target.value)}
+            placeholder="When I say… (e.g. good morning)"
+            aria-label="Routine trigger phrase"
+          />
+          <input
+            value={routineSteps}
+            onChange={(event) => setRoutineSteps(event.target.value)}
+            placeholder="Steps separated by commas (e.g. open Firefox, volume 40)"
+            aria-label="Routine steps"
+          />
+          <button type="submit" className="voice-setup-button">
+            Add
+          </button>
+        </form>
+        {routinesError ? (
+          <p className="voice-problem" role="alert">
+            {routinesError}
+          </p>
+        ) : null}
+        {routines.length > 0 ? (
+          <ul className="voice-schedule-list">
+            {routines.map((routine) => (
+              <li key={routine.id}>
+                <span>
+                  <strong>“{routine.trigger}”</strong> → {routine.steps.join(' · ')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void removeRoutine(routine.id)
+                      .then(() =>
+                        setRoutines((current) => current.filter((item) => item.id !== routine.id)),
+                      )
+                      .catch((reason: unknown) => setRoutinesError(errorMessage(reason)))
+                  }}
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
         ) : null}
       </div>
 

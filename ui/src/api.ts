@@ -148,6 +148,7 @@ import type {
   VoiceCaptureInfo,
   BackgroundRead,
   ComputerCapabilities,
+  VoiceRoutine,
   FastVoiceStatus,
   Schedule,
   ScheduleFired,
@@ -1397,4 +1398,16 @@ export function deleteAllAgentData(): Promise<AgentDeleteCounts> {
 
 export function getComputerCapabilities(): Promise<ComputerCapabilities> {
   return invoke<ComputerCapabilities>('computer_capabilities')
+}
+
+export function listRoutines(): Promise<VoiceRoutine[]> {
+  return invoke<VoiceRoutine[]>('list_routines')
+}
+
+export function addRoutine(trigger: string, steps: string[]): Promise<VoiceRoutine> {
+  return invoke<VoiceRoutine>('add_routine', { trigger, steps })
+}
+
+export function removeRoutine(id: string): Promise<boolean> {
+  return invoke<boolean>('remove_routine', { id })
 }

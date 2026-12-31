@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Eye, EyeOff, Keyboard, Mic, MicOff, Settings, Square, X } from 'lucide-react'
+import { Check, Copy, Eye, EyeOff, Keyboard, Mic, MicOff, Settings, Square, X } from 'lucide-react'
 import { onScheduleFired } from '../api'
 import { speakableText } from '../voice'
 import type { ConversationStatus } from './conversation'
@@ -31,6 +31,7 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
   const [draft, setDraft] = useState('')
   const [isAnswerOld, setIsAnswerOld] = useState(false)
   const [isPointed, setIsPointed] = useState(false)
+  const [copied, setCopied] = useState(false)
   const orb = useRef<HTMLSpanElement>(null)
   const card = useRef<HTMLDivElement>(null)
 
@@ -103,12 +104,16 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
         setTyping(false)
         return
       }
+      if (state.approval) {
+        void conversation.decide('deny')
+        return
+      }
       if (event.timeStamp - before < 600) conversation.halt()
       before = event.timeStamp
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [conversation, typing])
+  }, [conversation, typing, state.approval])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -170,6 +175,12 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
               {label}
               {state.note && state.note !== said ? (
                 <span className="voice-note"> · {state.note}</span>
+              ) : null}
+              {state.answeredMs !== null && !isAnswering ? (
+                <span className="voice-latency">
+                  {' '}
+                  · {(state.answeredMs / 1000).toFixed(1)}s
+                </span>
               ) : null}
             </p>
           </div>
@@ -311,9 +322,24 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
             </p>
           ) : null}
           {answer ? (
-            <p className="voice-reply" aria-live="polite">
-              {answer}
-            </p>
+            <div className="voice-reply-row">
+              <p className="voice-reply" aria-live="polite">
+                {answer}
+              </p>
+              <button
+                type="button"
+                className="voice-copy-button"
+                aria-label={copied ? 'Copied answer' : 'Copy answer'}
+                title={copied ? 'Copied' : 'Copy answer'}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(answer).catch(() => undefined)
+                  setCopied(true)
+                  window.setTimeout(() => setCopied(false), 1500)
+                }}
+              >
+                {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+              </button>
+            </div>
           ) : null}
         </div>
       ) : null}

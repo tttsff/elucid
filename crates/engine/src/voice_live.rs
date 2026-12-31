@@ -1172,10 +1172,28 @@ impl Listener {
         let is_echo = (after_reply && is_own_voice(&text, &self.shared.reply()))
             || over_reply && !interrupted && {
                 let reply = self.shared.reply().clone();
-                let is_answer = self.shared.phase() == VoicePhase::Approval;
-                !asks_for_quiet(&text)
-                    && ((!self.is_said(&beyond_reply(&text, &reply)) && !is_answer)
-                        || is_own_voice(&text, &reply))
+                let is_approval = self.shared.phase() == VoicePhase::Approval;
+                let is_denial = {
+                    let lower = text.to_lowercase();
+                    [
+                        "no", "nope", "deny", "cancel", "stop", "nej", "nä", "avbryt", "neka",
+                        "stopp",
+                    ]
+                    .iter()
+                    .any(|w| {
+                        lower
+                            .split_whitespace()
+                            .any(|tok| tok.trim_matches(|c: char| !c.is_alphanumeric()) == *w)
+                    })
+                };
+                // Never let a spoken "yes" over our own approval prompt auto-approve it.
+                if is_approval && !is_denial && !asks_for_quiet(&text) {
+                    true
+                } else {
+                    !asks_for_quiet(&text)
+                        && (!self.is_said(&beyond_reply(&text, &reply))
+                            || is_own_voice(&text, &reply))
+                }
             };
         if text.is_empty() || is_filler(&text) || is_echo {
             self.shared.set_gain(1.0);
@@ -1637,7 +1655,9 @@ impl Engine {
                 desktop,
                 act: Box::new(crate::desktop::run),
                 schedule: Box::new(move |text, speech| {
-                    schedule_engine.create_schedule_from_text(text, speech)
+                    schedule_engine
+                        .handle_routine_from_text(text, speech)
+                        .or_else(|| schedule_engine.create_schedule_from_text(text, speech))
                 }),
                 verifier,
                 store,
@@ -1717,7 +1737,10 @@ impl Engine {
         let desktop = self.desktop();
         let language = spoken_language(&text, "en").to_owned();
         let speech = Speech::of(&language);
-        let outcome = if let Some(done) = self.create_schedule_from_text(&text, speech) {
+        let outcome = if let Some(done) = self
+            .handle_routine_from_text(&text, speech)
+            .or_else(|| self.create_schedule_from_text(&text, speech))
+        {
             VoiceOutcome {
                 rest: String::new(),
                 done: vec![done.label],

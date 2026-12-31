@@ -951,9 +951,42 @@ fn make_item(
     }
 }
 
+/// Password managers and keyring windows are excluded from OCR and watchers.
+pub(crate) fn is_sensitive_window(class: &str, title: &str) -> bool {
+    let hay = format!(
+        "{} {}",
+        class.to_ascii_lowercase(),
+        title.to_ascii_lowercase()
+    );
+    [
+        "1password",
+        "bitwarden",
+        "keepass",
+        "keepassxc",
+        "gnome-keyring",
+        "kwallet",
+        "seahorse",
+        "enpass",
+        "proton pass",
+        "protonpass",
+        "dashlane",
+        "lastpass",
+    ]
+    .iter()
+    .any(|needle| hay.contains(needle))
+}
+
 pub(crate) fn screen_text(
     query: Option<&str>,
 ) -> Result<(DesktopBounds, Vec<ScreenTextItem>), String> {
+    if let Some(active) = active_other_window()
+        && is_sensitive_window(&active.class, &active.title)
+    {
+        return Err(format!(
+            "Privacy shield: refusing to read screen text while '{}' is active.",
+            active.class
+        ));
+    }
     let tesseract = on_path("tesseract")
         .ok_or_else(|| "tesseract is not installed, so screen text cannot be read.".to_owned())?;
     let monitors = list_monitors();
@@ -1496,6 +1529,55 @@ impl crate::engine::Engine {
     }
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct WatchSpec {
+    pub kind: String,
+    pub target: String,
+    pub message: String,
+    pub timeout_secs: u64,
+    pub poll_secs: u64,
+}
+
+/// Evaluate whether a watch condition is already satisfied (works on Wayland & macOS).
+pub(crate) fn check_watch_condition(spec: &WatchSpec) -> Result<bool, String> {
+    let needle = spec.target.trim().to_lowercase();
+    match spec.kind.as_str() {
+        "window_opened" => Ok(list_windows()?.iter().any(|w| {
+            w.class.to_lowercase().contains(&needle) || w.title.to_lowercase().contains(&needle)
+        })),
+        "window_closed" => Ok(!list_windows()?.iter().any(|w| {
+            w.class.to_lowercase().contains(&needle) || w.title.to_lowercase().contains(&needle)
+        })),
+        "screen_contains" => {
+            let (_, hits) = screen_text(Some(&spec.target))?;
+            Ok(!hits.is_empty())
+        }
+        "screen_missing" => {
+            let (_, hits) = screen_text(Some(&spec.target))?;
+            Ok(hits.is_empty())
+        }
+        "process_exited" => {
+            let pid: u32 = spec
+                .target
+                .trim()
+                .parse()
+                .map_err(|_| "process_exited requires a numeric PID.".to_owned())?;
+            #[cfg(unix)]
+            {
+                let alive = Path::new(&format!("/proc/{pid}")).exists();
+                Ok(!alive)
+            }
+            #[cfg(not(unix))]
+            {
+                Err("process_exited is only supported on Unix systems.".to_owned())
+            }
+        }
+        other => Err(format!(
+            "Unknown watch condition '{other}'. Use window_opened, window_closed, screen_contains, screen_missing, or process_exited."
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1583,5 +1665,14 @@ level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theigh
             expand_user_path("/etc/hosts", base),
             PathBuf::from("/etc/hosts")
         );
+    }
+
+    #[test]
+    fn privacy_shield_blocks_password_managers() {
+        assert!(is_sensitive_window("1Password", "Vault"));
+        assert!(is_sensitive_window("org.keepassxc.KeePassXC", "Passwords"));
+        assert!(is_sensitive_window("librewolf", "Bitwarden Web Vault"));
+        assert!(!is_sensitive_window("kitty", "~/project"));
+        assert!(!is_sensitive_window("librewolf", "GitHub"));
     }
 }

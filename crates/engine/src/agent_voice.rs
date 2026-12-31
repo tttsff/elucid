@@ -30,6 +30,8 @@ pub(crate) const VOICE_COMPUTER_TOOLS: &[&str] = &[
     "computer_input",
     "clipboard",
     "set_reminder",
+    "save_routine",
+    "watch_condition",
 ];
 
 struct VoiceTool {
@@ -107,6 +109,18 @@ const TOOLS: &[VoiceTool] = &[
         "set_reminder",
         "set a reminder/schedule",
         r#"{"command":"stretch","in_minutes":50}"#,
+        false,
+    ),
+    tool(
+        "save_routine",
+        "save a custom voice shortcut",
+        r#"{"trigger":"good morning","steps":["open firefox","volume 40"]}"#,
+        false,
+    ),
+    tool(
+        "watch_condition",
+        "notify when window/screen text/PID changes (works on Wayland & macOS)",
+        r#"{"kind":"screen_contains","target":"Done","message":"Build finished"}"#,
         false,
     ),
     tool("open_url", "", r#"{"url":"https://example.com"}"#, false),
@@ -320,6 +334,8 @@ impl Engine {
             "computer_input" => self.voice_computer_input(context, call_id, arguments).await,
             "clipboard" => self.voice_clipboard(context, call_id, arguments).await,
             "set_reminder" => self.voice_set_reminder(arguments).await,
+            "save_routine" => self.voice_save_routine(arguments).await,
+            "watch_condition" => self.voice_watch_condition(arguments).await,
             _ => tool_error(name, format!("Unknown voice computer tool: {name}")),
         }
     }
@@ -879,6 +895,112 @@ impl Engine {
         }
     }
 
+    async fn voice_save_routine(&self, arguments: &Value) -> ToolOutcome {
+        let Some(trigger) = arguments
+            .get("trigger")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        else {
+            return tool_error("Save routine", "save_routine requires a trigger string.");
+        };
+        let steps: Vec<String> = arguments
+            .get("steps")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        match self.add_routine(trigger, steps) {
+            Ok(routine) => ToolOutcome {
+                status: ToolStatus::Ok,
+                summary: format!("Saved routine '{}'", routine.trigger),
+                content: format!(
+                    "Saved routine \"{}\" with {} step(s): {}.",
+                    routine.trigger,
+                    routine.steps.len(),
+                    routine.steps.join(", ")
+                ),
+                metadata: arguments.clone(),
+            },
+            Err(err) => tool_error("Save routine", err.to_string()),
+        }
+    }
+
+    async fn voice_watch_condition(&self, arguments: &Value) -> ToolOutcome {
+        let Some(kind) = arguments
+            .get("kind")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+        else {
+            return tool_error("Watch", "watch_condition requires a kind string.");
+        };
+        let Some(target) = arguments
+            .get("target")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return tool_error("Watch", "watch_condition requires a target string.");
+        };
+        let message = arguments
+            .get("message")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("Watch triggered: {kind} '{target}'"));
+        let timeout_secs = arguments
+            .get("timeout_secs")
+            .and_then(Value::as_u64)
+            .unwrap_or(1800)
+            .clamp(5, 7200);
+        let poll_secs = arguments
+            .get("poll_secs")
+            .and_then(Value::as_u64)
+            .unwrap_or(3)
+            .clamp(1, 30);
+        let spec = computer::WatchSpec {
+            kind: kind.clone(),
+            target: target.to_owned(),
+            message: message.clone(),
+            timeout_secs,
+            poll_secs,
+        };
+        if let Err(err) = computer::check_watch_condition(&spec) {
+            return tool_error("Watch", err);
+        }
+        let engine = self.clone();
+        tokio::spawn(async move {
+            let deadline =
+                std::time::Instant::now() + std::time::Duration::from_secs(spec.timeout_secs);
+            while std::time::Instant::now() < deadline {
+                let probe = spec.clone();
+                if let Ok(Ok(true)) =
+                    tokio::task::spawn_blocking(move || computer::check_watch_condition(&probe))
+                        .await
+                {
+                    crate::desktop::notify("Elucid", &spec.message);
+                    engine.voice_live_say(&spec.message, None, false);
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(spec.poll_secs)).await;
+            }
+        });
+        ToolOutcome {
+            status: ToolStatus::Ok,
+            summary: format!("Watching {kind}: {target}"),
+            content: format!(
+                "Watching in the background for {kind} '{target}' (up to {timeout_secs}s). I will notify and tell you when it happens."
+            ),
+            metadata: arguments.clone(),
+        }
+    }
+
     /// The small things that are easy to take back, and so need no question.
     pub(crate) async fn agent_desktop_control(&self, arguments: &Value) -> ToolOutcome {
         const TITLE: &str = "Desktop control";
@@ -942,12 +1064,12 @@ mod tests {
     fn the_spoken_prompt_stays_compact_and_exposes_computer_control() {
         let root = Path::new("/home/me/shop");
         let with = voice_system_prompt(root, true, true, true);
-        assert!(with.len() < 4_200, "{}", with.len());
+        assert!(with.len() < 4_600, "{}", with.len());
         assert!(with.contains("/home/me/shop") && with.contains("- write_file "));
         assert!(with.contains("- web_search ") && with.contains("- computer_input "));
         assert!(with.contains("- run_shell ") && with.contains("- screen_text "));
         let without = voice_system_prompt(root, false, false, false);
-        assert!(without.len() < 3_400, "{}", without.len());
+        assert!(without.len() < 3_800, "{}", without.len());
         assert!(without.contains("No project is open"));
         assert!(!without.contains("- read_file ") && !without.contains("- web_open "));
         assert!(without.contains("- read_local_file ") && without.contains("- write_local_file "));

@@ -17,8 +17,8 @@ export function VoiceModeCard({
         <p className="pane-kicker">Voice workspace</p>
         <h2 id="voice-onboarding-title">Talk to Elucid</h2>
         <p className="onboarding-lead">
-          Open apps and sites, change the sound, ask about your screen or your
-          code. No project needed, and speech stays on this computer.
+          Control apps, files, windows and the terminal, click buttons on screen,
+          save routines and ask about your code. No project needed, local-first.
         </p>
         <div className="onboarding-actions">
           <Button type="button" className="onboarding-primary" onClick={onOpen}>
@@ -32,7 +32,7 @@ export function VoiceModeCard({
           ) : null}
         </div>
         <p className="onboarding-hint">
-          Swedish and English · talk over it to stop it · asks before it acts.
+          Swedish and English · elucid --voice · talk over it to stop · asks before it acts.
         </p>
       </div>
       <ol className="onboarding-steps voice-onboarding-steps" aria-label="What voice mode can do">
@@ -60,8 +60,8 @@ export function VoiceModeCard({
         <li className="onboarding-step">
           <span className="onboarding-step-icon" aria-hidden="true"><Play size={15} /></span>
           <span className="onboarding-step-copy">
-            <strong>Starts at once</strong>
-            <span>Opens things while you are still talking.</span>
+            <strong>Acts on your desktop</strong>
+            <span>Shell, files, windows, OCR clicks and routines.</span>
           </span>
         </li>
       </ol>

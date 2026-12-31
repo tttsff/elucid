@@ -35,15 +35,21 @@ Elucid is a local-first AI desktop workspace with a hands-free voice and screen 
 
 ## What's new
 
-- **Hands-free voice.** Wake word (“Elucid”, then five minutes of talk or “sleep” to stop), an
-  optional Voice ID that follows only you, answers read sentence by sentence that stop when you
-  talk over them, and plain commands (apps, sites, volume, media, workspaces, time) with no model.
-- **Commands for later.** “In 20 minutes, remind me to stretch”, “at 15:30 open the calendar”,
-  “every weekday at 9, open YouTube”. Desktop notifications on time.
-- **Reads the web in the background.** “In the background, read example.com and tell me what it
-  says” through a local Obscura browser, while you keep talking.
-- **A faster, quieter workspace.** Voice runs in the engine, the idle app no longer redraws twice
-  a second and heavy parts load on demand.
+- **Full computer control by voice (Linux Wayland/Hyprland & macOS).** Run shell commands
+  (`bash`), read or write any local file, list/focus/close/move/resize windows, read text on
+  screen with OCR click coordinates (`grim` + `tesseract`), click/scroll/drag with exact
+  absolute coordinates (`/dev/uinput`), type in any keyboard layout (including Swedish `åäö`),
+  read/write the clipboard, and manage reminders.
+- **Voice routines.** Say “when I say good morning, open Firefox and open YouTube” to save a
+  zero-latency, zero-token shortcut, or manage routines in Voice setup.
+- **Background watchers (Wayland & macOS).** “Tell me when this build finishes” watches a
+  window, on-screen text, or a PID in the background and notifies you aloud when it happens.
+- **Hands-free voice with tighter safety.** Wake word (“Elucid”), optional Voice ID (blocks
+  early actions until verified), spoken approvals that never self-approve while reading aloud,
+  a password-manager privacy shield for OCR, live tool activity, rich approval cards, 1-click
+  copy, and response latency readouts.
+- **Commands for later & background reading.** “Can you remind me to stretch in 50 minutes?”,
+  recurring daily/weekday reminders, and “in the background, read example.com” via Obscura.
 
 ## Features
 
@@ -105,10 +111,15 @@ you.
 - **Bring your own key, or stay fully local.** Voice setup has presets for Anthropic,
   OpenAI, Google Gemini, OpenRouter, Ollama, LM Studio and any OpenAI-compatible server.
   Keys are stored in the OS keychain.
-- **Approval-aware.** Voice drives the same agent as the Agent tab: file writes and
-  commands still need explicit approval, approval prompts are read aloud, **Pause
-  listening** turns the microphone off, and the screen is only looked at when a question
-  is about it.
+- **Full computer control, approval-aware.** Voice can run shell commands, read/write any
+  local file (even with no project open), inspect/focus/close/move/resize windows, find
+  on-screen buttons with OCR (`screen_text`), type layout-independently (including Swedish
+  `åäö`), press shortcuts, click/scroll/drag, access the clipboard, create reminders, save
+  routines, and watch windows/screen text/PIDs in the background (Wayland and macOS). Live
+  tool progress shows in the bar, risky actions require explicit approval with full details
+  (single `Esc` denies), password managers are excluded from OCR, and a spoken “yes” over
+  an approval prompt being read aloud is ignored. Voice setup shows live backend readiness
+  on your machine.
 - **Dictation everywhere.** Use Dictate in the Agent composer for quick prompts, or start
   voice mode from the top bar or command palette for hands-free work.
 - **Private by default.** No telemetry. With local models, audio and screen captures never
@@ -245,9 +256,12 @@ links and Linux/macOS notes are in [local omni voice](docs/local-omni-voice.md):
   explicit consent; external links are confirmed and remote images stay blocked.
 - **Secrets stay in the OS keychain.** Provider API keys and API-workspace secrets are
   stored in the OS keychain, never in project files or logs.
-- **Safe edits.** Git is read-only and opt-in per project, and Elucid never writes to Git.
-  Find-and-replace is literal only. The agent needs explicit approval for every file write
-  and command; restoring all changes needs raw-checkpoint opt-in. Plugins receive only the
+- **Safe edits and desktop control.** Git is read-only and opt-in per project, and Elucid
+  never writes to Git. Find-and-replace is literal only. Shell commands, file writes, local
+  file reads, closing windows, clipboard access, and keyboard/mouse input require explicit
+  approval with full command/path/text shown. Password managers are excluded from OCR and
+  screen watchers, early actions are skipped when Voice ID is enabled, and spoken approvals
+  cannot fire while Elucid is still reading the prompt aloud. Plugins receive only the
   capabilities you grant, and remote hosts require pinned SSH host keys.
 
 ## Workspace layout

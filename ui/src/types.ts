@@ -2762,3 +2762,10 @@ export type ComputerCapabilities = {
   screenText: boolean
   desktopSummary: string
 }
+
+export type VoiceRoutine = {
+  id: string
+  trigger: string
+  steps: string[]
+  createdAtMs: number
+}

@@ -6,6 +6,37 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Full voice computer control** (`crates/engine/src/computer.rs`, zero `unsafe` Rust):
+  `run_shell`, `read_local_file`, `write_local_file`, `list_windows`, `window_action`,
+  `screen_text` (logical-coordinate OCR via `grim -s 1` + `tesseract ... tsv`),
+  `computer_input` (exact `/dev/uinput` absolute pointer, layout-independent typing via
+  `wl-copy` with clipboard restore, keyboard shortcuts, scroll/drag, plus `wtype`/`ydotool`/
+  `xdotool`/`osascript` fallbacks), `clipboard`, `set_reminder`, `save_routine`, and
+  `watch_condition` (Wayland and macOS background watcher for windows, OCR text, or PIDs).
+- **Voice routines** (`crates/engine/src/routines.rs`): define instant zero-token shortcuts
+  in English or Swedish (“when I say good morning, open Firefox and open YouTube”) and
+  manage them in Voice setup.
+- **Voice UI upgrades**: live tool-step activity in the voice bar, tool badge + monospaced
+  detail preview on approval cards, single `Esc` to deny pending approvals or exit typing
+  mode, 1-click Copy button on answers, response latency readout, `ResizeObserver` card
+  sizing, and a live Computer control capability panel in Voice setup.
+- **Privacy shield**: excludes password managers and keyrings from OCR and screen watchers.
+
+### Fixed
+- Skipped early `Step::Open` execution when Voice ID is enabled so unverified speech cannot
+  open apps or URLs.
+- Blocked spoken approvals while Elucid is still reading the approval prompt aloud.
+- Fixed wake-word cutoff when speaking a multi-word question after the wake word.
+- Fixed recurring reminders producing empty notifications and added polite EN/SV phrasing
+  (“Can you remind me to stretch in 50 minutes?”, “Kan du påminna mig att ... om 15 minuter?”).
+- Fixed `parse_agent_response` fence boundary handling, added `name`/`args` aliases, and
+  added one automatic self-correction round on malformed `engine-tool` blocks.
+- Fixed `backgroundRequest` hijacking local file/code/screen phrases as web searches and
+  stopped `classifyVoiceCommand` from blocking prose containing `file:` or `data:`.
+- Stripped unclosed streaming code fences in `speakableText`.
+- Added macOS fallbacks for `media_key` and `CloseWindow`, and `pactl` volume readback.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added

@@ -1455,7 +1455,15 @@ pub(crate) fn run(step: &Step, speech: Speech) -> Result<Done, String> {
             )))
         }
         Step::CloseWindow => {
-            other_window("hl.dispatch(hl.dsp.window.close({ window = target }))")?;
+            if cfg!(target_os = "macos") {
+                output(
+                    "osascript",
+                    &["-e", "tell application \"System Events\" to keystroke \"w\" using command down"],
+                )
+                .ok_or("the window could not be closed")?;
+            } else {
+                other_window("hl.dispatch(hl.dsp.window.close({ window = target }))")?;
+            }
             Ok(quiet(speech.pick("Window closed", "Fönstret stängt")))
         }
         Step::Fullscreen => {

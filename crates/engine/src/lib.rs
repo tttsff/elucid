@@ -28,6 +28,7 @@ mod pty;
 mod recall;
 mod replace;
 mod retention;
+mod routines;
 mod run;
 mod schedule;
 mod search;
@@ -143,6 +144,7 @@ pub use recall::{
 };
 pub use replace::ReplacePrepareRequest;
 pub use retention::RetentionPolicy;
+pub use routines::VoiceRoutine;
 pub use run::{
     Capabilities, Capability, LanguageServersCapability, PlanDiffEntry, ReadingCapability,
     RunPlanView, RunSessionState, SearchCapability, SessionNodeInfo, TerminalCommand,

@@ -16385,3 +16385,48 @@ input[type="radio"] {
 .voice-bar[data-status='hearing'] .voice-orb::before {
   animation: breathe 900ms ease-in-out infinite;
 }
+
+.voice-latency {
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+.voice-reply-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.voice-reply-row .voice-reply {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.voice-copy-button {
+  display: grid;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--chrome-field);
+  color: var(--ink-muted);
+  place-items: center;
+}
+.voice-copy-button:hover {
+  background: var(--chrome-field-hover);
+  color: var(--ink-primary);
+}
+.voice-routine-form {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(220px, 2fr) auto;
+  gap: 8px;
+  margin-top: 8px;
+}
+.voice-routine-form input {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  background: var(--chrome-field);
+  color: var(--ink-primary);
+  font-size: 0.78rem;
+}
