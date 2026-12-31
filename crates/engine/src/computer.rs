@@ -2719,7 +2719,7 @@ pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
                             _ => ("0x0002", "0x0004"),
                         };
                         format!(
-                            "{win_decl} [M]::SetCursorPos({px},{py}) | Out-Null; Start-Sleep -Milliseconds 30; for($i=0;$i -lt {clicks};$i++){ { [M]::mouse_event({down},0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 35; [M]::mouse_event({up},0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 50 } }"
+                            "{win_decl} [M]::SetCursorPos({px},{py}) | Out-Null; Start-Sleep -Milliseconds 30; for($i=0;$i -lt {clicks};$i++){{ [M]::mouse_event({down},0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 35; [M]::mouse_event({up},0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 50 }}"
                         )
                     }
                     "long_press" => format!(
