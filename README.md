@@ -7,12 +7,12 @@
 **Talk to your computer. Control everything. See what your code really does.**
 
 A local-first AI desktop workspace with a hands-free voice agent that drives your real
-screen, shell, files, browser, windows and apps on **Linux (Wayland/Hyprland)** and **macOS**.
+screen, shell, files, browser, windows and apps on **Linux (Wayland/Hyprland)**, **macOS** and **Windows 10/11**.
 
 <p>
   <a href="https://github.com/tttsff/elucid/actions/workflows/ci.yml"><img src="https://github.com/tttsff/elucid/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
   <a href="https://github.com/tttsff/elucid/releases/latest"><img src="https://img.shields.io/github/v/release/tttsff/elucid?color=6366f1&label=release" alt="Latest release" /></a>
-  <img src="https://img.shields.io/badge/platform-Linux%20%28Wayland%29%20%C2%B7%20macOS-1f2937" alt="Platforms" />
+  <img src="https://img.shields.io/badge/platform-Linux%20%28Wayland%29%20%C2%B7%20macOS%20%C2%B7%20Windows-1f2937" alt="Platforms: Linux, macOS and Windows" />
   <img src="https://img.shields.io/badge/voice-SV%20%C2%B7%20EN%20%C2%B7%2075%20languages-0f766e" alt="Languages" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Source--Available-f59e0b" alt="License: Source-Available" /></a>
 </p>
@@ -66,7 +66,7 @@ you want.
 | *“Check what’s inside `~/notes.txt`”* | Reads any file on your computer, even with no project open (secrets redacted). |
 | *“Run `git status` and summarize it”* | Runs a real `bash` command with pipes, `&&`, globs and timeouts after approval. |
 | *“When I say good morning, open Firefox and volume 40”* | Saves a zero-latency, zero-token voice routine you can trigger anytime. |
-| *“Tell me when this build finishes”* | Watches a window, on-screen text or PID in the background (Wayland & macOS) and tells you aloud. |
+| *“Tell me when this build finishes”* | Watches a window, on-screen text or PID in the background (Wayland, macOS &amp; Windows) and tells you aloud. |
 | *“Can you remind me to stretch in 50 minutes?”* | Schedules a persistent reminder with a desktop notification and spoken alert. |
 | *“In the background, read example.com”* | Fetches the page via Obscura while keeping the mic open, then summarizes it out loud. |
 | *“Öppna YouTube och sätt volymen på 40”* | Runs instantly in ~0.5 s with **no AI call** (rules in English and Swedish). |
@@ -87,11 +87,11 @@ you want.
   <tr>
     <td width="50%" valign="top">
       <h3>Full desktop control</h3>
-      Controls your real machine with zero <code>unsafe</code> Rust: <code>bash</code> shell,
-      read/write any local file, list/focus/close/move/resize windows, OCR click coordinates
-      (<code>grim -s 1</code> + <code>tesseract</code>), exact absolute mouse clicks
-      (<code>/dev/uinput</code>), layout-independent typing (<code>wl-copy</code> with
-      clipboard restore), keyboard shortcuts and clipboard access.
+      Controls your real machine with zero <code>unsafe</code> Rust: <code>bash</code>/<code>PowerShell</code>
+      shell, read/write any local file, list/focus/close/move/resize windows, OCR click coordinates
+      (<code>grim</code>/<code>screencapture</code> + <code>tesseract</code>), exact absolute mouse clicks
+      (<code>/dev/uinput</code> on Linux, Win32 on Windows), layout-independent typing
+      (<code>wl-copy</code> or clipboard with restore), keyboard shortcuts and clipboard access.
     </td>
     <td width="50%" valign="top">
       <h3>Voice routines &amp; schedules</h3>
@@ -104,15 +104,15 @@ you want.
     <td width="50%" valign="top">
       <h3>Background watchers</h3>
       Watch a window opening or closing, text appearing or disappearing on screen, or a
-      process PID exiting. Works natively on <strong>Linux Wayland/Hyprland</strong> and
-      <strong>macOS</strong>, notifying you both visually and out loud.
+      process PID exiting. Works natively on <strong>Linux Wayland/Hyprland</strong>,
+      <strong>macOS</strong> and <strong>Windows</strong>, notifying you both visually and out loud.
     </td>
     <td width="50%" valign="top">
       <h3>Fast, interruptible local speech</h3>
       TinyASR transcribes in-process across <strong>75 languages</strong>. Piper reads
       replies sentence by sentence on Linux (English &amp; Swedish, 30 to 100 ms per sentence);
-      macOS uses system voices. Talk over Elucid or say <em>“stop”</em> to interrupt cleanly
-      with echo cancellation.
+      macOS uses system voices and Windows uses SAPI voices. Talk over Elucid or say
+      <em>“stop”</em> to interrupt cleanly with echo cancellation.
     </td>
   </tr>
   <tr>
@@ -161,9 +161,10 @@ you want.
 | --- | --- |
 | **Linux Wayland / Hyprland** | First-class native support (`/dev/uinput` absolute pointer, `hyprctl`, `grim`, `wl-copy`) |
 | **macOS (Apple Silicon)** | Native WebKit shell, `osascript`, `screencapture`, `pbcopy`/`pbpaste`, Metal omni guide |
-| **Shell & any local file** | Full `bash -lc` and read/write anywhere on disk, with or without a project |
+| **Windows 10/11** | Native `.exe` / `.msi` installers, PowerShell shell, Win32 mouse/keyboard/windows, SAPI speech, `ffmpeg` webcam |
+| **Shell & any local file** | Full `bash -lc` (PowerShell on Windows) and read/write anywhere on disk, with or without a project |
 | **OCR button clicking** | Built-in `screen_text` finds logical `(x, y)` coordinates on scaled displays |
-| **Routines & watchers** | Zero-token custom routines + Wayland/macOS window, OCR and PID watchers |
+| **Routines & watchers** | Zero-token custom routines + Wayland/macOS/Windows window, OCR and PID watchers |
 | **Local AI + BYOK** | MiniCPM-o 5.5 + TinyASR + Piper + WeSpeaker, or Anthropic / OpenAI / Gemini / OpenRouter / Ollama / LM Studio |
 | **Bilingual voice** | English and Swedish built in (plus 75 recognition languages) |
 | **Full coding workspace** | Live UI-to-DB Story tracing, hybrid code search, editor, Git diff, API client, terminal & tests |
@@ -209,12 +210,41 @@ you want.
 
 ## Install
 
-Prebuilt releases for **Linux (x86_64)** and **macOS (Apple Silicon, macOS 11+)** are built
-by CI and attached to every [GitHub release](https://github.com/tttsff/elucid/releases)
-(`.deb`, `.rpm`, AppImage, Arch `PKGBUILD` tarball, `.dmg` and `.app` archive, all with
-`SHA256SUMS`).
+Prebuilt releases are built by CI for **Linux (x86_64)**, **macOS (Apple Silicon, macOS 11+)**
+and **Windows 10/11 (x64)**, and attached to every
+[GitHub release](https://github.com/tttsff/elucid/releases):
+- **Linux:** `.deb`, `.rpm`, AppImage, Arch `.tar.gz` with `PKGBUILD`
+- **macOS:** `.dmg` and `.app.tar.gz`
+- **Windows:** `Elucid_<version>_x64-setup.exe` (NSIS installer) and `Elucid_<version>_x64_en-US.msi`
+- **All platforms:** `SHA256SUMS` checksums
 
-### One-line install (curl)
+### Download for Windows 10/11
+
+**Option A: one-line PowerShell installer** (downloads the latest `.exe`/`.msi`, verifies
+SHA-256 against `SHA256SUMS` and launches the installer):
+
+```powershell
+irm https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.ps1 | iex
+```
+
+**Option B: manual download:**
+
+1. Open the [latest release](https://github.com/tttsff/elucid/releases/latest).
+2. Download **`Elucid_0.3.0_x64-setup.exe`** (recommended, ~42 MB) or **`Elucid_0.3.0_x64_en-US.msi`** (~60 MB).
+3. *(Optional)* Verify the checksum against `SHA256SUMS`:
+   ```powershell
+   Get-FileHash .\Elucid_0.3.0_x64-setup.exe -Algorithm SHA256
+   ```
+4. Run the installer and launch **Elucid** from the Start Menu. You can also pass a project
+   folder (`Elucid.exe C:\path\to\project`) or `--voice` to open voice mode directly.
+
+> **Windows notes:** Elucid runs on Windows 10 (2004+) and Windows 11 (x64) using the built-in
+> WebView2 runtime. Release builds are not code-signed yet, so if SmartScreen appears click
+> **More info > Run anyway**. Voice computer control uses PowerShell, Win32 input/window APIs
+> and SAPI voices; install `ffmpeg` (webcam) and `tesseract` (OCR / `click_text`) on your
+> `PATH` for camera vision and screen-text clicking.
+
+### One-line install (Linux / macOS)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.sh | sh
@@ -238,16 +268,22 @@ elucid uninstall           # remove Elucid
 
 ```text
 Install Elucid on this computer from its official GitHub repository (tttsff/elucid).
-1. Check my platform with `uname -s` and `uname -m`.
+1. Check my platform (Linux/macOS: `uname -s` and `uname -m`; Windows: PowerShell + 64-bit).
 2. On Linux x86_64 or macOS Apple Silicon run:
    curl -fsSL https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.sh | sh
    It verifies SHA-256 against the release's SHA256SUMS and installs the app plus an
    `elucid` command in ~/.local/bin (on macOS Elucid.app in ~/Applications, clearing the
    quarantine flag for that app only, because the build is unsigned).
-3. Add ~/.local/bin to my PATH if needed, then confirm `elucid --version` works.
-4. Tell me: `elucid` starts the app, `elucid --voice` opens voice mode,
+   On Windows 10/11 (x64) run in PowerShell:
+   irm https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.ps1 | iex
+   It downloads Elucid_<version>_x64-setup.exe (.exe/.msi) from the latest release,
+   verifies SHA-256 against SHA256SUMS and launches the installer.
+3. Linux/macOS: add ~/.local/bin to my PATH if needed, then confirm `elucid --version`.
+   Windows: confirm Elucid is installed from the Start Menu (or `Elucid.exe --version`).
+4. Tell me: Linux/macOS: `elucid` starts the app, `elucid --voice` opens voice mode,
    `elucid /path/to/project` opens a project, `elucid update` updates and
-   `elucid uninstall` removes it.
+   `elucid uninstall` removes it. Windows: open Elucid from the Start Menu,
+   `Elucid.exe C:\path\to\project` opens a project and `Elucid.exe --voice` opens voice mode.
    If my OS or CPU has no prebuilt package, build from source following
    https://github.com/tttsff/elucid#for-developers.
    Never skip checksum verification, and only download Elucid from
@@ -261,12 +297,15 @@ See [docs/install-prompt.md](docs/install-prompt.md) for the full guide.
 <details>
 <summary><strong>Installer overrides &amp; macOS notes</strong></summary>
 
-- Pin a version with `ELUCID_VERSION=v0.2.2`, change paths with `ELUCID_DIR`,
+- Pin a version with `ELUCID_VERSION=v0.3.0`, change paths with `ELUCID_DIR`,
   `ELUCID_DATA_DIR` or `ELUCID_APP_DIR`, or install from a fork with `ELUCID_REPO=owner/repo`.
 - **macOS:** Release builds are currently unsigned (Control-click → Open also works).
   TinyASR works out of the box; build `llama-omni-server` with Metal following
   [docs/macos.md](docs/macos.md) for local MiniCPM-o voice.
 - **Linux AppImage:** Requires FUSE 2 (`libfuse2` / `libfuse2t64` on Debian/Ubuntu).
+- **Windows:** `.exe` (NSIS) and `.msi` are unsigned; click **More info > Run anyway** if
+  SmartScreen prompts. Install `ffmpeg` for webcam vision and `tesseract` for OCR / `click_text`.
+  Terminal, plugins, remote hosts and runs all work in-process (no background daemon needed).
 
 </details>
 
@@ -279,7 +318,7 @@ Use local models, hosted APIs, or both. API keys live exclusively in the OS keyc
 | Model | Purpose | Where |
 | --- | --- | --- |
 | [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) | Fast in-process STT (75 languages) | On-device |
-| [Piper](https://github.com/rhasspy/piper) | Low-latency streaming TTS (EN & SV) | On-device (Linux) |
+| [Piper](https://github.com/rhasspy/piper) | Low-latency streaming TTS (EN & SV) | On-device (Linux; system voices on macOS & Windows) |
 | [WeSpeaker ResNet34](https://huggingface.co/onnx-community/wespeaker-voxceleb-resnet34-LM) | Optional Voice ID (26 MB, fingerprint only) | On-device |
 | [MiniCPM-o 5.5](https://huggingface.co/openbmb/MiniCPM-o-5_5-gguf) | Local omni chat, vision & speech | On-device ([guide](docs/local-omni-voice.md)) |
 | [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) | Hybrid semantic code search | On-device |
@@ -290,8 +329,7 @@ Use local models, hosted APIs, or both. API keys live exclusively in the OS keyc
 ## Privacy and safety
 
 - **Local by default.** No telemetry. Indexes, sessions, terminal history, routines and
-  schedules live on your machine (`~/.local/share/dev.engine.desktop` on Linux,
-  `~/Library/Application Support/dev.engine.desktop` on macOS).
+  schedules live on your machine (`~/.local/share/dev.engine.desktop` on Linux, `~/Library/Application Support/dev.engine.desktop` on macOS, `%APPDATA%\dev.engine.desktop` on Windows).
 - **Explicit approvals.** Shell commands, file reads/writes outside a project, closing
   windows, clipboard access and keyboard/mouse input ask for approval with the exact
   command/path/text shown. Single `Esc` denies immediately.
@@ -330,7 +368,8 @@ agents/                  Browser recorder and JVM OpenTelemetry extension
 <summary><strong>Build from source</strong></summary>
 
 Prerequisites: **Rust 1.100.1** (`rust-toolchain.toml`), **Node.js 24+**, **JDK 21 + Maven**
-(for the bundled JVM agent), and WebKitGTK 4.1 deps on Linux (or Xcode CLI tools on macOS).
+(for the bundled JVM agent), WebKitGTK 4.1 deps on Linux, Xcode CLI tools on macOS, or
+**Visual Studio C++ Build Tools + WebView2** on Windows 10/11.
 
 ```sh
 npm ci --prefix ui
@@ -341,9 +380,11 @@ cargo build --release -p engine --bin engine-daemon
 cargo run --release -p elucid
 ```
 
-Optional Linux tools for full voice computer control (all auto-detected): `hyprctl`,
+Optional tools for full voice computer control (all auto-detected): on Linux `hyprctl`,
 `grim`, `tesseract`, `wl-copy`/`wl-paste`, `/dev/uinput` write access with `python3`
-(or `wtype`/`ydotool`/`xdotool`), `wpctl`/`pactl`, `busctl`, `brightnessctl`, `notify-send`.
+(or `wtype`/`ydotool`/`xdotool`), `wpctl`/`pactl`, `busctl`, `brightnessctl`, `notify-send`;
+on Windows `ffmpeg` (webcam) and `tesseract` (OCR). On Windows, run the script steps in Git
+Bash or WSL and build with `cargo build --release -p elucid`.
 
 </details>
 
@@ -369,6 +410,9 @@ npm --prefix ui run build
 - **Missing daemon or JVM resources:** run the resource steps under *Build from source*.
 - **No clicks/typing on Wayland:** ensure your user can write `/dev/uinput` (or install
   `wtype`/`ydotool`). Check **Voice setup → Computer control** for live backend status.
+- **Windows SmartScreen or missing OCR/camera:** click **More info > Run anyway** for the
+  unsigned installer; install `ffmpeg` (webcam) and `tesseract` (OCR) and add them to `PATH`.
+  Windows runs everything in-process; the Unix session daemon is not needed.
 - **Legacy compatibility names:** `dev.engine.desktop`, `engine.db`, `engine-daemon` and
   `crates/engine` are preserved internally so existing data, models and installs keep working.
 
