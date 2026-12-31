@@ -543,7 +543,7 @@ pub(crate) fn set_permissions(path: &Path, mode: u32) -> Result<(), SnapshotErro
 }
 
 #[cfg(not(unix))]
-fn set_permissions(_path: &Path, _mode: u32) -> Result<(), SnapshotError> {
+pub(crate) fn set_permissions(_path: &Path, _mode: u32) -> Result<(), SnapshotError> {
     Ok(())
 }
 
