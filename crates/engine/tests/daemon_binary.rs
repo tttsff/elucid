@@ -18,13 +18,17 @@ fn standalone_daemon_serves_an_authenticated_ping() {
         .spawn()
         .unwrap();
     let socket = dir.path().join("session-daemon.sock");
+    let token_path = dir.path().join("session-daemon.token");
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !socket.exists() {
-        assert!(Instant::now() < deadline, "daemon socket was not created");
+    while !socket.exists() || !token_path.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "daemon socket or token file was not created"
+        );
         assert!(child.try_wait().unwrap().is_none(), "daemon exited early");
         std::thread::sleep(Duration::from_millis(20));
     }
-    let token = fs::read_to_string(dir.path().join("session-daemon.token")).unwrap();
+    let token = fs::read_to_string(&token_path).unwrap();
     let mut stream = UnixStream::connect(&socket).unwrap();
     writeln!(
         stream,
