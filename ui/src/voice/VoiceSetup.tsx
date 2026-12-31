@@ -711,6 +711,7 @@ export function VoiceSetup({
               { label: 'Window control', ok: caps.windowControl, note: 'focus, close, move' },
               { label: 'Clipboard', ok: caps.clipboard, note: 'read & write' },
               { label: 'Screen OCR', ok: caps.screenText, note: 'find & click text' },
+              { label: 'Camera vision', ok: caps.camera, note: caps.cameraDevice ?? 'no webcam' },
             ].map((item) => (
               <div key={item.label} className={`voice-cap-pill${item.ok ? ' is-ready' : ''}`}>
                 <span className="voice-cap-dot" aria-hidden="true" />

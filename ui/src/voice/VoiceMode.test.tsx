@@ -50,7 +50,7 @@ vi.mock('../api', () => ({
   addRoutine: vi.fn(),
   removeRoutine: vi.fn().mockResolvedValue(true),
   getComputerCapabilities: vi.fn().mockResolvedValue({
-    shell: true, localFiles: true, input: true, inputBackend: 'uinput', clipboard: true, windowControl: true, screenText: true, desktopSummary: 'shell, keyboard & mouse, windows, clipboard, screen OCR',
+    shell: true, localFiles: true, input: true, inputBackend: 'uinput', clipboard: true, windowControl: true, screenText: true, camera: true, cameraDevice: 'Test Cam', desktopSummary: 'shell, keyboard & mouse, windows, clipboard, screen OCR',
   }),
   removeSchedule: vi.fn().mockResolvedValue(true),
   backgroundRead: vi.fn(),
@@ -72,6 +72,7 @@ vi.mock('../api', () => ({
   cancelAgent: vi.fn().mockResolvedValue(undefined),
   approveAgentTool: vi.fn().mockResolvedValue(undefined),
   captureScreen: vi.fn(),
+  captureCamera: vi.fn().mockResolvedValue({ dataUrl: 'data:image/jpeg;base64,AA==', device: '/dev/video0', deviceName: 'Test Cam', bytes: 2, capturedAtMs: Date.now() }),
 }))
 vi.mock('../components/OmniVoiceModelCard', () => ({ OmniVoiceModelCard: () => <p>MiniCPM card</p> }))
 vi.mock('../components/TinyAsrModelCard', () => ({ TinyAsrModelCard: () => <p>TinyASR card</p> }))

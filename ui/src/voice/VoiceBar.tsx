@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Check, Copy, Eye, EyeOff, History, Keyboard, Mic, MicOff, RotateCcw, Settings, Square, X } from 'lucide-react'
+import { Camera, CameraOff, Check, Copy, Eye, EyeOff, History, Keyboard, Mic, MicOff, RefreshCw, RotateCcw, Settings, Square, X } from 'lucide-react'
 import { onScheduleFired } from '../api'
 import { speakableText } from '../voice'
 import type { ConversationStatus } from './conversation'
@@ -34,6 +34,7 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
   const [copied, setCopied] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null)
+  const [historyCursor, setHistoryCursor] = useState(-1)
   const orb = useRef<HTMLSpanElement>(null)
   const card = useRef<HTMLDivElement>(null)
 
@@ -83,7 +84,7 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
   }, [state.answer, isAnswering])
 
   const answer = state.answer && (!isAnswerOld || isPointed) ? speakableText(state.answer) : ''
-  const hasCard = Boolean(state.approval || state.needsConsent || error || answer || (showHistory && state.history.length > 0))
+  const hasCard = Boolean(state.approval || state.needsConsent || error || answer || voice.includeCamera || (showHistory && state.history.length > 0))
   useLayoutEffect(() => {
     const el = card.current
     const update = () => {
@@ -95,7 +96,7 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
     const observer = new ResizeObserver(update)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [hasCard, answer, error, state.approval, state.needsConsent, showHistory, state.history.length])
+  }, [hasCard, answer, error, state.approval, state.needsConsent, voice.includeCamera, voice.cameraPreview?.capturedAtMs, showHistory, state.history.length])
 
   // Escape closes typing mode; double-Escape stops everything cleanly.
   useEffect(() => {
@@ -159,8 +160,24 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
             <input
               autoFocus
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder="Type a command or a question"
+              onChange={(event) => {
+                setHistoryCursor(-1)
+                setDraft(event.target.value)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowUp' && state.history.length > 0) {
+                  event.preventDefault()
+                  const next = Math.min(historyCursor + 1, state.history.length - 1)
+                  setHistoryCursor(next)
+                  setDraft(state.history[next].said)
+                } else if (event.key === 'ArrowDown' && historyCursor >= 0) {
+                  event.preventDefault()
+                  const next = historyCursor - 1
+                  setHistoryCursor(next)
+                  setDraft(next < 0 ? '' : state.history[next].said)
+                }
+              }}
+              placeholder="Type a command or question (↑ for history)"
               aria-label="Type a command"
               autoComplete="off"
               spellCheck={false}
@@ -263,6 +280,24 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
               <EyeOff size={16} aria-hidden="true" />
             )}
           </button>
+          <button
+            type="button"
+            className={`topbar-action${voice.includeCamera ? ' is-active' : ''}`}
+            onClick={() => void voice.setIncludeCamera(!voice.includeCamera)}
+            aria-label={voice.includeCamera ? 'Turn camera off' : 'Show camera to Elucid'}
+            aria-pressed={voice.includeCamera}
+            title={
+              voice.includeCamera
+                ? 'Camera on: Elucid sees what you hold up (diagrams, sketches, notes)'
+                : 'Turn on camera to show diagrams, drawings or objects to Elucid'
+            }
+          >
+            {voice.includeCamera ? (
+              <Camera size={16} aria-hidden="true" />
+            ) : (
+              <CameraOff size={16} aria-hidden="true" />
+            )}
+          </button>
           {onSetup ? (
             <button
               type="button"
@@ -357,6 +392,75 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
               >
                 {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
               </button>
+            </div>
+          ) : null}
+          {voice.includeCamera ? (
+            <div className="voice-camera-card" aria-label="Camera preview">
+              <div className="voice-camera-thumb-wrap">
+                {voice.cameraPreview ? (
+                  <img
+                    src={voice.cameraPreview.dataUrl}
+                    alt="Current camera snapshot"
+                    className="voice-camera-thumb"
+                  />
+                ) : (
+                  <div className="voice-camera-placeholder">
+                    {voice.cameraBusy ? 'Capturing…' : 'Camera ready'}
+                  </div>
+                )}
+              </div>
+              <div className="voice-camera-meta">
+                <div className="voice-camera-head">
+                  <span className="voice-camera-title">
+                    {voice.cameraPreview?.deviceName ?? 'Camera'}
+                  </span>
+                  <button
+                    type="button"
+                    className="voice-camera-snap"
+                    disabled={voice.cameraBusy}
+                    onClick={() => void voice.snapCamera()}
+                    title="Take a fresh camera snapshot"
+                  >
+                    <RefreshCw size={12} aria-hidden="true" />
+                    {voice.cameraBusy ? 'Snapping…' : 'Snap'}
+                  </button>
+                </div>
+                <div className="voice-camera-chips">
+                  <button
+                    type="button"
+                    className="voice-camera-chip"
+                    onClick={() =>
+                      void conversation.type(
+                        'Read what I am showing to the camera and explain it clearly.',
+                      )
+                    }
+                  >
+                    Read diagram
+                  </button>
+                  <button
+                    type="button"
+                    className="voice-camera-chip"
+                    onClick={() =>
+                      void conversation.type(
+                        'Turn this diagram or sketch from the camera into working code or a clean Mermaid diagram.',
+                      )
+                    }
+                  >
+                    Turn into code
+                  </button>
+                  <button
+                    type="button"
+                    className="voice-camera-chip"
+                    onClick={() =>
+                      void conversation.type(
+                        'Extract all notes and items from what I am holding up to the camera and save them to ~/camera-notes.md.',
+                      )
+                    }
+                  >
+                    Save notes
+                  </button>
+                </div>
+              </div>
             </div>
           ) : null}
           {showHistory && state.history.length > 0 ? (

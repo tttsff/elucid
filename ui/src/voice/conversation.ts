@@ -2,6 +2,7 @@ import {
   approveAgentTool,
   backgroundRead,
   cancelAgent,
+  captureCamera,
   captureScreen,
   createVoiceSession,
   hushVoiceLive,
@@ -86,6 +87,11 @@ export type ConversationOptions = {
   consentRemote: boolean
   /** A picture of the screen may go with questions about it. */
   includeScreen: boolean
+  /** Camera mode is on: attach a webcam photo (diagrams, sketches, notes) to questions. */
+  includeCamera?: boolean
+  /** Latest preview frame from the toolbar, reused if fresh. */
+  getCameraFrame?: () => { dataUrl: string; capturedAtMs: number } | null
+  onCameraFrame?: (capture: { dataUrl: string; deviceName: string; capturedAtMs: number }) => void
   speak: boolean
   /** Resolves when the local model can answer. */
   ready?: () => Promise<void>
@@ -523,8 +529,23 @@ export class Conversation {
     }
   }
 
+  private async takeCameraPicture(): Promise<string | null> {
+    const cached = this.options.getCameraFrame?.()
+    if (cached && Date.now() - cached.capturedAtMs < 5_000) {
+      return cached.dataUrl
+    }
+    try {
+      const snap = await captureCamera()
+      this.options.onCameraFrame?.(snap)
+      return snap.dataUrl
+    } catch (reason) {
+      this.set({ error: `Camera capture failed: ${errorMessage(reason)}` })
+      return null
+    }
+  }
+
   private async ask(prompt: string, shown = prompt): Promise<void> {
-    const { provider, consentRemote, includeScreen, ready } = this.options
+    const { provider, consentRemote, includeScreen, includeCamera, ready } = this.options
     if (!provider) {
       this.set({ error: 'Connect an AI model to answer questions.', status: this.resting() })
       return
@@ -542,13 +563,20 @@ export class Conversation {
     this.answering = true
     this.setPhase('busy')
     this.set({ status: 'thinking', answer: '', activity: '', error: null, answeredMs: null })
-    const picture =
+    const screenPic =
       this.picture ?? (includeScreen && refersToScreen(shown) ? this.takePicture() : null)
+    const cameraPic = includeCamera ? this.takeCameraPicture() : null
     this.picture = null
     try {
-      const [image] = await Promise.all([picture, ready?.()])
+      const [screenImg, cameraImg] = await Promise.all([screenPic, cameraPic, ready?.()])
       if (!isCurrent()) return
-      await this.send(prompt, image ? [image] : undefined, provider, isCurrent)
+      const images = [screenImg, cameraImg].filter((img): img is string => Boolean(img))
+      const finalPrompt = cameraImg
+        ? `${prompt}
+
+[Webcam photo attached: the user is showing something to their camera (such as a drawn diagram, sketch, whiteboard, or object). Read all labels, boxes, arrows, and text carefully and act on their request.]`
+        : prompt
+      await this.send(finalPrompt, images.length > 0 ? images : undefined, provider, isCurrent)
     } catch (reason) {
       if (isCurrent()) this.set({ error: errorMessage(reason) })
     }

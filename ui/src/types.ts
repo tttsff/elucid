@@ -2760,6 +2760,8 @@ export type ComputerCapabilities = {
   clipboard: boolean
   windowControl: boolean
   screenText: boolean
+  camera: boolean
+  cameraDevice: string | null
   desktopSummary: string
 }
 
@@ -2768,4 +2770,17 @@ export type VoiceRoutine = {
   trigger: string
   steps: string[]
   createdAtMs: number
+}
+
+export type CameraDevice = {
+  id: string
+  name: string
+}
+
+export type CameraCapture = {
+  dataUrl: string
+  device: string
+  deviceName: string
+  bytes: number
+  capturedAtMs: number
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
+  captureCamera,
   getAiProviders,
   getOmniRuntimeStatus,
   getVoiceStatus,
@@ -43,6 +44,11 @@ export function useVoice({ onExit, startModel }: { onExit: () => void; startMode
   const [loadError, setLoadError] = useState<string | null>(null)
   const [preferences, setPreferences] = useState<VoicePreferences>(readVoicePreferences)
   const [startingModel, setStartingModel] = useState(false)
+  const [includeCamera, setIncludeCameraState] = useState(false)
+  const [cameraBusy, setCameraBusy] = useState(false)
+  const [cameraPreview, setCameraPreview] = useState<{ dataUrl: string; deviceName: string; capturedAtMs: number } | null>(null)
+  const cameraPreviewRef = useRef(cameraPreview)
+  cameraPreviewRef.current = cameraPreview
 
   const provider = providers.find((item) => item.id === providerId) ?? null
   const includeScreen = Boolean(status?.settings?.includeScreen)
@@ -52,6 +58,9 @@ export function useVoice({ onExit, startModel }: { onExit: () => void; startMode
     provider,
     consentRemote: preferences.consentRemote,
     includeScreen,
+    includeCamera,
+    getCameraFrame: () => cameraPreviewRef.current,
+    onCameraFrame: (snap) => setCameraPreview(snap),
     speak: preferences.speak,
     ready: () => modelReady.current,
     onExit,
@@ -130,6 +139,31 @@ export function useVoice({ onExit, startModel }: { onExit: () => void; startMode
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [changePreferences, conversation, provider, includeScreen, preferences.speak])
 
+  const snapCamera = useCallback(async () => {
+    setCameraBusy(true)
+    try {
+      const snap = await captureCamera()
+      setCameraPreview(snap)
+      setLoadError(null)
+    } catch (reason) {
+      setLoadError(errorMessage(reason))
+    } finally {
+      setCameraBusy(false)
+    }
+  }, [])
+
+  const setIncludeCamera = useCallback(
+    async (next: boolean) => {
+      setIncludeCameraState(next)
+      if (!next) {
+        setCameraPreview(null)
+        return
+      }
+      await snapCamera()
+    },
+    [snapCamera],
+  )
+
   return {
     providers,
     setProviders,
@@ -142,6 +176,11 @@ export function useVoice({ onExit, startModel }: { onExit: () => void; startMode
     changePreferences,
     includeScreen,
     setIncludeScreen,
+    includeCamera,
+    setIncludeCamera,
+    cameraPreview,
+    cameraBusy,
+    snapCamera,
     startingModel,
     conversation,
     state,

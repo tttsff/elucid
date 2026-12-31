@@ -33,6 +33,7 @@ pub(crate) const VOICE_COMPUTER_TOOLS: &[&str] = &[
     "set_reminder",
     "save_routine",
     "watch_condition",
+    "system_info",
 ];
 
 struct VoiceTool {
@@ -128,6 +129,12 @@ const TOOLS: &[VoiceTool] = &[
         "watch_condition",
         "notify when window/screen text/PID changes (works on Wayland & macOS)",
         r#"{"kind":"screen_contains","target":"Done","message":"Build finished"}"#,
+        false,
+    ),
+    tool(
+        "system_info",
+        "CPU, RAM, disk, battery, top processes, cameras",
+        "{}",
         false,
     ),
     tool("open_url", "", r#"{"url":"https://example.com"}"#, false),
@@ -290,7 +297,7 @@ pub(crate) fn voice_system_prompt(
          ```engine-tool\n\
          {\"tool\":\"TOOL_NAME\",\"arguments\":{...}}\n\
          ```\n\
-         Always include both \"tool\" and \"arguments\". You can perform any task on this computer; Elucid asks the user for approval when needed, so just call the right tool and accept a no.\n",
+         If a camera photo is attached (e.g. a hand-drawn diagram, whiteboard, wireframe or note), carefully read all boxes, arrows and text and act on what the user asks (build code, Mermaid/SVG, notes, files or answer). Always include both \"tool\" and \"arguments\". You can perform any task on this computer; Elucid asks the user for approval when needed, so just call the right tool and accept a no.\n",
     );
     for tool in tools(has_project, web_enabled, search_enabled) {
         let hint = if tool.use_for.is_empty() {
@@ -362,6 +369,7 @@ impl Engine {
             "set_reminder" => self.voice_set_reminder(arguments).await,
             "save_routine" => self.voice_save_routine(arguments).await,
             "watch_condition" => self.voice_watch_condition(arguments).await,
+            "system_info" => self.voice_system_info().await,
             _ => tool_error(name, format!("Unknown voice computer tool: {name}")),
         }
     }
@@ -1070,6 +1078,18 @@ impl Engine {
         }
     }
 
+    async fn voice_system_info(&self) -> ToolOutcome {
+        let info = tokio::task::spawn_blocking(computer::system_info)
+            .await
+            .unwrap_or_else(|e| json!({ "error": e.to_string() }));
+        ToolOutcome {
+            status: ToolStatus::Ok,
+            summary: "Read system info".to_owned(),
+            content: info.to_string(),
+            metadata: info,
+        }
+    }
+
     async fn voice_watch_condition(&self, arguments: &Value) -> ToolOutcome {
         let Some(kind) = arguments
             .get("kind")
@@ -1204,12 +1224,12 @@ mod tests {
     fn the_spoken_prompt_stays_compact_and_exposes_computer_control() {
         let root = Path::new("/home/me/shop");
         let with = voice_system_prompt(root, true, true, true);
-        assert!(with.len() < 5_000, "{}", with.len());
+        assert!(with.len() < 5_600, "{}", with.len());
         assert!(with.contains("/home/me/shop") && with.contains("- write_file "));
         assert!(with.contains("- web_search ") && with.contains("- computer_input "));
         assert!(with.contains("- run_shell ") && with.contains("- screen_text "));
         let without = voice_system_prompt(root, false, false, false);
-        assert!(without.len() < 4_200, "{}", without.len());
+        assert!(without.len() < 4_800, "{}", without.len());
         assert!(without.contains("No project is open"));
         assert!(!without.contains("- read_file ") && !without.contains("- web_open "));
         assert!(without.contains("- read_local_file ") && without.contains("- write_local_file "));

@@ -56,7 +56,11 @@ you want.
 
 | You say | What Elucid does |
 | --- | --- |
-| *“Press Reject all”* | Reads the real screen with OCR (`screen_text`), finds the exact button coordinates and clicks it. |
+| *“Press Reject all”* | Finds the button on your real screen (`click_text`, excluding Elucid’s own bar) and clicks it via 2-device `/dev/uinput`. |
+| *Hold up a hand-drawn diagram* (Camera ON) | Reads boxes, arrows and text from your webcam and turns it into code, a Mermaid diagram or saved notes. |
+| *“Next tab” / “Scroll down” / “Undo that” / “Switch to headphones”* | Executes instantly in English or Swedish with **zero AI calls**. |
+| *“Dictate hello world” / “Diktera hej världen”* | Types straight into whatever window is focused (Swedish `åäö` supported), zero AI latency. |
+| *“Why is my laptop loud?”* | Reads CPU load, RAM, disk, battery and top processes via read-only `system_info`. |
 | *“Type freehand in my terminal”* | Focuses the terminal window and pastes layout-independently (Swedish `åäö`, symbols, quotes) with Enter. |
 | *“Close LibreWolf”* | Finds the matching window and closes it cleanly (after asking first). |
 | *“Check what’s inside `~/notes.txt`”* | Reads any file on your computer, even with no project open (secrets redacted). |
@@ -113,7 +117,17 @@ you want.
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <h3>Camera vision &amp; diagram reading</h3>
+      Toggle the <strong>Camera</strong> icon right in the floating voice bar to show hand-drawn
+      diagrams, whiteboards, sketches or notes to Elucid. Includes a live preview thumbnail,
+      auto-exposure warm-up, <strong>Snap</strong> retake, 1-tap <em>Read diagram</em> /
+      <em>Turn into code</em> / <em>Save notes</em> chips and dual screen+camera vision.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <h3>Wake word &amp; optional Voice ID</h3>
+      Starts listening right away when opened, then sleeps after silence or <em>“sleep”</em>.
       Say <em>“Elucid”</em> once, talk hands-free for 5 minutes (configurable 1 to 60 min, or
       always on), then say <em>“sleep”</em>. Enable optional Voice ID (26 MB on-device
       WeSpeaker model) so commands, questions and spoken approvals must match your voice.
@@ -121,7 +135,8 @@ you want.
     </td>
     <td width="50%" valign="top">
       <h3>Transparent, responsive bar</h3>
-      Live tool-step progress right inside the floating bar, rich approval cards showing the
+      Frosted-glass bar with live tool-step progress, a recent <strong>Voice history</strong>
+      drawer (1-click Copy &amp; Re-run), ↑/↓ typing recall, rich approval cards showing the
       exact command/path/text, single <code>Esc</code> to deny an approval or close typing,
       1-click <strong>Copy</strong> on replies, live response latency readout, and a live
       <strong>Computer control</strong> readiness panel in Voice setup.
@@ -167,10 +182,10 @@ you want.
 
 - **Story & live tracing.** Start a project and click inside the embedded preview. Follow
   every UI event, network request, backend span (OTLP, JVM/Spring, React) and SQL query
-  beside the exact source lines, and **Pin** important actions so retention cleanup keeps them.
+  beside the exact source lines, **Pin** important actions, and filter by text, **Errors** or **Pinned**.
 - **Search & structure.** Hybrid semantic search with EmbeddingGemma 2 (optional), BM25,
   literal and regex search, literal find-and-replace with review/undo, Quick Open and LSP.
-- **Editor, Git & tests.** CodeMirror editor with safe saves, Markdown preview, read-only
+- **Editor, Agent, Git & tests.** CodeMirror editor with safe saves, 1-click **Copy ref** (`path:line`), Agent reply **Copy** and Markdown session export, Markdown preview, read-only
   Git Changes & gutter marks (opt-in trust), Test Explorer (Vitest/JUnit) and log viewer.
 - **API workspace.** Build HTTP requests with variables and keychain secrets, import OpenAPI
   specs, browse docs and history with explicit per-origin consent.
@@ -246,7 +261,7 @@ See [docs/install-prompt.md](docs/install-prompt.md) for the full guide.
 <details>
 <summary><strong>Installer overrides &amp; macOS notes</strong></summary>
 
-- Pin a version with `ELUCID_VERSION=v0.2.1`, change paths with `ELUCID_DIR`,
+- Pin a version with `ELUCID_VERSION=v0.2.2`, change paths with `ELUCID_DIR`,
   `ELUCID_DATA_DIR` or `ELUCID_APP_DIR`, or install from a fork with `ELUCID_REPO=owner/repo`.
 - **macOS:** Release builds are currently unsigned (Control-click → Open also works).
   TinyASR works out of the box; build `llama-omni-server` with Metal following

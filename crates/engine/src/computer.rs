@@ -12,6 +12,7 @@
 //!   `pbcopy`, `pbpaste`, `screencapture` on macOS.
 
 use crate::desktop::on_path;
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Write;
@@ -37,6 +38,8 @@ pub struct ComputerCapabilities {
     pub clipboard: bool,
     pub window_control: bool,
     pub screen_text: bool,
+    pub camera: bool,
+    pub camera_device: Option<String>,
     pub desktop_summary: String,
 }
 
@@ -75,6 +78,12 @@ pub fn capabilities() -> ComputerCapabilities {
     if screen_text {
         parts.push("screen OCR");
     }
+    let cameras = list_cameras();
+    let camera = !cameras.is_empty() && on_path("ffmpeg").is_some();
+    let camera_device = cameras.first().map(|c| c.name.clone());
+    if camera {
+        parts.push("camera");
+    }
     ComputerCapabilities {
         shell,
         local_files: true,
@@ -83,6 +92,8 @@ pub fn capabilities() -> ComputerCapabilities {
         clipboard,
         window_control,
         screen_text,
+        camera,
+        camera_device,
         desktop_summary: parts.join(", "),
     }
 }
@@ -1300,7 +1311,7 @@ fn run_uinput(payload: &Value) -> Result<(), String> {
     }
 }
 
-fn send_key_combo(combo: &str) -> Result<String, String> {
+pub(crate) fn send_key_combo(combo: &str) -> Result<String, String> {
     let (mods, key) = parse_key_combo(combo)?;
     if cfg!(target_os = "macos") {
         let mut using = Vec::new();
@@ -1395,7 +1406,7 @@ fn send_key_combo(combo: &str) -> Result<String, String> {
     Err("No keyboard input backend available (need /dev/uinput, wtype, or xdotool).".to_owned())
 }
 
-fn type_text(text: &str, press_enter: bool) -> Result<String, String> {
+pub(crate) fn type_text(text: &str, press_enter: bool) -> Result<String, String> {
     if text.is_empty() && !press_enter {
         return Err("Nothing to type.".to_owned());
     }
@@ -1634,9 +1645,358 @@ pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Camera capture (Linux v4l2 + macOS avfoundation via ffmpeg)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraDevice {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraCapture {
+    pub data_url: String,
+    pub device: String,
+    pub device_name: String,
+    pub bytes: usize,
+    pub captured_at_ms: i64,
+}
+
+pub fn list_cameras() -> Vec<CameraDevice> {
+    if cfg!(target_os = "macos") {
+        if on_path("ffmpeg").is_some() {
+            return vec![CameraDevice {
+                id: "0".to_owned(),
+                name: "Default camera".to_owned(),
+            }];
+        }
+        return Vec::new();
+    }
+    let mut devices = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/sys/class/video4linux") else {
+        return devices;
+    };
+    for entry in entries.flatten() {
+        let fname = entry.file_name().to_string_lossy().into_owned();
+        if !fname.starts_with("video") {
+            continue;
+        }
+        let dev_path = format!("/dev/{fname}");
+        if !Path::new(&dev_path).exists() {
+            continue;
+        }
+        // Only primary capture nodes (`index == 0`) — `index == 1` is metadata.
+        let idx = std::fs::read_to_string(entry.path().join("index"))
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        if !idx.is_empty() && idx != "0" {
+            continue;
+        }
+        let raw_name = std::fs::read_to_string(entry.path().join("name"))
+            .unwrap_or_else(|_| fname.clone())
+            .trim()
+            .to_owned();
+        // Deduplicate repeated colon prefixes while keeping distinct suffixes like "ASUS IR camera".
+        let clean_name = match raw_name.split_once(':') {
+            Some((a, b)) => {
+                let (a, b) = (a.trim(), b.trim());
+                if b.to_lowercase().contains("ir") && !a.to_lowercase().contains("ir") {
+                    b.to_owned()
+                } else if !a.is_empty() {
+                    a.to_owned()
+                } else {
+                    raw_name.clone()
+                }
+            }
+            None => raw_name.clone(),
+        };
+        devices.push(CameraDevice {
+            id: dev_path,
+            name: clean_name,
+        });
+    }
+    // Prefer standard RGB cameras ahead of IR / Windows Hello cameras.
+    devices.sort_by_key(|d| {
+        let lower = d.name.to_lowercase();
+        let is_ir = lower.contains(" ir ")
+            || lower.ends_with(" ir")
+            || lower.contains("infrared")
+            || lower.contains("ir camera");
+        (is_ir, d.id.clone())
+    });
+    devices
+}
+
+pub fn capture_camera(preferred_device: Option<&str>) -> Result<CameraCapture, String> {
+    let ffmpeg =
+        on_path("ffmpeg").ok_or_else(|| "ffmpeg is required for camera capture.".to_owned())?;
+    let cameras = list_cameras();
+    let chosen = preferred_device
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|id| {
+            cameras
+                .iter()
+                .find(|c| c.id == id)
+                .cloned()
+                .unwrap_or_else(|| CameraDevice {
+                    id: id.to_owned(),
+                    name: id.to_owned(),
+                })
+        })
+        .or_else(|| cameras.first().cloned())
+        .ok_or_else(|| "No camera was found on this computer.".to_owned())?;
+
+    let tmp = std::env::temp_dir().join(format!(
+        "elucid-cam-{}-{}.jpg",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    ));
+    let tmp_str = tmp.to_string_lossy().into_owned();
+    let input_args: Vec<&str> = if cfg!(target_os = "macos") {
+        vec!["-f", "avfoundation", "-framerate", "30", "-i", &chosen.id]
+    } else {
+        vec!["-f", "v4l2", "-i", &chosen.id]
+    };
+
+    // Skip the first 2 frames so auto-exposure settles on whiteboards/paper diagrams.
+    let mut args = vec!["-y", "-loglevel", "error"];
+    args.extend(&input_args);
+    args.extend([
+        "-vf",
+        "select='gte(n,2)',scale='min(1280,iw)':-1",
+        "-fps_mode",
+        "vfr",
+        "-frames:v",
+        "1",
+        "-q:v",
+        "4",
+        &tmp_str,
+    ]);
+    let ok = Command::new(&ffmpeg)
+        .args(&args)
+        .stdin(Stdio::null())
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+        && tmp.exists()
+        && std::fs::metadata(&tmp)
+            .map(|m| m.len() > 0)
+            .unwrap_or(false);
+
+    if !ok {
+        // Fallback: single immediate frame for virtual cameras that only deliver 1 frame.
+        let mut fallback = vec!["-y", "-loglevel", "error"];
+        fallback.extend(&input_args);
+        fallback.extend([
+            "-vf",
+            "scale='min(1280,iw)':-1",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "4",
+            &tmp_str,
+        ]);
+        let out = Command::new(&ffmpeg)
+            .args(&fallback)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("Failed to run ffmpeg: {e}"))?;
+        if !out.status.success() || !tmp.exists() {
+            let _ = std::fs::remove_file(&tmp);
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            return Err(if err.is_empty() {
+                format!("Could not capture a frame from {}.", chosen.name)
+            } else {
+                err
+            });
+        }
+    }
+
+    let bytes = std::fs::read(&tmp).map_err(|e| format!("Failed reading camera frame: {e}"))?;
+    let _ = std::fs::remove_file(&tmp);
+    if bytes.is_empty() {
+        return Err(format!("Camera {} returned an empty image.", chosen.name));
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let captured_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    Ok(CameraCapture {
+        data_url: format!("data:image/jpeg;base64,{encoded}"),
+        device: chosen.id,
+        device_name: chosen.name,
+        bytes: bytes.len(),
+        captured_at_ms,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Audio output switching, mic mute, and read-only PC diagnostics (TerpPilot-inspired)
+// ---------------------------------------------------------------------------
+
+pub(crate) fn switch_audio_output(headphones: bool) -> Result<String, String> {
+    if cfg!(target_os = "macos") {
+        return Err(
+            "Audio output switching via voice is currently Linux/PipeWire only.".to_owned(),
+        );
+    }
+    let status = run_output("wpctl", &["status"])
+        .ok_or_else(|| "wpctl is not available for switching audio outputs.".to_owned())?;
+    let needles: &[&str] = if headphones {
+        &[
+            "headphone",
+            "headset",
+            "bluetooth",
+            "airpods",
+            "buds",
+            "earphone",
+        ]
+    } else {
+        &["speaker", "hdmi", "monitor", "line out", "analog"]
+    };
+    let mut in_sinks = false;
+    let mut found: Option<(String, String)> = None;
+    for line in status.lines() {
+        let trimmed = line.trim();
+        if trimmed.contains("Sinks:") {
+            in_sinks = true;
+            continue;
+        }
+        if in_sinks
+            && (trimmed.contains("Sources:")
+                || trimmed.contains("Filters:")
+                || trimmed.contains("Streams:")
+                || trimmed.starts_with("Video"))
+        {
+            break;
+        }
+        if !in_sinks {
+            continue;
+        }
+        let cleaned = trimmed.trim_start_matches(['│', '├', '└', '─', ' ', '*']);
+        let Some((id_str, rest)) = cleaned.split_once('.') else {
+            continue;
+        };
+        let id = id_str.trim();
+        if !id.chars().all(|c| c.is_ascii_digit()) || id.is_empty() {
+            continue;
+        }
+        let name = rest.split('[').next().unwrap_or(rest).trim();
+        let lower = name.to_lowercase();
+        if needles.iter().any(|n| lower.contains(n)) {
+            found = Some((id.to_owned(), name.to_owned()));
+            break;
+        }
+    }
+    let (id, name) = found.ok_or_else(|| {
+        if headphones {
+            "No headphones audio output was found.".to_owned()
+        } else {
+            "No speaker audio output was found.".to_owned()
+        }
+    })?;
+    run_output("wpctl", &["set-default", &id])
+        .ok_or_else(|| format!("Could not switch audio output to {name}."))?;
+    Ok(name)
+}
+
+pub(crate) fn set_mic_mute(muted: bool) -> Result<(), String> {
+    if cfg!(target_os = "macos") {
+        let vol = if muted { "0" } else { "80" };
+        run_output(
+            "osascript",
+            &["-e", &format!("set volume input volume {vol}")],
+        )
+        .ok_or_else(|| "Could not change microphone mute state.".to_owned())?;
+        return Ok(());
+    }
+    let state = if muted { "1" } else { "0" };
+    run_output("wpctl", &["set-mute", "@DEFAULT_AUDIO_SOURCE@", state])
+        .or_else(|| run_output("pactl", &["set-source-mute", "@DEFAULT_SOURCE@", state]))
+        .ok_or_else(|| "Could not change microphone mute state.".to_owned())?;
+    Ok(())
+}
+
+/// Read-only PC diagnostics (CPU, RAM, disk, battery, top processes, audio).
+pub(crate) fn system_info() -> Value {
+    let load = std::fs::read_to_string("/proc/loadavg").ok().and_then(|t| {
+        let mut p = t.split_whitespace();
+        Some(format!("{} / {} / {}", p.next()?, p.next()?, p.next()?))
+    });
+    let memory = run_output("free", &["-h"]).and_then(|t| {
+        let cols: Vec<&str> = t.lines().nth(1)?.split_whitespace().collect();
+        Some(format!(
+            "{} used of {} ({} available)",
+            cols.get(2)?,
+            cols.get(1)?,
+            cols.get(6)?
+        ))
+    });
+    let disk = run_output("df", &["-h", "/"]).and_then(|t| {
+        let cols: Vec<&str> = t.lines().nth(1)?.split_whitespace().collect();
+        Some(format!(
+            "{} used of {} ({}, {} free)",
+            cols.get(2)?,
+            cols.get(1)?,
+            cols.get(4)?,
+            cols.get(3)?
+        ))
+    });
+    let battery = std::fs::read_dir("/sys/class/power_supply")
+        .ok()
+        .and_then(|entries| {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let kind = std::fs::read_to_string(path.join("type")).unwrap_or_default();
+                if kind.trim().eq_ignore_ascii_case("battery") {
+                    let cap = std::fs::read_to_string(path.join("capacity")).ok()?;
+                    let st = std::fs::read_to_string(path.join("status")).unwrap_or_default();
+                    return Some(format!("{}% ({})", cap.trim(), st.trim()));
+                }
+            }
+            None
+        });
+    let top_cpu: Vec<String> = run_output("ps", &["-eo", "comm,%cpu,%mem", "--sort=-%cpu"])
+        .map(|t| {
+            t.lines()
+                .skip(1)
+                .take(5)
+                .map(|l| l.trim().to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    let cameras: Vec<String> = list_cameras().into_iter().map(|c| c.name).collect();
+    json!({
+        "loadAvg": load,
+        "memory": memory,
+        "diskRoot": disk,
+        "battery": battery,
+        "topCpuProcesses": top_cpu,
+        "cameras": cameras,
+    })
+}
+
 impl crate::engine::Engine {
     pub fn computer_capabilities(&self) -> ComputerCapabilities {
         capabilities()
+    }
+
+    pub fn list_cameras(&self) -> Vec<CameraDevice> {
+        list_cameras()
+    }
+
+    pub fn capture_camera(&self, device: Option<&str>) -> Result<CameraCapture, String> {
+        capture_camera(device)
     }
 }
 

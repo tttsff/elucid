@@ -6,6 +6,41 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-31
+
+### Added
+- **Camera vision in the Voice Mode toolbar:** toggle the Camera button in the floating voice
+  bar to snap and show hand-drawn diagrams, sketches, whiteboards or notes to Elucid. Includes
+  auto-detecting RGB webcams ahead of IR sensors (`/dev/video*` on Linux, `avfoundation` on
+  macOS via `ffmpeg`), auto-exposure warm-up, a live preview thumbnail with **Snap** retake,
+  1-tap **Read diagram** / **Turn into code** / **Save notes** chips, dual screen+camera vision,
+  and a live Camera capability pill in Voice setup.
+- **Instant zero-AI desktop commands (English & Swedish):** browser tabs (`next tab`, `previous tab`,
+  `new tab`, `close tab`, `reopen tab`, `go back`, `go forward`, `refresh`), scrolling
+  (`scroll down`, `scroll up`, `scroll to top`, `scroll to bottom`), editing (`undo`, `redo`,
+  `copy`, `paste`, `select all`), media seek (`skip ahead`, `rewind`), audio switching
+  (`switch to headphones` / `speakers`), microphone mute (`mute mic` / `unmute mic`), and
+  instant direct dictation (`dictate ...` / `diktera ...`).
+- **One-step `click_text` tool & `system_info` diagnostics:** click any visible button by label
+  in one turn without copying raw coordinates, and inspect CPU load, RAM, disk, battery and top
+  processes read-only.
+- **Whole-app productivity & design polish:** 1-click **Copy** on Agent replies and Markdown
+  session transcript export, **All / Errors / Pinned** and search filters in Story, **Copy ref**
+  (`path:line`) in Code, **Voice history** drawer (last 10 turns with Copy & Re-run) plus ↑/↓
+  history recall when typing, frosted-glass voice bar with status glow, elevated start-screen
+  cards and thin scrollbars across all themes.
+- `elucid --version` prints the binary version directly without opening the GUI.
+
+### Fixed
+- **Reliable real Wayland/Hyprland mouse clicks:** upgraded `/dev/uinput` to a two-device setup
+  (`elucid-abs` for exact pixel placement + pure `EV_REL` `elucid-mouse` with 1 px enter nudge)
+  so clicks fire reliably in GTK, browser, Electron and Qt windows.
+- Excluded Elucid’s own floating bar from `screen_text` OCR matches so it never clicks its own
+  transcript, and pre-validated `computer_input` arguments before requesting approval.
+- Voice mode now starts **awake and listening immediately** when opened (going dormant after
+  silence or “sleep”), with broader fuzzy wake-word matching (`lucid`, `alucid`, `elusive`, etc.).
+- Fixed `daemon_binary` test startup race by waiting for both socket and token files.
+
 ## [0.2.1] - 2026-12-31
 
 ### Added

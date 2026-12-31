@@ -147,6 +147,8 @@ import type {
   VoiceAudio,
   VoiceCaptureInfo,
   BackgroundRead,
+  CameraCapture,
+  CameraDevice,
   ComputerCapabilities,
   VoiceRoutine,
   FastVoiceStatus,
@@ -1418,4 +1420,12 @@ export function pinAction(actionId: string, pinned: boolean): Promise<boolean> {
 
 export function agentPreviewContext(request: Record<string, unknown>): Promise<unknown> {
   return invoke<unknown>('agent_preview_context', { request })
+}
+
+export function listCameras(): Promise<CameraDevice[]> {
+  return invoke<CameraDevice[]>('list_cameras')
+}
+
+export function captureCamera(device?: string): Promise<CameraCapture> {
+  return invoke<CameraCapture>('capture_camera', { device: device ?? null })
 }

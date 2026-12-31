@@ -1056,6 +1056,7 @@ pub(crate) fn tool_summary(name: &str, arguments: &Value) -> String {
             }
         }
         "list_windows" => "List open windows".to_owned(),
+        "system_info" => "Check system CPU, RAM, disk & battery".to_owned(),
         "window_action" => {
             let action = arguments
                 .get("action")

@@ -429,3 +429,78 @@ async fn live_click_text_clicks_a_real_gtk_button() {
     let _ = fs::remove_file(&proof);
     let _ = fs::remove_dir_all(&data);
 }
+
+#[tokio::test]
+#[ignore = "requires real webcam (/dev/video0) and ffmpeg"]
+async fn live_camera_capture_and_system_info_work() {
+    let data = temp_dir("voice-live-cam");
+    let engine = Engine::new(&data).unwrap();
+    let cams = engine.list_cameras();
+    assert!(!cams.is_empty(), "expected at least one RGB webcam");
+    println!("Detected cameras: {cams:?}");
+    let cap = engine.capture_camera(None).expect("webcam capture failed");
+    assert!(cap.data_url.starts_with("data:image/jpeg;base64,"));
+    assert!(
+        cap.bytes > 1_000,
+        "expected real JPEG > 1KB, got {}",
+        cap.bytes
+    );
+    println!(
+        "Live webcam captured: {} ({} bytes from {})",
+        cap.device_name, cap.bytes, cap.device
+    );
+
+    // Also test system_info end-to-end through voice agent
+    let session = engine.agent_create_voice_session().await.unwrap();
+    let (base_url, server) = spawn_mock_openai(vec![
+        "Checking your system.\n```engine-tool\n{\"tool\":\"system_info\",\"arguments\":{}}\n```"
+            .to_owned(),
+        "Checked system status.".to_owned(),
+    ]);
+    let profile = engine
+        .ai_save_provider(AiProviderInput {
+            id: Some("mock-sys".to_owned()),
+            name: "Mock Sys".to_owned(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url,
+            model: "mock-model".to_owned(),
+            timeout_ms: 5000,
+            context_tokens: 16384,
+            is_default: true,
+        })
+        .unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let send_engine = engine.clone();
+    let send_task = tokio::spawn(async move {
+        send_engine
+            .agent_send_voice(
+                AgentSendRequest {
+                    session_id: session.id,
+                    prompt: "Why is my laptop loud?".to_owned(),
+                    profile_id: Some(profile.id),
+                    consent_remote: false,
+                    skill_activations: vec![],
+                    context_items: vec![],
+                    images: vec![cap.data_url],
+                },
+                tx,
+            )
+            .await
+    });
+    let mut tool_out = String::new();
+    while let Some(ev) = rx.recv().await {
+        match ev {
+            AgentStreamEvent::Message { message } if message.role == "tool" => {
+                tool_out = message.content;
+            }
+            AgentStreamEvent::Done { .. } => break,
+            AgentStreamEvent::Error { message, .. } => panic!("error: {message}"),
+            _ => {}
+        }
+    }
+    send_task.await.unwrap().unwrap();
+    server.join().unwrap();
+    assert!(tool_out.contains("topCpuProcesses") && tool_out.contains("cameras"));
+    println!("Live system_info output: {tool_out}");
+    let _ = fs::remove_dir_all(&data);
+}

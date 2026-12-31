@@ -3753,6 +3753,22 @@ pub fn remove_routine(engine: State<'_, Engine>, id: String) -> Result<bool, Str
 }
 
 #[tauri::command]
+pub fn list_cameras(engine: State<'_, Engine>) -> Vec<engine::CameraDevice> {
+    engine.list_cameras()
+}
+
+#[tauri::command]
+pub async fn capture_camera(
+    engine: State<'_, Engine>,
+    device: Option<String>,
+) -> Result<engine::CameraCapture, String> {
+    let engine = engine.inner().clone();
+    tokio::task::spawn_blocking(move || engine.capture_camera(device.as_deref()))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub fn computer_capabilities(engine: State<'_, Engine>) -> engine::ComputerCapabilities {
     engine.computer_capabilities()
 }

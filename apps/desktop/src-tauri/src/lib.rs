@@ -376,6 +376,8 @@ pub fn run() -> tauri::Result<()> {
             commands::list_routines,
             commands::add_routine,
             commands::remove_routine,
+            commands::list_cameras,
+            commands::capture_camera,
             commands::computer_capabilities,
             commands::voice_background_read,
             commands::web_status,

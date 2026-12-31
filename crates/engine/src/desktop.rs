@@ -109,10 +109,46 @@ pub(crate) enum Step {
     CloseWindow,
     Fullscreen,
     Screenshot,
+    BrowserTab(TabAction),
+    Scroll(ScrollAction),
+    Edit(EditAction),
+    Seek { forward: bool },
+    AudioOutput { headphones: bool },
+    MicMute(bool),
+    Dictate(String),
     Time,
     Date,
     Help,
     Control(VoiceControl),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TabAction {
+    Next,
+    Previous,
+    New,
+    Close,
+    Reopen,
+    Back,
+    Forward,
+    Refresh,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScrollAction {
+    Down,
+    Up,
+    Top,
+    Bottom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EditAction {
+    Undo,
+    Redo,
+    Copy,
+    Paste,
+    SelectAll,
 }
 
 /// What was carried out, for the screen and for the voice.
@@ -403,6 +439,13 @@ fn clean(text: &str) -> String {
 
 fn step(text: &str, apps: &[DesktopApp]) -> Option<Step> {
     let text = text.trim_matches([' ', '.', ',']);
+    for lead in ["dictate ", "dictate: ", "diktera ", "diktera: "] {
+        if let Some(rest) = text.strip_prefix(lead)
+            && !rest.trim().is_empty()
+        {
+            return Some(Step::Dictate(rest.trim().to_owned()));
+        }
+    }
     // A pause within a short command is written as a comma.
     let flat = text.replace([',', '.'], "");
     let fixed = match flat.as_str() {
@@ -492,6 +535,66 @@ fn step(text: &str, apps: &[DesktopApp]) -> Option<Step> {
         | "förra arbetsytan"
         | "föregående arbetsyta"
         | "förra skrivbordet" => Step::Workspace(Workspace::Previous),
+        "next tab" | "nästa flik" => Step::BrowserTab(TabAction::Next),
+        "previous tab" | "last tab" | "föregående flik" | "förra fliken" => {
+            Step::BrowserTab(TabAction::Previous)
+        }
+        "new tab" | "open a new tab" | "ny flik" | "öppna ny flik" => {
+            Step::BrowserTab(TabAction::New)
+        }
+        "close tab" | "close this tab" | "stäng fliken" | "stäng den här fliken" => {
+            Step::BrowserTab(TabAction::Close)
+        }
+        "reopen tab" | "reopen closed tab" | "öppna stängd flik" => {
+            Step::BrowserTab(TabAction::Reopen)
+        }
+        "go back" | "back" | "gå tillbaka" | "tillbaka" => Step::BrowserTab(TabAction::Back),
+        "go forward" | "forward" | "gå framåt" | "framåt" => {
+            Step::BrowserTab(TabAction::Forward)
+        }
+        "refresh" | "refresh page" | "refresh the page" | "reload" | "reload page" | "ladda om"
+        | "uppdatera sidan" => Step::BrowserTab(TabAction::Refresh),
+        "scroll down" | "scrolla ner" | "skrolla ner" | "rulla ner" => {
+            Step::Scroll(ScrollAction::Down)
+        }
+        "scroll up" | "scrolla upp" | "skrolla upp" | "rulla upp" => Step::Scroll(ScrollAction::Up),
+        "scroll to top"
+        | "scroll to the top"
+        | "go to top"
+        | "längst upp"
+        | "scrolla längst upp" => Step::Scroll(ScrollAction::Top),
+        "scroll to bottom"
+        | "scroll to the bottom"
+        | "go to bottom"
+        | "längst ner"
+        | "scrolla längst ner" => Step::Scroll(ScrollAction::Bottom),
+        "undo" | "undo that" | "ångra" | "ångra det" => Step::Edit(EditAction::Undo),
+        "redo" | "redo that" | "gör om" => Step::Edit(EditAction::Redo),
+        "copy" | "copy that" | "kopiera" | "kopiera det" => Step::Edit(EditAction::Copy),
+        "paste" | "paste it" | "klistra in" => Step::Edit(EditAction::Paste),
+        "select all" | "markera allt" => Step::Edit(EditAction::SelectAll),
+        "skip ahead" | "fast forward" | "spola fram" | "spola framåt" => {
+            Step::Seek { forward: true }
+        }
+        "rewind" | "skip back" | "spola tillbaka" => Step::Seek { forward: false },
+        "switch to headphones"
+        | "use headphones"
+        | "headphones"
+        | "byt till hörlurar"
+        | "använd hörlurar" => Step::AudioOutput { headphones: true },
+        "switch to speakers"
+        | "use speakers"
+        | "speakers"
+        | "byt till högtalare"
+        | "använd högtalare" => Step::AudioOutput { headphones: false },
+        "mute mic" | "mute microphone" | "mute my mic" | "stäng av micken" | "tysta mikrofonen" => {
+            Step::MicMute(true)
+        }
+        "unmute mic"
+        | "unmute microphone"
+        | "unmute my mic"
+        | "slå på micken"
+        | "sätt på mikrofonen" => Step::MicMute(false),
         "close window"
         | "close the window"
         | "close this window"
@@ -1488,6 +1591,79 @@ pub(crate) fn run(step: &Step, speech: Speech) -> Result<Done, String> {
                 "Skärmdumpen är sparad bland dina bilder.",
             )))
         }
+        Step::BrowserTab(tab) => {
+            let (combo, en, sv) = match tab {
+                TabAction::Next => ("ctrl+tab", "Next tab", "Nästa flik"),
+                TabAction::Previous => ("ctrl+shift+tab", "Previous tab", "Föregående flik"),
+                TabAction::New => (if cfg!(target_os = "macos") { "super+t" } else { "ctrl+t" }, "New tab", "Ny flik"),
+                TabAction::Close => (if cfg!(target_os = "macos") { "super+w" } else { "ctrl+w" }, "Tab closed", "Flik stängd"),
+                TabAction::Reopen => (if cfg!(target_os = "macos") { "super+shift+t" } else { "ctrl+shift+t" }, "Tab reopened", "Flik återöppnad"),
+                TabAction::Back => (if cfg!(target_os = "macos") { "super+left" } else { "alt+left" }, "Back", "Tillbaka"),
+                TabAction::Forward => (if cfg!(target_os = "macos") { "super+right" } else { "alt+right" }, "Forward", "Framåt"),
+                TabAction::Refresh => (if cfg!(target_os = "macos") { "super+r" } else { "ctrl+r" }, "Refreshed", "Omladdad"),
+            };
+            crate::computer::send_key_combo(combo)?;
+            Ok(quiet(speech.pick(en, sv)))
+        }
+        Step::Scroll(dir) => match dir {
+            ScrollAction::Down => {
+                crate::computer::input_action(&serde_json::json!({ "action": "scroll", "delta": -6 }))?;
+                Ok(quiet(speech.pick("Scrolled down", "Scrollade ner")))
+            }
+            ScrollAction::Up => {
+                crate::computer::input_action(&serde_json::json!({ "action": "scroll", "delta": 6 }))?;
+                Ok(quiet(speech.pick("Scrolled up", "Scrollade upp")))
+            }
+            ScrollAction::Top => {
+                crate::computer::send_key_combo("home")?;
+                Ok(quiet(speech.pick("Top", "Längst upp")))
+            }
+            ScrollAction::Bottom => {
+                crate::computer::send_key_combo("end")?;
+                Ok(quiet(speech.pick("Bottom", "Längst ner")))
+            }
+        },
+        Step::Edit(edit) => {
+            let mac = cfg!(target_os = "macos");
+            let is_term = crate::computer::active_other_window()
+                .is_some_and(|w| crate::computer::is_terminal_class(&w.class));
+            let (combo, en, sv) = match edit {
+                EditAction::Undo => (if mac { "super+z" } else { "ctrl+z" }, "Undone", "Ångrat"),
+                EditAction::Redo => (if mac { "super+shift+z" } else { "ctrl+shift+z" }, "Redone", "Gjort om"),
+                EditAction::Copy => (if mac { "super+c" } else if is_term { "ctrl+shift+c" } else { "ctrl+c" }, "Copied", "Kopierat"),
+                EditAction::Paste => (if mac { "super+v" } else if is_term { "ctrl+shift+v" } else { "ctrl+v" }, "Pasted", "Inklistrat"),
+                EditAction::SelectAll => (if mac { "super+a" } else { "ctrl+a" }, "Selected all", "Allt markerat"),
+            };
+            crate::computer::send_key_combo(combo)?;
+            Ok(quiet(speech.pick(en, sv)))
+        }
+        Step::Seek { forward } => {
+            crate::computer::send_key_combo(if *forward { "right" } else { "left" })?;
+            Ok(quiet(if *forward {
+                speech.pick("Skipped ahead", "Spolade fram")
+            } else {
+                speech.pick("Rewound", "Spolade tillbaka")
+            }))
+        }
+        Step::AudioOutput { headphones } => {
+            let name = crate::computer::switch_audio_output(*headphones)?;
+            Ok(quiet(speech.pick(
+                format!("Audio: {name}"),
+                format!("Ljud: {name}"),
+            )))
+        }
+        Step::MicMute(muted) => {
+            crate::computer::set_mic_mute(*muted)?;
+            Ok(quiet(if *muted {
+                speech.pick("Mic muted", "Mikrofon tystad")
+            } else {
+                speech.pick("Mic on", "Mikrofon på")
+            }))
+        }
+        Step::Dictate(text) => {
+            crate::computer::type_text(text, false)?;
+            Ok(quiet(speech.pick("Dictated", "Dikterat")))
+        }
         Step::Time => {
             let time = output("date", &["+%H:%M"]).ok_or("the clock could not be read")?;
             Ok(said(speech.pick(
@@ -1881,5 +2057,53 @@ mod tests {
         assert!(one_apart("abc", "abcd"));
         assert!(!one_apart("firefox", "firefly"));
         assert!(!one_apart("abc", "abcde"));
+    }
+
+    #[test]
+    fn browser_scroll_edit_audio_and_dictation_commands_work_in_both_languages() {
+        assert_eq!(
+            step(&clean("Next tab"), &apps()),
+            Some(Step::BrowserTab(TabAction::Next))
+        );
+        assert_eq!(
+            step(&clean("Nästa flik."), &apps()),
+            Some(Step::BrowserTab(TabAction::Next))
+        );
+        assert_eq!(
+            step(&clean("Scroll down"), &apps()),
+            Some(Step::Scroll(ScrollAction::Down))
+        );
+        assert_eq!(
+            step(&clean("Scrolla upp"), &apps()),
+            Some(Step::Scroll(ScrollAction::Up))
+        );
+        assert_eq!(
+            step(&clean("Undo that"), &apps()),
+            Some(Step::Edit(EditAction::Undo))
+        );
+        assert_eq!(
+            step(&clean("Ångra det"), &apps()),
+            Some(Step::Edit(EditAction::Undo))
+        );
+        assert_eq!(
+            step(&clean("Switch to headphones"), &apps()),
+            Some(Step::AudioOutput { headphones: true })
+        );
+        assert_eq!(
+            step(&clean("Byt till högtalare"), &apps()),
+            Some(Step::AudioOutput { headphones: false })
+        );
+        assert_eq!(
+            step(&clean("Mute my mic"), &apps()),
+            Some(Step::MicMute(true))
+        );
+        assert_eq!(
+            step(&clean("Dictate hello world"), &apps()),
+            Some(Step::Dictate("hello world".to_owned()))
+        );
+        assert_eq!(
+            step(&clean("Diktera hej världen"), &apps()),
+            Some(Step::Dictate("hej världen".to_owned()))
+        );
     }
 }
