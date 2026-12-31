@@ -10,6 +10,9 @@ mod background;
 mod computer;
 #[cfg(unix)]
 mod daemon;
+#[cfg(not(unix))]
+#[path = "daemon_windows.rs"]
+mod daemon;
 mod desktop;
 mod editor_lsp;
 mod engine;
@@ -68,7 +71,6 @@ pub use attachments::{
 };
 pub use background::BackgroundRead;
 pub use computer::{CameraCapture, CameraDevice, CameraLiveEvent, ComputerCapabilities};
-#[cfg(unix)]
 pub use daemon::{DaemonClient, DaemonRequest, DaemonResponse, DaemonSubscription, SessionDaemon};
 pub use desktop::VoiceControl;
 pub use editor_lsp::{
