@@ -73,6 +73,7 @@ other warnings and errors (the CI log is expected to be clean).
 - Link the issue it closes.
 - Include screenshots for visible UI changes.
 - By contributing you agree to the contribution terms in the
-  [Elucid Source-Available Contribute-Only License](LICENSE): anyone may
-  contribute pull requests, and only the copyright holder may use, sell,
-  distribute or license Elucid (unless written permission is granted).
+  [Elucid Source-Available License](LICENSE): anyone may run Elucid freely for
+  personal, non-commercial use and contribute pull requests, while selling,
+  redistributing or commercial use requires written permission from the
+  copyright holder.

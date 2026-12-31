@@ -1,26 +1,27 @@
-Elucid Source-Available Contribute-Only License
+Elucid Source-Available License
 
 Copyright (c) 2026 tttsff (Elucid). All rights reserved.
 
-This repository is made publicly visible solely so that anyone can read the
-source code, report bugs, and contribute improvements back to Elucid.
+This repository is made publicly visible so that anyone can run Elucid freely
+on their own computer, read the source code, report bugs, and contribute
+improvements back to Elucid.
 
 What you MAY do (without further permission):
-  1. View, clone, and fork this repository for the purpose of reviewing the
+  1. Download, install, build, and run Elucid freely on your own computer for
+     personal, non-commercial use.
+  2. View, clone, and fork this repository for the purpose of reviewing the
      code, testing your changes, and submitting pull requests or bug reports
      to the official Elucid repository (https://github.com/tttsff/elucid).
-  2. Share links to the official repository.
+  3. Share links to the official repository and releases.
 
 What you MAY NOT do (without explicit prior written permission from the
 copyright holder):
   1. Sell, license, rent, lease, or otherwise commercialize this software,
      any part of it, or any derivative work.
-  2. Use, run, deploy, bundle, host, or distribute this software or any
-     derivative work for any personal, internal, or commercial purpose other
-     than developing and testing contributions intended for the official
-     Elucid repository.
-  3. Redistribute, republish, or sublicense copies or modified versions of
-     this software outside the scope of contributing to this repository.
+  2. Redistribute, republish, host, or sublicense copies or modified versions of
+     this software outside of contributing back to the official repository.
+  3. Use this software as part of a paid product, managed service, or
+     commercial offering.
   4. Remove or obscure copyright, attribution, or license notices.
 
 Contributions:
