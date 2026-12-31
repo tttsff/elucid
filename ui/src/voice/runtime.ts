@@ -213,14 +213,32 @@ export function approvalQuestion(tool: string, details: unknown, language: strin
         ? ask(`Shall I type ${text}?`, `Ska jag skriva ${text}?`)
         : ask('Shall I type this?', 'Ska jag skriva detta?')
     }
-    if (action === 'key') {
-      const key = field(details, 'key')
+    if (action === 'key' || action === 'hotkey') {
+      const key = field(details, 'key') || field(details, 'combo')
       return key
         ? ask(`Shall I press ${key}?`, `Ska jag trycka ${key}?`)
         : ask('Shall I press that key?', 'Ska jag trycka på den tangenten?')
     }
-    if (action === 'click' || action === 'double_click' || action === 'right_click') {
+    if (action === 'batch') {
+      const count =
+        details && typeof details === 'object' && Array.isArray((details as { steps?: unknown }).steps)
+          ? (details as { steps: unknown[] }).steps.length
+          : 0
+      return count > 0
+        ? ask(`Shall I run these ${count} actions?`, `Ska jag köra dessa ${count} steg?`)
+        : ask('Shall I run these actions?', 'Ska jag köra dessa steg?')
+    }
+    if (
+      action === 'click' ||
+      action === 'double_click' ||
+      action === 'triple_click' ||
+      action === 'right_click' ||
+      action === 'long_press'
+    ) {
       return ask('Shall I click there?', 'Ska jag klicka där?')
+    }
+    if (action === 'hover') {
+      return ask('Shall I move the cursor there?', 'Ska jag flytta pekaren dit?')
     }
     return ask('Shall I send that input?', 'Ska jag utföra den inmatningen?')
   }

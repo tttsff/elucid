@@ -1098,25 +1098,51 @@ pub(crate) fn tool_summary(name: &str, arguments: &Value) -> String {
                         format!("Type '{short}'")
                     }
                 }
-                "key" => {
+                "key" | "hotkey" => {
                     let key = arguments
                         .get("key")
+                        .or_else(|| arguments.get("combo"))
                         .and_then(Value::as_str)
                         .unwrap_or("key");
                     format!("Press {key}")
                 }
-                "click" | "double_click" | "right_click" | "move" => {
-                    let x = arguments.get("x").and_then(Value::as_f64).unwrap_or(0.0);
-                    let y = arguments.get("y").and_then(Value::as_f64).unwrap_or(0.0);
-                    format!("{action} at ({x:.0}, {y:.0})")
+                "click" | "double_click" | "triple_click" | "right_click" | "long_press"
+                | "hover" | "move" => {
+                    if let Some(label) = arguments
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .filter(|t| !t.trim().is_empty())
+                    {
+                        format!("{action} '{label}'")
+                    } else {
+                        let x = arguments.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+                        let y = arguments.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+                        format!("{action} at ({x:.0}, {y:.0})")
+                    }
                 }
                 "scroll" => {
-                    let delta = arguments.get("delta").and_then(Value::as_i64).unwrap_or(-4);
-                    if delta < 0 {
-                        "Scroll down".to_owned()
+                    if let Some(dir) = arguments.get("direction").and_then(Value::as_str) {
+                        format!("Scroll {dir}")
                     } else {
-                        "Scroll up".to_owned()
+                        let delta = arguments.get("delta").and_then(Value::as_i64).unwrap_or(-4);
+                        if delta < 0 {
+                            "Scroll down".to_owned()
+                        } else {
+                            "Scroll up".to_owned()
+                        }
                     }
+                }
+                "wait" => {
+                    let ms = arguments.get("ms").and_then(Value::as_u64).unwrap_or(500);
+                    format!("Wait {ms}ms")
+                }
+                "batch" => {
+                    let count = arguments
+                        .get("steps")
+                        .and_then(Value::as_array)
+                        .map(|a| a.len())
+                        .unwrap_or(0);
+                    format!("Run {count} desktop steps")
                 }
                 _ => format!("Desktop input: {action}"),
             }
@@ -3318,6 +3344,7 @@ impl Engine {
         let request_images = crate::ai::sanitize_request_images(&request.images)?;
         let rounds = AGENT_MAX_TOOL_ROUNDS.saturating_add(1);
         let mut malformed_retried = false;
+        let mut last_unchanged_action: Option<String> = None;
         for round in 0..rounds {
             if runtime.is_cancelled() {
                 let _ = sink.send(AgentStreamEvent::Cancelled {
@@ -3578,6 +3605,23 @@ impl Engine {
                         self.execute_agent_tool(&context, &call_id, &name, &arguments)
                             .await
                     };
+                    let mut outcome = outcome;
+                    if voice {
+                        let action_key = format!("{name}:{}", arguments);
+                        let unchanged = outcome
+                            .metadata
+                            .get("screenChanged")
+                            .and_then(Value::as_bool)
+                            == Some(false);
+                        if unchanged
+                            && last_unchanged_action.as_deref() == Some(action_key.as_str())
+                        {
+                            outcome.content.push_str(
+                                "\n[LOOP DETECTED] You already tried this exact action and the screen did not change. Choose a different target, scroll, or inspect screen_text.",
+                            );
+                        }
+                        last_unchanged_action = if unchanged { Some(action_key) } else { None };
+                    }
                     let result_metadata = tool_result_metadata(&call_id, &name, &outcome);
                     self.agent_persist_message(
                         &session.id,

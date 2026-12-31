@@ -1585,39 +1585,21 @@ def to_abs(val, lo, span):
     return max(0, min(32767, int(round(norm * 32767))))
 
 req = json.loads(sys.stdin.read())
-kind = req["kind"]
+ops = req["ops"] if req.get("kind") == "batch" else [req]
+need_kbd = any(op["kind"] == "key" for op in ops)
+need_ptr = any(op["kind"] != "key" and op["kind"] != "wait" for op in ops)
 
-if kind == "key":
-    fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
-    try:
-        fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+fd_kbd = fd_abs = fd_rel = None
+try:
+    if need_kbd:
+        fd_kbd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+        fcntl.ioctl(fd_kbd, UI_SET_EVBIT, EV_KEY)
         for code in set(KEYS.values()):
-            fcntl.ioctl(fd, UI_SET_KEYBIT, code)
-        fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("<4H80sI", 3, 0x1234, 0x0001, 1, b"elucid-kbd", 0))
-        fcntl.ioctl(fd, UI_DEV_CREATE)
-        time.sleep(0.14)
-        mods = [KEYS[m] for m in req["mods"]]
-        key = KEYS[req["key"]]
-        for m in mods:
-            emit(fd, EV_KEY, m, 1); syn(fd); time.sleep(0.015)
-        emit(fd, EV_KEY, key, 1); syn(fd); time.sleep(0.025)
-        emit(fd, EV_KEY, key, 0); syn(fd); time.sleep(0.015)
-        for m in reversed(mods):
-            emit(fd, EV_KEY, m, 0); syn(fd); time.sleep(0.015)
-        time.sleep(0.05)
-    finally:
-        try:
-            fcntl.ioctl(fd, UI_DEV_DESTROY)
-        except Exception:
-            pass
-        os.close(fd)
-else:
-    # Two-device uinput setup for Wayland/Hyprland reliability:
-    # - fd_abs warps the cursor to exact logical coordinates (zero acceleration drift)
-    # - fd_rel is a pure EV_REL mouse that triggers wl_pointer::enter and real button/wheel events
-    fd_abs = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
-    fd_rel = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
-    try:
+            fcntl.ioctl(fd_kbd, UI_SET_KEYBIT, code)
+        fcntl.ioctl(fd_kbd, UI_DEV_SETUP, struct.pack("<4H80sI", 3, 0x1234, 0x0001, 1, b"elucid-kbd", 0))
+        fcntl.ioctl(fd_kbd, UI_DEV_CREATE)
+    if need_ptr:
+        fd_abs = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
         fcntl.ioctl(fd_abs, UI_SET_EVBIT, EV_KEY)
         fcntl.ioctl(fd_abs, UI_SET_EVBIT, EV_ABS)
         fcntl.ioctl(fd_abs, UI_SET_PROPBIT, INPUT_PROP_DIRECT)
@@ -1628,6 +1610,7 @@ else:
         fcntl.ioctl(fd_abs, UI_DEV_SETUP, struct.pack("<4H80sI", 3, 0x1234, 0x0002, 1, b"elucid-abs", 0))
         fcntl.ioctl(fd_abs, UI_DEV_CREATE)
 
+        fd_rel = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
         fcntl.ioctl(fd_rel, UI_SET_EVBIT, EV_KEY)
         fcntl.ioctl(fd_rel, UI_SET_EVBIT, EV_REL)
         for b in (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE):
@@ -1636,48 +1619,80 @@ else:
             fcntl.ioctl(fd_rel, UI_SET_RELBIT, r)
         fcntl.ioctl(fd_rel, UI_DEV_SETUP, struct.pack("<4H80sI", 3, 0x1234, 0x0003, 1, b"elucid-mouse", 0))
         fcntl.ioctl(fd_rel, UI_DEV_CREATE)
-        time.sleep(0.18)
 
-        bx, by, bw, bh = req["minX"], req["minY"], req["width"], req["height"]
-        def move_to(px, py):
-            emit(fd_abs, EV_ABS, ABS_X, to_abs(px, bx, bw))
-            emit(fd_abs, EV_ABS, ABS_Y, to_abs(py, by, bh))
-            syn(fd_abs)
+    if need_kbd or need_ptr:
+        time.sleep(0.16)
+
+    def move_to(px, py, bx, by, bw, bh):
+        emit(fd_abs, EV_ABS, ABS_X, to_abs(px, bx, bw))
+        emit(fd_abs, EV_ABS, ABS_Y, to_abs(py, by, bh))
+        syn(fd_abs)
+        time.sleep(0.03)
+        emit(fd_rel, EV_REL, REL_X, 1); syn(fd_rel)
+        time.sleep(0.015)
+        emit(fd_rel, EV_REL, REL_X, -1); syn(fd_rel)
+        time.sleep(0.025)
+
+    for op in ops:
+        kind = op["kind"]
+        if kind == "wait":
+            time.sleep(max(0.05, min(10.0, float(op.get("ms", 300)) / 1000.0)))
+            continue
+        if kind == "key":
+            mods = [KEYS[m] for m in op["mods"]]
+            key = KEYS[op["key"]]
+            for m in mods:
+                emit(fd_kbd, EV_KEY, m, 1); syn(fd_kbd); time.sleep(0.015)
+            emit(fd_kbd, EV_KEY, key, 1); syn(fd_kbd); time.sleep(0.025)
+            emit(fd_kbd, EV_KEY, key, 0); syn(fd_kbd); time.sleep(0.015)
+            for m in reversed(mods):
+                emit(fd_kbd, EV_KEY, m, 0); syn(fd_kbd); time.sleep(0.015)
             time.sleep(0.03)
-            # 1px relative nudge so Wayland compositors deliver wl_pointer::enter to target surface.
-            emit(fd_rel, EV_REL, REL_X, 1); syn(fd_rel)
-            time.sleep(0.015)
-            emit(fd_rel, EV_REL, REL_X, -1); syn(fd_rel)
-            time.sleep(0.025)
+            continue
 
-        btn = {"left": BTN_LEFT, "right": BTN_RIGHT, "middle": BTN_MIDDLE}.get(req.get("button", "left"), BTN_LEFT)
-        if kind == "move":
-            move_to(req["x"], req["y"])
+        bx, by, bw, bh = op["minX"], op["minY"], op["width"], op["height"]
+        btn = {"left": BTN_LEFT, "right": BTN_RIGHT, "middle": BTN_MIDDLE}.get(op.get("button", "left"), BTN_LEFT)
+        if kind in ("move", "hover"):
+            move_to(op["x"], op["y"], bx, by, bw, bh)
+            if kind == "hover":
+                time.sleep(0.18)
         elif kind == "click":
-            move_to(req["x"], req["y"])
-            clicks = int(req.get("clicks", 1))
+            move_to(op["x"], op["y"], bx, by, bw, bh)
+            clicks = int(op.get("clicks", 1))
             for _ in range(clicks):
-                emit(fd_rel, EV_KEY, btn, 1); syn(fd_rel); time.sleep(0.04)
-                emit(fd_rel, EV_KEY, btn, 0); syn(fd_rel); time.sleep(0.06)
+                emit(fd_rel, EV_KEY, btn, 1); syn(fd_rel); time.sleep(0.035)
+                emit(fd_rel, EV_KEY, btn, 0); syn(fd_rel); time.sleep(0.055)
+        elif kind == "long_press":
+            move_to(op["x"], op["y"], bx, by, bw, bh)
+            hold = max(0.2, min(5.0, float(op.get("durationMs", 600)) / 1000.0))
+            emit(fd_rel, EV_KEY, btn, 1); syn(fd_rel)
+            time.sleep(hold)
+            emit(fd_rel, EV_KEY, btn, 0); syn(fd_rel)
         elif kind == "drag":
-            move_to(req["x"], req["y"])
+            move_to(op["x"], op["y"], bx, by, bw, bh)
             emit(fd_rel, EV_KEY, btn, 1); syn(fd_rel); time.sleep(0.05)
             steps = 12
-            for i in range(1, steps + 1):
-                t = i / steps
-                emit(fd_abs, EV_ABS, ABS_X, to_abs(req["x"] + (req["x2"] - req["x"]) * t, bx, bw))
-                emit(fd_abs, EV_ABS, ABS_Y, to_abs(req["y"] + (req["y2"] - req["y"]) * t, by, bh))
+            for step_i in range(1, steps + 1):
+                t = step_i / steps
+                emit(fd_abs, EV_ABS, ABS_X, to_abs(op["x"] + (op["x2"] - op["x"]) * t, bx, bw))
+                emit(fd_abs, EV_ABS, ABS_Y, to_abs(op["y"] + (op["y2"] - op["y"]) * t, by, bh))
                 syn(fd_abs)
                 time.sleep(0.015)
             emit(fd_rel, EV_KEY, btn, 0); syn(fd_rel)
         elif kind == "scroll":
-            if req.get("x") is not None and req.get("y") is not None:
-                move_to(req["x"], req["y"])
-            delta = int(req.get("delta", -3))
-            emit(fd_rel, EV_REL, REL_WHEEL, delta); syn(fd_rel)
-        time.sleep(0.05)
-    finally:
-        for fd in (fd_rel, fd_abs):
+            if op.get("x") is not None and op.get("y") is not None:
+                move_to(op["x"], op["y"], bx, by, bw, bh)
+            delta = int(op.get("delta", 0))
+            hdelta = int(op.get("hdelta", 0))
+            if delta != 0:
+                emit(fd_rel, EV_REL, REL_WHEEL, delta); syn(fd_rel)
+            if hdelta != 0:
+                emit(fd_rel, EV_REL, REL_HWHEEL, hdelta); syn(fd_rel)
+        time.sleep(0.03)
+    time.sleep(0.04)
+finally:
+    for fd in (fd_rel, fd_abs, fd_kbd):
+        if fd is not None:
             try:
                 fcntl.ioctl(fd, UI_DEV_DESTROY)
             except Exception:
@@ -2017,36 +2032,381 @@ pub(crate) fn click_text(
     Ok((hit, msg))
 }
 
-pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
+// ---------------------------------------------------------------------------
+// SkyCUA-inspired fast screen-change verification (detects missed clicks & stalls)
+// ---------------------------------------------------------------------------
+
+/// Capture a tiny 160x100 grayscale screen fingerprint (~40ms) to verify whether a GUI action took effect.
+pub(crate) fn screen_fingerprint() -> Option<Vec<u8>> {
+    let ffmpeg = on_path("ffmpeg")?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!("elucid-fp-{}-{stamp}.png", std::process::id()));
+    let tmp_str = tmp.to_string_lossy().into_owned();
+    let ok = if cfg!(target_os = "macos") {
+        Command::new("screencapture")
+            .args(["-x", &tmp_str])
+            .stdin(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    } else {
+        Command::new("grim")
+            .args(["-s", "0.25", &tmp_str])
+            .stdin(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    };
+    if !ok {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    let out = Command::new(ffmpeg)
+        .args([
+            "-loglevel",
+            "error",
+            "-i",
+            &tmp_str,
+            "-vf",
+            "scale=160:100,format=gray",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "gray",
+            "-",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .ok();
+    let _ = std::fs::remove_file(&tmp);
+    out.filter(|o| o.status.success() && o.stdout.len() >= 16_000)
+        .map(|o| o.stdout)
+}
+
+/// Percentage (0.0..100.0) of pixels that changed significantly (>12 gray levels) between two fingerprints.
+pub(crate) fn screen_diff_percent(before: &[u8], after: &[u8]) -> f32 {
+    let n = before.len().min(after.len());
+    if n == 0 {
+        return 0.0;
+    }
+    let changed = before[..n]
+        .iter()
+        .zip(&after[..n])
+        .filter(|(a, b)| a.abs_diff(**b) > 12)
+        .count();
+    (changed as f32 * 100.0) / (n as f32)
+}
+
+/// Resolve either logical desktop coordinates or SkyCUA [0..999] normalized coordinates.
+pub(crate) fn resolve_screen_xy(
+    arguments: &Value,
+    x_key: &str,
+    y_key: &str,
+    bounds: DesktopBounds,
+) -> Option<(f64, f64)> {
+    let x = arguments.get(x_key).and_then(Value::as_f64)?;
+    let y = arguments.get(y_key).and_then(Value::as_f64)?;
+    let normalized = arguments
+        .get("normalized")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if normalized {
+        let nx = (x.clamp(0.0, 999.0) / 999.0) * bounds.width + bounds.min_x;
+        let ny = (y.clamp(0.0, 999.0) / 999.0) * bounds.height + bounds.min_y;
+        Some((nx, ny))
+    } else {
+        Some((x, y))
+    }
+}
+
+/// Resolve scroll `(delta, hdelta)` supporting SkyCUA `direction` + `amount` (1..8) OR legacy `delta`.
+pub(crate) fn resolve_scroll_deltas(arguments: &Value) -> (i64, i64) {
+    if let Some(dir) = arguments.get("direction").and_then(Value::as_str) {
+        let amount = arguments
+            .get("amount")
+            .and_then(Value::as_i64)
+            .unwrap_or(4)
+            .clamp(1, 12);
+        return match dir.trim().to_ascii_lowercase().as_str() {
+            "up" => (amount, 0),
+            "down" => (-amount, 0),
+            "left" => (0, -amount),
+            "right" => (0, amount),
+            _ => (-amount, 0),
+        };
+    }
+    let delta = arguments.get("delta").and_then(Value::as_i64).unwrap_or(-4);
+    let hdelta = arguments.get("hdelta").and_then(Value::as_i64).unwrap_or(0);
+    (delta, hdelta)
+}
+
+/// Pre-flight validation of `computer_input` (including `key`/`hotkey` chords and every `batch` step)
+/// so invalid arguments fail immediately BEFORE requesting user approval!
+pub(crate) fn validate_input_action(arguments: &Value) -> Result<(), String> {
     let action = arguments
         .get("action")
         .and_then(Value::as_str)
         .map(|s| s.trim().to_ascii_lowercase())
-        .ok_or_else(|| "computer_input requires an action string.".to_owned())?;
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            "computer_input requires 'action' (type, key, hotkey, click, double_click, triple_click, right_click, long_press, hover, move, drag, scroll, wait, or batch)."
+                .to_owned()
+        })?;
     match action.as_str() {
         "type" => {
             let text = arguments.get("text").and_then(Value::as_str).unwrap_or("");
+            let enter = arguments
+                .get("enter")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let clear = arguments
+                .get("clear")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if text.is_empty() && !enter && !clear {
+                return Err("type action requires 'text', 'clear', or 'enter'.".to_owned());
+            }
+            Ok(())
+        }
+        "key" | "hotkey" => {
+            let combo = arguments
+                .get("key")
+                .or_else(|| arguments.get("combo"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    format!(
+                        "{action} requires a 'key' or 'combo' string (e.g. 'ctrl+l', 'Return')."
+                    )
+                })?;
+            parse_key_combo(combo).map(|_| ())
+        }
+        "click" | "double_click" | "triple_click" | "right_click" | "long_press" => {
+            let has_xy = arguments.get("x").and_then(Value::as_f64).is_some()
+                && arguments.get("y").and_then(Value::as_f64).is_some();
+            let has_text = arguments
+                .get("text")
+                .and_then(Value::as_str)
+                .is_some_and(|t| !t.trim().is_empty());
+            if !has_xy && !has_text {
+                if arguments.get("ref").is_some() {
+                    return Err("Do not pass 'ref' to computer_input. Use click_text {\"text\":\"Button label\"} or numeric x and y.".to_owned());
+                }
+                return Err(format!(
+                    "{action} requires numeric x and y (or 'text' label)."
+                ));
+            }
+            Ok(())
+        }
+        "move" | "hover" => {
+            if arguments.get("x").and_then(Value::as_f64).is_none()
+                || arguments.get("y").and_then(Value::as_f64).is_none()
+            {
+                return Err(format!("{action} requires numeric x and y coordinates."));
+            }
+            Ok(())
+        }
+        "drag" => {
+            if arguments.get("x").and_then(Value::as_f64).is_none()
+                || arguments.get("y").and_then(Value::as_f64).is_none()
+                || arguments.get("x2").and_then(Value::as_f64).is_none()
+                || arguments.get("y2").and_then(Value::as_f64).is_none()
+            {
+                return Err("drag requires numeric x, y, x2, and y2 coordinates.".to_owned());
+            }
+            Ok(())
+        }
+        "scroll" | "wait" => Ok(()),
+        "batch" => {
+            let steps = arguments
+                .get("steps")
+                .and_then(Value::as_array)
+                .filter(|arr| !arr.is_empty())
+                .ok_or_else(|| "batch requires a non-empty 'steps' array.".to_owned())?;
+            if steps.len() > 8 {
+                return Err("batch supports at most 8 steps per approval.".to_owned());
+            }
+            for (i, step) in steps.iter().enumerate() {
+                if step.get("action").and_then(Value::as_str) == Some("batch") {
+                    return Err("Nested batch actions are not allowed.".to_owned());
+                }
+                validate_input_action(step).map_err(|e| format!("Step {}: {e}", i + 1))?;
+            }
+            Ok(())
+        }
+        _ => Err(format!(
+            "Unknown computer_input action '{action}'. Use type, key, hotkey, click, double_click, triple_click, right_click, long_press, hover, move, drag, scroll, wait, or batch."
+        )),
+    }
+}
+
+pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
+    validate_input_action(arguments)?;
+    let action = arguments
+        .get("action")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    let bounds = compute_desktop_bounds(&list_monitors());
+    match action.as_str() {
+        "wait" => {
+            let ms = arguments
+                .get("ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(500)
+                .clamp(50, 10_000);
+            std::thread::sleep(Duration::from_millis(ms));
+            Ok(format!("Waited {ms} ms"))
+        }
+        "batch" => {
+            let steps = arguments
+                .get("steps")
+                .and_then(Value::as_array)
+                .ok_or_else(|| "batch requires steps array.".to_owned())?;
+            // Fast path: if all steps are pure uinput ops (no text/click-by-label), run in ONE uinput session!
+            let can_fuse = uinput_writable()
+                && on_path("python3").is_some()
+                && steps.iter().all(|st| {
+                    let a = st.get("action").and_then(Value::as_str).unwrap_or("");
+                    matches!(
+                        a,
+                        "key" | "hotkey" | "move" | "hover" | "drag" | "scroll" | "wait"
+                    ) || (matches!(
+                        a,
+                        "click" | "double_click" | "triple_click" | "right_click" | "long_press"
+                    ) && st.get("x").is_some()
+                        && st.get("y").is_some())
+                });
+            if can_fuse {
+                let mut ops = Vec::with_capacity(steps.len());
+                for st in steps {
+                    let a = st
+                        .get("action")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    match a.as_str() {
+                        "wait" => ops.push(json!({ "kind": "wait", "ms": st.get("ms").and_then(Value::as_u64).unwrap_or(400) })),
+                        "key" | "hotkey" => {
+                            let combo = st.get("key").or_else(|| st.get("combo")).and_then(Value::as_str).unwrap_or("");
+                            let (mods, key) = parse_key_combo(combo)?;
+                            ops.push(json!({ "kind": "key", "mods": mods, "key": key }));
+                        }
+                        "scroll" => {
+                            let (delta, hdelta) = resolve_scroll_deltas(st);
+                            let xy = resolve_screen_xy(st, "x", "y", bounds);
+                            ops.push(json!({
+                                "kind": "scroll",
+                                "minX": bounds.min_x, "minY": bounds.min_y, "width": bounds.width, "height": bounds.height,
+                                "x": xy.map(|p| p.0), "y": xy.map(|p| p.1),
+                                "delta": delta, "hdelta": hdelta,
+                            }));
+                        }
+                        _ => {
+                            let (px, py) = resolve_screen_xy(st, "x", "y", bounds)
+                                .ok_or_else(|| format!("{a} requires x and y."))?;
+                            if matches!(a.as_str(), "click" | "double_click" | "triple_click" | "right_click" | "long_press") {
+                                focus_window_at(px.round() as i32, py.round() as i32);
+                            }
+                            let p2 = resolve_screen_xy(st, "x2", "y2", bounds);
+                            let clicks = match a.as_str() {
+                                "double_click" => 2,
+                                "triple_click" => 3,
+                                _ => 1,
+                            };
+                            let button = if a == "right_click" {
+                                "right"
+                            } else {
+                                st.get("button").and_then(Value::as_str).unwrap_or("left")
+                            };
+                            let kind = match a.as_str() {
+                                "click" | "double_click" | "triple_click" | "right_click" => "click",
+                                other => other,
+                            };
+                            ops.push(json!({
+                                "kind": kind,
+                                "minX": bounds.min_x, "minY": bounds.min_y, "width": bounds.width, "height": bounds.height,
+                                "x": px, "y": py,
+                                "x2": p2.map(|p| p.0), "y2": p2.map(|p| p.1),
+                                "button": button, "clicks": clicks,
+                                "durationMs": st.get("duration_ms").and_then(Value::as_u64).unwrap_or(600),
+                            }));
+                        }
+                    }
+                }
+                run_uinput(&json!({ "kind": "batch", "ops": ops }))?;
+                return Ok(format!("Completed {} fused desktop steps", ops.len()));
+            }
+            let mut results = Vec::with_capacity(steps.len());
+            for step in steps {
+                results.push(input_action(step)?);
+            }
+            Ok(results.join(" → "))
+        }
+        "type" => {
+            // SkyCUA atomic compound type: optional (x, y) click-to-focus + clear + multiline Enter + enter!
+            if let Some((px, py)) = resolve_screen_xy(arguments, "x", "y", bounds) {
+                input_action(&json!({ "action": "click", "x": px, "y": py }))?;
+                std::thread::sleep(Duration::from_millis(45));
+            }
+            let clear = arguments
+                .get("clear")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if clear {
+                let select_all = if cfg!(target_os = "macos") {
+                    "super+a"
+                } else {
+                    "ctrl+a"
+                };
+                send_key_combo(select_all)?;
+                std::thread::sleep(Duration::from_millis(25));
+                send_key_combo("backspace")?;
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            let text = arguments
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .replace("\r\n", "\n")
+                .replace('\r', "\n");
             let press_enter = arguments
                 .get("enter")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            type_text(text, press_enter)
+            let lines: Vec<&str> = text.split('\n').collect();
+            if lines.len() <= 1 {
+                type_text(&text, press_enter)
+            } else {
+                for (idx, chunk) in lines.iter().enumerate() {
+                    if idx > 0 {
+                        send_key_combo("enter")?;
+                        std::thread::sleep(Duration::from_millis(30));
+                    }
+                    if !chunk.is_empty() {
+                        type_text(chunk, false)?;
+                    }
+                }
+                if press_enter && !text.ends_with('\n') {
+                    send_key_combo("enter")?;
+                }
+                Ok(format!("Typed {} lines", lines.len()))
+            }
         }
-        "key" => {
+        "key" | "hotkey" => {
             let key = arguments
                 .get("key")
+                .or_else(|| arguments.get("combo"))
                 .and_then(Value::as_str)
-                .ok_or_else(|| {
-                    "key action requires a 'key' string (e.g. 'ctrl+l', 'Return').".to_owned()
-                })?;
+                .ok_or_else(|| "key requires a 'key' or 'combo' string.".to_owned())?;
             send_key_combo(key)
         }
-        "click" | "double_click" | "right_click" | "move" | "drag" | "scroll" => {
-            let bounds = compute_desktop_bounds(&list_monitors());
-            let x = arguments.get("x").and_then(Value::as_f64);
-            let y = arguments.get("y").and_then(Value::as_f64);
-            let x2 = arguments.get("x2").and_then(Value::as_f64);
-            let y2 = arguments.get("y2").and_then(Value::as_f64);
+        "click" | "double_click" | "triple_click" | "right_click" | "long_press" | "hover"
+        | "move" | "drag" | "scroll" => {
+            let xy = resolve_screen_xy(arguments, "x", "y", bounds);
+            let xy2 = resolve_screen_xy(arguments, "x2", "y2", bounds);
             let button = match action.as_str() {
                 "right_click" => "right",
                 _ => arguments
@@ -2054,14 +2414,22 @@ pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
                     .and_then(Value::as_str)
                     .unwrap_or("left"),
             };
-            let clicks = if action == "double_click" { 2 } else { 1 };
-            let delta = arguments.get("delta").and_then(Value::as_i64).unwrap_or(-4);
+            let clicks = match action.as_str() {
+                "double_click" => 2,
+                "triple_click" => 3,
+                _ => 1,
+            };
+            let (delta, hdelta) = resolve_scroll_deltas(arguments);
+            let duration_ms = arguments
+                .get("duration_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(600);
             let kind = match action.as_str() {
-                "click" | "double_click" | "right_click" => "click",
+                "click" | "double_click" | "triple_click" | "right_click" => "click",
                 other => other,
             };
             if kind == "click"
-                && (x.is_none() || y.is_none())
+                && xy.is_none()
                 && let Some(label) = arguments
                     .get("text")
                     .and_then(Value::as_str)
@@ -2073,19 +2441,8 @@ pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
                     hit.text, hit.x, hit.y
                 ));
             }
-            if kind != "scroll" && (x.is_none() || y.is_none()) {
-                if arguments.get("ref").is_some() {
-                    return Err("Do not pass 'ref' to computer_input. Use click_text {\"text\":\"Button label\"} or pass numeric x and y.".to_owned());
-                }
-                return Err(format!(
-                    "{action} requires numeric x and y coordinates (or 'text' to click by visible label)."
-                ));
-            }
-            if kind == "drag" && (x2.is_none() || y2.is_none()) {
-                return Err("drag requires numeric x, y, x2, and y2 coordinates.".to_owned());
-            }
-            if kind == "click"
-                && let (Some(px), Some(py)) = (x, y)
+            if matches!(kind, "click" | "long_press")
+                && let Some((px, py)) = xy
             {
                 focus_window_at(px.round() as i32, py.round() as i32);
             }
@@ -2096,32 +2453,39 @@ pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
                     "minY": bounds.min_y,
                     "width": bounds.width,
                     "height": bounds.height,
-                    "x": x,
-                    "y": y,
-                    "x2": x2,
-                    "y2": y2,
+                    "x": xy.map(|p| p.0),
+                    "y": xy.map(|p| p.1),
+                    "x2": xy2.map(|p| p.0),
+                    "y2": xy2.map(|p| p.1),
                     "button": button,
                     "clicks": clicks,
                     "delta": delta,
+                    "hdelta": hdelta,
+                    "durationMs": duration_ms,
                 }))?;
                 return Ok(match action.as_str() {
-                    "move" => format!(
-                        "Moved cursor to ({:.0}, {:.0})",
-                        x.unwrap_or(0.0),
-                        y.unwrap_or(0.0)
+                    "move" | "hover" => format!(
+                        "{action} at ({:.0}, {:.0})",
+                        xy.map(|p| p.0).unwrap_or(0.0),
+                        xy.map(|p| p.1).unwrap_or(0.0)
                     ),
-                    "scroll" => format!("Scrolled {delta}"),
+                    "scroll" => format!("Scrolled v={delta} h={hdelta}"),
                     "drag" => format!(
                         "Dragged ({:.0}, {:.0}) -> ({:.0}, {:.0})",
-                        x.unwrap_or(0.0),
-                        y.unwrap_or(0.0),
-                        x2.unwrap_or(0.0),
-                        y2.unwrap_or(0.0)
+                        xy.map(|p| p.0).unwrap_or(0.0),
+                        xy.map(|p| p.1).unwrap_or(0.0),
+                        xy2.map(|p| p.0).unwrap_or(0.0),
+                        xy2.map(|p| p.1).unwrap_or(0.0)
+                    ),
+                    "long_press" => format!(
+                        "Long-pressed ({:.0}, {:.0}) for {duration_ms}ms",
+                        xy.map(|p| p.0).unwrap_or(0.0),
+                        xy.map(|p| p.1).unwrap_or(0.0)
                     ),
                     _ => format!(
                         "{action} at ({:.0}, {:.0})",
-                        x.unwrap_or(0.0),
-                        y.unwrap_or(0.0)
+                        xy.map(|p| p.0).unwrap_or(0.0),
+                        xy.map(|p| p.1).unwrap_or(0.0)
                     ),
                 });
             }
@@ -2130,9 +2494,7 @@ pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
                     .to_owned(),
             )
         }
-        _ => Err(format!(
-            "Unknown computer_input action '{action}'. Use type, key, click, double_click, right_click, move, drag, or scroll."
-        )),
+        _ => Err(format!("Unknown computer_input action '{action}'.")),
     }
 }
 
@@ -2982,5 +3344,39 @@ level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theigh
         let best = best_text_match(&items, "I Accept").unwrap();
         assert_eq!(best.x, 735);
         assert_eq!(best.y, 612);
+    }
+
+    #[test]
+    fn skycua_normalized_coords_scroll_diff_and_batch_validation() {
+        let bounds = DesktopBounds {
+            min_x: 0.0,
+            min_y: 0.0,
+            width: 1440.0,
+            height: 900.0,
+        };
+        let (x, y) = resolve_screen_xy(
+            &json!({"x": 500, "y": 500, "normalized": true}),
+            "x",
+            "y",
+            bounds,
+        )
+        .unwrap();
+        assert!((x - 720.72).abs() < 1.0 && (y - 450.45).abs() < 1.0);
+        assert_eq!(
+            resolve_scroll_deltas(&json!({"direction": "down", "amount": 5})),
+            (-5, 0)
+        );
+        assert_eq!(
+            resolve_scroll_deltas(&json!({"direction": "right", "amount": 3})),
+            (0, 3)
+        );
+        assert_eq!(screen_diff_percent(&[100; 100], &[100; 100]), 0.0);
+        assert!((screen_diff_percent(&[100; 100], &[200; 100]) - 100.0).abs() < 0.01);
+        assert!(
+            validate_input_action(&json!({"action": "hotkey", "combo": "ctrl+shift+t"})).is_ok()
+        );
+        assert!(validate_input_action(&json!({"action": "hotkey", "combo": "banana+t"})).is_err());
+        assert!(validate_input_action(&json!({"action": "batch", "steps": [{"action": "hover", "x": 100, "y": 200}, {"action": "wait", "ms": 200}]})).is_ok());
+        assert!(validate_input_action(&json!({"action": "batch", "steps": []})).is_err());
     }
 }

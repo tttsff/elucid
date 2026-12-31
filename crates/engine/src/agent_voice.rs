@@ -103,7 +103,7 @@ const TOOLS: &[VoiceTool] = &[
     ),
     tool(
         "computer_input",
-        "type, key, click, double_click, right_click, move, drag, scroll",
+        "type(+x,y,clear,enter), key/hotkey, click/double_click/triple_click/right_click/long_press, hover, drag, scroll(direction,amount), wait, or batch(steps)",
         r#"{"action":"type","text":"freehand","enter":true}"#,
         false,
     ),
@@ -846,21 +846,42 @@ impl Engine {
         };
         let (hx, hy, htext) = (hit.x, hit.y, hit.text.clone());
         let res = tokio::task::spawn_blocking(move || {
-            computer::input_action(&json!({
+            let before = computer::screen_fingerprint();
+            let msg = computer::input_action(&json!({
                 "action": action,
                 "x": hx,
                 "y": hy,
                 "button": button,
-            }))
+            }))?;
+            let diff = before.and_then(|b| {
+                std::thread::sleep(std::time::Duration::from_millis(120));
+                computer::screen_fingerprint().map(|a| computer::screen_diff_percent(&b, &a))
+            });
+            Ok::<_, String>((msg, diff))
         })
         .await;
         match res {
-            Ok(Ok(msg)) => ToolOutcome {
-                status: ToolStatus::Ok,
-                summary: format!("Clicked '{htext}'"),
-                content: format!("Clicked '{htext}' at ({hx}, {hy}). {msg}"),
-                metadata: json!({ "text": htext, "x": hx, "y": hy }),
-            },
+            Ok(Ok((msg, diff))) => {
+                let (changed, verify_note) = match diff {
+                    Some(pct) if pct >= 0.6 => (
+                        Some(true),
+                        format!(" Screen updated ({pct:.1}% visual change)."),
+                    ),
+                    Some(pct) => (
+                        Some(false),
+                        format!(
+                            " WARNING: screen did NOT change ({pct:.1}% diff) — the click may have missed or the element did not react. Check screen_text or try another target."
+                        ),
+                    ),
+                    None => (None, String::new()),
+                };
+                ToolOutcome {
+                    status: ToolStatus::Ok,
+                    summary: format!("Clicked '{htext}'"),
+                    content: format!("Clicked '{htext}' at ({hx}, {hy}). {msg}{verify_note}"),
+                    metadata: json!({ "text": htext, "x": hx, "y": hy, "screenChanged": changed, "screenDiffPct": diff }),
+                }
+            }
             Ok(Err(err)) => tool_error("Click text", err),
             Err(err) => tool_error("Click text", err.to_string()),
         }
@@ -901,11 +922,8 @@ impl Engine {
                 );
             }
         }
-        if arguments.get("action").and_then(Value::as_str).is_none() {
-            return tool_error(
-                "Computer input",
-                "computer_input requires 'action' (type, key, click, scroll, move, drag).",
-            );
+        if let Err(err) = computer::validate_input_action(arguments) {
+            return tool_error("Computer input", err);
         }
         let summary = tool_summary("computer_input", arguments);
         let details = arguments.clone();
@@ -919,14 +937,48 @@ impl Engine {
             return tool_cancelled(summary);
         }
         let args = arguments.clone();
-        let res = tokio::task::spawn_blocking(move || computer::input_action(&args)).await;
+        let verify_visual = !matches!(action.as_str(), "move" | "wait");
+        let res = tokio::task::spawn_blocking(move || {
+            let before = if verify_visual {
+                computer::screen_fingerprint()
+            } else {
+                None
+            };
+            let msg = computer::input_action(&args)?;
+            let diff = before.and_then(|b| {
+                std::thread::sleep(std::time::Duration::from_millis(120));
+                computer::screen_fingerprint().map(|a| computer::screen_diff_percent(&b, &a))
+            });
+            Ok::<_, String>((msg, diff))
+        })
+        .await;
         match res {
-            Ok(Ok(msg)) => ToolOutcome {
-                status: ToolStatus::Ok,
-                summary: msg.clone(),
-                content: format!("Done: {msg}"),
-                metadata: arguments.clone(),
-            },
+            Ok(Ok((msg, diff))) => {
+                let (changed, verify_note) = match diff {
+                    Some(pct) if pct >= 0.6 => (
+                        Some(true),
+                        format!(" Screen updated ({pct:.1}% visual change)."),
+                    ),
+                    Some(pct) => (
+                        Some(false),
+                        format!(
+                            " WARNING: screen did NOT change ({pct:.1}% diff) — the action may have missed. Check screen_text or try a different target."
+                        ),
+                    ),
+                    None => (None, String::new()),
+                };
+                let mut meta = arguments.clone();
+                if let Some(obj) = meta.as_object_mut() {
+                    obj.insert("screenChanged".to_owned(), json!(changed));
+                    obj.insert("screenDiffPct".to_owned(), json!(diff));
+                }
+                ToolOutcome {
+                    status: ToolStatus::Ok,
+                    summary: msg.clone(),
+                    content: format!("Done: {msg}.{verify_note}"),
+                    metadata: meta,
+                }
+            }
             Ok(Err(err)) => tool_error("Computer input", err),
             Err(err) => tool_error("Computer input", err.to_string()),
         }
@@ -1218,12 +1270,12 @@ mod tests {
     fn the_spoken_prompt_stays_compact_and_exposes_computer_control() {
         let root = Path::new("/home/me/shop");
         let with = voice_system_prompt(root, true, true, true);
-        assert!(with.len() < 5_600, "{}", with.len());
+        assert!(with.len() < 6_000, "{}", with.len());
         assert!(with.contains("/home/me/shop") && with.contains("- write_file "));
         assert!(with.contains("- web_search ") && with.contains("- computer_input "));
         assert!(with.contains("- run_shell ") && with.contains("- screen_text "));
         let without = voice_system_prompt(root, false, false, false);
-        assert!(without.len() < 4_800, "{}", without.len());
+        assert!(without.len() < 5_200, "{}", without.len());
         assert!(without.contains("No project is open"));
         assert!(!without.contains("- read_file ") && !without.contains("- web_open "));
         assert!(without.contains("- read_local_file ") && without.contains("- write_local_file "));
