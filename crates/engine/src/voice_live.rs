@@ -294,11 +294,33 @@ fn edit_distance(left: &str, right: &str) -> usize {
     row[right.len()]
 }
 
+fn is_vowel(c: char) -> bool {
+    matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'y')
+}
+
 fn wake_token_matches(heard: &str, wanted: &str) -> bool {
-    heard == wanted
-        || (wanted.chars().count() >= 5
-            && heard.chars().next() == wanted.chars().next()
-            && edit_distance(heard, wanted) <= 1)
+    if heard == wanted {
+        return true;
+    }
+    let wlen = wanted.chars().count();
+    if wlen < 5 {
+        return false;
+    }
+    // Common TinyASR mishearings of "elucid" ("lucid", "alucid", "ilucid", "elusive", "elusid").
+    if wanted == "elucid"
+        && matches!(
+            heard,
+            "lucid" | "elusid" | "elucit" | "elusive" | "illucid" | "ilucid" | "alucid" | "elucida"
+        )
+    {
+        return true;
+    }
+    let first_ok = match (heard.chars().next(), wanted.chars().next()) {
+        (Some(a), Some(b)) => a == b || (is_vowel(a) && is_vowel(b)),
+        _ => false,
+    };
+    let max_dist = if wlen >= 6 { 2 } else { 1 };
+    first_ok && edit_distance(heard, wanted) <= max_dist
 }
 
 /// Words people put before a name without saying anything else.
@@ -1589,23 +1611,27 @@ impl Engine {
             let device = settings.input_device.clone();
             let backend = settings.input_backend.clone();
             let mic = MicStream::start(device.as_deref(), Some(&backend))?;
-            let shared = Arc::new(Shared {
-                stop: AtomicBool::new(false),
-                muted: AtomicBool::new(false),
-                phase: AtomicU8::new(0),
-                turn: AtomicU64::new(0),
-                pending: AtomicUsize::new(0),
-                more: AtomicBool::new(false),
-                speaking: AtomicBool::new(false),
-                reply: Mutex::new(String::new()),
-                ended: Mutex::new(None),
-                player,
-                wake_word: wake_word.clone(),
-                wake_minutes,
-                dormant: AtomicBool::new(!wake_word.is_empty()),
-                until: Mutex::new(None),
-                sink,
-            });
+            let shared =
+                Arc::new(Shared {
+                    stop: AtomicBool::new(false),
+                    muted: AtomicBool::new(false),
+                    phase: AtomicU8::new(0),
+                    turn: AtomicU64::new(0),
+                    pending: AtomicUsize::new(0),
+                    more: AtomicBool::new(false),
+                    speaking: AtomicBool::new(false),
+                    reply: Mutex::new(String::new()),
+                    ended: Mutex::new(None),
+                    player,
+                    wake_word: wake_word.clone(),
+                    wake_minutes,
+                    // Start listening immediately when voice mode is opened; go dormant after silence or "sleep".
+                    dormant: AtomicBool::new(false),
+                    until: Mutex::new((!wake_word.is_empty()).then(|| {
+                        Instant::now() + Duration::from_secs(u64::from(wake_minutes) * 60)
+                    })),
+                    sink,
+                });
             shared.emit(VoiceLiveEvent::Ready {
                 device: mic.info().device.clone(),
                 streaming,
@@ -1852,6 +1878,18 @@ mod tests {
             WakeHeard::Command("vad är klockan?".to_owned())
         );
         assert_eq!(wake_heard("Hey Elucid.", "elucid"), WakeHeard::Bare);
+        assert_eq!(
+            wake_heard("Lucid, open Firefox.", "elucid"),
+            WakeHeard::Command("open Firefox.".to_owned())
+        );
+        assert_eq!(
+            wake_heard("Hey alucid, what time is it?", "elucid"),
+            WakeHeard::Command("what time is it?".to_owned())
+        );
+        assert_eq!(
+            wake_heard("Elusive, close LibreWolf.", "elucid"),
+            WakeHeard::Command("close LibreWolf.".to_owned())
+        );
         // Mentions are not a wake word, and a different name is not either.
         assert_eq!(
             wake_heard("the Elucid team is great", "elucid"),

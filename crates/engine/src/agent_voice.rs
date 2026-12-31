@@ -27,6 +27,7 @@ pub(crate) const VOICE_COMPUTER_TOOLS: &[&str] = &[
     "list_windows",
     "window_action",
     "screen_text",
+    "click_text",
     "computer_input",
     "clipboard",
     "set_reminder",
@@ -88,9 +89,15 @@ const TOOLS: &[VoiceTool] = &[
         false,
     ),
     tool(
+        "click_text",
+        "BEST way to click a button/link on the real screen by label",
+        r#"{"text":"Reject all"}"#,
+        false,
+    ),
+    tool(
         "screen_text",
-        "OCR visible text with clickable (x,y); pass query to find a button",
-        r#"{"query":"Reject all"}"#,
+        "read visible text on screen (excludes Elucid bar)",
+        r#"{"query":"optional words"}"#,
         false,
     ),
     tool(
@@ -201,8 +208,8 @@ const WEB_TOOLS: &[VoiceTool] = &[
     tool("web_snapshot", "read headless page again", "{}", false),
     tool(
         "web_action",
-        "click/fill/press on headless page only",
-        r#"{"action":"click","ref":"e1-3"}"#,
+        "headless web_open page ONLY (never real screen)",
+        r#"{"action":"click","ref":"HEADLESS_REF"}"#,
         false,
     ),
 ];
@@ -275,11 +282,10 @@ pub(crate) fn voice_system_prompt(
         ));
     }
     prompt.push_str(
-        "To act on the real screen/browser/terminal, use list_windows, screen_text (to find button x,y), \
-         window_action, and computer_input (type/key/click/scroll). To close an app use window_action \
-         {\"action\":\"close\",\"target\":\"app\"}. To type in a terminal focus it and use computer_input \
-         {\"action\":\"type\",\"text\":\"...\",\"enter\":true}. Never say you cannot type, click, or edit \
-         files—use the tools.\n\
+        "Real screen: click buttons with click_text {\"text\":\"Reject all\"}, type in terminals with \
+         computer_input {\"action\":\"type\",\"text\":\"...\",\"enter\":true}, close apps with window_action \
+         {\"action\":\"close\",\"target\":\"app\"}. To search/play on YouTube or browse in the user's browser, \
+         use open_url (e.g. https://music.youtube.com/search?q=...). Never pass \"ref\" to computer_input or window_action.\n\
          To call a tool, say briefly what you will do, then end with exactly:\n\
          ```engine-tool\n\
          {\"tool\":\"TOOL_NAME\",\"arguments\":{...}}\n\
@@ -350,6 +356,7 @@ impl Engine {
             "list_windows" => self.voice_list_windows().await,
             "window_action" => self.voice_window_action(context, call_id, arguments).await,
             "screen_text" => self.voice_screen_text(arguments).await,
+            "click_text" => self.voice_click_text(context, call_id, arguments).await,
             "computer_input" => self.voice_computer_input(context, call_id, arguments).await,
             "clipboard" => self.voice_clipboard(context, call_id, arguments).await,
             "set_reminder" => self.voice_set_reminder(arguments).await,
@@ -778,12 +785,126 @@ impl Engine {
         }
     }
 
+    async fn voice_click_text(
+        &self,
+        context: &AgentToolContext<'_>,
+        call_id: &str,
+        arguments: &Value,
+    ) -> ToolOutcome {
+        let Some(text) = arguments
+            .get("text")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        else {
+            return tool_error("Click text", "click_text requires a non-empty text string.");
+        };
+        let button = arguments
+            .get("button")
+            .and_then(Value::as_str)
+            .unwrap_or("left")
+            .to_owned();
+        let double = arguments
+            .get("double")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let q = text.to_owned();
+        let found = tokio::task::spawn_blocking(move || {
+            let (_, items) = computer::screen_text(Some(&q))?;
+            computer::best_text_match(&items, &q)
+                .cloned()
+                .ok_or_else(|| format!("Could not find '{q}' on screen (outside Elucid's bar)."))
+        })
+        .await;
+        let hit = match found {
+            Ok(Ok(hit)) => hit,
+            Ok(Err(err)) => return tool_error("Click text", err),
+            Err(err) => return tool_error("Click text", err.to_string()),
+        };
+        let summary = format!("Click '{}' at ({}, {})", hit.text, hit.x, hit.y);
+        let details = json!({
+            "kind": "clickText",
+            "text": hit.text,
+            "x": hit.x,
+            "y": hit.y,
+            "button": button,
+        });
+        if let Some(stopped) = self
+            .voice_approve(context, call_id, "click_text", &summary, details, None)
+            .await
+        {
+            return stopped;
+        }
+        let action = if double {
+            "double_click"
+        } else if button.eq_ignore_ascii_case("right") {
+            "right_click"
+        } else {
+            "click"
+        };
+        let (hx, hy, htext) = (hit.x, hit.y, hit.text.clone());
+        let res = tokio::task::spawn_blocking(move || {
+            computer::input_action(&json!({
+                "action": action,
+                "x": hx,
+                "y": hy,
+                "button": button,
+            }))
+        })
+        .await;
+        match res {
+            Ok(Ok(msg)) => ToolOutcome {
+                status: ToolStatus::Ok,
+                summary: format!("Clicked '{htext}'"),
+                content: format!("Clicked '{htext}' at ({hx}, {hy}). {msg}"),
+                metadata: json!({ "text": htext, "x": hx, "y": hy }),
+            },
+            Ok(Err(err)) => tool_error("Click text", err),
+            Err(err) => tool_error("Click text", err.to_string()),
+        }
+    }
+
     async fn voice_computer_input(
         &self,
         context: &AgentToolContext<'_>,
         call_id: &str,
         arguments: &Value,
     ) -> ToolOutcome {
+        let action = arguments
+            .get("action")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        if matches!(action.as_str(), "click" | "double_click" | "right_click") {
+            let has_xy = arguments.get("x").and_then(Value::as_f64).is_some()
+                && arguments.get("y").and_then(Value::as_f64).is_some();
+            if !has_xy {
+                if let Some(label) = arguments
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .filter(|t| !t.trim().is_empty())
+                {
+                    let mut mapped = json!({ "text": label });
+                    if action == "double_click" {
+                        mapped["double"] = json!(true);
+                    }
+                    if action == "right_click" {
+                        mapped["button"] = json!("right");
+                    }
+                    return self.voice_click_text(context, call_id, &mapped).await;
+                }
+                return tool_error(
+                    "Computer input",
+                    "Invalid click: missing x,y coordinates. Use click_text {\"text\":\"Button label\"} to click a real button on screen (never pass 'ref').",
+                );
+            }
+        }
+        if arguments.get("action").and_then(Value::as_str).is_none() {
+            return tool_error(
+                "Computer input",
+                "computer_input requires 'action' (type, key, click, scroll, move, drag).",
+            );
+        }
         let summary = tool_summary("computer_input", arguments);
         let details = arguments.clone();
         if let Some(stopped) = self

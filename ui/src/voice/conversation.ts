@@ -283,9 +283,9 @@ export class Conversation {
       case 'ready': {
         const wakeWord = event.wakeWord || null
         this.set({
-          status: wakeWord ? 'dormant' : 'listening',
+          status: 'listening',
           wakeWord,
-          dormant: Boolean(wakeWord),
+          dormant: false,
           voiceId: Boolean(event.voiceId),
           error: null,
         })

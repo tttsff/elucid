@@ -199,6 +199,12 @@ export function approvalQuestion(tool: string, details: unknown, language: strin
     const target = field(details, 'target') || ask('the active window', 'det aktiva fönstret')
     return ask(`Shall I close ${target}?`, `Ska jag stänga ${target}?`)
   }
+  if (tool === 'click_text') {
+    const label = field(details, 'text').slice(0, 40)
+    return label
+      ? ask(`Shall I click ${label}?`, `Ska jag klicka på ${label}?`)
+      : ask('Shall I click there?', 'Ska jag klicka där?')
+  }
   if (tool === 'computer_input') {
     const action = field(details, 'action')
     if (action === 'type') {

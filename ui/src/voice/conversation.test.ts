@@ -336,6 +336,10 @@ describe('Conversation', () => {
       type: 'ready', device: 'mic', streaming: true, wakeWord: 'elucid', wakeMinutes: 5, voiceId: false,
     })
     expect(conversation.getState()).toMatchObject({
+      status: 'listening', wakeWord: 'elucid', dormant: false,
+    })
+    hear({ type: 'wake', dormant: true })
+    expect(conversation.getState()).toMatchObject({
       status: 'dormant', wakeWord: 'elucid', dormant: true,
     })
     // A sentence without the wake word is never sent anywhere.

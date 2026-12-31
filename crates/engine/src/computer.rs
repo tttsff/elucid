@@ -608,6 +608,23 @@ return table.concat(out, '\\n')";
 }
 
 /// Active non-Elucid window (the one the user was interacting with).
+/// Window rectangles belonging to this Elucid process (excluded from OCR click targets).
+pub(crate) fn self_window_rects() -> Vec<(i32, i32, i32, i32)> {
+    let my_pid = std::process::id();
+    list_windows()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|w| w.pid == my_pid)
+        .map(|w| (w.x, w.y, w.x + w.width, w.y + w.height))
+        .collect()
+}
+
+pub(crate) fn point_in_any_rect(x: i32, y: i32, rects: &[(i32, i32, i32, i32)]) -> bool {
+    rects
+        .iter()
+        .any(|(l, t, r, b)| x >= *l && x <= *r && y >= *t && y <= *b)
+}
+
 pub(crate) fn active_other_window() -> Option<WindowInfo> {
     let my_pid = std::process::id();
     list_windows().ok()?.into_iter().find(|w| w.pid != my_pid)
@@ -1022,7 +1039,8 @@ pub(crate) fn screen_text(
     }
     let tsv = String::from_utf8_lossy(&out.stdout);
     let items = parse_tesseract_tsv(&tsv, query, 1.0, 1.0);
-    // Offset by virtual desktop min_x/min_y for multi-monitor setups.
+    // Offset by virtual desktop min_x/min_y and drop hits inside Elucid's own window.
+    let self_rects = self_window_rects();
     let items = items
         .into_iter()
         .map(|mut item| {
@@ -1030,6 +1048,7 @@ pub(crate) fn screen_text(
             item.y += bounds.min_y.round() as i32;
             item
         })
+        .filter(|item| !point_in_any_rect(item.x, item.y, &self_rects))
         .collect();
     Ok((bounds, items))
 }
@@ -1102,10 +1121,12 @@ EV_KEY = 0x01
 EV_REL = 0x02
 EV_ABS = 0x03
 SYN_REPORT = 0
+REL_X = 0x00
+REL_Y = 0x01
+REL_HWHEEL = 0x06
+REL_WHEEL = 0x08
 ABS_X = 0x00
 ABS_Y = 0x01
-REL_WHEEL = 0x08
-REL_HWHEEL = 0x06
 BTN_LEFT = 0x110
 BTN_RIGHT = 0x111
 BTN_MIDDLE = 0x112
@@ -1150,9 +1171,9 @@ def to_abs(val, lo, span):
 req = json.loads(sys.stdin.read())
 kind = req["kind"]
 
-fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
-try:
-    if kind == "key":
+if kind == "key":
+    fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+    try:
         fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
         for code in set(KEYS.values()):
             fcntl.ioctl(fd, UI_SET_KEYBIT, code)
@@ -1168,27 +1189,51 @@ try:
         for m in reversed(mods):
             emit(fd, EV_KEY, m, 0); syn(fd); time.sleep(0.015)
         time.sleep(0.05)
-    else:
-        fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
-        fcntl.ioctl(fd, UI_SET_EVBIT, EV_ABS)
-        fcntl.ioctl(fd, UI_SET_EVBIT, EV_REL)
-        fcntl.ioctl(fd, UI_SET_PROPBIT, INPUT_PROP_DIRECT)
-        for b in (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE):
-            fcntl.ioctl(fd, UI_SET_KEYBIT, b)
-        for r in (REL_WHEEL, REL_HWHEEL):
-            fcntl.ioctl(fd, UI_SET_RELBIT, r)
+    finally:
+        try:
+            fcntl.ioctl(fd, UI_DEV_DESTROY)
+        except Exception:
+            pass
+        os.close(fd)
+else:
+    # Two-device uinput setup for Wayland/Hyprland reliability:
+    # - fd_abs warps the cursor to exact logical coordinates (zero acceleration drift)
+    # - fd_rel is a pure EV_REL mouse that triggers wl_pointer::enter and real button/wheel events
+    fd_abs = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+    fd_rel = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+    try:
+        fcntl.ioctl(fd_abs, UI_SET_EVBIT, EV_KEY)
+        fcntl.ioctl(fd_abs, UI_SET_EVBIT, EV_ABS)
+        fcntl.ioctl(fd_abs, UI_SET_PROPBIT, INPUT_PROP_DIRECT)
+        fcntl.ioctl(fd_abs, UI_SET_KEYBIT, BTN_LEFT)
         for a in (ABS_X, ABS_Y):
-            fcntl.ioctl(fd, UI_SET_ABSBIT, a)
-            fcntl.ioctl(fd, UI_ABS_SETUP, struct.pack("<HH6i", a, 0, 0, 0, 32767, 0, 0, 0))
-        fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("<4H80sI", 3, 0x1234, 0x0002, 1, b"elucid-ptr", 0))
-        fcntl.ioctl(fd, UI_DEV_CREATE)
-        time.sleep(0.14)
+            fcntl.ioctl(fd_abs, UI_SET_ABSBIT, a)
+            fcntl.ioctl(fd_abs, UI_ABS_SETUP, struct.pack("<HH6i", a, 0, 0, 0, 32767, 0, 0, 0))
+        fcntl.ioctl(fd_abs, UI_DEV_SETUP, struct.pack("<4H80sI", 3, 0x1234, 0x0002, 1, b"elucid-abs", 0))
+        fcntl.ioctl(fd_abs, UI_DEV_CREATE)
+
+        fcntl.ioctl(fd_rel, UI_SET_EVBIT, EV_KEY)
+        fcntl.ioctl(fd_rel, UI_SET_EVBIT, EV_REL)
+        for b in (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE):
+            fcntl.ioctl(fd_rel, UI_SET_KEYBIT, b)
+        for r in (REL_X, REL_Y, REL_WHEEL, REL_HWHEEL):
+            fcntl.ioctl(fd_rel, UI_SET_RELBIT, r)
+        fcntl.ioctl(fd_rel, UI_DEV_SETUP, struct.pack("<4H80sI", 3, 0x1234, 0x0003, 1, b"elucid-mouse", 0))
+        fcntl.ioctl(fd_rel, UI_DEV_CREATE)
+        time.sleep(0.18)
+
         bx, by, bw, bh = req["minX"], req["minY"], req["width"], req["height"]
         def move_to(px, py):
-            emit(fd, EV_ABS, ABS_X, to_abs(px, bx, bw))
-            emit(fd, EV_ABS, ABS_Y, to_abs(py, by, bh))
-            syn(fd)
+            emit(fd_abs, EV_ABS, ABS_X, to_abs(px, bx, bw))
+            emit(fd_abs, EV_ABS, ABS_Y, to_abs(py, by, bh))
+            syn(fd_abs)
+            time.sleep(0.03)
+            # 1px relative nudge so Wayland compositors deliver wl_pointer::enter to target surface.
+            emit(fd_rel, EV_REL, REL_X, 1); syn(fd_rel)
+            time.sleep(0.015)
+            emit(fd_rel, EV_REL, REL_X, -1); syn(fd_rel)
             time.sleep(0.025)
+
         btn = {"left": BTN_LEFT, "right": BTN_RIGHT, "middle": BTN_MIDDLE}.get(req.get("button", "left"), BTN_LEFT)
         if kind == "move":
             move_to(req["x"], req["y"])
@@ -1196,29 +1241,32 @@ try:
             move_to(req["x"], req["y"])
             clicks = int(req.get("clicks", 1))
             for _ in range(clicks):
-                emit(fd, EV_KEY, btn, 1); syn(fd); time.sleep(0.03)
-                emit(fd, EV_KEY, btn, 0); syn(fd); time.sleep(0.05)
+                emit(fd_rel, EV_KEY, btn, 1); syn(fd_rel); time.sleep(0.04)
+                emit(fd_rel, EV_KEY, btn, 0); syn(fd_rel); time.sleep(0.06)
         elif kind == "drag":
             move_to(req["x"], req["y"])
-            emit(fd, EV_KEY, btn, 1); syn(fd); time.sleep(0.05)
+            emit(fd_rel, EV_KEY, btn, 1); syn(fd_rel); time.sleep(0.05)
             steps = 12
             for i in range(1, steps + 1):
                 t = i / steps
-                move_to(req["x"] + (req["x2"] - req["x"]) * t, req["y"] + (req["y2"] - req["y"]) * t)
-                time.sleep(0.01)
-            emit(fd, EV_KEY, btn, 0); syn(fd)
+                emit(fd_abs, EV_ABS, ABS_X, to_abs(req["x"] + (req["x2"] - req["x"]) * t, bx, bw))
+                emit(fd_abs, EV_ABS, ABS_Y, to_abs(req["y"] + (req["y2"] - req["y"]) * t, by, bh))
+                syn(fd_abs)
+                time.sleep(0.015)
+            emit(fd_rel, EV_KEY, btn, 0); syn(fd_rel)
         elif kind == "scroll":
             if req.get("x") is not None and req.get("y") is not None:
                 move_to(req["x"], req["y"])
             delta = int(req.get("delta", -3))
-            emit(fd, EV_REL, REL_WHEEL, delta); syn(fd)
-        time.sleep(0.04)
-finally:
-    try:
-        fcntl.ioctl(fd, UI_DEV_DESTROY)
-    except Exception:
-        pass
-    os.close(fd)
+            emit(fd_rel, EV_REL, REL_WHEEL, delta); syn(fd_rel)
+        time.sleep(0.05)
+    finally:
+        for fd in (fd_rel, fd_abs):
+            try:
+                fcntl.ioctl(fd, UI_DEV_DESTROY)
+            except Exception:
+                pass
+            os.close(fd)
 print("OK")
 "#;
 
@@ -1427,6 +1475,51 @@ fn type_text(text: &str, press_enter: bool) -> Result<String, String> {
     })
 }
 
+/// Pick the strongest OCR match for a button/label click (exact > phrase > highest conf).
+pub(crate) fn best_text_match<'a>(
+    items: &'a [ScreenTextItem],
+    query: &str,
+) -> Option<&'a ScreenTextItem> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return None;
+    }
+    items
+        .iter()
+        .filter(|i| i.text.to_lowercase().contains(&q))
+        .max_by_key(|i| {
+            let t = i.text.trim().to_lowercase();
+            let exact = i32::from(t == q);
+            let tight = i32::from(t.len() <= q.len() + 8);
+            (exact, tight, i.conf, -(i.text.len() as i32))
+        })
+}
+
+pub(crate) fn click_text(
+    query: &str,
+    button: &str,
+    double: bool,
+) -> Result<(ScreenTextItem, String), String> {
+    let (_, items) = screen_text(Some(query))?;
+    let hit = best_text_match(&items, query)
+        .cloned()
+        .ok_or_else(|| format!("Could not find '{query}' on screen (outside Elucid's bar)."))?;
+    let action = if double {
+        "double_click"
+    } else if button.eq_ignore_ascii_case("right") {
+        "right_click"
+    } else {
+        "click"
+    };
+    let msg = input_action(&json!({
+        "action": action,
+        "x": hit.x,
+        "y": hit.y,
+        "button": button,
+    }))?;
+    Ok((hit, msg))
+}
+
 pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
     let action = arguments
         .get("action")
@@ -1470,8 +1563,26 @@ pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
                 "click" | "double_click" | "right_click" => "click",
                 other => other,
             };
+            if kind == "click"
+                && (x.is_none() || y.is_none())
+                && let Some(label) = arguments
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .filter(|t| !t.trim().is_empty())
+            {
+                let (hit, msg) = click_text(label, button, action == "double_click")?;
+                return Ok(format!(
+                    "Clicked '{}' at ({}, {}): {msg}",
+                    hit.text, hit.x, hit.y
+                ));
+            }
             if kind != "scroll" && (x.is_none() || y.is_none()) {
-                return Err(format!("{action} requires numeric x and y coordinates."));
+                if arguments.get("ref").is_some() {
+                    return Err("Do not pass 'ref' to computer_input. Use click_text {\"text\":\"Button label\"} or pass numeric x and y.".to_owned());
+                }
+                return Err(format!(
+                    "{action} requires numeric x and y coordinates (or 'text' to click by visible label)."
+                ));
             }
             if kind == "drag" && (x2.is_none() || y2.is_none()) {
                 return Err("drag requires numeric x, y, x2, and y2 coordinates.".to_owned());
@@ -1674,5 +1785,33 @@ level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theigh
         assert!(is_sensitive_window("librewolf", "Bitwarden Web Vault"));
         assert!(!is_sensitive_window("kitty", "~/project"));
         assert!(!is_sensitive_window("librewolf", "GitHub"));
+    }
+
+    #[test]
+    fn excludes_self_window_and_picks_exact_button_match() {
+        let rects = vec![(380, 16, 1060, 72)];
+        assert!(point_in_any_rect(587, 38, &rects));
+        assert!(!point_in_any_rect(735, 612, &rects));
+        let items = vec![
+            ScreenTextItem {
+                text: "Can you press Reject all?".to_owned(),
+                x: 587,
+                y: 38,
+                width: 100,
+                height: 14,
+                conf: 95,
+            },
+            ScreenTextItem {
+                text: "Reject all".to_owned(),
+                x: 735,
+                y: 612,
+                width: 80,
+                height: 22,
+                conf: 88,
+            },
+        ];
+        let best = best_text_match(&items, "reject all").unwrap();
+        assert_eq!(best.x, 735);
+        assert_eq!(best.y, 612);
     }
 }

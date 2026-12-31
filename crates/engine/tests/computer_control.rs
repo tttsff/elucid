@@ -294,3 +294,138 @@ async fn voice_routines_and_reminders_persist_and_run_end_to_end() {
 
     let _ = fs::remove_dir_all(&data);
 }
+
+#[tokio::test]
+#[ignore = "requires live Wayland/Hyprland desktop with /dev/uinput, grim, tesseract, and GTK3"]
+async fn live_click_text_clicks_a_real_gtk_button() {
+    let data = temp_dir("voice-live-click-data");
+    let proof = std::env::temp_dir().join(format!(
+        "elucid-live-click-proof-{}.txt",
+        std::process::id()
+    ));
+    let _ = fs::remove_file(&proof);
+
+    let gtk_code = format!(
+        "import gi\n\
+         gi.require_version('Gtk', '3.0')\n\
+         from gi.repository import Gtk, Gdk\n\
+         win = Gtk.Window(title='ELUCID_LIVE_CLICK_BTN')\n\
+         win.set_default_size(420, 220)\n\
+         css = Gtk.CssProvider()\n\
+         css.load_from_data(b'window {{ background: #1e293b; }} button {{ font-size: 30px; padding: 24px 40px; background: #ffffff; color: #0f172a; font-weight: bold; }}')\n\
+         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)\n\
+         btn = Gtk.Button(label='ZebraRejectButton')\n\
+         def on_click(_):\n    open({:?}, 'w').write('CLICKED_BY_RUST_ENGINE')\n    Gtk.main_quit()\n\
+         btn.connect('clicked', on_click)\n\
+         win.add(btn)\n\
+         win.connect('destroy', Gtk.main_quit)\n\
+         win.show_all()\n\
+         Gtk.main()\n",
+        proof.to_string_lossy()
+    );
+
+    let orig_addr = std::process::Command::new("hyprctl")
+        .args([
+            "repl",
+            "local w = hl.get_active_window() return w and tostring(w.address) or ''",
+        ])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .unwrap_or_default();
+
+    let mut gtk_proc = std::process::Command::new("python3")
+        .args(["-c", &gtk_code])
+        .spawn()
+        .expect("spawn GTK window");
+
+    // Wait for window to map and focus it
+    for _ in 0..40 {
+        let out = std::process::Command::new("hyprctl")
+            .args([
+                "repl",
+                "for _, w in ipairs(hl.get_windows()) do if w.title == 'ELUCID_LIVE_CLICK_BTN' then hl.dispatch(hl.dsp.focus({ window = w })) return 'OK' end end return ''",
+            ])
+            .output()
+            .unwrap();
+        if String::from_utf8_lossy(&out.stdout).contains("OK") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(350));
+
+    let engine = Engine::new(&data).unwrap();
+    let session = engine.agent_create_voice_session().await.unwrap();
+    let (base_url, server) = spawn_mock_openai(vec![
+        "Clicking the button.\n```engine-tool\n{\"tool\":\"click_text\",\"arguments\":{\"text\":\"ZebraRejectButton\"}}\n```".to_owned(),
+        "Clicked ZebraRejectButton.".to_owned(),
+    ]);
+    let profile = engine
+        .ai_save_provider(AiProviderInput {
+            id: Some("mock-live-click".to_owned()),
+            name: "Mock Live Click".to_owned(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url,
+            model: "mock-model".to_owned(),
+            timeout_ms: 5000,
+            context_tokens: 16384,
+            is_default: true,
+        })
+        .unwrap();
+
+    let engine_for_approvals = engine.clone();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let send_engine = engine.clone();
+    let send_task = tokio::spawn(async move {
+        send_engine
+            .agent_send_voice(
+                AgentSendRequest {
+                    session_id: session.id,
+                    prompt: "Press ZebraRejectButton".to_owned(),
+                    profile_id: Some(profile.id),
+                    consent_remote: false,
+                    skill_activations: vec![],
+                    context_items: vec![],
+                    images: vec![],
+                },
+                tx,
+            )
+            .await
+    });
+
+    while let Some(event) = rx.recv().await {
+        match event {
+            AgentStreamEvent::ApprovalRequested { call_id, .. } => {
+                engine_for_approvals
+                    .agent_approve(&call_id, AgentApprovalDecision::Approve)
+                    .unwrap();
+            }
+            AgentStreamEvent::Done { .. } => break,
+            AgentStreamEvent::Error { message, .. } => panic!("Agent error: {message}"),
+            _ => {}
+        }
+    }
+
+    send_task.await.unwrap().unwrap();
+    server.join().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let _ = gtk_proc.kill();
+    let _ = gtk_proc.wait();
+
+    if !orig_addr.is_empty() {
+        let _ = std::process::Command::new("hyprctl")
+            .args([
+                "repl",
+                &format!(
+                    "for _, w in ipairs(hl.get_windows()) do if tostring(w.address) == '{orig_addr}' then hl.dispatch(hl.dsp.focus({{ window = w }})) end end return 'OK'"
+                ),
+            ])
+            .output();
+    }
+
+    let got = fs::read_to_string(&proof).expect("Real Rust click_text must click the GTK button!");
+    assert_eq!(got, "CLICKED_BY_RUST_ENGINE");
+    let _ = fs::remove_file(&proof);
+    let _ = fs::remove_dir_all(&data);
+}

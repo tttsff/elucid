@@ -207,6 +207,8 @@ describe('VoiceMode', () => {
       })
     })
     render(<VoiceMode compact onExit={() => undefined} />)
+    expect(await screen.findByText('Listening')).toBeInTheDocument()
+    act(() => hear({ type: 'wake', dormant: true }))
     expect(await screen.findByText('Say “elucid”')).toBeInTheDocument()
     expect(screen.getByText('Waiting for “elucid”')).toBeInTheDocument()
     act(() => hear({ type: 'wake', dormant: false }))

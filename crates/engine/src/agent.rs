@@ -1067,6 +1067,13 @@ pub(crate) fn tool_summary(name: &str, arguments: &Value) -> String {
                 .unwrap_or("active window");
             format!("Window {action}: {target}")
         }
+        "click_text" => {
+            let text = arguments
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or("button");
+            format!("Click '{text}'")
+        }
         "screen_text" => match arguments.get("query").and_then(Value::as_str) {
             Some(query) if !query.trim().is_empty() => format!("Find '{query}' on screen"),
             _ => "Read text on screen".to_owned(),
