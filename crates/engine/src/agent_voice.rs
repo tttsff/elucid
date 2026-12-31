@@ -150,6 +150,24 @@ const TOOLS: &[VoiceTool] = &[
         false,
     ),
     tool(
+        "write_memory",
+        "remember something for later",
+        r#"{"category":"preference","title":"t","content":"c"}"#,
+        false,
+    ),
+    tool(
+        "search_sessions",
+        "search past sessions",
+        r#"{"query":"words"}"#,
+        false,
+    ),
+    tool(
+        "read_session",
+        "read a past session",
+        r#"{"session_id":"id"}"#,
+        false,
+    ),
+    tool(
         "read_file",
         "",
         r#"{"path":"src/main.rs","start_line":1,"end_line":120}"#,
@@ -266,7 +284,7 @@ pub(crate) fn voice_system_prompt(
          ```engine-tool\n\
          {\"tool\":\"TOOL_NAME\",\"arguments\":{...}}\n\
          ```\n\
-         Always include both \"tool\" and \"arguments\". Elucid asks the user for approval when needed; accept a no.\n",
+         Always include both \"tool\" and \"arguments\". You can perform any task on this computer; Elucid asks the user for approval when needed, so just call the right tool and accept a no.\n",
     );
     for tool in tools(has_project, web_enabled, search_enabled) {
         let hint = if tool.use_for.is_empty() {
@@ -284,9 +302,10 @@ pub(crate) fn voice_system_prompt(
 pub(crate) fn is_unasked(tool: &str, answer: &str, prompt: &str) -> bool {
     const ASKS: &[&str] = &[
         "open", "go to", "start", "launch", "run", "show", "play", "visit", "browse", "find",
-        "search", "look up", "take me", "bring up", "website", "browser", "page", "öppna", "gå ",
-        "starta", "kör", "visa", "spela", "besök", "hitta", "sök", "leta", "ta fram", "webb",
-        "sida",
+        "search", "look up", "take me", "bring up", "website", "browser", "page", "yes", "yeah",
+        "sure", "ok", "okay", "do it", "go ahead", "please", "öppna", "gå ", "starta", "kör",
+        "visa", "spela", "besök", "hitta", "sök", "leta", "ta fram", "webb", "sida", "ja", "jo",
+        "gör det", "absolut", "gärna", "okej",
     ];
     let prompt = prompt.to_lowercase();
     matches!(tool, "open_url" | "open_path" | "launch_app")
@@ -1064,12 +1083,12 @@ mod tests {
     fn the_spoken_prompt_stays_compact_and_exposes_computer_control() {
         let root = Path::new("/home/me/shop");
         let with = voice_system_prompt(root, true, true, true);
-        assert!(with.len() < 4_600, "{}", with.len());
+        assert!(with.len() < 5_000, "{}", with.len());
         assert!(with.contains("/home/me/shop") && with.contains("- write_file "));
         assert!(with.contains("- web_search ") && with.contains("- computer_input "));
         assert!(with.contains("- run_shell ") && with.contains("- screen_text "));
         let without = voice_system_prompt(root, false, false, false);
-        assert!(without.len() < 3_800, "{}", without.len());
+        assert!(without.len() < 4_200, "{}", without.len());
         assert!(without.contains("No project is open"));
         assert!(!without.contains("- read_file ") && !without.contains("- web_open "));
         assert!(without.contains("- read_local_file ") && without.contains("- write_local_file "));

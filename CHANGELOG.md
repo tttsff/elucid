@@ -6,6 +6,8 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-31
+
 ### Added
 - **Full voice computer control** (`crates/engine/src/computer.rs`, zero `unsafe` Rust):
   `run_shell`, `read_local_file`, `write_local_file`, `list_windows`, `window_action`,
@@ -36,6 +38,9 @@ All notable changes to Elucid are documented here. The format follows
   stopped `classifyVoiceCommand` from blocking prose containing `file:` or `data:`.
 - Stripped unclosed streaming code fences in `speakableText`.
 - Added macOS fallbacks for `media_key` and `CloseWindow`, and `pactl` volume readback.
+- Removed the hard prompt refusal in voice mode so any spoken request reaches the agent (approvals still protect sensitive actions), exposed `write_memory`, `search_sessions` and `read_session` in voice mode, and fixed `is_unasked` dropping follow-up confirmations like “yes” or “go ahead”.
+- Wired `pin_action` into StoryPane (`Pin` / `Pinned` button) and stabilized the `testing::a_watch_rerun_waits_for_a_busy_report_path_and_then_runs` watch test.
+- Switched to the Elucid Source-Available License (free personal use and contributions; no selling or redistribution without permission) and simplified `CODE_OF_CONDUCT.md`.
 
 ## [0.2.0] - 2026-12-31
 

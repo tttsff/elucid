@@ -28,7 +28,6 @@ import {
   approvalQuestion,
   backgroundPrompt,
   backgroundRequest,
-  classifyVoiceCommand,
   refersToScreen,
 } from './runtime'
 
@@ -508,10 +507,6 @@ export class Conversation {
 
   private async ask(prompt: string, shown = prompt): Promise<void> {
     const { provider, consentRemote, includeScreen, ready } = this.options
-    if (classifyVoiceCommand(prompt) === 'blocked') {
-      this.set({ error: 'This command is hard blocked by the safety gate.', status: this.resting() })
-      return
-    }
     if (!provider) {
       this.set({ error: 'Connect an AI model to answer questions.', status: this.resting() })
       return
