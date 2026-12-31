@@ -215,7 +215,7 @@ impl TerminalManager {
                     Err(_) => (None, None),
                 };
                 if let Some(mut session) = finished {
-                    let foreground = session.master.process_group_leader();
+                    let foreground = foreground_group(session.master.as_ref());
                     terminate_terminal_session(
                         session.shell_pid,
                         foreground,
@@ -324,7 +324,7 @@ impl TerminalManager {
             .ok()
             .and_then(|mut sessions| sessions.remove(id));
         if let Some(mut session) = session {
-            let foreground = session.master.process_group_leader();
+            let foreground = foreground_group(session.master.as_ref());
             terminate_terminal_session(session.shell_pid, foreground, session.killer.as_mut());
         }
     }
@@ -336,7 +336,7 @@ impl TerminalManager {
             .map_err(|_| EngineError::Terminal("terminal state is unavailable".into()))?
             .remove(id)
             .ok_or_else(|| EngineError::TerminalNotFound(id.to_owned()))?;
-        let foreground = session.master.process_group_leader();
+        let foreground = foreground_group(session.master.as_ref());
         terminate_terminal_session(session.shell_pid, foreground, session.killer.as_mut());
         drop(session);
         Ok(())
@@ -351,11 +351,21 @@ impl TerminalManager {
         });
         if let Ok(mut sessions) = sessions {
             for session in &mut sessions {
-                let foreground = session.master.process_group_leader();
+                let foreground = foreground_group(session.master.as_ref());
                 terminate_terminal_session(session.shell_pid, foreground, session.killer.as_mut());
             }
         }
     }
+}
+
+#[cfg(unix)]
+fn foreground_group(master: &(dyn MasterPty + Send)) -> Option<i32> {
+    master.process_group_leader()
+}
+
+#[cfg(not(unix))]
+fn foreground_group(_master: &(dyn MasterPty + Send)) -> Option<i32> {
+    None
 }
 
 #[cfg(not(unix))]

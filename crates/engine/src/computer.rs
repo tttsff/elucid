@@ -500,11 +500,79 @@ pub(crate) fn compute_desktop_bounds(monitors: &[MonitorRect]) -> DesktopBounds 
     }
 }
 
-pub(crate) fn list_monitors() -> Vec<MonitorRect> {
-    if !on_hyprland() {
-        return Vec::new();
+#[cfg(target_os = "windows")]
+fn run_powershell(script: &str) -> Result<String, String> {
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("Failed launching powershell.exe: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        Err(if err.is_empty() {
+            "PowerShell command failed.".to_owned()
+        } else {
+            err
+        })
     }
-    let script = "\
+}
+
+#[cfg(target_os = "windows")]
+fn win_capture_png(dest: &str) -> bool {
+    let escaped = dest.replace('\'', "''");
+    let script = format!(
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \
+         $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; \
+         $bmp=New-Object System.Drawing.Bitmap($b.Width,$b.Height); \
+         $g=[System.Drawing.Graphics]::FromImage($bmp); \
+         $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size); \
+         $bmp.Save('{escaped}',[System.Drawing.Imaging.ImageFormat]::Png); \
+         $g.Dispose(); $bmp.Dispose()"
+    );
+    run_powershell(&script).is_ok()
+}
+
+pub(crate) fn list_monitors() -> Vec<MonitorRect> {
+    #[cfg(target_os = "windows")]
+    {
+        let script = "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { $b=$_.Bounds; \"$($_.DeviceName)`t$($b.X)`t$($b.Y)`t$($b.Width)`t$($b.Height)`t1.0\" }";
+        if let Ok(text) = run_powershell(script) {
+            let mons: Vec<MonitorRect> = text
+                .lines()
+                .filter_map(|line| {
+                    let line = line.trim_start_matches(['\u{feff}']);
+                    let mut p = line.split('\t');
+                    Some(MonitorRect {
+                        name: p.next()?.to_owned(),
+                        x: p.next()?.parse().ok()?,
+                        y: p.next()?.parse().ok()?,
+                        width: p.next()?.parse().ok()?,
+                        height: p.next()?.parse().ok()?,
+                        scale: p.next()?.parse().ok()?,
+                    })
+                })
+                .collect();
+            if !mons.is_empty() {
+                return mons;
+            }
+        }
+        return vec![MonitorRect {
+            name: "primary".to_owned(),
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+            scale: 1.0,
+        }];
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if !on_hyprland() {
+            return Vec::new();
+        }
+        let script = "\
 local out = {}
 for _, m in ipairs(hl.get_monitors()) do
   local name = string.gsub(tostring(m.name or ''), '[\\t\\r\\n]', ' ')
@@ -512,27 +580,57 @@ for _, m in ipairs(hl.get_monitors()) do
     name, m.x or 0, m.y or 0, m.width or 1920, m.height or 1080, m.scale or 1)
 end
 return table.concat(out, '\\n')";
-    let Ok(text) = hyprland(script) else {
-        return Vec::new();
-    };
-    text.lines()
-        .filter_map(|line| {
-            let mut p = line.split('\t');
-            Some(MonitorRect {
-                name: p.next()?.to_owned(),
-                x: p.next()?.parse().ok()?,
-                y: p.next()?.parse().ok()?,
-                width: p.next()?.parse().ok()?,
-                height: p.next()?.parse().ok()?,
-                scale: p.next()?.parse().ok()?,
+        let Ok(text) = hyprland(script) else {
+            return Vec::new();
+        };
+        text.lines()
+            .filter_map(|line| {
+                let mut p = line.split('\t');
+                Some(MonitorRect {
+                    name: p.next()?.to_owned(),
+                    x: p.next()?.parse().ok()?,
+                    y: p.next()?.parse().ok()?,
+                    width: p.next()?.parse().ok()?,
+                    height: p.next()?.parse().ok()?,
+                    scale: p.next()?.parse().ok()?,
+                })
             })
-        })
-        .collect()
+            .collect()
+    }
 }
 
 pub(crate) fn list_windows() -> Result<Vec<WindowInfo>, String> {
-    if cfg!(target_os = "macos") {
-        let script = r#"tell application "System Events"
+    #[cfg(target_os = "windows")]
+    {
+        let script = "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | ForEach-Object { \"$($_.MainWindowHandle)`t$($_.ProcessName)`t$($_.MainWindowTitle)`t$($_.Id)\" }";
+        let raw = run_powershell(script)?;
+        return Ok(raw
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .enumerate()
+            .map(|(i, line)| {
+                let mut p = line.splitn(4, '\t');
+                WindowInfo {
+                    address: p.next().unwrap_or("").to_owned(),
+                    class: p.next().unwrap_or("").to_owned(),
+                    title: p.next().unwrap_or("").to_owned(),
+                    workspace: "main".to_owned(),
+                    pid: p.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+                    x: 0,
+                    y: 0,
+                    width: 0,
+                    height: 0,
+                    focus_history_id: i as i32,
+                    floating: false,
+                    fullscreen: false,
+                }
+            })
+            .collect());
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if cfg!(target_os = "macos") {
+            let script = r#"tell application "System Events"
 set out to ""
 repeat with p in (every process whose background only is false)
   set pname to name of p
@@ -546,34 +644,34 @@ repeat with p in (every process whose background only is false)
 end repeat
 return out
 end tell"#;
-        let raw = run_output("osascript", &["-e", script])
-            .ok_or_else(|| "Could not list windows via osascript.".to_owned())?;
-        return Ok(raw
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .enumerate()
-            .map(|(i, line)| {
-                let mut parts = line.splitn(2, '\t');
-                let class = parts.next().unwrap_or("").to_owned();
-                let title = parts.next().unwrap_or("").to_owned();
-                WindowInfo {
-                    address: format!("mac-{i}"),
-                    class,
-                    title,
-                    workspace: "main".to_owned(),
-                    pid: 0,
-                    x: 0,
-                    y: 0,
-                    width: 0,
-                    height: 0,
-                    focus_history_id: i as i32,
-                    floating: false,
-                    fullscreen: false,
-                }
-            })
-            .collect());
-    }
-    let script = "\
+            let raw = run_output("osascript", &["-e", script])
+                .ok_or_else(|| "Could not list windows via osascript.".to_owned())?;
+            return Ok(raw
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .enumerate()
+                .map(|(i, line)| {
+                    let mut parts = line.splitn(2, '\t');
+                    let class = parts.next().unwrap_or("").to_owned();
+                    let title = parts.next().unwrap_or("").to_owned();
+                    WindowInfo {
+                        address: format!("mac-{i}"),
+                        class,
+                        title,
+                        workspace: "main".to_owned(),
+                        pid: 0,
+                        x: 0,
+                        y: 0,
+                        width: 0,
+                        height: 0,
+                        focus_history_id: i as i32,
+                        floating: false,
+                        fullscreen: false,
+                    }
+                })
+                .collect());
+        }
+        let script = "\
 local out = {}
 for _, w in ipairs(hl.get_windows()) do
   if w.mapped ~= false then
@@ -593,29 +691,30 @@ for _, w in ipairs(hl.get_windows()) do
   end
 end
 return table.concat(out, '\\n')";
-    let raw = hyprland(script)?;
-    let mut windows: Vec<WindowInfo> = raw
-        .lines()
-        .filter_map(|line| {
-            let mut p = line.split('\t');
-            Some(WindowInfo {
-                address: p.next()?.to_owned(),
-                class: p.next()?.to_owned(),
-                title: p.next()?.to_owned(),
-                workspace: p.next()?.to_owned(),
-                pid: p.next()?.parse().ok()?,
-                x: p.next()?.parse().ok()?,
-                y: p.next()?.parse().ok()?,
-                width: p.next()?.parse().ok()?,
-                height: p.next()?.parse().ok()?,
-                focus_history_id: p.next()?.parse().ok()?,
-                floating: p.next()? == "1",
-                fullscreen: p.next()? == "1",
+        let raw = hyprland(script)?;
+        let mut windows: Vec<WindowInfo> = raw
+            .lines()
+            .filter_map(|line| {
+                let mut p = line.split('\t');
+                Some(WindowInfo {
+                    address: p.next()?.to_owned(),
+                    class: p.next()?.to_owned(),
+                    title: p.next()?.to_owned(),
+                    workspace: p.next()?.to_owned(),
+                    pid: p.next()?.parse().ok()?,
+                    x: p.next()?.parse().ok()?,
+                    y: p.next()?.parse().ok()?,
+                    width: p.next()?.parse().ok()?,
+                    height: p.next()?.parse().ok()?,
+                    focus_history_id: p.next()?.parse().ok()?,
+                    floating: p.next()? == "1",
+                    fullscreen: p.next()? == "1",
+                })
             })
-        })
-        .collect();
-    windows.sort_by_key(|w| w.focus_history_id);
-    Ok(windows)
+            .collect();
+        windows.sort_by_key(|w| w.focus_history_id);
+        Ok(windows)
+    }
 }
 
 /// Active non-Elucid window (the one the user was interacting with).
@@ -688,6 +787,28 @@ pub(crate) fn window_action(
     height: Option<i32>,
 ) -> Result<String, String> {
     let action = action.trim().to_ascii_lowercase();
+    #[cfg(target_os = "windows")]
+    {
+        let needle = target.unwrap_or("").trim().replace('\'', "''");
+        let ps = match action.as_str() {
+            "focus" => format!(
+                "Add-Type 'using System; using System.Runtime.InteropServices; public class W {{ [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int n); }}'; $p = Get-Process | Where-Object {{ $_.MainWindowHandle -ne 0 -and ($_.ProcessName -like '*{needle}*' -or $_.MainWindowTitle -like '*{needle}*') }} | Select-Object -First 1; if (-not $p) {{ throw 'Window not found' }}; [W]::ShowWindow($p.MainWindowHandle, 9) | Out-Null; [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; $p.MainWindowTitle"
+            ),
+            "close" => format!(
+                "$p = Get-Process | Where-Object {{ $_.MainWindowHandle -ne 0 -and ($_.ProcessName -like '*{needle}*' -or $_.MainWindowTitle -like '*{needle}*') }} | Select-Object -First 1; if (-not $p) {{ throw 'Window not found' }}; $p.CloseMainWindow() | Out-Null; $p.MainWindowTitle"
+            ),
+            "maximize" | "fullscreen" => format!(
+                "Add-Type 'using System; using System.Runtime.InteropServices; public class W {{ [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int n); }}'; $p = Get-Process | Where-Object {{ $_.MainWindowHandle -ne 0 -and ($_.ProcessName -like '*{needle}*' -or $_.MainWindowTitle -like '*{needle}*') }} | Select-Object -First 1; if (-not $p) {{ throw 'Window not found' }}; [W]::ShowWindow($p.MainWindowHandle, 3) | Out-Null; $p.MainWindowTitle"
+            ),
+            _ => {
+                return Err(format!(
+                    "Window action '{action}' is not yet supported on Windows."
+                ));
+            }
+        };
+        let title = run_powershell(&ps)?;
+        return Ok(format!("{action}: {title}"));
+    }
     if cfg!(target_os = "macos") {
         let app = target.unwrap_or("").trim();
         let script = match action.as_str() {
@@ -809,6 +930,10 @@ pub(crate) fn window_action(
 // ---------------------------------------------------------------------------
 
 pub(crate) fn clipboard_get() -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        return run_powershell("Get-Clipboard -Raw");
+    }
     if cfg!(target_os = "macos") {
         return run_output("pbpaste", &[])
             .ok_or_else(|| "Could not read clipboard via pbpaste.".to_owned());
@@ -836,6 +961,32 @@ pub(crate) fn clipboard_get() -> Result<String, String> {
 }
 
 pub(crate) fn clipboard_set(text: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut child = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "$input | Set-Clipboard",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Failed starting Set-Clipboard: {e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(text.as_bytes())
+                .map_err(|e| e.to_string())?;
+        }
+        let status = child.wait().map_err(|e| e.to_string())?;
+        return if status.success() {
+            Ok(())
+        } else {
+            Err("Set-Clipboard failed.".to_owned())
+        };
+    }
     let (program, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
         ("pbcopy", &[])
     } else if std::env::var_os("WAYLAND_DISPLAY").is_some() && on_path("wl-copy").is_some() {
@@ -1399,6 +1550,9 @@ pub(crate) fn screen_text(
     let tmp = std::env::temp_dir().join(format!("elucid-ocr-{}-{stamp}.png", std::process::id()));
     let tmp_str = tmp.to_string_lossy().into_owned();
     // Capture at FULL physical retina resolution (no `-s 1` downscale!) so small button pills stay razor-sharp.
+    #[cfg(target_os = "windows")]
+    let captured = win_capture_png(&tmp_str);
+    #[cfg(not(target_os = "windows"))]
     let captured = if cfg!(target_os = "macos") {
         Command::new("screencapture")
             .args(["-x", &tmp_str])
@@ -1733,6 +1887,44 @@ fn run_uinput(payload: &Value) -> Result<(), String> {
 
 pub(crate) fn send_key_combo(combo: &str) -> Result<String, String> {
     let (mods, key) = parse_key_combo(combo)?;
+    #[cfg(target_os = "windows")]
+    {
+        let mut prefix = String::new();
+        for m in &mods {
+            match m.as_str() {
+                "ctrl" => prefix.push('^'),
+                "shift" => prefix.push('+'),
+                "alt" => prefix.push('%'),
+                _ => {}
+            }
+        }
+        let body = match key.as_str() {
+            "enter" => "{ENTER}".to_owned(),
+            "tab" => "{TAB}".to_owned(),
+            "escape" => "{ESC}".to_owned(),
+            "backspace" => "{BS}".to_owned(),
+            "delete" => "{DEL}".to_owned(),
+            "space" => " ".to_owned(),
+            "up" => "{UP}".to_owned(),
+            "down" => "{DOWN}".to_owned(),
+            "left" => "{LEFT}".to_owned(),
+            "right" => "{RIGHT}".to_owned(),
+            "home" => "{HOME}".to_owned(),
+            "end" => "{END}".to_owned(),
+            "pageup" => "{PGUP}".to_owned(),
+            "pagedown" => "{PGDN}".to_owned(),
+            other if other.starts_with('f') && other.len() <= 3 => {
+                format!("{{{}}}", other.to_uppercase())
+            }
+            other => other.to_owned(),
+        };
+        let seq = format!("{prefix}{body}").replace('\'', "''");
+        let ps = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{seq}')"
+        );
+        run_powershell(&ps)?;
+        return Ok(format!("Pressed {combo}"));
+    }
     if cfg!(target_os = "macos") {
         let mut using = Vec::new();
         for m in &mods {
@@ -1829,6 +2021,25 @@ pub(crate) fn send_key_combo(combo: &str) -> Result<String, String> {
 pub(crate) fn type_text(text: &str, press_enter: bool) -> Result<String, String> {
     if text.is_empty() && !press_enter {
         return Err("Nothing to type.".to_owned());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if !text.is_empty() {
+            let prev = clipboard_get().ok();
+            clipboard_set(text)?;
+            std::thread::sleep(Duration::from_millis(30));
+            let pasted = send_key_combo("ctrl+v");
+            std::thread::sleep(Duration::from_millis(140));
+            if let Some(p) = prev {
+                let _ = clipboard_set(&p);
+            }
+            pasted?;
+        }
+        if press_enter {
+            std::thread::sleep(Duration::from_millis(30));
+            send_key_combo("enter")?;
+        }
+        return Ok(format!("Typed {} characters", text.chars().count()));
     }
     if cfg!(target_os = "macos") {
         if !text.is_empty() {
@@ -2045,6 +2256,9 @@ pub(crate) fn screen_fingerprint() -> Option<Vec<u8>> {
         .unwrap_or(0);
     let tmp = std::env::temp_dir().join(format!("elucid-fp-{}-{stamp}.png", std::process::id()));
     let tmp_str = tmp.to_string_lossy().into_owned();
+    #[cfg(target_os = "windows")]
+    let ok = win_capture_png(&tmp_str);
+    #[cfg(not(target_os = "windows"))]
     let ok = if cfg!(target_os = "macos") {
         Command::new("screencapture")
             .args(["-x", &tmp_str])
@@ -2583,69 +2797,72 @@ pub fn list_cameras() -> Vec<CameraDevice> {
         }
         return cams;
     }
-    if cfg!(target_os = "macos") {
-        if on_path("ffmpeg").is_some() {
-            return vec![CameraDevice {
-                id: "0".to_owned(),
-                name: "Default camera".to_owned(),
-            }];
-        }
-        return Vec::new();
-    }
-    let mut devices = Vec::new();
-    let Ok(entries) = std::fs::read_dir("/sys/class/video4linux") else {
-        return devices;
-    };
-    for entry in entries.flatten() {
-        let fname = entry.file_name().to_string_lossy().into_owned();
-        if !fname.starts_with("video") {
-            continue;
-        }
-        let dev_path = format!("/dev/{fname}");
-        if !Path::new(&dev_path).exists() {
-            continue;
-        }
-        // Only primary capture nodes (`index == 0`) — `index == 1` is metadata.
-        let idx = std::fs::read_to_string(entry.path().join("index"))
-            .unwrap_or_default()
-            .trim()
-            .to_owned();
-        if !idx.is_empty() && idx != "0" {
-            continue;
-        }
-        let raw_name = std::fs::read_to_string(entry.path().join("name"))
-            .unwrap_or_else(|_| fname.clone())
-            .trim()
-            .to_owned();
-        // Deduplicate repeated colon prefixes while keeping distinct suffixes like "ASUS IR camera".
-        let clean_name = match raw_name.split_once(':') {
-            Some((a, b)) => {
-                let (a, b) = (a.trim(), b.trim());
-                if b.to_lowercase().contains("ir") && !a.to_lowercase().contains("ir") {
-                    b.to_owned()
-                } else if !a.is_empty() {
-                    a.to_owned()
-                } else {
-                    raw_name.clone()
-                }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if cfg!(target_os = "macos") {
+            if on_path("ffmpeg").is_some() {
+                return vec![CameraDevice {
+                    id: "0".to_owned(),
+                    name: "Default camera".to_owned(),
+                }];
             }
-            None => raw_name.clone(),
+            return Vec::new();
+        }
+        let mut devices = Vec::new();
+        let Ok(entries) = std::fs::read_dir("/sys/class/video4linux") else {
+            return devices;
         };
-        devices.push(CameraDevice {
-            id: dev_path,
-            name: clean_name,
+        for entry in entries.flatten() {
+            let fname = entry.file_name().to_string_lossy().into_owned();
+            if !fname.starts_with("video") {
+                continue;
+            }
+            let dev_path = format!("/dev/{fname}");
+            if !Path::new(&dev_path).exists() {
+                continue;
+            }
+            // Only primary capture nodes (`index == 0`) — `index == 1` is metadata.
+            let idx = std::fs::read_to_string(entry.path().join("index"))
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            if !idx.is_empty() && idx != "0" {
+                continue;
+            }
+            let raw_name = std::fs::read_to_string(entry.path().join("name"))
+                .unwrap_or_else(|_| fname.clone())
+                .trim()
+                .to_owned();
+            // Deduplicate repeated colon prefixes while keeping distinct suffixes like "ASUS IR camera".
+            let clean_name = match raw_name.split_once(':') {
+                Some((a, b)) => {
+                    let (a, b) = (a.trim(), b.trim());
+                    if b.to_lowercase().contains("ir") && !a.to_lowercase().contains("ir") {
+                        b.to_owned()
+                    } else if !a.is_empty() {
+                        a.to_owned()
+                    } else {
+                        raw_name.clone()
+                    }
+                }
+                None => raw_name.clone(),
+            };
+            devices.push(CameraDevice {
+                id: dev_path,
+                name: clean_name,
+            });
+        }
+        // Prefer standard RGB cameras ahead of IR / Windows Hello cameras.
+        devices.sort_by_key(|d| {
+            let lower = d.name.to_lowercase();
+            let is_ir = lower.contains(" ir ")
+                || lower.ends_with(" ir")
+                || lower.contains("infrared")
+                || lower.contains("ir camera");
+            (is_ir, d.id.clone())
         });
+        devices
     }
-    // Prefer standard RGB cameras ahead of IR / Windows Hello cameras.
-    devices.sort_by_key(|d| {
-        let lower = d.name.to_lowercase();
-        let is_ir = lower.contains(" ir ")
-            || lower.ends_with(" ir")
-            || lower.contains("infrared")
-            || lower.contains("ir camera");
-        (is_ir, d.id.clone())
-    });
-    devices
 }
 
 pub fn capture_camera(preferred_device: Option<&str>) -> Result<CameraCapture, String> {
@@ -3290,6 +3507,7 @@ pub(crate) fn check_watch_condition(spec: &WatchSpec) -> Result<bool, String> {
             }
             #[cfg(not(unix))]
             {
+                let _ = pid;
                 Err("process_exited is only supported on Unix systems.".to_owned())
             }
         }
