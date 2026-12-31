@@ -375,7 +375,7 @@ jobs:
         run: |
           cargo build --release -p engine --bin engine-daemon
           if [ -f target/release/engine-daemon.exe ]; then
-            cp -f target/release/engine-daemon.exe target/release/engine-daemon
+            powershell -NoProfile -Command "Copy-Item -Force 'target/release/engine-daemon.exe' 'target/release/engine-daemon'"
           fi
           ls -la target/release/engine-daemon* || true
 
