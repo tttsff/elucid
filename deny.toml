@@ -1,5 +1,5 @@
-# cargo-deny policy for Engine 0.1.
-# Engine's own workspace licence is not selected yet; workspace crates are
+# cargo-deny policy for Elucid.
+# Elucid's own workspace crates use the Contribute-Only license (LICENSE) and are
 # treated as private during dependency-licence checks.
 [licenses]
 version = 2

@@ -1,4 +1,5 @@
-import { FolderOpen, LoaderCircle, Minimize2, MousePointerClick } from 'lucide-react'
+import { FolderOpen, LoaderCircle, Minimize2,
+  Pin, MousePointerClick } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { readPayload } from '../api'
 import { PaneCollapseButton } from './PaneChrome'
@@ -22,6 +23,8 @@ export type StoryPaneProps = {
   onSelectAction: (actionId: string) => void
   onSelectStep: (stepId: string) => void
   onExplain?: (target: AiTarget) => void
+  pinnedActionIds?: ReadonlySet<string>
+  onTogglePin?: (actionId: string, pinned: boolean) => void
   projectOpen?: boolean
   onFocusProject?: () => void
   onCollapse?: () => void
@@ -105,6 +108,8 @@ export function StoryPane({
   onSelectAction,
   onSelectStep,
   onExplain,
+  pinnedActionIds,
+  onTogglePin,
   projectOpen = true,
   onFocusProject,
   onCollapse,
@@ -284,18 +289,41 @@ export function StoryPane({
                     ? `Steps · ${selectedAction.label}`
                     : 'Steps'}
                 </span>
-                {selectedAction && onExplain ? (
-                  <button
-                    type="button"
-                    className="ai-inline-button"
-                    onClick={() =>
-                      onExplain({ kind: 'action', actionId: selectedAction.id })
-                    }
-                    title="Explain this action with AI"
-                  >
-                    Explain action
-                  </button>
-                ) : null}
+                <div className="story-section-actions">
+                  {selectedAction && onTogglePin ? (
+                    <button
+                      type="button"
+                      className={`ai-inline-button${pinnedActionIds?.has(selectedAction.id) ? ' is-pinned' : ''}`}
+                      aria-pressed={pinnedActionIds?.has(selectedAction.id) ?? false}
+                      onClick={() =>
+                        onTogglePin(
+                          selectedAction.id,
+                          !(pinnedActionIds?.has(selectedAction.id) ?? false),
+                        )
+                      }
+                      title={
+                        pinnedActionIds?.has(selectedAction.id)
+                          ? 'Unpin action (retention may clean it up)'
+                          : 'Pin action so retention cleanup keeps it'
+                      }
+                    >
+                      <Pin size={12} aria-hidden="true" />{' '}
+                      {pinnedActionIds?.has(selectedAction.id) ? 'Pinned' : 'Pin'}
+                    </button>
+                  ) : null}
+                  {selectedAction && onExplain ? (
+                    <button
+                      type="button"
+                      className="ai-inline-button"
+                      onClick={() =>
+                        onExplain({ kind: 'action', actionId: selectedAction.id })
+                      }
+                      title="Explain this action with AI"
+                    >
+                      Explain action
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
               {!selectedAction ? (

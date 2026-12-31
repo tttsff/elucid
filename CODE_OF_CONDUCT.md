@@ -1,61 +1,39 @@
-# Contributor Covenant Code of Conduct
+# Code of Conduct
 
 ## Our pledge
 
-We as members, contributors and maintainers pledge to make participation in the
-Elucid community a harassment-free experience for everyone, regardless of age,
-body size, visible or invisible disability, ethnicity, sex characteristics,
-gender identity and expression, level of experience, education, socio-economic
-status, nationality, personal appearance, race, religion, or sexual identity
-and orientation.
-
-We pledge to act and interact in ways that contribute to an open, welcoming,
-diverse, inclusive and healthy community.
+We want Elucid to be a respectful, constructive and harassment-free space for
+everyone who participates and contributes.
 
 ## Our standards
 
 Examples of behaviour that contributes to a positive environment:
 
-- Demonstrating empathy and kindness toward other people.
 - Being respectful of differing opinions, viewpoints and experiences.
 - Giving and gracefully accepting constructive feedback.
-- Accepting responsibility and apologising to those affected by our mistakes,
-  and learning from the experience.
-- Focusing on what is best not just for us as individuals, but for the overall
-  community.
+- Focusing on practical engineering, clear communication and helping others.
+- Taking responsibility for mistakes and learning from them.
 
 Examples of unacceptable behaviour:
 
-- The use of sexualised language or imagery, and sexual attention or advances
-  of any kind.
-- Trolling, insulting or derogatory comments, and personal or political
-  attacks.
+- Trolling, insulting or derogatory comments, and personal attacks.
 - Public or private harassment.
-- Publishing others' private information, such as a physical or email address,
-  without their explicit permission.
-- Other conduct which could reasonably be considered inappropriate in a
+- Publishing others' private information, such as an address or email, without
+  explicit permission.
+- Other conduct that would reasonably be considered inappropriate in a
   professional setting.
-
-## Enforcement responsibilities
-
-Maintainers are responsible for clarifying and enforcing our standards and
-will take appropriate and fair corrective action in response to any behaviour
-that they deem inappropriate, threatening, offensive or harmful.
-
-## Scope
-
-This Code of Conduct applies within all community spaces, and also applies
-when an individual is officially representing the community in public spaces.
 
 ## Enforcement
 
-Instances of abusive, harassing or otherwise unacceptable behaviour may be
-reported to the maintainers via the repository's private security advisory
-contact or the maintainer email listed on the repository profile. All
-complaints will be reviewed and investigated promptly and fairly. Maintainers
-are obligated to respect the privacy and security of the reporter.
+Maintainers are responsible for keeping the community respectful and may remove
+comments, close pull requests or restrict participation when someone violates
+these standards.
 
-## Attribution
+Issues may be reported to the maintainer through the repository's private
+security advisory contact or the contact listed on the repository profile.
+Reports will be reviewed promptly and privately.
 
-This Code of Conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org),
-version 2.1.
+## Scope
+
+This Code of Conduct applies within the repository's issues, pull requests,
+discussions and other official project spaces.

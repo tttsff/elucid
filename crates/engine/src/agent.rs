@@ -3468,12 +3468,20 @@ impl Engine {
                     if !malformed_retried {
                         malformed_retried = true;
                         let call_id = Uuid::new_v4().to_string();
+                        let call_meta = json!({
+                            "toolCall": {
+                                "id": call_id,
+                                "name": "format_error",
+                                "arguments": {},
+                                "summary": "Invalid tool block",
+                            }
+                        });
                         let _ = self
                             .agent_persist_message(
                                 &session.id,
                                 "assistant",
                                 raw.trim(),
-                                None,
+                                Some(call_meta),
                                 &turn.turn_id,
                                 &sink,
                             )

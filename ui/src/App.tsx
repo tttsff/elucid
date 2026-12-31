@@ -94,6 +94,7 @@ import {
   openExternal,
   setValuesMode,
   openProject,
+  pinAction,
   workspaceSnapshotLoad,
   readSource,
   restartSessionNode,
@@ -372,6 +373,7 @@ export default function App() {
 
   const [actions, setActions] = useState<Action[]>([])
   const [selectedActionId, setSelectedActionId] = useState<string | null>(null)
+  const [pinnedActionIds, setPinnedActionIds] = useState<Set<string>>(() => new Set())
   const [story, setStory] = useState<Story | null>(null)
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null)
   const [indexStatus, setIndexStatus] = useState<IndexStatus | null>(null)
@@ -2478,6 +2480,19 @@ export default function App() {
                 error={pollError}
                 onSelectAction={handleSelectAction}
                 onSelectStep={handleSelectStep}
+                pinnedActionIds={pinnedActionIds}
+                onTogglePin={(actionId, pinned) => {
+                  void pinAction(actionId, pinned)
+                    .then(() => {
+                      setPinnedActionIds((current) => {
+                        const next = new Set(current)
+                        if (pinned) next.add(actionId)
+                        else next.delete(actionId)
+                        return next
+                      })
+                    })
+                    .catch(() => undefined)
+                }}
                 onExplain={(target) => {
                   setAiTarget(target)
                   setAiOpen(true)

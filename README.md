@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/tttsff/elucid/actions/workflows/ci.yml"><img src="https://github.com/tttsff/elucid/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-c7f56b.svg" alt="License: MIT" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Contribute--Only-f59e0b.svg" alt="License: Contribute-Only" /></a>
   <a href="https://github.com/tttsff/elucid/releases"><img src="https://img.shields.io/github/v/release/tttsff/elucid?include_prereleases&amp;label=release" alt="Latest release" /></a>
   <img src="https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS-8b97aa.svg" alt="Platforms: Linux and macOS" />
 </p>
@@ -389,7 +389,11 @@ the checks CI runs and pull-request expectations, and
 
 ## License
 
-Elucid is released under the [MIT License](LICENSE). Third-party notices, the OpenTelemetry
+Elucid is source-available under the [Elucid Source-Available Contribute-Only License](LICENSE).
+Anyone may view the source code, fork it and submit pull requests or bug reports to help
+improve Elucid. Selling, redistributing or using Elucid (or derivative works) outside of
+contributing requires explicit written permission from the copyright holder. Third-party
+notices, the OpenTelemetry
 Java agent licence report and CycloneDX SBOMs are under [docs/release](docs/release/) and
 are bundled with release packages under `notices/`.
 

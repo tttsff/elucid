@@ -1941,7 +1941,20 @@ async fn a_watch_rerun_waits_for_a_busy_report_path_and_then_runs() {
         )
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    // Wait until the explicit run has actually acquired the report path before triggering.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < deadline {
+        if let Ok(Some(ev)) =
+            tokio::time::timeout(Duration::from_millis(20), explicit_rx.recv()).await
+        {
+            if matches!(ev.event, TestServiceEventKind::Started { .. }) {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(80)).await;
     fs::write(project.root.join("src/example.txt"), "trigger\n").unwrap();
     let explicit_events = collect_finished(&mut explicit_rx).await;
     let TestServiceEventKind::Finished {

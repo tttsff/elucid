@@ -1411,3 +1411,11 @@ export function addRoutine(trigger: string, steps: string[]): Promise<VoiceRouti
 export function removeRoutine(id: string): Promise<boolean> {
   return invoke<boolean>('remove_routine', { id })
 }
+
+export function pinAction(actionId: string, pinned: boolean): Promise<boolean> {
+  return invoke<boolean>('pin_action', { actionId, pinned })
+}
+
+export function agentPreviewContext(request: Record<string, unknown>): Promise<unknown> {
+  return invoke<unknown>('agent_preview_context', { request })
+}

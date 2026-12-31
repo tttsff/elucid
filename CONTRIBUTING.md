@@ -72,5 +72,7 @@ other warnings and errors (the CI log is expected to be clean).
 - Keep each pull request focused and describe **what** changed and **why**.
 - Link the issue it closes.
 - Include screenshots for visible UI changes.
-- By contributing you agree that your contributions are licensed under the
-  [MIT License](LICENSE).
+- By contributing you agree to the contribution terms in the
+  [Elucid Source-Available Contribute-Only License](LICENSE): anyone may
+  contribute pull requests, and only the copyright holder may use, sell,
+  distribute or license Elucid (unless written permission is granted).

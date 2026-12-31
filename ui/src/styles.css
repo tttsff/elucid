@@ -16430,3 +16430,14 @@ input[type="radio"] {
   color: var(--ink-primary);
   font-size: 0.78rem;
 }
+
+.story-section-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ai-inline-button.is-pinned {
+  border-color: color-mix(in srgb, var(--signal) 45%, transparent);
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+  color: var(--ink-primary);
+}
