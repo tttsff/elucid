@@ -378,6 +378,8 @@ pub fn run() -> tauri::Result<()> {
             commands::remove_routine,
             commands::list_cameras,
             commands::capture_camera,
+            commands::camera_live_start,
+            commands::camera_live_stop,
             commands::computer_capabilities,
             commands::voice_background_read,
             commands::web_status,
@@ -538,6 +540,7 @@ fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: 
         if let Err(error) = engine.stop_session().await {
             eprintln!("elucid: failed to stop the active session during shutdown: {error}");
         }
+        engine.camera_live_stop();
         let _ = engine.voice_live_stop().await;
         let _ = engine.omni_runtime_stop();
         app_handle.exit(0);

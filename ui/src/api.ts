@@ -149,6 +149,7 @@ import type {
   BackgroundRead,
   CameraCapture,
   CameraDevice,
+  CameraLiveEvent,
   ComputerCapabilities,
   VoiceRoutine,
   FastVoiceStatus,
@@ -1428,4 +1429,17 @@ export function listCameras(): Promise<CameraDevice[]> {
 
 export function captureCamera(device?: string): Promise<CameraCapture> {
   return invoke<CameraCapture>('capture_camera', { device: device ?? null })
+}
+
+export async function startCameraLive(
+  onEvent: (event: CameraLiveEvent) => void,
+  device?: string,
+): Promise<void> {
+  const channel = new Channel<CameraLiveEvent>()
+  channel.onmessage = onEvent
+  await invoke<void>('camera_live_start', { device: device ?? null, channel })
+}
+
+export function stopCameraLive(): Promise<void> {
+  return invoke<void>('camera_live_stop')
 }

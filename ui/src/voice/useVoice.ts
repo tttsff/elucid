@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import {
   captureCamera,
   getAiProviders,
+  startCameraLive,
+  stopCameraLive,
   getOmniRuntimeStatus,
   getVoiceStatus,
   setVoiceSettings,
@@ -46,6 +48,12 @@ export function useVoice({ onExit, startModel }: { onExit: () => void; startMode
   const [startingModel, setStartingModel] = useState(false)
   const [includeCamera, setIncludeCameraState] = useState(false)
   const [cameraBusy, setCameraBusy] = useState(false)
+  const [liveDescribe, setLiveDescribe] = useState(true)
+  const liveDescribeRef = useRef(true)
+  liveDescribeRef.current = liveDescribe
+  const lastDescribedAtRef = useRef(0)
+  const describedFirstRef = useRef(false)
+  const cameraDeviceNameRef = useRef('Camera')
   const [cameraPreview, setCameraPreview] = useState<{ dataUrl: string; deviceName: string; capturedAtMs: number } | null>(null)
   const cameraPreviewRef = useRef(cameraPreview)
   cameraPreviewRef.current = cameraPreview
@@ -156,13 +164,59 @@ export function useVoice({ onExit, startModel }: { onExit: () => void; startMode
     async (next: boolean) => {
       setIncludeCameraState(next)
       if (!next) {
+        describedFirstRef.current = false
         setCameraPreview(null)
+        setCameraBusy(false)
+        await stopCameraLive().catch(() => undefined)
         return
       }
-      await snapCamera()
+      describedFirstRef.current = false
+      lastDescribedAtRef.current = 0
+      setCameraBusy(true)
+      try {
+        await startCameraLive((event) => {
+          if (event.type === 'ready') {
+            cameraDeviceNameRef.current = event.deviceName
+          } else if (event.type === 'frame') {
+            setCameraBusy(false)
+            setCameraPreview({
+              dataUrl: event.dataUrl,
+              deviceName: cameraDeviceNameRef.current,
+              capturedAtMs: event.capturedAtMs,
+            })
+            if (!liveDescribeRef.current) return
+            const now = Date.now()
+            if (!describedFirstRef.current) {
+              describedFirstRef.current = true
+              lastDescribedAtRef.current = now
+              void conversation.describeLiveCamera(true)
+            } else if (
+              event.changeScore >= 0.14 &&
+              now - lastDescribedAtRef.current >= 6_500
+            ) {
+              lastDescribedAtRef.current = now
+              void conversation.describeLiveCamera(false)
+            }
+          } else if (event.type === 'stopped') {
+            setCameraBusy(false)
+            if (event.error) setLoadError(event.error)
+          }
+        })
+        setLoadError(null)
+      } catch (reason) {
+        setCameraBusy(false)
+        setIncludeCameraState(false)
+        setLoadError(errorMessage(reason))
+      }
     },
-    [snapCamera],
+    [conversation],
   )
+
+  useEffect(() => {
+    return () => {
+      void stopCameraLive().catch(() => undefined)
+    }
+  }, [])
 
   return {
     providers,
@@ -180,6 +234,8 @@ export function useVoice({ onExit, startModel }: { onExit: () => void; startMode
     setIncludeCamera,
     cameraPreview,
     cameraBusy,
+    liveDescribe,
+    setLiveDescribe,
     snapCamera,
     startingModel,
     conversation,

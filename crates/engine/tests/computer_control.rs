@@ -504,3 +504,58 @@ async fn live_camera_capture_and_system_info_work() {
     println!("Live system_info output: {tool_out}");
     let _ = fs::remove_dir_all(&data);
 }
+
+#[tokio::test]
+#[ignore = "requires real webcam (/dev/video0) and ffmpeg"]
+async fn live_camera_stream_emits_real_time_frames_and_stops_cleanly() {
+    let data = temp_dir("voice-live-cam-stream");
+    let engine = Engine::new(&data).unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    engine
+        .camera_live_start(None, tx)
+        .expect("start live camera");
+
+    let mut frames = 0usize;
+    let mut ready_name = String::new();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while tokio::time::Instant::now() < deadline && frames < 4 {
+        if let Ok(Some(ev)) =
+            tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv()).await
+        {
+            match ev {
+                engine::CameraLiveEvent::Ready { device_name, .. } => ready_name = device_name,
+                engine::CameraLiveEvent::Frame {
+                    bytes,
+                    change_score,
+                    ..
+                } => {
+                    frames += 1;
+                    println!(
+                        "Live stream frame #{frames}: {bytes} bytes, change={change_score:.3}"
+                    );
+                }
+                engine::CameraLiveEvent::Stopped { error } => {
+                    panic!("stream stopped early: {error:?}")
+                }
+            }
+        }
+    }
+    assert!(!ready_name.is_empty(), "expected Ready event");
+    assert!(frames >= 4, "expected >=4 live frames, got {frames}");
+
+    // Verify 0ms capture_camera reuse while live stream is active!
+    let t0 = std::time::Instant::now();
+    let snap = engine.capture_camera(None).expect("instant live frame");
+    let elapsed_ms = t0.elapsed().as_millis();
+    println!(
+        "0ms live capture_camera took {elapsed_ms}ms ({} bytes)",
+        snap.bytes
+    );
+    assert!(
+        elapsed_ms < 50,
+        "expected instant cached live frame, took {elapsed_ms}ms"
+    );
+
+    engine.camera_live_stop();
+    let _ = fs::remove_dir_all(&data);
+}

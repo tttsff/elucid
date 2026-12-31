@@ -1986,6 +1986,303 @@ pub(crate) fn system_info() -> Value {
     })
 }
 
+// ---------------------------------------------------------------------------
+// Live real-time camera stream (persistent ffmpeg MJPEG pipe, ~5 fps)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum CameraLiveEvent {
+    #[serde(rename_all = "camelCase")]
+    Ready {
+        device: String,
+        device_name: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Frame {
+        data_url: String,
+        bytes: usize,
+        captured_at_ms: i64,
+        change_score: f32,
+    },
+    Stopped {
+        error: Option<String>,
+    },
+}
+
+/// Fast coarse visual-change estimate between two JPEG frames (0.0 = same, 1.0 = very different).
+pub(crate) fn jpeg_change_score(prev: &[u8], curr: &[u8]) -> f32 {
+    if prev.is_empty() || curr.is_empty() {
+        return 1.0;
+    }
+    let len_diff = (prev.len() as f32 - curr.len() as f32).abs()
+        / (prev.len().max(curr.len()) as f32).max(1.0);
+    // Compare 32-bin coarse byte histograms from the middle entropy payload (skipping JPEG headers).
+    let hist = |bytes: &[u8]| -> [f32; 32] {
+        let mut h = [0.0f32; 32];
+        let start = bytes.len().min(600);
+        let slice = &bytes[start..];
+        let step = (slice.len() / 512).max(1);
+        let mut count = 0.0f32;
+        for &b in slice.iter().step_by(step) {
+            h[(b >> 3) as usize] += 1.0;
+            count += 1.0;
+        }
+        if count > 0.0 {
+            for v in &mut h {
+                *v /= count;
+            }
+        }
+        h
+    };
+    let ha = hist(prev);
+    let hb = hist(curr);
+    let l1: f32 = ha
+        .iter()
+        .zip(hb.iter())
+        .map(|(a, b)| (a - b).abs())
+        .sum::<f32>()
+        * 0.5;
+    (len_diff * 0.55 + l1 * 0.85).clamp(0.0, 1.0)
+}
+
+#[derive(Default)]
+pub(crate) struct CameraLive {
+    state: std::sync::Mutex<Option<CameraLiveHandle>>,
+    latest: std::sync::Arc<std::sync::Mutex<Option<CameraCapture>>>,
+}
+
+struct CameraLiveHandle {
+    stop: std::sync::Arc<AtomicBool>,
+    child: std::sync::Arc<std::sync::Mutex<Option<std::process::Child>>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for CameraLive {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl CameraLive {
+    pub(crate) fn latest(&self) -> Option<CameraCapture> {
+        self.latest.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    pub(crate) fn stop(&self) {
+        let handle = self.state.lock().ok().and_then(|mut guard| guard.take());
+        if let Some(mut handle) = handle {
+            handle.stop.store(true, Ordering::SeqCst);
+            if let Ok(mut child_guard) = handle.child.lock()
+                && let Some(mut child) = child_guard.take()
+            {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            if let Some(thread) = handle.thread.take() {
+                let _ = thread.join();
+            }
+        }
+        if let Ok(mut guard) = self.latest.lock() {
+            *guard = None;
+        }
+    }
+
+    pub(crate) fn start(
+        &self,
+        preferred_device: Option<&str>,
+        sink: tokio::sync::mpsc::UnboundedSender<CameraLiveEvent>,
+    ) -> Result<(), String> {
+        self.stop();
+        let ffmpeg = on_path("ffmpeg")
+            .ok_or_else(|| "ffmpeg is required for live camera vision.".to_owned())?;
+        let cameras = list_cameras();
+        let chosen = preferred_device
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|id| {
+                cameras
+                    .iter()
+                    .find(|c| c.id == id)
+                    .cloned()
+                    .unwrap_or_else(|| CameraDevice {
+                        id: id.to_owned(),
+                        name: id.to_owned(),
+                    })
+            })
+            .or_else(|| cameras.first().cloned())
+            .ok_or_else(|| "No camera was found on this computer.".to_owned())?;
+
+        let mut args: Vec<String> = vec![
+            "-nostdin".to_owned(),
+            "-loglevel".to_owned(),
+            "error".to_owned(),
+        ];
+        if cfg!(target_os = "macos") {
+            args.extend([
+                "-f".to_owned(),
+                "avfoundation".to_owned(),
+                "-framerate".to_owned(),
+                "30".to_owned(),
+                "-i".to_owned(),
+                chosen.id.clone(),
+            ]);
+        } else {
+            args.extend([
+                "-f".to_owned(),
+                "v4l2".to_owned(),
+                "-i".to_owned(),
+                chosen.id.clone(),
+            ]);
+        }
+        args.extend([
+            "-vf".to_owned(),
+            "fps=5,scale='min(960,iw)':-1".to_owned(),
+            "-f".to_owned(),
+            "image2pipe".to_owned(),
+            "-vcodec".to_owned(),
+            "mjpeg".to_owned(),
+            "-q:v".to_owned(),
+            "5".to_owned(),
+            "-".to_owned(),
+        ]);
+
+        let mut child = Command::new(&ffmpeg)
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Failed starting live camera stream: {e}"))?;
+
+        let mut stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| "Failed to read live camera stream.".to_owned())?;
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let stop_bg = std::sync::Arc::clone(&stop);
+        let child_arc = std::sync::Arc::new(std::sync::Mutex::new(Some(child)));
+        let child_bg = std::sync::Arc::clone(&child_arc);
+        let latest_bg = std::sync::Arc::clone(&self.latest);
+        let dev_id = chosen.id.clone();
+        let dev_name = chosen.name.clone();
+
+        let _ = sink.send(CameraLiveEvent::Ready {
+            device: dev_id.clone(),
+            device_name: dev_name.clone(),
+        });
+
+        let thread = std::thread::Builder::new()
+            .name("elucid-camera-live".to_owned())
+            .spawn(move || {
+                use std::io::Read;
+                let mut buf = Vec::with_capacity(65_536);
+                let mut chunk = [0u8; 8192];
+                let mut prev_frame: Vec<u8> = Vec::new();
+                let mut frame_index: u64 = 0;
+                let mut end_error: Option<String> = None;
+
+                while !stop_bg.load(Ordering::SeqCst) {
+                    match stdout.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            buf.extend_from_slice(&chunk[..n]);
+                            if buf.len() > 2 * 1024 * 1024 {
+                                buf.clear();
+                                continue;
+                            }
+                            loop {
+                                let Some(soi) = buf.windows(2).position(|w| w == [0xFF, 0xD8])
+                                else {
+                                    buf.clear();
+                                    break;
+                                };
+                                let search_start = soi + 2;
+                                let Some(rel_eoi) = buf[search_start..]
+                                    .windows(2)
+                                    .position(|w| w == [0xFF, 0xD9])
+                                else {
+                                    if soi > 0 {
+                                        buf.drain(..soi);
+                                    }
+                                    break;
+                                };
+                                let end = search_start + rel_eoi + 2;
+                                let jpeg = buf[soi..end].to_vec();
+                                buf.drain(..end);
+                                frame_index += 1;
+                                // Skip the very first 2 dark auto-exposure warm-up frames.
+                                if frame_index <= 2 {
+                                    continue;
+                                }
+                                let change_score = if prev_frame.is_empty() {
+                                    1.0
+                                } else {
+                                    jpeg_change_score(&prev_frame, &jpeg)
+                                };
+                                prev_frame = jpeg.clone();
+                                let encoded =
+                                    base64::engine::general_purpose::STANDARD.encode(&jpeg);
+                                let data_url = format!("data:image/jpeg;base64,{encoded}");
+                                let captured_at_ms = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_millis() as i64)
+                                    .unwrap_or(0);
+                                if let Ok(mut guard) = latest_bg.lock() {
+                                    *guard = Some(CameraCapture {
+                                        data_url: data_url.clone(),
+                                        device: dev_id.clone(),
+                                        device_name: dev_name.clone(),
+                                        bytes: jpeg.len(),
+                                        captured_at_ms,
+                                    });
+                                }
+                                if sink
+                                    .send(CameraLiveEvent::Frame {
+                                        data_url,
+                                        bytes: jpeg.len(),
+                                        captured_at_ms,
+                                        change_score,
+                                    })
+                                    .is_err()
+                                {
+                                    stop_bg.store(true, Ordering::SeqCst);
+                                    break;
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            if !stop_bg.load(Ordering::SeqCst) {
+                                end_error = Some(err.to_string());
+                            }
+                            break;
+                        }
+                    }
+                }
+                if let Ok(mut child_guard) = child_bg.lock()
+                    && let Some(mut c) = child_guard.take()
+                {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+                if let Ok(mut guard) = latest_bg.lock() {
+                    *guard = None;
+                }
+                let _ = sink.send(CameraLiveEvent::Stopped { error: end_error });
+            })
+            .map_err(|e| format!("Failed spawning camera thread: {e}"))?;
+
+        if let Ok(mut guard) = self.state.lock() {
+            *guard = Some(CameraLiveHandle {
+                stop,
+                child: child_arc,
+                thread: Some(thread),
+            });
+        }
+        Ok(())
+    }
+}
+
 impl crate::engine::Engine {
     pub fn computer_capabilities(&self) -> ComputerCapabilities {
         capabilities()
@@ -1996,7 +2293,24 @@ impl crate::engine::Engine {
     }
 
     pub fn capture_camera(&self, device: Option<&str>) -> Result<CameraCapture, String> {
+        if device.is_none()
+            && let Some(live) = self.inner.camera_live.latest()
+        {
+            return Ok(live);
+        }
         capture_camera(device)
+    }
+
+    pub fn camera_live_start(
+        &self,
+        device: Option<&str>,
+        sink: tokio::sync::mpsc::UnboundedSender<CameraLiveEvent>,
+    ) -> Result<(), String> {
+        self.inner.camera_live.start(device, sink)
+    }
+
+    pub fn camera_live_stop(&self) {
+        self.inner.camera_live.stop();
     }
 }
 

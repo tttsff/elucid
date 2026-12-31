@@ -9,12 +9,13 @@ All notable changes to Elucid are documented here. The format follows
 ## [0.2.2] - 2026-12-31
 
 ### Added
-- **Camera vision in the Voice Mode toolbar:** toggle the Camera button in the floating voice
-  bar to snap and show hand-drawn diagrams, sketches, whiteboards or notes to Elucid. Includes
-  auto-detecting RGB webcams ahead of IR sensors (`/dev/video*` on Linux, `avfoundation` on
-  macOS via `ffmpeg`), auto-exposure warm-up, a live preview thumbnail with **Snap** retake,
-  1-tap **Read diagram** / **Turn into code** / **Save notes** chips, dual screen+camera vision,
-  and a live Camera capability pill in Voice setup.
+- **Real-time live camera vision in the Voice Mode toolbar:** toggle the **Video** button in
+  the floating voice bar to start a continuous 5 fps live webcam stream (`ffmpeg` MJPEG pipe,
+  RGB cameras prioritized over IR sensors, 0 ms live-frame access, automatic LED shutdown on
+  exit). Includes a **Live** preview feed, automatic real-time scene narration (**Live describe**
+  detects when you hold up a new diagram/sketch and describes it aloud while yielding instantly
+  when you speak), 1-tap **Describe now** / **Turn into code** / **Save notes** chips, dual
+  screen+camera vision, and a Camera readiness pill in Voice setup.
 - **Instant zero-AI desktop commands (English & Swedish):** browser tabs (`next tab`, `previous tab`,
   `new tab`, `close tab`, `reopen tab`, `go back`, `go forward`, `refresh`), scrolling
   (`scroll down`, `scroll up`, `scroll to top`, `scroll to bottom`), editing (`undo`, `redo`,

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Camera, CameraOff, Check, Copy, Eye, EyeOff, History, Keyboard, Mic, MicOff, RefreshCw, RotateCcw, Settings, Square, X } from 'lucide-react'
+import { Check, Copy, Eye, EyeOff, History, Keyboard, Mic, MicOff, RotateCcw, Settings, Square, Video, VideoOff, X } from 'lucide-react'
 import { onScheduleFired } from '../api'
 import { speakableText } from '../voice'
 import type { ConversationStatus } from './conversation'
@@ -282,20 +282,20 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
           </button>
           <button
             type="button"
-            className={`topbar-action${voice.includeCamera ? ' is-active' : ''}`}
+            className={`topbar-action${voice.includeCamera ? ' is-active is-live-cam' : ''}`}
             onClick={() => void voice.setIncludeCamera(!voice.includeCamera)}
-            aria-label={voice.includeCamera ? 'Turn camera off' : 'Show camera to Elucid'}
+            aria-label={voice.includeCamera ? 'Stop live camera' : 'Start live camera vision'}
             aria-pressed={voice.includeCamera}
             title={
               voice.includeCamera
-                ? 'Camera on: Elucid sees what you hold up (diagrams, sketches, notes)'
-                : 'Turn on camera to show diagrams, drawings or objects to Elucid'
+                ? 'Live camera ON: Elucid sees your webcam in real time'
+                : 'Start live camera so Elucid sees what you hold up in real time'
             }
           >
             {voice.includeCamera ? (
-              <Camera size={16} aria-hidden="true" />
+              <Video size={16} aria-hidden="true" />
             ) : (
-              <CameraOff size={16} aria-hidden="true" />
+              <VideoOff size={16} aria-hidden="true" />
             )}
           </button>
           {onSetup ? (
@@ -395,34 +395,39 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
             </div>
           ) : null}
           {voice.includeCamera ? (
-            <div className="voice-camera-card" aria-label="Camera preview">
+            <div className="voice-camera-card" aria-label="Live camera feed">
               <div className="voice-camera-thumb-wrap">
                 {voice.cameraPreview ? (
-                  <img
-                    src={voice.cameraPreview.dataUrl}
-                    alt="Current camera snapshot"
-                    className="voice-camera-thumb"
-                  />
+                  <>
+                    <img
+                      src={voice.cameraPreview.dataUrl}
+                      alt="Live webcam feed"
+                      className="voice-camera-thumb"
+                    />
+                    <span className="voice-camera-live-pill" aria-hidden="true">
+                      <span className="voice-camera-live-dot" />
+                      Live
+                    </span>
+                  </>
                 ) : (
                   <div className="voice-camera-placeholder">
-                    {voice.cameraBusy ? 'Capturing…' : 'Camera ready'}
+                    {voice.cameraBusy ? 'Starting video…' : 'Camera live'}
                   </div>
                 )}
               </div>
               <div className="voice-camera-meta">
                 <div className="voice-camera-head">
                   <span className="voice-camera-title">
-                    {voice.cameraPreview?.deviceName ?? 'Camera'}
+                    {voice.cameraPreview?.deviceName ?? 'Live camera'}
                   </span>
                   <button
                     type="button"
-                    className="voice-camera-snap"
-                    disabled={voice.cameraBusy}
-                    onClick={() => void voice.snapCamera()}
-                    title="Take a fresh camera snapshot"
+                    className={`voice-camera-snap${voice.liveDescribe ? ' is-on' : ''}`}
+                    aria-pressed={voice.liveDescribe}
+                    onClick={() => voice.setLiveDescribe((on) => !on)}
+                    title="Automatically describe in real time whenever what you show changes"
                   >
-                    <RefreshCw size={12} aria-hidden="true" />
-                    {voice.cameraBusy ? 'Snapping…' : 'Snap'}
+                    {voice.liveDescribe ? 'Live describe: On' : 'Live describe: Off'}
                   </button>
                 </div>
                 <div className="voice-camera-chips">
@@ -431,18 +436,18 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
                     className="voice-camera-chip"
                     onClick={() =>
                       void conversation.type(
-                        'Read what I am showing to the camera and explain it clearly.',
+                        'Describe what I am showing to the camera right now.',
                       )
                     }
                   >
-                    Read diagram
+                    Describe now
                   </button>
                   <button
                     type="button"
                     className="voice-camera-chip"
                     onClick={() =>
                       void conversation.type(
-                        'Turn this diagram or sketch from the camera into working code or a clean Mermaid diagram.',
+                        'Turn this diagram or sketch from the live camera into working code or a clean Mermaid diagram.',
                       )
                     }
                   >

@@ -67,7 +67,7 @@ pub use attachments::{
     AgentAttachmentRequest, AttachmentKind, AttachmentLimits, AttachmentRange, ResolvedAttachment,
 };
 pub use background::BackgroundRead;
-pub use computer::{CameraCapture, CameraDevice, ComputerCapabilities};
+pub use computer::{CameraCapture, CameraDevice, CameraLiveEvent, ComputerCapabilities};
 #[cfg(unix)]
 pub use daemon::{DaemonClient, DaemonRequest, DaemonResponse, DaemonSubscription, SessionDaemon};
 pub use desktop::VoiceControl;

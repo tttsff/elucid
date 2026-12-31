@@ -248,6 +248,19 @@ export class Conversation {
     }
   }
 
+  /** Real-time camera narration: describe what just appeared on the live camera feed. */
+  async describeLiveCamera(initial: boolean): Promise<void> {
+    if (this.phase !== 'idle' || this.speaking || this.state.status !== 'listening' || this.state.approval) {
+      return
+    }
+    const { provider, consentRemote } = this.options
+    if (!provider || (!provider.local && !consentRemote)) return
+    const prompt = initial
+      ? 'Describe briefly in one or two spoken sentences what you see right now on my live camera. If it is a diagram, sketch, whiteboard or text, summarize what it shows.'
+      : 'My live camera view just changed. Briefly describe in one or two spoken sentences what is new or what I am showing you now.'
+    await this.ask(prompt, initial ? 'Looking at camera…' : 'Camera changed')
+  }
+
   /** A typed command. */
   async type(text: string): Promise<void> {
     const clean = text.trim()
@@ -531,7 +544,7 @@ export class Conversation {
 
   private async takeCameraPicture(): Promise<string | null> {
     const cached = this.options.getCameraFrame?.()
-    if (cached && Date.now() - cached.capturedAtMs < 5_000) {
+    if (cached && Date.now() - cached.capturedAtMs < 15_000) {
       return cached.dataUrl
     }
     try {

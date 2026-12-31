@@ -72,6 +72,8 @@ vi.mock('../api', () => ({
   cancelAgent: vi.fn().mockResolvedValue(undefined),
   approveAgentTool: vi.fn().mockResolvedValue(undefined),
   captureScreen: vi.fn(),
+  startCameraLive: vi.fn().mockResolvedValue(undefined),
+  stopCameraLive: vi.fn().mockResolvedValue(undefined),
   captureCamera: vi.fn().mockResolvedValue({ dataUrl: 'data:image/jpeg;base64,AA==', device: '/dev/video0', deviceName: 'Test Cam', bytes: 2, capturedAtMs: Date.now() }),
 }))
 vi.mock('../components/OmniVoiceModelCard', () => ({ OmniVoiceModelCard: () => <p>MiniCPM card</p> }))

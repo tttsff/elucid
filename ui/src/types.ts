@@ -2784,3 +2784,14 @@ export type CameraCapture = {
   bytes: number
   capturedAtMs: number
 }
+
+export type CameraLiveEvent =
+  | { type: 'ready'; device: string; deviceName: string }
+  | {
+      type: 'frame'
+      dataUrl: string
+      bytes: number
+      capturedAtMs: number
+      changeScore: number
+    }
+  | { type: 'stopped'; error: string | null }

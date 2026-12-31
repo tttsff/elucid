@@ -117,11 +117,11 @@ you want.
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>Camera vision &amp; diagram reading</h3>
-      Toggle the <strong>Camera</strong> icon right in the floating voice bar to show hand-drawn
-      diagrams, whiteboards, sketches or notes to Elucid. Includes a live preview thumbnail,
-      auto-exposure warm-up, <strong>Snap</strong> retake, 1-tap <em>Read diagram</em> /
-      <em>Turn into code</em> / <em>Save notes</em> chips and dual screen+camera vision.
+      <h3>Real-time live camera vision</h3>
+      Click the <strong>Video</strong> icon right in the floating voice bar to stream live video
+      from your webcam (5 fps, zero capture lag). Elucid sees what you hold up in real time,
+      automatically describes new diagrams, sketches or objects as the scene changes
+      (toggleable <em>Live describe</em>), and turns them into code or notes on demand.
     </td>
   </tr>
   <tr>

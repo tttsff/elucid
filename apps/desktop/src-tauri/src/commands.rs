@@ -3769,6 +3769,21 @@ pub async fn capture_camera(
 }
 
 #[tauri::command]
+pub fn camera_live_start(
+    engine: State<'_, Engine>,
+    device: Option<String>,
+    channel: Channel<engine::CameraLiveEvent>,
+) -> Result<(), String> {
+    let (sender, _) = forward(channel);
+    engine.camera_live_start(device.as_deref(), sender)
+}
+
+#[tauri::command]
+pub fn camera_live_stop(engine: State<'_, Engine>) {
+    engine.camera_live_stop();
+}
+
+#[tauri::command]
 pub fn computer_capabilities(engine: State<'_, Engine>) -> engine::ComputerCapabilities {
     engine.computer_capabilities()
 }
