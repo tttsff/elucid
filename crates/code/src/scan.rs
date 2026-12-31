@@ -601,7 +601,7 @@ pub(crate) struct SecureRoot {
 #[cfg(not(unix))]
 impl SecureRoot {
     pub(crate) fn open(root: &Path) -> io::Result<Self> {
-        let meta = fs::symlink_metadata(root)?;
+        let meta = std::fs::symlink_metadata(root)?;
         if !meta.is_dir() || meta.file_type().is_symlink() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -630,7 +630,7 @@ impl SecureRoot {
                 ));
             };
             current.push(name);
-            let meta = fs::symlink_metadata(&current)?;
+            let meta = std::fs::symlink_metadata(&current)?;
             if meta.file_type().is_symlink() {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
