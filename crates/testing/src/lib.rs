@@ -7,9 +7,6 @@
 //! lifecycle, project integration and evidence; this crate defines the
 //! contract they share.
 
-#[cfg(not(unix))]
-compile_error!("engine-testing currently supports Unix targets only (Linux and macOS)");
-
 pub mod cargo;
 pub mod ctrf;
 pub mod model;
