@@ -16441,3 +16441,197 @@ input[type="radio"] {
   background: color-mix(in srgb, var(--signal) 12%, transparent);
   color: var(--ink-primary);
 }
+
+/* Whole-app polish: subtle depth, glass voice bar, crisp filters, thin scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink-faint) 45%, transparent) transparent;
+}
+
+.voice-shell {
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 8%, transparent),
+    0 14px 36px color-mix(in srgb, #000 32%, transparent);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+.voice-shell:has(.voice-bar[data-status='hearing']) {
+  border-color: color-mix(in srgb, var(--signal) 42%, var(--chrome-hairline));
+}
+.voice-shell:has(.voice-bar[data-status='approval']) {
+  border-color: color-mix(in srgb, var(--ink-warning) 50%, var(--chrome-hairline));
+}
+.voice-shell:has(.voice-bar[data-status='thinking']) {
+  border-color: color-mix(in srgb, var(--stage-network) 40%, var(--chrome-hairline));
+}
+
+.voice-onboarding-card {
+  background:
+    radial-gradient(
+      120% 90% at 0% 0%,
+      color-mix(in srgb, var(--signal) 8%, transparent),
+      transparent 55%
+    ),
+    var(--panel);
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+.voice-onboarding-card:hover {
+  border-color: color-mix(in srgb, var(--signal) 28%, var(--hairline));
+}
+.onboarding-step {
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.onboarding-step:hover {
+  border-color: color-mix(in srgb, var(--foreground) 14%, var(--hairline));
+}
+
+.action-row {
+  position: relative;
+  transition: background-color 130ms ease, border-color 130ms ease;
+}
+.action-row[aria-pressed='true'] {
+  box-shadow: inset 2px 0 0 var(--signal);
+}
+
+.story-filter-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.story-filter-pill {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  font-weight: 520;
+  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease;
+}
+.story-filter-pill:hover {
+  background: var(--chrome-field);
+  color: var(--ink-primary);
+}
+.story-filter-pill.is-active {
+  border-color: color-mix(in srgb, var(--signal) 45%, transparent);
+  background: color-mix(in srgb, var(--signal) 13%, transparent);
+  color: var(--ink-primary);
+}
+.story-filter-pill.is-error.is-active {
+  border-color: color-mix(in srgb, var(--destructive) 55%, transparent);
+  background: color-mix(in srgb, var(--destructive) 14%, transparent);
+}
+.story-filter-bar {
+  margin-bottom: 8px;
+}
+.story-filter-bar input {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  background: var(--chrome-field);
+  color: var(--ink-primary);
+  font-size: 0.75rem;
+}
+.story-filter-bar input:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--ring) 55%, transparent);
+}
+
+.code-copy-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 7px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+.code-copy-path:hover {
+  background: var(--chrome-field);
+  color: var(--ink-primary);
+}
+
+.agent-message-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.agent-copy-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+.agent-copy-button:hover {
+  background: var(--chrome-field);
+  color: var(--ink-primary);
+}
+
+.voice-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--chrome-hairline);
+}
+.voice-history-head {
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  font-weight: 560;
+}
+.voice-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.voice-history-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--chrome-field) 70%, transparent);
+}
+.voice-history-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.voice-history-said {
+  color: var(--ink-primary);
+  font-size: 0.75rem;
+  font-weight: 540;
+  line-height: 1.3;
+}
+.voice-history-reply {
+  margin-top: 2px;
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+.voice-history-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}

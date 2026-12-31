@@ -7,6 +7,8 @@ import {
   ListTree,
   LoaderCircle,
   Maximize2,
+  Check,
+  Copy,
   Minimize2,
   PanelRightClose,
 } from 'lucide-react'
@@ -116,6 +118,8 @@ export function CodePane({
       ? location.path
       : `${location.path}:${location.startLine}`
     : 'No source selected'
+
+  const [copiedPath, setCopiedPath] = useState(false)
 
   function tabId(tab: CodeTab) {
     return `${baseId}-${tab}-tab`
@@ -302,6 +306,21 @@ export function CodePane({
           <div className="code-source-meta">
             <span>Source: {location.resolution}</span>
             {location.symbol ? <span>{location.symbol}</span> : null}
+            <button
+              type="button"
+              className="code-copy-path"
+              aria-label={copiedPath ? 'Copied file path' : 'Copy file path'}
+              title={copiedPath ? 'Copied' : `Copy ${location.path}:${location.startLine}`}
+              onClick={() => {
+                const ref = `${location.path}:${location.startLine}`
+                void navigator.clipboard?.writeText(ref).catch(() => undefined)
+                setCopiedPath(true)
+                window.setTimeout(() => setCopiedPath(false), 1500)
+              }}
+            >
+              {copiedPath ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
+              {copiedPath ? 'Copied' : 'Copy ref'}
+            </button>
             {location.ucmNodeId ? (
               <button
                 type="button"

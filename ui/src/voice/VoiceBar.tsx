@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Check, Copy, Eye, EyeOff, Keyboard, Mic, MicOff, Settings, Square, X } from 'lucide-react'
+import { Check, Copy, Eye, EyeOff, History, Keyboard, Mic, MicOff, RotateCcw, Settings, Square, X } from 'lucide-react'
 import { onScheduleFired } from '../api'
 import { speakableText } from '../voice'
 import type { ConversationStatus } from './conversation'
@@ -32,6 +32,8 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
   const [isAnswerOld, setIsAnswerOld] = useState(false)
   const [isPointed, setIsPointed] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
+  const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null)
   const orb = useRef<HTMLSpanElement>(null)
   const card = useRef<HTMLDivElement>(null)
 
@@ -81,7 +83,7 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
   }, [state.answer, isAnswering])
 
   const answer = state.answer && (!isAnswerOld || isPointed) ? speakableText(state.answer) : ''
-  const hasCard = Boolean(state.approval || state.needsConsent || error || answer)
+  const hasCard = Boolean(state.approval || state.needsConsent || error || answer || (showHistory && state.history.length > 0))
   useLayoutEffect(() => {
     const el = card.current
     const update = () => {
@@ -93,7 +95,7 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
     const observer = new ResizeObserver(update)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [hasCard, answer, error, state.approval, state.needsConsent])
+  }, [hasCard, answer, error, state.approval, state.needsConsent, showHistory, state.history.length])
 
   // Escape closes typing mode; double-Escape stops everything cleanly.
   useEffect(() => {
@@ -102,6 +104,10 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
       if (event.key !== 'Escape') return
       if (typing) {
         setTyping(false)
+        return
+      }
+      if (showHistory) {
+        setShowHistory(false)
         return
       }
       if (state.approval) {
@@ -113,7 +119,7 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [conversation, typing, state.approval])
+  }, [conversation, typing, showHistory, state.approval])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -217,6 +223,18 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
               )}
             </button>
           )}
+          {state.history.length > 0 ? (
+            <button
+              type="button"
+              className={`topbar-action${showHistory ? ' is-active' : ''}`}
+              onClick={() => setShowHistory((current) => !current)}
+              aria-label="Recent voice history"
+              aria-pressed={showHistory}
+              title={`Recent voice history (${state.history.length})`}
+            >
+              <History size={15} aria-hidden="true" />
+            </button>
+          ) : null}
           <button
             type="button"
             className={`topbar-action${typing ? ' is-active' : ''}`}
@@ -339,6 +357,57 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
               >
                 {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
               </button>
+            </div>
+          ) : null}
+          {showHistory && state.history.length > 0 ? (
+            <div className="voice-history" aria-label="Recent voice history">
+              <div className="voice-history-head">
+                <span>Recent ({state.history.length})</span>
+              </div>
+              <ul className="voice-history-list">
+                {state.history.map((turn) => (
+                  <li key={turn.id} className="voice-history-item">
+                    <div className="voice-history-copy">
+                      <p className="voice-history-said">{turn.said}</p>
+                      <p className="voice-history-reply">{turn.reply}</p>
+                    </div>
+                    <div className="voice-history-actions">
+                      <button
+                        type="button"
+                        className="voice-copy-button"
+                        aria-label="Run again"
+                        title="Run again"
+                        onClick={() => {
+                          setShowHistory(false)
+                          void conversation.type(turn.said)
+                        }}
+                      >
+                        <RotateCcw size={12} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="voice-copy-button"
+                        aria-label={copiedTurnId === turn.id ? 'Copied' : 'Copy reply'}
+                        title={copiedTurnId === turn.id ? 'Copied' : 'Copy reply'}
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(turn.reply).catch(() => undefined)
+                          setCopiedTurnId(turn.id)
+                          window.setTimeout(
+                            () => setCopiedTurnId((cur) => (cur === turn.id ? null : cur)),
+                            1500,
+                          )
+                        }}
+                      >
+                        {copiedTurnId === turn.id ? (
+                          <Check size={12} aria-hidden="true" />
+                        ) : (
+                          <Copy size={12} aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
         </div>

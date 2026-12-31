@@ -54,6 +54,8 @@ export type ConversationStatus =
 
 export type Approval = { callId: string; tool?: string; summary: string; detail?: string }
 
+export type VoiceTurn = { id: string; said: string; reply: string; atMs: number }
+
 export type ConversationState = {
   status: ConversationStatus
   /** What the user is saying, or said last. */
@@ -75,6 +77,8 @@ export type ConversationState = {
   dormant: boolean
   /** Only the enrolled voice is followed. */
   voiceId: boolean
+  /** Recent spoken/typed turns for quick copy or replay. */
+  history: VoiceTurn[]
 }
 
 export type ConversationOptions = {
@@ -101,6 +105,7 @@ const START: ConversationState = {
   wakeWord: null,
   dormant: false,
   voiceId: false,
+  history: [],
 }
 
 export function errorMessage(error: unknown): string {
@@ -259,6 +264,18 @@ export class Conversation {
     this.waitingForConsent = ''
     this.set({ needsConsent: false, error: null })
     if (waiting) void this.ask(waiting)
+  }
+
+  private recordTurn(said: string, reply: string): void {
+    const entry: VoiceTurn = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      said: said.trim(),
+      reply: reply.trim(),
+      atMs: Date.now(),
+    }
+    if (!entry.said || !entry.reply) return
+    const next = [entry, ...this.state.history].slice(0, 10)
+    this.set({ history: next })
   }
 
   private resting(): ConversationStatus {
@@ -423,6 +440,7 @@ export class Conversation {
     if (rest) {
       void this.ask(done.length > 0 ? `${rest}\n\n(Already done: ${note})` : rest, text)
     } else {
+      if (note) this.recordTurn(text, note)
       this.set({ status: this.resting() })
     }
   }
@@ -537,6 +555,8 @@ export class Conversation {
     if (!isCurrent()) return
     this.answering = false
     this.setPhase('idle')
+    const finalReply = speakableText(this.state.answer)
+    if (shown.trim() && finalReply) this.recordTurn(shown, finalReply)
     this.set({ approval: null, activity: '', status: this.resting() })
     const next = this.queued
     this.queued = ''

@@ -1,6 +1,6 @@
 import { FolderOpen, LoaderCircle, Minimize2,
   Pin, MousePointerClick } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { readPayload } from '../api'
 import { PaneCollapseButton } from './PaneChrome'
 import type {
@@ -116,6 +116,29 @@ export function StoryPane({
   collapseDisabled = false,
   hidden = false,
 }: StoryPaneProps) {
+  const [actionFilter, setActionFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'error' | 'pinned'>('all')
+  const filteredActions = useMemo(() => {
+    const q = actionFilter.trim().toLowerCase()
+    return actions.filter((action) => {
+      if (statusFilter === 'error' && action.status !== 'failed') return false
+      if (statusFilter === 'pinned' && !pinnedActionIds?.has(action.id)) return false
+      if (!q) return true
+      return (
+        action.label.toLowerCase().includes(q) ||
+        action.kind.toLowerCase().includes(q) ||
+        action.status.toLowerCase().includes(q)
+      )
+    })
+  }, [actions, actionFilter, statusFilter, pinnedActionIds])
+  const errorCount = useMemo(
+    () => actions.filter((action) => action.status === 'failed').length,
+    [actions],
+  )
+  const pinnedCount = useMemo(
+    () => (pinnedActionIds ? actions.filter((action) => pinnedActionIds.has(action.id)).length : 0),
+    [actions, pinnedActionIds],
+  )
   const selectedAction =
     actions.find((action) => action.id === selectedActionId) ?? null
   const selectedStoryStep =
@@ -248,9 +271,51 @@ export function StoryPane({
         ) : (
           <>
             <div className="story-section">
-              <div className="story-section-label">Actions</div>
+              <div className="story-section-label story-section-label-row">
+                <span>Actions</span>
+                {actions.length > 1 ? (
+                  <div className="story-filter-pills" role="group" aria-label="Filter actions">
+                    <button
+                      type="button"
+                      className={`story-filter-pill${statusFilter === 'all' ? ' is-active' : ''}`}
+                      onClick={() => setStatusFilter('all')}
+                    >
+                      All
+                    </button>
+                    {errorCount > 0 ? (
+                      <button
+                        type="button"
+                        className={`story-filter-pill is-error${statusFilter === 'error' ? ' is-active' : ''}`}
+                        onClick={() => setStatusFilter((c) => (c === 'error' ? 'all' : 'error'))}
+                      >
+                        Errors ({errorCount})
+                      </button>
+                    ) : null}
+                    {pinnedCount > 0 ? (
+                      <button
+                        type="button"
+                        className={`story-filter-pill${statusFilter === 'pinned' ? ' is-active' : ''}`}
+                        onClick={() => setStatusFilter((c) => (c === 'pinned' ? 'all' : 'pinned'))}
+                      >
+                        Pinned ({pinnedCount})
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+              {actions.length > 3 ? (
+                <div className="story-filter-bar">
+                  <input
+                    type="search"
+                    value={actionFilter}
+                    onChange={(event) => setActionFilter(event.target.value)}
+                    placeholder="Filter actions…"
+                    aria-label="Filter observed actions"
+                  />
+                </div>
+              ) : null}
               <ul className="action-list" aria-label="Actions">
-                {actions.map((action) => {
+                {filteredActions.map((action) => {
                   const selected = action.id === selectedActionId
                   return (
                     <li key={action.id}>

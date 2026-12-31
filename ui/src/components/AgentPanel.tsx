@@ -12,6 +12,8 @@ import {
   LoaderCircle,
   Mic,
   Monitor,
+  Check,
+  Copy,
   Plus,
   RotateCcw,
   Search,
@@ -902,6 +904,8 @@ export function AgentPanel({
   const [creating, setCreating] = useState(false)
   const [modeBusy, setModeBusy] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
+  const [copiedSession, setCopiedSession] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [sessionListRevision, setSessionListRevision] = useState(0)
   const [webStatus, setWebStatus] = useState<WebStatus | null>(null)
@@ -1688,6 +1692,31 @@ export function AgentPanel({
             type="button"
             variant="outline"
             size="sm"
+            className="agent-export-button"
+            disabled={!session || messages.length === 0}
+            aria-label={copiedSession ? 'Copied session transcript' : 'Copy session as Markdown'}
+            title={copiedSession ? 'Copied transcript' : 'Copy session as Markdown'}
+            onClick={() => {
+              const md = messages
+                .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content.trim())
+                .map((m) => `### ${m.role === 'user' ? 'You' : 'Elucid'}\n\n${m.content.trim()}`)
+                .join('\n\n---\n\n')
+              if (!md) return
+              void navigator.clipboard?.writeText(md).catch(() => undefined)
+              setCopiedSession(true)
+              window.setTimeout(() => setCopiedSession(false), 1500)
+            }}
+          >
+            {copiedSession ? (
+              <Check size={13} aria-hidden="true" />
+            ) : (
+              <Copy size={13} aria-hidden="true" />
+            )}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             className="agent-delete-button"
             disabled={
               !session || running || deleting || modeBusy || voiceBusy
@@ -1970,15 +1999,41 @@ export function AgentPanel({
                         {message.content}
                       </MessageBubble>
                     ) : null}
-                    {!call &&
-                    message.content.trim() &&
-                    voiceStatus?.ttsConfigured ? (
-                      <SpeakButton
-                        text={message.content}
-                        voiceStatus={voiceStatus}
-                        disabled={voiceBusy}
-                        onOpenSettings={() => setVoiceDialogOpen(true)}
-                      />
+                    {!call && message.content.trim() ? (
+                      <div className="agent-message-actions">
+                        <button
+                          type="button"
+                          className="agent-copy-button"
+                          aria-label={copiedMessageId === message.id ? 'Copied reply' : 'Copy reply'}
+                          title={copiedMessageId === message.id ? 'Copied' : 'Copy reply'}
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(message.content).catch(() => undefined)
+                            setCopiedMessageId(message.id)
+                            window.setTimeout(
+                              () => setCopiedMessageId((cur) => (cur === message.id ? null : cur)),
+                              1500,
+                            )
+                          }}
+                        >
+                          {copiedMessageId === message.id ? (
+                            <>
+                              <Check size={12} aria-hidden="true" /> Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={12} aria-hidden="true" /> Copy
+                            </>
+                          )}
+                        </button>
+                        {voiceStatus?.ttsConfigured ? (
+                          <SpeakButton
+                            text={message.content}
+                            voiceStatus={voiceStatus}
+                            disabled={voiceBusy}
+                            onOpenSettings={() => setVoiceDialogOpen(true)}
+                          />
+                        ) : null}
+                      </div>
                     ) : null}
                     {call ? (
                       <ToolCard
