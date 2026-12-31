@@ -46,6 +46,9 @@ vi.mock('../api', () => ({
   resetVoiceId: vi.fn(),
   setVoiceIdEnabled: vi.fn(),
   listSchedules: vi.fn().mockResolvedValue([]),
+  getComputerCapabilities: vi.fn().mockResolvedValue({
+    shell: true, localFiles: true, input: true, inputBackend: 'uinput', clipboard: true, windowControl: true, screenText: true, desktopSummary: 'shell, keyboard & mouse, windows, clipboard, screen OCR',
+  }),
   removeSchedule: vi.fn().mockResolvedValue(true),
   backgroundRead: vi.fn(),
   onScheduleFired: vi.fn().mockResolvedValue(() => undefined),

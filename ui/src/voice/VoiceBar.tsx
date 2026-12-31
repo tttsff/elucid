@@ -82,21 +82,33 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
   const answer = state.answer && (!isAnswerOld || isPointed) ? speakableText(state.answer) : ''
   const hasCard = Boolean(state.approval || state.needsConsent || error || answer)
   useLayoutEffect(() => {
-    const height = hasCard && card.current ? card.current.offsetHeight : 0
-    void setVoiceWindowHeight(BAR_HEIGHT + height)
+    const el = card.current
+    const update = () => {
+      const height = hasCard && el ? el.offsetHeight : 0
+      void setVoiceWindowHeight(BAR_HEIGHT + height)
+    }
+    update()
+    if (!hasCard || !el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
   }, [hasCard, answer, error, state.approval, state.needsConsent])
 
-  // Escape twice stops everything, as the hint says.
+  // Escape closes typing mode; double-Escape stops everything cleanly.
   useEffect(() => {
     let before = 0
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
+      if (typing) {
+        setTyping(false)
+        return
+      }
       if (event.timeStamp - before < 600) conversation.halt()
       before = event.timeStamp
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [conversation])
+  }, [conversation, typing])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -116,7 +128,9 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
           ? 'Starting the local model…'
           : state.status === 'dormant' && state.wakeWord
             ? `Say “${state.wakeWord}”`
-            : LABELS[state.status]
+            : state.status === 'thinking' && state.activity
+              ? state.activity
+              : LABELS[state.status]
   const said = state.heard || state.note
 
   return (
@@ -140,6 +154,7 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
               autoComplete="off"
               spellCheck={false}
             />
+            {isBusy ? <span className="voice-typing-status">{label}</span> : null}
           </form>
         ) : (
           <div className="voice-bar-text">
@@ -247,17 +262,31 @@ export function VoiceBar({ onExit, onSetup }: { onExit: () => void; onSetup?: ()
         <div ref={card} className="voice-card">
           {state.approval ? (
             <div className="voice-ask" role="alertdialog" aria-label="Approval required">
-              <p title={state.approval.summary}>{state.approval.summary}</p>
-              <button type="button" onClick={() => void conversation.decide('deny')}>
-                Deny
-              </button>
-              <button
-                type="button"
-                className="is-primary"
-                onClick={() => void conversation.decide('approve')}
-              >
-                Approve
-              </button>
+              <div className="voice-ask-body">
+                <div className="voice-ask-head">
+                  {state.approval.tool ? (
+                    <span className="voice-tool-badge">
+                      {state.approval.tool.replace(/_/g, ' ')}
+                    </span>
+                  ) : null}
+                  <p title={state.approval.summary}>{state.approval.summary}</p>
+                </div>
+                {state.approval.detail && state.approval.detail !== state.approval.summary ? (
+                  <code className="voice-ask-detail">{state.approval.detail}</code>
+                ) : null}
+              </div>
+              <div className="voice-ask-actions">
+                <button type="button" onClick={() => void conversation.decide('deny')}>
+                  Deny
+                </button>
+                <button
+                  type="button"
+                  className="is-primary"
+                  onClick={() => void conversation.decide('approve')}
+                >
+                  Approve
+                </button>
+              </div>
             </div>
           ) : null}
           {state.needsConsent && provider ? (

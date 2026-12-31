@@ -3730,6 +3730,11 @@ pub fn remove_schedule(engine: State<'_, Engine>, id: String) -> Result<bool, St
 }
 
 #[tauri::command]
+pub fn computer_capabilities(engine: State<'_, Engine>) -> engine::ComputerCapabilities {
+    engine.computer_capabilities()
+}
+
+#[tauri::command]
 pub async fn voice_background_read(
     engine: State<'_, Engine>,
     request: String,

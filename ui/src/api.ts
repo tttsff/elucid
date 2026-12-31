@@ -147,6 +147,7 @@ import type {
   VoiceAudio,
   VoiceCaptureInfo,
   BackgroundRead,
+  ComputerCapabilities,
   FastVoiceStatus,
   Schedule,
   ScheduleFired,
@@ -1392,4 +1393,8 @@ export function deleteAllAgentMemory(): Promise<AgentDeleteCounts> {
 
 export function deleteAllAgentData(): Promise<AgentDeleteCounts> {
   return invoke<AgentDeleteCounts>('delete_all_agent_data')
+}
+
+export function getComputerCapabilities(): Promise<ComputerCapabilities> {
+  return invoke<ComputerCapabilities>('computer_capabilities')
 }

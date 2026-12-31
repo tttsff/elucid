@@ -7,6 +7,7 @@ mod ai;
 mod api;
 mod attachments;
 mod background;
+mod computer;
 #[cfg(unix)]
 mod daemon;
 mod desktop;
@@ -65,6 +66,7 @@ pub use attachments::{
     AgentAttachmentRequest, AttachmentKind, AttachmentLimits, AttachmentRange, ResolvedAttachment,
 };
 pub use background::BackgroundRead;
+pub use computer::ComputerCapabilities;
 #[cfg(unix)]
 pub use daemon::{DaemonClient, DaemonRequest, DaemonResponse, DaemonSubscription, SessionDaemon};
 pub use desktop::VoiceControl;

@@ -16281,3 +16281,107 @@ input[type="radio"] {
 .voice-bar[data-status='dormant'] .voice-said.is-idle {
   color: var(--ink-body);
 }
+
+.voice-bar-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.voice-typing-status {
+  flex: 0 0 auto;
+  max-width: 170px;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.voice-ask-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.voice-ask-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.voice-ask-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+.voice-tool-badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+  color: var(--ink-primary);
+  font-size: 0.6875rem;
+  font-weight: 560;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+.voice-ask-detail {
+  display: block;
+  max-height: 54px;
+  padding: 5px 8px;
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--background) 65%, transparent);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.voice-caps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+}
+.voice-cap-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--chrome-field);
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+}
+.voice-cap-pill.is-ready {
+  color: var(--ink-primary);
+}
+.voice-cap-dot {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+}
+.voice-cap-pill.is-ready .voice-cap-dot {
+  background: var(--ink-success);
+}
+.voice-cap-label {
+  flex: 1 1 auto;
+  font-weight: 520;
+}
+.voice-cap-note {
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+}
+.voice-shell {
+  box-shadow: 0 10px 30px color-mix(in srgb, #000 28%, transparent);
+}
+.voice-bar[data-status='hearing'] .voice-orb::before {
+  animation: breathe 900ms ease-in-out infinite;
+}

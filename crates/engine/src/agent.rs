@@ -37,7 +37,7 @@ const AGENT_MAX_TOKENS: u32 = 4096;
 const AGENT_MAX_TOOL_ROUNDS: usize = 24;
 const AGENT_COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
 const AGENT_APPROVAL_TIMEOUT: Duration = Duration::from_secs(600);
-const AGENT_TOOL_OUTPUT_LIMIT: usize = 20_000;
+pub(crate) const AGENT_TOOL_OUTPUT_LIMIT: usize = 20_000;
 const AGENT_TEST_RUN_TIMEOUT: Duration = Duration::from_secs(600);
 const AGENT_TEST_CANCEL_TIMEOUT: Duration = Duration::from_secs(30);
 const AGENT_TEST_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(600);
@@ -339,7 +339,7 @@ impl AgentRuntime {
             .clone()
     }
 
-    fn is_cancelled(&self) -> bool {
+    pub(crate) fn is_cancelled(&self) -> bool {
         self.cancel.load(Ordering::SeqCst)
     }
 
@@ -879,8 +879,9 @@ enum ParsedAgentResponse {
 
 #[derive(Deserialize)]
 struct RawToolCall {
+    #[serde(alias = "name")]
     tool: String,
-    #[serde(default)]
+    #[serde(default, alias = "args")]
     arguments: Option<Value>,
 }
 
@@ -919,12 +920,17 @@ fn visible_text_end(raw: &str) -> usize {
 fn parse_agent_response(raw: &str) -> ParsedAgentResponse {
     if let Some(position) = raw.find(TOOL_FENCE) {
         let rest = &raw[position + TOOL_FENCE.len()..];
-        let Some(start) = rest.find('{') else {
+        let fenced = match rest.find("```") {
+            Some(close) => &rest[..close],
+            None => rest,
+        };
+        let Some(start) = fenced.find('{') else {
             return ParsedAgentResponse::Malformed;
         };
-        let Some(end) = rest.rfind('}') else {
+        let Some(end) = fenced.rfind('}') else {
             return ParsedAgentResponse::Malformed;
         };
+        let rest = fenced;
         if end < start {
             return ParsedAgentResponse::Malformed;
         }
@@ -968,7 +974,7 @@ fn parse_agent_response(raw: &str) -> ParsedAgentResponse {
     }
 }
 
-fn tool_summary(name: &str, arguments: &Value) -> String {
+pub(crate) fn tool_summary(name: &str, arguments: &Value) -> String {
     let path = arguments
         .get("path")
         .and_then(Value::as_str)
@@ -1018,6 +1024,112 @@ fn tool_summary(name: &str, arguments: &Value) -> String {
             } else {
                 format!("Run {program} {arguments}")
             }
+        }
+        "run_shell" => {
+            let command = arguments
+                .get("command")
+                .and_then(Value::as_str)
+                .unwrap_or("shell command");
+            let short = truncate_chars(command, 64);
+            format!("Run shell: {short}")
+        }
+        "read_local_file" => {
+            let path = arguments
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or("file");
+            format!("Read {path}")
+        }
+        "write_local_file" => {
+            let path = arguments
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or("file");
+            let append = arguments
+                .get("append")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if append {
+                format!("Append to {path}")
+            } else {
+                format!("Write {path}")
+            }
+        }
+        "list_windows" => "List open windows".to_owned(),
+        "window_action" => {
+            let action = arguments
+                .get("action")
+                .and_then(Value::as_str)
+                .unwrap_or("focus");
+            let target = arguments
+                .get("target")
+                .and_then(Value::as_str)
+                .unwrap_or("active window");
+            format!("Window {action}: {target}")
+        }
+        "screen_text" => match arguments.get("query").and_then(Value::as_str) {
+            Some(query) if !query.trim().is_empty() => format!("Find '{query}' on screen"),
+            _ => "Read text on screen".to_owned(),
+        },
+        "computer_input" => {
+            let action = arguments
+                .get("action")
+                .and_then(Value::as_str)
+                .unwrap_or("input");
+            match action {
+                "type" => {
+                    let text = arguments.get("text").and_then(Value::as_str).unwrap_or("");
+                    let short = truncate_chars(text, 40);
+                    let enter = arguments
+                        .get("enter")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    if enter {
+                        format!("Type '{short}' + Enter")
+                    } else {
+                        format!("Type '{short}'")
+                    }
+                }
+                "key" => {
+                    let key = arguments
+                        .get("key")
+                        .and_then(Value::as_str)
+                        .unwrap_or("key");
+                    format!("Press {key}")
+                }
+                "click" | "double_click" | "right_click" | "move" => {
+                    let x = arguments.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+                    let y = arguments.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+                    format!("{action} at ({x:.0}, {y:.0})")
+                }
+                "scroll" => {
+                    let delta = arguments.get("delta").and_then(Value::as_i64).unwrap_or(-4);
+                    if delta < 0 {
+                        "Scroll down".to_owned()
+                    } else {
+                        "Scroll up".to_owned()
+                    }
+                }
+                _ => format!("Desktop input: {action}"),
+            }
+        }
+        "clipboard" => {
+            let action = arguments
+                .get("action")
+                .and_then(Value::as_str)
+                .unwrap_or("get");
+            if action == "set" {
+                "Copy text to clipboard".to_owned()
+            } else {
+                "Read clipboard".to_owned()
+            }
+        }
+        "set_reminder" => {
+            let cmd = arguments
+                .get("command")
+                .and_then(Value::as_str)
+                .unwrap_or("reminder");
+            format!("Set reminder: {}", truncate_chars(cmd, 48))
         }
         "open_url" => {
             let url = arguments
@@ -1131,7 +1243,7 @@ fn tool_summary(name: &str, arguments: &Value) -> String {
 /// Redact one source line at a time so the line numbers the model sees and
 /// cites remain the real file line numbers. Multi-line PEM blocks are tracked
 /// explicitly and replaced with one redacted line per original line.
-fn redacted_file_lines(content: &str) -> Vec<String> {
+pub(crate) fn redacted_file_lines(content: &str) -> Vec<String> {
     let mut lines = Vec::new();
     let mut in_private_key = false;
     for line in content.lines() {
@@ -1154,7 +1266,7 @@ fn redacted_file_lines(content: &str) -> Vec<String> {
     lines
 }
 
-fn truncate_chars(text: &str, limit: usize) -> String {
+pub(crate) fn truncate_chars(text: &str, limit: usize) -> String {
     if text.chars().count() <= limit {
         return text.to_owned();
     }
@@ -1166,7 +1278,7 @@ fn truncate_chars(text: &str, limit: usize) -> String {
     truncated
 }
 
-fn redacted(text: &str, limit: usize) -> String {
+pub(crate) fn redacted(text: &str, limit: usize) -> String {
     truncate_chars(&redact_text(text).0, limit)
 }
 
@@ -1177,7 +1289,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn unified_diff(path: &str, before: &str, after: &str) -> String {
+pub(crate) fn unified_diff(path: &str, before: &str, after: &str) -> String {
     let diff = similar::TextDiff::from_lines(before, after);
     let mut text = diff
         .unified_diff()
@@ -1424,7 +1536,7 @@ pub(crate) fn tool_error(summary: impl Into<String>, content: impl Into<String>)
     }
 }
 
-fn tool_cancelled(summary: impl Into<String>) -> ToolOutcome {
+pub(crate) fn tool_cancelled(summary: impl Into<String>) -> ToolOutcome {
     ToolOutcome {
         status: ToolStatus::Cancelled,
         summary: summary.into(),
@@ -1434,7 +1546,7 @@ fn tool_cancelled(summary: impl Into<String>) -> ToolOutcome {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ApprovalOutcome {
+pub(crate) enum ApprovalOutcome {
     Approved,
     Denied,
     Cancelled,
@@ -1499,7 +1611,7 @@ fn resolve_agent_program(cwd: &Path, program: &str) -> PathBuf {
 }
 
 impl Engine {
-    async fn agent_request_approval(
+    pub(crate) async fn agent_request_approval(
         &self,
         context: &AgentToolContext<'_>,
         call_id: &str,
@@ -3179,6 +3291,7 @@ impl Engine {
         let cancel = runtime.cancel_flag();
         let request_images = crate::ai::sanitize_request_images(&request.images)?;
         let rounds = AGENT_MAX_TOOL_ROUNDS.saturating_add(1);
+        let mut malformed_retried = false;
         for round in 0..rounds {
             if runtime.is_cancelled() {
                 let _ = sink.send(AgentStreamEvent::Cancelled {
@@ -3334,6 +3447,36 @@ impl Engine {
                     return Ok(());
                 }
                 ParsedAgentResponse::Malformed => {
+                    if !malformed_retried {
+                        malformed_retried = true;
+                        let call_id = Uuid::new_v4().to_string();
+                        let _ = self
+                            .agent_persist_message(
+                                &session.id,
+                                "assistant",
+                                raw.trim(),
+                                None,
+                                &turn.turn_id,
+                                &sink,
+                            )
+                            .await;
+                        let retry_meta = tool_result_metadata(
+                            &call_id,
+                            "format_error",
+                            &tool_error("Invalid tool block", "Retry with valid JSON wrapper."),
+                        );
+                        let _ = self
+                            .agent_persist_message(
+                                &session.id,
+                                "tool",
+                                "Error: your engine-tool block was invalid or missing \"tool\". Reply again with exactly:\n```engine-tool\n{\"tool\":\"TOOL_NAME\",\"arguments\":{...}}\n```\nFor real-screen actions use computer_input, window_action, or screen_text (not bare action/program objects).",
+                                Some(retry_meta),
+                                &turn.turn_id,
+                                &sink,
+                            )
+                            .await;
+                        continue;
+                    }
                     if !raw.trim().is_empty() {
                         let _ = self
                             .agent_persist_message(
@@ -3394,6 +3537,9 @@ impl Engine {
                         refused
                     } else if voice && name == "desktop_control" {
                         self.agent_desktop_control(&arguments).await
+                    } else if voice && crate::agent_voice::is_voice_computer_tool(&name) {
+                        self.agent_voice_computer_tool(&context, &call_id, &name, &arguments)
+                            .await
                     } else {
                         self.execute_agent_tool(&context, &call_id, &name, &arguments)
                             .await

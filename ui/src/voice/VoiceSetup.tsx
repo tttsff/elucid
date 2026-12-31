@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   cancelVoiceIdEnrollment,
   finishVoiceIdEnrollment,
+  getComputerCapabilities,
   getVoiceIdStatus,
   listAiModels,
   listSchedules,
@@ -17,7 +18,7 @@ import { FastVoiceCard } from '../components/FastVoiceCard'
 import { OmniVoiceModelCard } from '../components/OmniVoiceModelCard'
 import { TinyAsrModelCard } from '../components/TinyAsrModelCard'
 import { Button } from '../components/ui/button'
-import type { Schedule, VoiceIdStatus, VoiceSettings, VoiceStatus } from '../types'
+import type { ComputerCapabilities, Schedule, VoiceIdStatus, VoiceSettings, VoiceStatus } from '../types'
 import { errorMessage } from './conversation'
 import type { ConversationStatus } from './conversation'
 import { providerLabel } from './runtime'
@@ -92,6 +93,7 @@ export function VoiceSetup({
   const [voiceIdNote, setVoiceIdNote] = useState<string | null>(null)
   const [schedules, setSchedules] = useState<Schedule[]>([])
   const [schedulesError, setSchedulesError] = useState<string | null>(null)
+  const [caps, setCaps] = useState<ComputerCapabilities | null>(null)
   const providerId = provider?.id ?? null
 
   const settings = status?.settings
@@ -121,6 +123,7 @@ export function VoiceSetup({
   useEffect(() => {
     void reloadVoiceId()
     void reloadSchedules()
+    void getComputerCapabilities().then(setCaps).catch(() => setCaps(null))
   }, [reloadVoiceId, reloadSchedules])
 
   useEffect(() => {
@@ -607,6 +610,31 @@ export function VoiceSetup({
           </p>
         ) : null}
       </div>
+
+      {caps ? (
+        <div className="voice-mode-section">
+          <div className="section-head">
+            <p className="section-kicker">Computer control</p>
+            <h2 className="section-title">What voice mode can do on this computer</h2>
+          </div>
+          <div className="voice-caps-grid">
+            {[
+              { label: 'Shell commands', ok: caps.shell, note: 'bash / sh' },
+              { label: 'Any local file', ok: caps.localFiles, note: 'read & write' },
+              { label: 'Keyboard & mouse', ok: caps.input, note: caps.inputBackend ?? 'unavailable' },
+              { label: 'Window control', ok: caps.windowControl, note: 'focus, close, move' },
+              { label: 'Clipboard', ok: caps.clipboard, note: 'read & write' },
+              { label: 'Screen OCR', ok: caps.screenText, note: 'find & click text' },
+            ].map((item) => (
+              <div key={item.label} className={`voice-cap-pill${item.ok ? ' is-ready' : ''}`}>
+                <span className="voice-cap-dot" aria-hidden="true" />
+                <span className="voice-cap-label">{item.label}</span>
+                <span className="voice-cap-note">{item.note}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <div className="voice-mode-section">
         <div className="section-head">

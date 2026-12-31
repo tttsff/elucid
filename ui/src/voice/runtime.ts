@@ -8,7 +8,7 @@ export function classifyVoiceCommand(text: string): VoiceRisk {
     ['.ssh/', '.aws/credentials', '.git-credentials', 'id_rsa', 'keychain'].some(
       (needle) => value.includes(needle),
     ) ||
-    ['javascript:', 'file:', 'data:', 'vbscript:'].some((needle) =>
+    ['javascript:', 'vbscript:', 'file://', 'data:text/html'].some((needle) =>
       value.includes(needle),
     ) ||
     ['self-tamper', 'noca.config', 'safetygate'].some((needle) =>
@@ -183,6 +183,47 @@ export function approvalQuestion(tool: string, details: unknown, language: strin
   if (tool === 'run_command' && program) {
     return ask(`Shall I run ${program}?`, `Ska jag köra ${program}?`)
   }
+  if (tool === 'run_shell') {
+    const command = field(details, 'command').slice(0, 60)
+    return command
+      ? ask(`Shall I run ${command}?`, `Ska jag köra ${command}?`)
+      : ask('Shall I run this shell command?', 'Ska jag köra det här shellkommandot?')
+  }
+  if (tool === 'read_local_file' && file) {
+    return ask(`Shall I read ${file}?`, `Ska jag läsa ${file}?`)
+  }
+  if (tool === 'write_local_file' && file) {
+    return ask(`Shall I write ${file}?`, `Ska jag skriva ${file}?`)
+  }
+  if (tool === 'window_action') {
+    const target = field(details, 'target') || ask('the active window', 'det aktiva fönstret')
+    return ask(`Shall I close ${target}?`, `Ska jag stänga ${target}?`)
+  }
+  if (tool === 'computer_input') {
+    const action = field(details, 'action')
+    if (action === 'type') {
+      const text = field(details, 'text').slice(0, 40)
+      return text
+        ? ask(`Shall I type ${text}?`, `Ska jag skriva ${text}?`)
+        : ask('Shall I type this?', 'Ska jag skriva detta?')
+    }
+    if (action === 'key') {
+      const key = field(details, 'key')
+      return key
+        ? ask(`Shall I press ${key}?`, `Ska jag trycka ${key}?`)
+        : ask('Shall I press that key?', 'Ska jag trycka på den tangenten?')
+    }
+    if (action === 'click' || action === 'double_click' || action === 'right_click') {
+      return ask('Shall I click there?', 'Ska jag klicka där?')
+    }
+    return ask('Shall I send that input?', 'Ska jag utföra den inmatningen?')
+  }
+  if (tool === 'clipboard') {
+    const action = field(details, 'action')
+    return action === 'set'
+      ? ask('Shall I copy that to the clipboard?', 'Ska jag kopiera det till urklipp?')
+      : ask('Shall I read your clipboard?', 'Ska jag läsa ditt urklipp?')
+  }
   return ask('Is that all right?', 'Går det bra?')
 }
 
@@ -227,8 +268,9 @@ export function backgroundRequest(text: string): string | null {
   const url = hasWebAddress(trimmed)
   const webWord = /\b(?:online|on the web|on the internet|på nätet|på webben|på internet)\b/i.test(trimmed)
   const readVerb = /^(?:please\s+)?(?:read(?:\s+(?:aloud|about|up))?|läs(?:\s+(?:upp|om|högt))?|look\s+up|search(?:\s+(?:the\s+web|online))?(?:\s+for)?|sök(?:\s+(?:på\s+(?:nätet|webben)|efter))?|slå\s+upp|find\s+out\s+about|berätta\s+om|hitta\s+information\s+om)\b/i
-  const explicitWeb = /^(?:please\s+)?(?:read\s+(?:about|aloud)|läs\s+(?:upp|om)|look\s+up|search|sök|slå\s+upp|find\s+out\s+about|berätta\s+om|hitta\s+information\s+om)/i
-  if (readVerb.test(trimmed) && (url || webWord || explicitWeb.test(trimmed))) {
+  const localTarget = /\b(?:file|folder|dir|directory|project|code|repo|terminal|screen|window|clipboard|fil|mapp|projekt|kod|skärm|fönster|urklipp)\b|\.(?:md|mdx|txt|rs|ts|tsx|js|jsx|py|json|toml|yaml|yml|css|html|sh)\b|~\//i
+  const explicitWebPhrase = /^(?:please\s+)?(?:look\s+up|search\s+(?:the\s+web|online)|sök\s+på\s+(?:nätet|webben)|slå\s+upp|find\s+out\s+about|hitta\s+information\s+om)\b/i
+  if (readVerb.test(trimmed) && !localTarget.test(trimmed) && (url || webWord || explicitWebPhrase.test(trimmed))) {
     return trimmed
   }
   return null

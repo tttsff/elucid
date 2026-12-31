@@ -1,0 +1,1587 @@
+//! Full computer control for voice mode (and future desktop agent flows).
+//!
+//! Designed to work with zero `unsafe` Rust and zero mandatory external
+//! automation daemons:
+//! - On Linux Wayland/Hyprland: `hyprctl repl` for window inspection/control,
+//!   `/dev/uinput` (via a tiny stdlib Python helper passed JSON on stdin) for
+//!   exact absolute mouse positioning and keyboard shortcuts, `wl-copy` /
+//!   `wl-paste` for layout-independent Unicode typing & clipboard access, and
+//!   `grim -s 1` + `tesseract tsv` for reading screen text with clickable
+//!   logical coordinates.
+//! - Fallbacks: `wtype`, `ydotool`, `xdotool`, `xclip` on Linux; `osascript`,
+//!   `pbcopy`, `pbpaste`, `screencapture` on macOS.
+
+use crate::desktop::on_path;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+const MAX_SHELL_OUTPUT_BYTES: usize = 24_000;
+const MAX_LOCAL_FILE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_OCR_ITEMS: usize = 160;
+const DEFAULT_SHELL_TIMEOUT_SECS: u64 = 120;
+const MAX_SHELL_TIMEOUT_SECS: u64 = 300;
+
+/// What desktop control backends are available right now on this computer.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerCapabilities {
+    pub shell: bool,
+    pub local_files: bool,
+    pub input: bool,
+    pub input_backend: Option<String>,
+    pub clipboard: bool,
+    pub window_control: bool,
+    pub screen_text: bool,
+    pub desktop_summary: String,
+}
+
+pub fn capabilities() -> ComputerCapabilities {
+    let shell = on_path("bash").is_some() || on_path("sh").is_some();
+    let input_backend = detect_input_backend();
+    let clipboard = if cfg!(target_os = "macos") {
+        on_path("pbcopy").is_some() && on_path("pbpaste").is_some()
+    } else {
+        (on_path("wl-copy").is_some() && on_path("wl-paste").is_some())
+            || (on_path("xclip").is_some() && std::env::var_os("DISPLAY").is_some())
+    };
+    let window_control = if cfg!(target_os = "macos") {
+        on_path("osascript").is_some()
+    } else {
+        on_hyprland()
+    };
+    let screen_text = if cfg!(target_os = "macos") {
+        on_path("screencapture").is_some() && on_path("tesseract").is_some()
+    } else {
+        on_path("grim").is_some() && on_path("tesseract").is_some()
+    };
+    let mut parts = Vec::new();
+    if shell {
+        parts.push("shell");
+    }
+    if input_backend.is_some() {
+        parts.push("keyboard & mouse");
+    }
+    if window_control {
+        parts.push("windows");
+    }
+    if clipboard {
+        parts.push("clipboard");
+    }
+    if screen_text {
+        parts.push("screen OCR");
+    }
+    ComputerCapabilities {
+        shell,
+        local_files: true,
+        input: input_backend.is_some(),
+        input_backend,
+        clipboard,
+        window_control,
+        screen_text,
+        desktop_summary: parts.join(", "),
+    }
+}
+
+fn detect_input_backend() -> Option<String> {
+    if cfg!(target_os = "macos") {
+        return on_path("osascript").map(|_| "osascript".to_owned());
+    }
+    if uinput_writable() && on_path("python3").is_some() {
+        return Some("uinput".to_owned());
+    }
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() && on_path("wtype").is_some() {
+        return Some("wtype".to_owned());
+    }
+    if on_path("ydotool").is_some() {
+        return Some("ydotool".to_owned());
+    }
+    if std::env::var_os("DISPLAY").is_some() && on_path("xdotool").is_some() {
+        return Some("xdotool".to_owned());
+    }
+    None
+}
+
+fn uinput_writable() -> bool {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/uinput")
+        .is_ok()
+}
+
+fn on_hyprland() -> bool {
+    std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() && on_path("hyprctl").is_some()
+}
+
+fn run_output(program: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn hyprland(script: &str) -> Result<String, String> {
+    if !on_hyprland() {
+        return Err("Hyprland window control is not available on this desktop.".to_owned());
+    }
+    let out = Command::new("hyprctl")
+        .args(["repl", script])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("Failed to run hyprctl: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+    if out.status.success() {
+        Ok(stdout)
+    } else if !stderr.is_empty() {
+        Err(stderr)
+    } else {
+        Err(stdout)
+    }
+}
+
+/// Expand leading `~` or `~/` to the user's home folder.
+pub(crate) fn expand_user_path(raw: &str, base: &Path) -> PathBuf {
+    let expanded = if raw == "~" {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(raw))
+    } else if let Some(rest) = raw.strip_prefix("~/") {
+        std::env::var_os("HOME")
+            .map(|h| PathBuf::from(h).join(rest))
+            .unwrap_or_else(|| PathBuf::from(raw))
+    } else {
+        PathBuf::from(raw)
+    };
+    if expanded.is_absolute() {
+        expanded
+    } else {
+        base.join(expanded)
+    }
+}
+
+/// Known terminal emulator window classes (use Ctrl+Shift+V for paste).
+pub(crate) fn is_terminal_class(class: &str) -> bool {
+    let c = class.trim().to_ascii_lowercase();
+    matches!(
+        c.as_str(),
+        "kitty"
+            | "alacritty"
+            | "foot"
+            | "footclient"
+            | "wezterm"
+            | "org.wezfurlong.wezterm"
+            | "konsole"
+            | "org.kde.konsole"
+            | "gnome-terminal"
+            | "gnome-terminal-server"
+            | "org.gnome.console"
+            | "kgx"
+            | "xterm"
+            | "uxterm"
+            | "urxvt"
+            | "rxvt"
+            | "tilix"
+            | "terminator"
+            | "ghostty"
+            | "com.mitchellh.ghostty"
+            | "warp"
+            | "st"
+            | "rio"
+    ) || c.contains("terminal")
+}
+
+// ---------------------------------------------------------------------------
+// Shell execution
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub(crate) struct ShellResult {
+    pub exit_code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub timed_out: bool,
+    pub cancelled: bool,
+}
+
+pub(crate) fn run_shell_command(
+    command: &str,
+    cwd: &Path,
+    timeout_secs: Option<u64>,
+    cancel: Option<&AtomicBool>,
+) -> Result<ShellResult, String> {
+    let shell = on_path("bash")
+        .or_else(|| on_path("sh"))
+        .ok_or_else(|| "No shell (bash or sh) was found.".to_owned())?;
+    let flag = if shell.file_name().and_then(|n| n.to_str()) == Some("bash") {
+        "-lc"
+    } else {
+        "-c"
+    };
+    let timeout = Duration::from_secs(
+        timeout_secs
+            .unwrap_or(DEFAULT_SHELL_TIMEOUT_SECS)
+            .clamp(1, MAX_SHELL_TIMEOUT_SECS),
+    );
+    let mut cmd = Command::new(shell);
+    cmd.args([flag, command])
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to start shell command: {e}"))?;
+    let started = Instant::now();
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let stdout_thread = std::thread::spawn(move || {
+        use std::io::Read;
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stdout_pipe.take() {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let stderr_thread = std::thread::spawn(move || {
+        use std::io::Read;
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stderr_pipe.take() {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let mut timed_out = false;
+    let mut cancelled = false;
+    let exit_code = loop {
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            cancelled = true;
+            kill_process_tree(&mut child);
+            let _ = child.wait();
+            break None;
+        }
+        if started.elapsed() >= timeout {
+            timed_out = true;
+            kill_process_tree(&mut child);
+            let _ = child.wait();
+            break None;
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code(),
+            Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+            Err(e) => {
+                kill_process_tree(&mut child);
+                let _ = child.wait();
+                return Err(format!("Failed waiting for shell command: {e}"));
+            }
+        }
+    };
+    let stdout_bytes = stdout_thread.join().unwrap_or_default();
+    let stderr_bytes = stderr_thread.join().unwrap_or_default();
+    Ok(ShellResult {
+        exit_code,
+        stdout: cap_utf8(&stdout_bytes, MAX_SHELL_OUTPUT_BYTES),
+        stderr: cap_utf8(&stderr_bytes, MAX_SHELL_OUTPUT_BYTES / 2),
+        timed_out,
+        cancelled,
+    })
+}
+
+fn kill_process_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        if let Ok(pid) = i32::try_from(child.id()) {
+            let _ = Command::new("kill")
+                .args(["-TERM", "--", &format!("-{pid}")])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            std::thread::sleep(Duration::from_millis(120));
+            let _ = Command::new("kill")
+                .args(["-KILL", "--", &format!("-{pid}")])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            return;
+        }
+    }
+    let _ = child.kill();
+}
+
+fn cap_utf8(bytes: &[u8], limit: usize) -> String {
+    if bytes.len() <= limit {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    let mut end = limit;
+    while end > 0 && (bytes[end] & 0xC0) == 0x80 {
+        end -= 1;
+    }
+    format!(
+        "{}\n[truncated {} bytes]",
+        String::from_utf8_lossy(&bytes[..end]),
+        bytes.len() - end
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Local file read/write (works anywhere on disk, with or without a project)
+// ---------------------------------------------------------------------------
+
+pub(crate) fn read_local_file_text(path: &Path) -> Result<String, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if meta.is_dir() {
+        let mut entries = Vec::new();
+        for entry in std::fs::read_dir(path)
+            .map_err(|e| format!("{}: {e}", path.display()))?
+            .flatten()
+        {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let mark = if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                "/"
+            } else {
+                ""
+            };
+            entries.push(format!("{name}{mark}"));
+        }
+        entries.sort();
+        return Ok(format!(
+            "Directory {} ({} items):\n{}",
+            path.display(),
+            entries.len(),
+            entries.join("\n")
+        ));
+    }
+    if meta.len() > MAX_LOCAL_FILE_BYTES as u64 {
+        return Err(format!(
+            "{} is too large ({} bytes, limit {} bytes).",
+            path.display(),
+            meta.len(),
+            MAX_LOCAL_FILE_BYTES
+        ));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.iter().take(4096).any(|&b| b == 0) {
+        return Err(format!("{} appears to be a binary file.", path.display()));
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+pub(crate) fn write_local_file_text(
+    path: &Path,
+    content: &str,
+    append: bool,
+) -> Result<(Option<String>, String), String> {
+    if content.len() > MAX_LOCAL_FILE_BYTES {
+        return Err(format!(
+            "Content exceeds the {} byte limit.",
+            MAX_LOCAL_FILE_BYTES
+        ));
+    }
+    let before = if path.exists() {
+        let raw = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if raw.len() <= MAX_LOCAL_FILE_BYTES && !raw.iter().take(4096).any(|&b| b == 0) {
+            Some(String::from_utf8_lossy(&raw).into_owned())
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed creating parent directory {}: {e}", parent.display()))?;
+    }
+    let next = if append {
+        let mut combined = before.clone().unwrap_or_default();
+        combined.push_str(content);
+        combined
+    } else {
+        content.to_owned()
+    };
+    std::fs::write(path, next.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((before, next))
+}
+
+// ---------------------------------------------------------------------------
+// Monitors & window management
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub(crate) struct MonitorRect {
+    pub name: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub scale: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub(crate) struct WindowInfo {
+    pub address: String,
+    pub class: String,
+    pub title: String,
+    pub workspace: String,
+    pub pid: u32,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub focus_history_id: i32,
+    pub floating: bool,
+    pub fullscreen: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct DesktopBounds {
+    pub min_x: f64,
+    pub min_y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+pub(crate) fn compute_desktop_bounds(monitors: &[MonitorRect]) -> DesktopBounds {
+    if monitors.is_empty() {
+        return DesktopBounds {
+            min_x: 0.0,
+            min_y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+    }
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for m in monitors {
+        let scale = if m.scale > 0.0 { m.scale } else { 1.0 };
+        let lw = m.width / scale;
+        let lh = m.height / scale;
+        min_x = min_x.min(m.x);
+        min_y = min_y.min(m.y);
+        max_x = max_x.max(m.x + lw);
+        max_y = max_y.max(m.y + lh);
+    }
+    DesktopBounds {
+        min_x,
+        min_y,
+        width: (max_x - min_x).max(1.0),
+        height: (max_y - min_y).max(1.0),
+    }
+}
+
+pub(crate) fn list_monitors() -> Vec<MonitorRect> {
+    if !on_hyprland() {
+        return Vec::new();
+    }
+    let script = "\
+local out = {}
+for _, m in ipairs(hl.get_monitors()) do
+  local name = string.gsub(tostring(m.name or ''), '[\\t\\r\\n]', ' ')
+  out[#out + 1] = string.format('%s\\t%.2f\\t%.2f\\t%.2f\\t%.2f\\t%.4f',
+    name, m.x or 0, m.y or 0, m.width or 1920, m.height or 1080, m.scale or 1)
+end
+return table.concat(out, '\\n')";
+    let Ok(text) = hyprland(script) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter_map(|line| {
+            let mut p = line.split('\t');
+            Some(MonitorRect {
+                name: p.next()?.to_owned(),
+                x: p.next()?.parse().ok()?,
+                y: p.next()?.parse().ok()?,
+                width: p.next()?.parse().ok()?,
+                height: p.next()?.parse().ok()?,
+                scale: p.next()?.parse().ok()?,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn list_windows() -> Result<Vec<WindowInfo>, String> {
+    if cfg!(target_os = "macos") {
+        let script = r#"tell application "System Events"
+set out to ""
+repeat with p in (every process whose background only is false)
+  set pname to name of p
+  try
+    repeat with w in windows of p
+      set out to out & pname & "\t" & (name of w) & "\n"
+    end repeat
+  on error
+    set out to out & pname & "\t\n"
+  end try
+end repeat
+return out
+end tell"#;
+        let raw = run_output("osascript", &["-e", script])
+            .ok_or_else(|| "Could not list windows via osascript.".to_owned())?;
+        return Ok(raw
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .enumerate()
+            .map(|(i, line)| {
+                let mut parts = line.splitn(2, '\t');
+                let class = parts.next().unwrap_or("").to_owned();
+                let title = parts.next().unwrap_or("").to_owned();
+                WindowInfo {
+                    address: format!("mac-{i}"),
+                    class,
+                    title,
+                    workspace: "main".to_owned(),
+                    pid: 0,
+                    x: 0,
+                    y: 0,
+                    width: 0,
+                    height: 0,
+                    focus_history_id: i as i32,
+                    floating: false,
+                    fullscreen: false,
+                }
+            })
+            .collect());
+    }
+    let script = "\
+local out = {}
+for _, w in ipairs(hl.get_windows()) do
+  if w.mapped ~= false then
+    local cls = string.gsub(tostring(w.class or ''), '[\\t\\r\\n]', ' ')
+    local title = string.gsub(tostring(w.title or ''), '[\\t\\r\\n]', ' ')
+    local ws = string.gsub(tostring((w.workspace and (w.workspace.name or w.workspace.id)) or ''), '[\\t\\r\\n]', ' ')
+    local addr = tostring(w.address or '')
+    local ax = math.floor((w.at and w.at.x) or 0)
+    local ay = math.floor((w.at and w.at.y) or 0)
+    local sw = math.floor((w.size and w.size.x) or 0)
+    local sh = math.floor((w.size and w.size.y) or 0)
+    out[#out + 1] = string.format('%s\\t%s\\t%s\\t%s\\t%d\\t%d\\t%d\\t%d\\t%d\\t%d\\t%d\\t%d',
+      addr, cls, title, ws, w.pid or 0, ax, ay, sw, sh,
+      w.focus_history_id or 0,
+      w.floating and 1 or 0,
+      (w.fullscreen and w.fullscreen ~= 0 and w.fullscreen ~= false) and 1 or 0)
+  end
+end
+return table.concat(out, '\\n')";
+    let raw = hyprland(script)?;
+    let mut windows: Vec<WindowInfo> = raw
+        .lines()
+        .filter_map(|line| {
+            let mut p = line.split('\t');
+            Some(WindowInfo {
+                address: p.next()?.to_owned(),
+                class: p.next()?.to_owned(),
+                title: p.next()?.to_owned(),
+                workspace: p.next()?.to_owned(),
+                pid: p.next()?.parse().ok()?,
+                x: p.next()?.parse().ok()?,
+                y: p.next()?.parse().ok()?,
+                width: p.next()?.parse().ok()?,
+                height: p.next()?.parse().ok()?,
+                focus_history_id: p.next()?.parse().ok()?,
+                floating: p.next()? == "1",
+                fullscreen: p.next()? == "1",
+            })
+        })
+        .collect();
+    windows.sort_by_key(|w| w.focus_history_id);
+    Ok(windows)
+}
+
+/// Active non-Elucid window (the one the user was interacting with).
+pub(crate) fn active_other_window() -> Option<WindowInfo> {
+    let my_pid = std::process::id();
+    list_windows().ok()?.into_iter().find(|w| w.pid != my_pid)
+}
+
+fn lua_escape(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('\'', "\\'")
+        .replace(['\n', '\r'], " ")
+}
+
+pub(crate) fn window_action(
+    action: &str,
+    target: Option<&str>,
+    workspace: Option<&str>,
+    x: Option<i32>,
+    y: Option<i32>,
+    width: Option<i32>,
+    height: Option<i32>,
+) -> Result<String, String> {
+    let action = action.trim().to_ascii_lowercase();
+    if cfg!(target_os = "macos") {
+        let app = target.unwrap_or("").trim();
+        let script = match action.as_str() {
+            "focus" if !app.is_empty() => format!(
+                "tell application \"{}\" to activate",
+                app.replace('\\', "\\\\").replace('"', "\\\"")
+            ),
+            "close" if !app.is_empty() => format!(
+                "tell application \"{}\" to quit",
+                app.replace('\\', "\\\\").replace('"', "\\\"")
+            ),
+            _ => {
+                return Err(format!(
+                    "Window action '{action}' is not yet supported on macOS."
+                ));
+            }
+        };
+        run_output("osascript", &["-e", &script])
+            .ok_or_else(|| format!("Window action '{action}' failed."))?;
+        return Ok(format!("Done: {action} {app}").trim().to_owned());
+    }
+    let my_pid = std::process::id();
+    let needle = lua_escape(&target.unwrap_or("").trim().to_lowercase());
+    let find_target = if needle.is_empty() {
+        format!(
+            "local best = nil\n\
+             for _, w in ipairs(hl.get_windows()) do\n\
+               if w.pid ~= {my_pid} and w.mapped ~= false then\n\
+                 if not best or (w.focus_history_id or 0) < (best.focus_history_id or 0) then best = w end\n\
+               end\n\
+             end\n"
+        )
+    } else {
+        format!(
+            "local needle = '{needle}'\n\
+             local best = nil\n\
+             for _, w in ipairs(hl.get_windows()) do\n\
+               if w.pid ~= {my_pid} and w.mapped ~= false then\n\
+                 local addr = string.lower(tostring(w.address or ''))\n\
+                 local cls = string.lower(tostring(w.class or ''))\n\
+                 local title = string.lower(tostring(w.title or ''))\n\
+                 if addr == needle or string.find(cls, needle, 1, true) or string.find(title, needle, 1, true) then\n\
+                   if not best or (w.focus_history_id or 0) < (best.focus_history_id or 0) then best = w end\n\
+                 end\n\
+               end\n\
+             end\n"
+        )
+    };
+    let dispatch = match action.as_str() {
+        "focus" => "hl.dispatch(hl.dsp.focus({ window = best }))".to_owned(),
+        "close" => "hl.dispatch(hl.dsp.window.close({ window = best }))".to_owned(),
+        "fullscreen" => "hl.dispatch(hl.dsp.window.fullscreen({ window = best }))".to_owned(),
+        "maximize" => {
+            "hl.dispatch(hl.dsp.window.fullscreen({ window = best, mode = 'maximized' }))"
+                .to_owned()
+        }
+        "float" => {
+            "hl.dispatch(hl.dsp.window.float({ window = best, action = 'toggle' }))".to_owned()
+        }
+        "move_workspace" => {
+            let ws = lua_escape(
+                workspace
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        "move_workspace requires a workspace name or number.".to_owned()
+                    })?,
+            );
+            format!("hl.dispatch(hl.dsp.window.move({{ window = best, workspace = '{ws}' }}))")
+        }
+        "move" => {
+            let (px, py) = (
+                x.ok_or_else(|| "move requires x and y.".to_owned())?,
+                y.ok_or_else(|| "move requires x and y.".to_owned())?,
+            );
+            format!(
+                "hl.dispatch(hl.dsp.window.move({{ window = best, x = {px}, y = {py}, exact = true }}))"
+            )
+        }
+        "resize" => {
+            let (pw, ph) = (
+                width.ok_or_else(|| "resize requires width and height.".to_owned())?,
+                height.ok_or_else(|| "resize requires width and height.".to_owned())?,
+            );
+            format!(
+                "hl.dispatch(hl.dsp.window.resize({{ window = best, width = {pw}, height = {ph}, exact = true }}))"
+            )
+        }
+        _ => {
+            return Err(format!(
+                "Unknown window_action '{action}'. Use focus, close, fullscreen, maximize, float, move_workspace, move, or resize."
+            ));
+        }
+    };
+    let script = format!(
+        "{find_target}\n\
+         if not best then return 'NONE' end\n\
+         {dispatch}\n\
+         return 'OK ' .. tostring(best.class or '') .. ' | ' .. tostring(best.title or '')"
+    );
+    let reply = hyprland(&script)?;
+    if reply.starts_with("OK") {
+        Ok(format!(
+            "{action}: {}",
+            reply.trim_start_matches("OK").trim()
+        ))
+    } else if reply.contains("NONE") {
+        Err(match target.filter(|t| !t.trim().is_empty()) {
+            Some(t) => format!("No open window matched '{t}'."),
+            None => "No other open window was found.".to_owned(),
+        })
+    } else {
+        Err(format!("Window action failed: {reply}"))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Clipboard
+// ---------------------------------------------------------------------------
+
+pub(crate) fn clipboard_get() -> Result<String, String> {
+    if cfg!(target_os = "macos") {
+        return run_output("pbpaste", &[])
+            .ok_or_else(|| "Could not read clipboard via pbpaste.".to_owned());
+    }
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() && on_path("wl-paste").is_some() {
+        let out = Command::new("wl-paste")
+            .args(["--no-newline"])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("Failed to run wl-paste: {e}"))?;
+        if out.status.success() {
+            return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+        }
+        let stderr = String::from_utf8_lossy(&out.stderr).to_lowercase();
+        if stderr.contains("nothing is copied") || stderr.contains("empty") {
+            return Ok(String::new());
+        }
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+    }
+    if std::env::var_os("DISPLAY").is_some() && on_path("xclip").is_some() {
+        return run_output("xclip", &["-o", "-selection", "clipboard"])
+            .ok_or_else(|| "Could not read clipboard via xclip.".to_owned());
+    }
+    Err("No clipboard tool found (need wl-paste, xclip, or pbpaste).".to_owned())
+}
+
+pub(crate) fn clipboard_set(text: &str) -> Result<(), String> {
+    let (program, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
+        ("pbcopy", &[])
+    } else if std::env::var_os("WAYLAND_DISPLAY").is_some() && on_path("wl-copy").is_some() {
+        ("wl-copy", &[])
+    } else if std::env::var_os("DISPLAY").is_some() && on_path("xclip").is_some() {
+        ("xclip", &["-selection", "clipboard"])
+    } else {
+        return Err("No clipboard tool found (need wl-copy, xclip, or pbcopy).".to_owned());
+    };
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to start {program}: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(text.as_bytes())
+            .map_err(|e| format!("Failed writing to {program}: {e}"))?;
+    }
+    let status = child
+        .wait()
+        .map_err(|e| format!("Failed waiting for {program}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{program} exited with {status}"))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Screen OCR with exact clickable logical coordinates
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub(crate) struct ScreenTextItem {
+    pub text: String,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub conf: i32,
+}
+
+/// Parse `tesseract stdout tsv` output into grouped lines with clickable center `(x, y)`.
+pub(crate) fn parse_tesseract_tsv(
+    tsv: &str,
+    query: Option<&str>,
+    scale_x: f64,
+    scale_y: f64,
+) -> Vec<ScreenTextItem> {
+    use std::collections::BTreeMap;
+    type LineKey = (i32, i32, i32, i32);
+    type TsvWord = (i32, i32, i32, i32, i32, String);
+    let mut lines: BTreeMap<LineKey, Vec<TsvWord>> = BTreeMap::new();
+    for (idx, row) in tsv.lines().enumerate() {
+        if idx == 0 {
+            continue; // header
+        }
+        let cols: Vec<&str> = row.split('\t').collect();
+        if cols.len() < 12 {
+            continue;
+        }
+        let level: i32 = match cols[0].parse() {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        if level != 5 {
+            continue;
+        }
+        let text = cols[11].trim();
+        if text.is_empty() {
+            continue;
+        }
+        let conf: f32 = cols[10].parse().unwrap_or(-1.0);
+        if conf < 25.0 {
+            continue;
+        }
+        let (Ok(page), Ok(block), Ok(par), Ok(line)) = (
+            cols[1].parse(),
+            cols[2].parse(),
+            cols[3].parse(),
+            cols[4].parse(),
+        ) else {
+            continue;
+        };
+        let (Ok(left), Ok(top), Ok(w), Ok(h)) = (
+            cols[6].parse::<i32>(),
+            cols[7].parse::<i32>(),
+            cols[8].parse::<i32>(),
+            cols[9].parse::<i32>(),
+        ) else {
+            continue;
+        };
+        lines.entry((page, block, par, line)).or_default().push((
+            left,
+            top,
+            left + w,
+            top + h,
+            conf as i32,
+            text.to_owned(),
+        ));
+    }
+    let needle = query
+        .map(|q| q.trim().to_lowercase())
+        .filter(|q| !q.is_empty());
+    let mut items = Vec::new();
+    for words in lines.into_values() {
+        if words.is_empty() {
+            continue;
+        }
+        let joined = words
+            .iter()
+            .map(|w| w.5.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if let Some(q) = &needle {
+            let lower = joined.to_lowercase();
+            if lower.contains(q.as_str()) {
+                // If a single word or contiguous span matches, report its tighter bbox.
+                let q_words: Vec<&str> = q.split_whitespace().collect();
+                let mut best_span: Option<&[TsvWord]> = None;
+                if !q_words.is_empty() && q_words.len() <= words.len() {
+                    for start in 0..=words.len() - q_words.len() {
+                        let span_text = words[start..start + q_words.len()]
+                            .iter()
+                            .map(|w| w.5.to_lowercase())
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        if span_text.contains(q.as_str()) {
+                            best_span = Some(&words[start..start + q_words.len()]);
+                            break;
+                        }
+                    }
+                }
+                let chosen = best_span.unwrap_or(&words);
+                items.push(make_item(joined, chosen, scale_x, scale_y));
+            }
+        } else {
+            items.push(make_item(joined, &words, scale_x, scale_y));
+        }
+    }
+    if items.len() > MAX_OCR_ITEMS {
+        items.truncate(MAX_OCR_ITEMS);
+    }
+    items
+}
+
+fn make_item(
+    text: String,
+    words: &[(i32, i32, i32, i32, i32, String)],
+    scale_x: f64,
+    scale_y: f64,
+) -> ScreenTextItem {
+    let min_l = words.iter().map(|w| w.0).min().unwrap_or(0);
+    let min_t = words.iter().map(|w| w.1).min().unwrap_or(0);
+    let max_r = words.iter().map(|w| w.2).max().unwrap_or(0);
+    let max_b = words.iter().map(|w| w.3).max().unwrap_or(0);
+    let avg_conf = words.iter().map(|w| w.4).sum::<i32>() / words.len().max(1) as i32;
+    let x = (((min_l + max_r) as f64) * 0.5 * scale_x).round() as i32;
+    let y = (((min_t + max_b) as f64) * 0.5 * scale_y).round() as i32;
+    let width = (((max_r - min_l) as f64) * scale_x).round() as i32;
+    let height = (((max_b - min_t) as f64) * scale_y).round() as i32;
+    ScreenTextItem {
+        text,
+        x,
+        y,
+        width,
+        height,
+        conf: avg_conf,
+    }
+}
+
+pub(crate) fn screen_text(
+    query: Option<&str>,
+) -> Result<(DesktopBounds, Vec<ScreenTextItem>), String> {
+    let tesseract = on_path("tesseract")
+        .ok_or_else(|| "tesseract is not installed, so screen text cannot be read.".to_owned())?;
+    let monitors = list_monitors();
+    let bounds = compute_desktop_bounds(&monitors);
+    let tmp = std::env::temp_dir().join(format!("elucid-ocr-{}.png", std::process::id()));
+    let tmp_str = tmp.to_string_lossy().into_owned();
+    let captured = if cfg!(target_os = "macos") {
+        Command::new("screencapture")
+            .args(["-x", &tmp_str])
+            .status()
+            .map_err(|e| format!("screencapture failed: {e}"))?
+            .success()
+    } else {
+        // `-s 1` captures in logical coordinates matching Hyprland windows & uinput ABS bounds!
+        Command::new("grim")
+            .args(["-s", "1", &tmp_str])
+            .status()
+            .map_err(|e| format!("grim failed: {e}"))?
+            .success()
+    };
+    if !captured {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("Failed to capture the screen for OCR.".to_owned());
+    }
+    let out = Command::new(tesseract)
+        .args([&tmp_str, "stdout", "-l", "eng", "tsv"])
+        .stdin(Stdio::null())
+        .output();
+    let _ = std::fs::remove_file(&tmp);
+    let out = out.map_err(|e| format!("tesseract failed: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+    }
+    let tsv = String::from_utf8_lossy(&out.stdout);
+    let items = parse_tesseract_tsv(&tsv, query, 1.0, 1.0);
+    // Offset by virtual desktop min_x/min_y for multi-monitor setups.
+    let items = items
+        .into_iter()
+        .map(|mut item| {
+            item.x += bounds.min_x.round() as i32;
+            item.y += bounds.min_y.round() as i32;
+            item
+        })
+        .collect();
+    Ok((bounds, items))
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard & mouse control (uinput on Linux, zero unsafe Rust)
+// ---------------------------------------------------------------------------
+
+/// Parse a key combo like `"ctrl+shift+v"`, `"Return"`, `"alt+tab"`, `"super+1"`.
+/// Returns `(modifiers, primary_key)` using canonical lowercase Linux KEY_* names.
+pub(crate) fn parse_key_combo(combo: &str) -> Result<(Vec<String>, String), String> {
+    let raw = combo.trim();
+    if raw.is_empty() {
+        return Err("Empty key combo.".to_owned());
+    }
+    let parts: Vec<&str> = raw
+        .split('+')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.is_empty() {
+        return Err(format!("Invalid key combo: {combo}"));
+    }
+    let normalize = |token: &str| -> String {
+        match token.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" | "lctrl" => "ctrl".to_owned(),
+            "shift" | "lshift" => "shift".to_owned(),
+            "alt" | "opt" | "option" | "lalt" => "alt".to_owned(),
+            "super" | "meta" | "win" | "cmd" | "command" | "mod" | "logo" => "super".to_owned(),
+            "return" | "enter" | "cr" => "enter".to_owned(),
+            "esc" | "escape" => "escape".to_owned(),
+            "bs" | "backspace" => "backspace".to_owned(),
+            "del" | "delete" => "delete".to_owned(),
+            "space" | "spc" => "space".to_owned(),
+            "tab" => "tab".to_owned(),
+            "pgup" | "pageup" | "page_up" => "pageup".to_owned(),
+            "pgdn" | "pagedown" | "page_down" => "pagedown".to_owned(),
+            "up" | "arrowup" => "up".to_owned(),
+            "down" | "arrowdown" => "down".to_owned(),
+            "left" | "arrowleft" => "left".to_owned(),
+            "right" | "arrowright" => "right".to_owned(),
+            "home" => "home".to_owned(),
+            "end" => "end".to_owned(),
+            "minus" | "-" => "minus".to_owned(),
+            "equal" | "plus" | "=" => "equal".to_owned(),
+            "slash" | "/" => "slash".to_owned(),
+            "dot" | "period" | "." => "dot".to_owned(),
+            "comma" | "," => "comma".to_owned(),
+            other => other.to_owned(),
+        }
+    };
+    let mut mods = Vec::new();
+    for part in &parts[..parts.len() - 1] {
+        let m = normalize(part);
+        if matches!(m.as_str(), "ctrl" | "shift" | "alt" | "super") {
+            mods.push(m);
+        } else {
+            return Err(format!("Unsupported modifier '{part}' in '{combo}'."));
+        }
+    }
+    let key = normalize(parts[parts.len() - 1]);
+    Ok((mods, key))
+}
+
+const UINPUT_PYTHON_HELPER: &str = r#"
+import fcntl, json, os, struct, sys, time
+
+EV_SYN = 0x00
+EV_KEY = 0x01
+EV_REL = 0x02
+EV_ABS = 0x03
+SYN_REPORT = 0
+ABS_X = 0x00
+ABS_Y = 0x01
+REL_WHEEL = 0x08
+REL_HWHEEL = 0x06
+BTN_LEFT = 0x110
+BTN_RIGHT = 0x111
+BTN_MIDDLE = 0x112
+INPUT_PROP_DIRECT = 0x01
+
+UI_SET_EVBIT = 0x40045564
+UI_SET_KEYBIT = 0x40045565
+UI_SET_RELBIT = 0x40045566
+UI_SET_ABSBIT = 0x40045567
+UI_SET_PROPBIT = 0x4004556e
+UI_ABS_SETUP = 0x401c5504
+UI_DEV_SETUP = 0x405c5503
+UI_DEV_CREATE = 0x5501
+UI_DEV_DESTROY = 0x5502
+
+KEYS = {
+    "escape": 1, "1": 2, "2": 3, "3": 4, "4": 5, "5": 6, "6": 7, "7": 8, "8": 9, "9": 10, "0": 11,
+    "minus": 12, "equal": 13, "backspace": 14, "tab": 15,
+    "q": 16, "w": 17, "e": 18, "r": 19, "t": 20, "y": 21, "u": 22, "i": 23, "o": 24, "p": 25,
+    "leftbrace": 26, "rightbrace": 27, "enter": 28, "ctrl": 29,
+    "a": 30, "s": 31, "d": 32, "f": 33, "g": 34, "h": 35, "j": 36, "k": 37, "l": 38,
+    "semicolon": 39, "apostrophe": 40, "grave": 41, "shift": 42, "backslash": 43,
+    "z": 44, "x": 45, "c": 46, "v": 47, "b": 48, "n": 49, "m": 50,
+    "comma": 51, "dot": 52, "slash": 53, "alt": 56, "space": 57, "capslock": 58,
+    "f1": 59, "f2": 60, "f3": 61, "f4": 62, "f5": 63, "f6": 64,
+    "f7": 65, "f8": 66, "f9": 67, "f10": 68, "f11": 87, "f12": 88,
+    "home": 102, "up": 103, "pageup": 104, "left": 105, "right": 106,
+    "end": 107, "down": 108, "pagedown": 109, "insert": 110, "delete": 111,
+    "super": 125,
+}
+
+def emit(fd, t, c, v):
+    os.write(fd, struct.pack("<qqHHi", 0, 0, t, c, v))
+
+def syn(fd):
+    emit(fd, EV_SYN, SYN_REPORT, 0)
+
+def to_abs(val, lo, span):
+    norm = (val - lo) / max(span, 1.0)
+    return max(0, min(32767, int(round(norm * 32767))))
+
+req = json.loads(sys.stdin.read())
+kind = req["kind"]
+
+fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+try:
+    if kind == "key":
+        fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+        for code in set(KEYS.values()):
+            fcntl.ioctl(fd, UI_SET_KEYBIT, code)
+        fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("<4H80sI", 3, 0x1234, 0x0001, 1, b"elucid-kbd", 0))
+        fcntl.ioctl(fd, UI_DEV_CREATE)
+        time.sleep(0.14)
+        mods = [KEYS[m] for m in req["mods"]]
+        key = KEYS[req["key"]]
+        for m in mods:
+            emit(fd, EV_KEY, m, 1); syn(fd); time.sleep(0.015)
+        emit(fd, EV_KEY, key, 1); syn(fd); time.sleep(0.025)
+        emit(fd, EV_KEY, key, 0); syn(fd); time.sleep(0.015)
+        for m in reversed(mods):
+            emit(fd, EV_KEY, m, 0); syn(fd); time.sleep(0.015)
+        time.sleep(0.05)
+    else:
+        fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+        fcntl.ioctl(fd, UI_SET_EVBIT, EV_ABS)
+        fcntl.ioctl(fd, UI_SET_EVBIT, EV_REL)
+        fcntl.ioctl(fd, UI_SET_PROPBIT, INPUT_PROP_DIRECT)
+        for b in (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE):
+            fcntl.ioctl(fd, UI_SET_KEYBIT, b)
+        for r in (REL_WHEEL, REL_HWHEEL):
+            fcntl.ioctl(fd, UI_SET_RELBIT, r)
+        for a in (ABS_X, ABS_Y):
+            fcntl.ioctl(fd, UI_SET_ABSBIT, a)
+            fcntl.ioctl(fd, UI_ABS_SETUP, struct.pack("<HH6i", a, 0, 0, 0, 32767, 0, 0, 0))
+        fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("<4H80sI", 3, 0x1234, 0x0002, 1, b"elucid-ptr", 0))
+        fcntl.ioctl(fd, UI_DEV_CREATE)
+        time.sleep(0.14)
+        bx, by, bw, bh = req["minX"], req["minY"], req["width"], req["height"]
+        def move_to(px, py):
+            emit(fd, EV_ABS, ABS_X, to_abs(px, bx, bw))
+            emit(fd, EV_ABS, ABS_Y, to_abs(py, by, bh))
+            syn(fd)
+            time.sleep(0.025)
+        btn = {"left": BTN_LEFT, "right": BTN_RIGHT, "middle": BTN_MIDDLE}.get(req.get("button", "left"), BTN_LEFT)
+        if kind == "move":
+            move_to(req["x"], req["y"])
+        elif kind == "click":
+            move_to(req["x"], req["y"])
+            clicks = int(req.get("clicks", 1))
+            for _ in range(clicks):
+                emit(fd, EV_KEY, btn, 1); syn(fd); time.sleep(0.03)
+                emit(fd, EV_KEY, btn, 0); syn(fd); time.sleep(0.05)
+        elif kind == "drag":
+            move_to(req["x"], req["y"])
+            emit(fd, EV_KEY, btn, 1); syn(fd); time.sleep(0.05)
+            steps = 12
+            for i in range(1, steps + 1):
+                t = i / steps
+                move_to(req["x"] + (req["x2"] - req["x"]) * t, req["y"] + (req["y2"] - req["y"]) * t)
+                time.sleep(0.01)
+            emit(fd, EV_KEY, btn, 0); syn(fd)
+        elif kind == "scroll":
+            if req.get("x") is not None and req.get("y") is not None:
+                move_to(req["x"], req["y"])
+            delta = int(req.get("delta", -3))
+            emit(fd, EV_REL, REL_WHEEL, delta); syn(fd)
+        time.sleep(0.04)
+finally:
+    try:
+        fcntl.ioctl(fd, UI_DEV_DESTROY)
+    except Exception:
+        pass
+    os.close(fd)
+print("OK")
+"#;
+
+fn run_uinput(payload: &Value) -> Result<(), String> {
+    let python =
+        on_path("python3").ok_or_else(|| "python3 is required for /dev/uinput.".to_owned())?;
+    let mut child = Command::new(python)
+        .args(["-c", UINPUT_PYTHON_HELPER])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed launching uinput helper: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(payload.to_string().as_bytes())
+            .map_err(|e| format!("Failed writing uinput payload: {e}"))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("Failed waiting for uinput helper: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        Err(if err.is_empty() {
+            "uinput input failed".to_owned()
+        } else {
+            err
+        })
+    }
+}
+
+fn send_key_combo(combo: &str) -> Result<String, String> {
+    let (mods, key) = parse_key_combo(combo)?;
+    if cfg!(target_os = "macos") {
+        let mut using = Vec::new();
+        for m in &mods {
+            match m.as_str() {
+                "ctrl" => using.push("control down"),
+                "shift" => using.push("shift down"),
+                "alt" => using.push("option down"),
+                "super" => using.push("command down"),
+                _ => {}
+            }
+        }
+        let code = match key.as_str() {
+            "enter" => Some(36),
+            "tab" => Some(48),
+            "space" => Some(49),
+            "backspace" => Some(51),
+            "escape" => Some(53),
+            "left" => Some(123),
+            "right" => Some(124),
+            "down" => Some(125),
+            "up" => Some(126),
+            _ => None,
+        };
+        let suffix = if using.is_empty() {
+            String::new()
+        } else {
+            format!(" using {{{}}}", using.join(", "))
+        };
+        let body = if let Some(c) = code {
+            format!("tell application \"System Events\" to key code {c}{suffix}")
+        } else {
+            format!(
+                "tell application \"System Events\" to keystroke \"{}\"{suffix}",
+                key.replace('\\', "\\\\").replace('"', "\\\"")
+            )
+        };
+        run_output("osascript", &["-e", &body])
+            .ok_or_else(|| format!("Failed pressing key '{combo}' via osascript."))?;
+        return Ok(format!("Pressed {combo}"));
+    }
+    if uinput_writable() && on_path("python3").is_some() {
+        run_uinput(&json!({ "kind": "key", "mods": mods, "key": key }))?;
+        return Ok(format!("Pressed {combo}"));
+    }
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() && on_path("wtype").is_some() {
+        let mut args = Vec::new();
+        for m in &mods {
+            args.push("-M".to_owned());
+            args.push(match m.as_str() {
+                "super" => "logo".to_owned(),
+                other => other.to_owned(),
+            });
+        }
+        args.push("-k".to_owned());
+        args.push(match key.as_str() {
+            "enter" => "Return".to_owned(),
+            "escape" => "Escape".to_owned(),
+            "backspace" => "BackSpace".to_owned(),
+            other => other.to_owned(),
+        });
+        for m in mods.iter().rev() {
+            args.push("-m".to_owned());
+            args.push(match m.as_str() {
+                "super" => "logo".to_owned(),
+                other => other.to_owned(),
+            });
+        }
+        let status = Command::new("wtype")
+            .args(&args)
+            .status()
+            .map_err(|e| format!("wtype failed: {e}"))?;
+        if status.success() {
+            return Ok(format!("Pressed {combo}"));
+        }
+    }
+    if std::env::var_os("DISPLAY").is_some() && on_path("xdotool").is_some() {
+        let xcombo = mods
+            .iter()
+            .chain(std::iter::once(&key))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("+");
+        let status = Command::new("xdotool")
+            .args(["key", &xcombo])
+            .status()
+            .map_err(|e| format!("xdotool failed: {e}"))?;
+        if status.success() {
+            return Ok(format!("Pressed {combo}"));
+        }
+    }
+    Err("No keyboard input backend available (need /dev/uinput, wtype, or xdotool).".to_owned())
+}
+
+fn type_text(text: &str, press_enter: bool) -> Result<String, String> {
+    if text.is_empty() && !press_enter {
+        return Err("Nothing to type.".to_owned());
+    }
+    if cfg!(target_os = "macos") {
+        if !text.is_empty() {
+            let escaped = text.replace('\\', "\\\\").replace('"', "\\\"");
+            run_output(
+                "osascript",
+                &[
+                    "-e",
+                    &format!("tell application \"System Events\" to keystroke \"{escaped}\""),
+                ],
+            )
+            .ok_or_else(|| "Failed typing via osascript.".to_owned())?;
+        }
+        if press_enter {
+            send_key_combo("enter")?;
+        }
+        return Ok(format!("Typed {} characters", text.chars().count()));
+    }
+    if !text.is_empty() {
+        // On Wayland/Linux with a clipboard tool, paste preserves EVERY character
+        // accurately regardless of keyboard layout (e.g. Swedish `se`, åäö, /, -).
+        if std::env::var_os("WAYLAND_DISPLAY").is_some()
+            && on_path("wl-copy").is_some()
+            && (uinput_writable() || on_path("wtype").is_some())
+        {
+            let previous = clipboard_get().ok();
+            let active_class = active_other_window().map(|w| w.class).unwrap_or_default();
+            let paste_combo = if is_terminal_class(&active_class) {
+                "ctrl+shift+v"
+            } else {
+                "ctrl+v"
+            };
+            clipboard_set(text)?;
+            std::thread::sleep(Duration::from_millis(30));
+            let pasted = send_key_combo(paste_combo);
+            std::thread::sleep(Duration::from_millis(160));
+            if let Some(prev) = previous {
+                let _ = clipboard_set(&prev);
+            }
+            pasted?;
+        } else if std::env::var_os("WAYLAND_DISPLAY").is_some() && on_path("wtype").is_some() {
+            let status = Command::new("wtype")
+                .args(["--", text])
+                .status()
+                .map_err(|e| format!("wtype failed: {e}"))?;
+            if !status.success() {
+                return Err("wtype failed to type text.".to_owned());
+            }
+        } else if std::env::var_os("DISPLAY").is_some() && on_path("xdotool").is_some() {
+            let status = Command::new("xdotool")
+                .args(["type", "--clearmodifiers", "--", text])
+                .status()
+                .map_err(|e| format!("xdotool failed: {e}"))?;
+            if !status.success() {
+                return Err("xdotool failed to type text.".to_owned());
+            }
+        } else {
+            return Err(
+                "No typing backend available (need wl-copy + /dev/uinput, wtype, or xdotool)."
+                    .to_owned(),
+            );
+        }
+    }
+    if press_enter {
+        std::thread::sleep(Duration::from_millis(30));
+        send_key_combo("enter")?;
+    }
+    Ok(if press_enter {
+        format!(
+            "Typed {} characters and pressed Enter",
+            text.chars().count()
+        )
+    } else {
+        format!("Typed {} characters", text.chars().count())
+    })
+}
+
+pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
+    let action = arguments
+        .get("action")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .ok_or_else(|| "computer_input requires an action string.".to_owned())?;
+    match action.as_str() {
+        "type" => {
+            let text = arguments.get("text").and_then(Value::as_str).unwrap_or("");
+            let press_enter = arguments
+                .get("enter")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            type_text(text, press_enter)
+        }
+        "key" => {
+            let key = arguments
+                .get("key")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    "key action requires a 'key' string (e.g. 'ctrl+l', 'Return').".to_owned()
+                })?;
+            send_key_combo(key)
+        }
+        "click" | "double_click" | "right_click" | "move" | "drag" | "scroll" => {
+            let bounds = compute_desktop_bounds(&list_monitors());
+            let x = arguments.get("x").and_then(Value::as_f64);
+            let y = arguments.get("y").and_then(Value::as_f64);
+            let x2 = arguments.get("x2").and_then(Value::as_f64);
+            let y2 = arguments.get("y2").and_then(Value::as_f64);
+            let button = match action.as_str() {
+                "right_click" => "right",
+                _ => arguments
+                    .get("button")
+                    .and_then(Value::as_str)
+                    .unwrap_or("left"),
+            };
+            let clicks = if action == "double_click" { 2 } else { 1 };
+            let delta = arguments.get("delta").and_then(Value::as_i64).unwrap_or(-4);
+            let kind = match action.as_str() {
+                "click" | "double_click" | "right_click" => "click",
+                other => other,
+            };
+            if kind != "scroll" && (x.is_none() || y.is_none()) {
+                return Err(format!("{action} requires numeric x and y coordinates."));
+            }
+            if kind == "drag" && (x2.is_none() || y2.is_none()) {
+                return Err("drag requires numeric x, y, x2, and y2 coordinates.".to_owned());
+            }
+            if uinput_writable() && on_path("python3").is_some() {
+                run_uinput(&json!({
+                    "kind": kind,
+                    "minX": bounds.min_x,
+                    "minY": bounds.min_y,
+                    "width": bounds.width,
+                    "height": bounds.height,
+                    "x": x,
+                    "y": y,
+                    "x2": x2,
+                    "y2": y2,
+                    "button": button,
+                    "clicks": clicks,
+                    "delta": delta,
+                }))?;
+                return Ok(match action.as_str() {
+                    "move" => format!(
+                        "Moved cursor to ({:.0}, {:.0})",
+                        x.unwrap_or(0.0),
+                        y.unwrap_or(0.0)
+                    ),
+                    "scroll" => format!("Scrolled {delta}"),
+                    "drag" => format!(
+                        "Dragged ({:.0}, {:.0}) -> ({:.0}, {:.0})",
+                        x.unwrap_or(0.0),
+                        y.unwrap_or(0.0),
+                        x2.unwrap_or(0.0),
+                        y2.unwrap_or(0.0)
+                    ),
+                    _ => format!(
+                        "{action} at ({:.0}, {:.0})",
+                        x.unwrap_or(0.0),
+                        y.unwrap_or(0.0)
+                    ),
+                });
+            }
+            Err(
+                "No mouse input backend available (need writable /dev/uinput and python3)."
+                    .to_owned(),
+            )
+        }
+        _ => Err(format!(
+            "Unknown computer_input action '{action}'. Use type, key, click, double_click, right_click, move, drag, or scroll."
+        )),
+    }
+}
+
+impl crate::engine::Engine {
+    pub fn computer_capabilities(&self) -> ComputerCapabilities {
+        capabilities()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_key_combos_and_aliases() {
+        assert_eq!(
+            parse_key_combo("ctrl+shift+v").unwrap(),
+            (vec!["ctrl".to_owned(), "shift".to_owned()], "v".to_owned())
+        );
+        assert_eq!(
+            parse_key_combo("Return").unwrap(),
+            (vec![], "enter".to_owned())
+        );
+        assert_eq!(
+            parse_key_combo("Cmd+L").unwrap(),
+            (vec!["super".to_owned()], "l".to_owned())
+        );
+        assert!(parse_key_combo("").is_err());
+        assert!(parse_key_combo("banana+a").is_err());
+    }
+
+    #[test]
+    fn detects_terminal_window_classes() {
+        assert!(is_terminal_class("kitty"));
+        assert!(is_terminal_class("org.wezfurlong.wezterm"));
+        assert!(is_terminal_class("gnome-terminal-server"));
+        assert!(!is_terminal_class("librewolf"));
+        assert!(!is_terminal_class("code"));
+    }
+
+    #[test]
+    fn computes_logical_bounds_across_scaled_monitors() {
+        let monitors = vec![
+            MonitorRect {
+                name: "eDP-1".to_owned(),
+                x: 0.0,
+                y: 0.0,
+                width: 2880.0,
+                height: 1800.0,
+                scale: 2.0,
+            },
+            MonitorRect {
+                name: "DP-1".to_owned(),
+                x: 1440.0,
+                y: 0.0,
+                width: 1920.0,
+                height: 1080.0,
+                scale: 1.0,
+            },
+        ];
+        let b = compute_desktop_bounds(&monitors);
+        assert_eq!(b.min_x, 0.0);
+        assert_eq!(b.width, 3360.0);
+        assert_eq!(b.height, 1080.0);
+    }
+
+    #[test]
+    fn parses_tesseract_tsv_and_filters_query() {
+        let tsv = "\
+level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext
+1\t1\t0\t0\t0\t0\t0\t0\t1440\t900\t-1\t
+5\t1\t1\t1\t1\t1\t100\t200\t60\t20\t95.0\tReject
+5\t1\t1\t1\t1\t2\t170\t200\t30\t20\t92.0\tall
+5\t1\t1\t1\t2\t1\t100\t260\t60\t20\t96.0\tAccept
+5\t1\t1\t1\t2\t2\t170\t260\t30\t20\t94.0\tall
+";
+        let all = parse_tesseract_tsv(tsv, None, 1.0, 1.0);
+        assert_eq!(all.len(), 2);
+        let hits = parse_tesseract_tsv(tsv, Some("reject"), 1.0, 1.0);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].text, "Reject all");
+        assert_eq!(hits[0].x, 130);
+        assert_eq!(hits[0].y, 210);
+    }
+
+    #[test]
+    fn expands_home_and_relative_paths() {
+        let base = Path::new("/tmp/proj");
+        assert_eq!(
+            expand_user_path("a/b.txt", base),
+            PathBuf::from("/tmp/proj/a/b.txt")
+        );
+        assert_eq!(
+            expand_user_path("/etc/hosts", base),
+            PathBuf::from("/etc/hosts")
+        );
+    }
+}

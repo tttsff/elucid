@@ -1639,10 +1639,28 @@ fn set_volume(volume: Volume) -> Result<Option<u32>, String> {
     Ok(output("wpctl", &["get-volume", sink])
         .and_then(|text| text.split_whitespace().nth(1)?.parse::<f32>().ok())
         .map(|level| (level * 100.0).round() as u32)
+        .or_else(|| {
+            output("pactl", &["get-sink-volume", "@DEFAULT_SINK@"]).and_then(|text| {
+                text.split_whitespace()
+                    .find_map(|tok| tok.strip_suffix('%')?.parse::<u32>().ok())
+            })
+        })
         .or(Some(0)))
 }
 
 fn media_key(media: Media) -> Result<(), String> {
+    if cfg!(target_os = "macos") {
+        let cmd = match media {
+            Media::Play => "play",
+            Media::Pause => "pause",
+            Media::Next => "next track",
+            Media::Previous => "previous track",
+        };
+        let script = format!("tell application \"Music\" to {cmd}");
+        output("osascript", &["-e", &script])
+            .ok_or_else(|| "the player did not answer".to_owned())?;
+        return Ok(());
+    }
     let nothing = || "nothing is playing".to_owned();
     let names = output("busctl", &["--user", "list", "--no-legend"]).ok_or_else(nothing)?;
     let players = names

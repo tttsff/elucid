@@ -1004,7 +1004,11 @@ impl Listener {
                 if dormant {
                     // Nothing is shown or done until the name is in the sentence.
                     let heard = wake_heard(&text, &self.shared.wake_word);
-                    is_command = heard != WakeHeard::None;
+                    is_command = match &heard {
+                        WakeHeard::Bare => true,
+                        WakeHeard::Command(command) => self.desktop.is_complete(command),
+                        WakeHeard::None => false,
+                    };
                     if !matches!(heard, WakeHeard::None) {
                         if !shown {
                             shown = true;
@@ -1024,7 +1028,11 @@ impl Listener {
                     }
                     let is_idle = self.shared.phase() == VoicePhase::Idle;
                     is_command = is_idle && self.desktop.is_complete(&text);
-                    if is_idle && early.is_none() && (!over_reply || interrupted) {
+                    if is_idle
+                        && self.verifier.is_none()
+                        && early.is_none()
+                        && (!over_reply || interrupted)
+                    {
                         // The same name twice in a row: the recognizer is sure of it.
                         let target = self.desktop.early(&text);
                         if target.is_some() && target == nearly {

@@ -113,4 +113,25 @@ describe('voice runtime', () => {
     expect(prompt).toContain('Otters are playful.')
     expect(prompt).toContain('Example (https://example.com/)')
   })
+
+  it('does not hijack local file, code, or screen requests as web searches', () => {
+    expect(backgroundRequest('read aloud README.md')).toBeNull()
+    expect(backgroundRequest('search my project for errors')).toBeNull()
+    expect(backgroundRequest('sök efter buggar i koden')).toBeNull()
+    expect(backgroundRequest('läs upp vad som står på skärmen')).toBeNull()
+    expect(backgroundRequest('in the background read example.com')).toBe('read example.com')
+    expect(backgroundRequest('search the web for latest rust')).toBe('search the web for latest rust')
+  })
+
+  it('asks specifically for new computer control tools', () => {
+    expect(approvalQuestion('run_shell', { command: 'git status' }, 'en')).toContain('git status')
+    expect(approvalQuestion('computer_input', { action: 'type', text: 'freehand' }, 'sv')).toContain('freehand')
+    expect(approvalQuestion('computer_input', { action: 'click', x: 100, y: 200 }, 'en')).toContain('click')
+    expect(approvalQuestion('window_action', { action: 'close', target: 'librewolf' }, 'sv')).toContain('librewolf')
+  })
+
+  it('allows prose mentioning file: or data: while blocking file:// URIs', () => {
+    expect(classifyVoiceCommand('check my file: main.rs')).toBe('readonly')
+    expect(classifyVoiceCommand('open file:///etc/passwd')).toBe('blocked')
+  })
 })

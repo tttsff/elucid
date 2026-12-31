@@ -2751,3 +2751,14 @@ export type TinyAsrStatus = {
   packs: TinyAsrPackStatus[]
   active: boolean
 }
+
+export type ComputerCapabilities = {
+  shell: boolean
+  localFiles: boolean
+  input: boolean
+  inputBackend: string | null
+  clipboard: boolean
+  windowControl: boolean
+  screenText: boolean
+  desktopSummary: string
+}

@@ -53,7 +53,7 @@ export type ConversationStatus =
   | 'paused'
   | 'dormant'
 
-export type Approval = { callId: string; summary: string }
+export type Approval = { callId: string; tool?: string; summary: string; detail?: string }
 
 export type ConversationState = {
   status: ConversationStatus
@@ -62,6 +62,8 @@ export type ConversationState = {
   answer: string
   /** What was done without a model, for example "Volume 40 %". */
   note: string
+  /** Live tool step while the agent works (e.g. "Finding 'Reject all' on screen"). */
+  activity: string
   error: string | null
   approval: Approval | null
   /** Consent to send words to the chosen provider is missing. */
@@ -92,6 +94,7 @@ const START: ConversationState = {
   heard: '',
   answer: '',
   note: '',
+  activity: '',
   error: null,
   approval: null,
   needsConsent: false,
@@ -219,7 +222,7 @@ export class Conversation {
     void hushVoiceLive().catch(() => undefined)
     this.speaking = false
     this.setPhase('idle')
-    this.set({ approval: null, error: null, needsConsent: false, status: this.resting() })
+    this.set({ approval: null, activity: '', error: null, needsConsent: false, status: this.resting() })
   }
 
   async decide(decision: 'approve' | 'deny'): Promise<void> {
@@ -525,7 +528,7 @@ export class Conversation {
     this.sentAt = performance.now()
     this.answering = true
     this.setPhase('busy')
-    this.set({ status: 'thinking', answer: '', error: null, answeredMs: null })
+    this.set({ status: 'thinking', answer: '', activity: '', error: null, answeredMs: null })
     const picture =
       this.picture ?? (includeScreen && refersToScreen(shown) ? this.takePicture() : null)
     this.picture = null
@@ -539,7 +542,7 @@ export class Conversation {
     if (!isCurrent()) return
     this.answering = false
     this.setPhase('idle')
-    this.set({ approval: null, status: this.resting() })
+    this.set({ approval: null, activity: '', status: this.resting() })
     const next = this.queued
     this.queued = ''
     if (next) {
@@ -587,12 +590,30 @@ export class Conversation {
               // One message of the reply is complete; a tool may follow.
               const sentences = feed.finish()
               if (sentences.length > 0) speak(sentences, true)
-              if (event.message.content.trim()) this.set({ answer: event.message.content })
+              const toolCall = (event.message.metadata as { toolCall?: { summary?: string } } | null | undefined)?.toolCall
+              const activity = toolCall?.summary ? `${toolCall.summary}…` : ''
+              if (event.message.content.trim()) {
+                this.set({ answer: event.message.content, activity })
+              } else if (activity) {
+                this.set({ activity })
+              }
               answer = ''
             } else if (event.type === 'approval_requested') {
+              const detailsObj = event.details && typeof event.details === 'object' ? (event.details as Record<string, unknown>) : null
+              const detail =
+                typeof detailsObj?.command === 'string'
+                  ? detailsObj.command
+                  : typeof detailsObj?.path === 'string'
+                    ? detailsObj.path
+                    : typeof detailsObj?.text === 'string'
+                      ? detailsObj.text
+                      : typeof detailsObj?.url === 'string'
+                        ? detailsObj.url
+                        : ''
               this.set({
-                approval: { callId: event.callId, summary: event.summary },
+                approval: { callId: event.callId, tool: event.tool, summary: event.summary, detail: detail || undefined },
                 status: 'approval',
+                activity: '',
               })
               this.setPhase('approval')
               this.say(approvalQuestion(event.tool, event.details, this.language), true)

@@ -373,6 +373,7 @@ pub fn run() -> tauri::Result<()> {
             commands::voice_id_set_enabled,
             commands::list_schedules,
             commands::remove_schedule,
+            commands::computer_capabilities,
             commands::voice_background_read,
             commands::web_status,
             commands::set_web_settings,

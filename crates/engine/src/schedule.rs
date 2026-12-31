@@ -322,8 +322,33 @@ fn parse_clock_rest(rest: &str) -> Option<(u8, u8, String)> {
 
 /// Understand a sentence that sets something for later. None: it is not one.
 pub fn parse_schedule(text: &str) -> Option<ParsedSchedule> {
-    let original = text.trim();
+    let mut original = text.trim().trim_end_matches(['?', '.', '!']).trim();
     if original.is_empty() || original.len() > 400 {
+        return None;
+    }
+    for polite in [
+        "can you please",
+        "could you please",
+        "would you please",
+        "can you",
+        "could you",
+        "would you",
+        "please",
+        "skulle du kunna",
+        "kan du snälla",
+        "kan du",
+        "snälla",
+    ] {
+        if let Some(stripped) = strip_phrase(original, &[polite]) {
+            original = text.trim().trim_end_matches(['?', '.', '!']).trim();
+            let trim_len = original.len().saturating_sub(stripped.len());
+            if original.is_char_boundary(trim_len) {
+                original = original[trim_len..].trim();
+            }
+            break;
+        }
+    }
+    if original.is_empty() {
         return None;
     }
     let lower = original.to_lowercase();
@@ -384,7 +409,7 @@ pub fn parse_schedule(text: &str) -> Option<ParsedSchedule> {
     // "remind me in 20 minutes to ..." / "påminn mig om 20 minuter att ..."
     let mut body = rest_original.to_owned();
     let mut has_reminder = false;
-    if let Some(stripped) = strip_phrase(&body, &["remind me", "påminn mig"]) {
+    if let Some(stripped) = strip_phrase(&body, &["remind me", "påminn mig", "påminna mig"]) {
         has_reminder = true;
         body = stripped;
     }
@@ -406,10 +431,33 @@ pub fn parse_schedule(text: &str) -> Option<ParsedSchedule> {
         });
     }
     // "remind me to stretch at 8" / "påminn mig att ... klockan 8": drop the lead.
+    // "remind me to stretch in 50 minutes" / "påminn mig att stretcha om 50 minuter"
     if has_reminder
         && let Some(stripped) = strip_phrase(&body, &["om att", "om", "att", "that", "to"])
     {
         body = stripped;
+    }
+    if has_reminder {
+        let lowered = body.to_lowercase();
+        for marker in [" in ", " om "] {
+            if let Some(pos) = lowered.rfind(marker) {
+                let task = body[..pos].trim().trim_matches([',', ';', ':']).trim();
+                let time_part = body[pos + marker.len()..].trim();
+                if !task.is_empty()
+                    && let Some((minutes, tail)) = parse_delay(time_part)
+                    && tail.trim().is_empty()
+                {
+                    return Some(ParsedSchedule {
+                        command: task.to_owned(),
+                        repeat: "once".to_owned(),
+                        weekday: None,
+                        hour: None,
+                        minute: None,
+                        delay_minutes: Some(minutes),
+                    });
+                }
+            }
+        }
     }
     // "at 15:30 ..." / "klockan 9 ..."
     if let Some(after) = strip_phrase(&body, &["at", "klockan", "kl."]) {
@@ -638,6 +686,60 @@ impl Engine {
     }
 
     /// Run everything that is due now. Called often; cheap when nothing is due.
+    /// Store a structured schedule created by the voice agent tool.
+    pub(crate) fn add_schedule_direct(
+        &self,
+        mut parsed: ParsedSchedule,
+        language: &str,
+    ) -> Result<String, String> {
+        let command = parsed.command.trim().to_owned();
+        if command.is_empty() {
+            return Err("Reminder command cannot be empty.".to_owned());
+        }
+        parsed.command = command.clone();
+        parsed.repeat = match parsed.repeat.trim().to_ascii_lowercase().as_str() {
+            "daily" | "every day" => "daily",
+            "weekdays" | "every weekday" => "weekdays",
+            "weekly" => "weekly",
+            _ => "once",
+        }
+        .to_owned();
+        if parsed.delay_minutes.is_none() && parsed.hour.is_none() {
+            return Err("Specify either in_minutes or hour (and optional minute).".to_owned());
+        }
+        parsed.minute = parsed.minute.or_else(|| parsed.hour.map(|_| 0));
+        parsed.delay_minutes = parsed.delay_minutes.map(|m| m.clamp(1, 60 * 24 * 30));
+        let now = local_now();
+        let lang = if language.to_ascii_lowercase().starts_with("sv") {
+            "sv"
+        } else {
+            "en"
+        };
+        let schedule = Schedule {
+            id: uuid::Uuid::new_v4().to_string(),
+            phrase: command.to_owned(),
+            command: parsed.command.clone(),
+            language: lang.to_owned(),
+            repeat: parsed.repeat.clone(),
+            weekday: parsed.weekday,
+            hour: parsed.hour,
+            minute: parsed.minute,
+            delay_minutes: parsed.delay_minutes,
+            next_at_ms: next_after(&parsed, now),
+            created_at_ms: now.epoch_ms,
+        };
+        let label = label_of(&parsed, lang);
+        let _lock = self.schedule_lock();
+        let mut schedules = store_of(self).map_err(|e| e.to_string())?;
+        schedules.sort_by_key(|s| s.next_at_ms);
+        while schedules.len() >= MAX_SCHEDULES {
+            schedules.remove(0);
+        }
+        schedules.push(schedule);
+        save(self, &schedules).map_err(|e| e.to_string())?;
+        Ok(label)
+    }
+
     pub fn run_due_schedules(&self) -> Vec<ScheduleFired> {
         self.run_due_schedules_at(local_now(), true)
     }
@@ -667,9 +769,7 @@ impl Engine {
                 VoicePhase::Idle,
                 None,
             );
-            let reminder = matches!(schedule.repeat.as_str(), "once")
-                && outcome.done.is_empty()
-                && outcome.failed.is_none();
+            let reminder = outcome.done.is_empty() && outcome.failed.is_none();
             let message = if !outcome.spoken.is_empty() {
                 outcome.spoken.clone()
             } else if reminder {
@@ -685,7 +785,7 @@ impl Engine {
             if notify && !message.is_empty() {
                 crate::desktop::notify("Elucid", &message);
             }
-            if notify {
+            if notify && !message.is_empty() {
                 self.voice_live_say(&message, Some(&schedule.language), false);
             }
             fired.push(ScheduleFired {
@@ -892,5 +992,17 @@ mod tests {
         assert_eq!(parse_clock("12"), Some((12, 0)));
         assert_eq!(parse_clock("25"), None);
         assert_eq!(parse_clock("9:75"), None);
+    }
+
+    #[test]
+    fn parses_polite_remind_me_to_task_in_minutes() {
+        let parsed = parse_schedule("Can you remind me to stretch in 50 minutes?").unwrap();
+        assert_eq!(parsed.command, "stretch");
+        assert_eq!(parsed.delay_minutes, Some(50));
+        assert_eq!(parsed.repeat, "once");
+
+        let sv = parse_schedule("Kan du påminna mig att dricka vatten om 15 minuter?").unwrap();
+        assert_eq!(sv.command, "dricka vatten");
+        assert_eq!(sv.delay_minutes, Some(15));
     }
 }
