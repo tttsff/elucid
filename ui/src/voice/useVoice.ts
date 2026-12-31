@@ -191,8 +191,8 @@ export function useVoice({ onExit, startModel }: { onExit: () => void; startMode
               lastDescribedAtRef.current = now
               void conversation.describeLiveCamera(true)
             } else if (
-              event.changeScore >= 0.14 &&
-              now - lastDescribedAtRef.current >= 6_500
+              event.changeScore >= 0.26 &&
+              now - lastDescribedAtRef.current >= 12_000
             ) {
               lastDescribedAtRef.current = now
               void conversation.describeLiveCamera(false)

@@ -817,13 +817,7 @@ impl Engine {
             .and_then(Value::as_bool)
             .unwrap_or(false);
         let q = text.to_owned();
-        let found = tokio::task::spawn_blocking(move || {
-            let (_, items) = computer::screen_text(Some(&q))?;
-            computer::best_text_match(&items, &q)
-                .cloned()
-                .ok_or_else(|| format!("Could not find '{q}' on screen (outside Elucid's bar)."))
-        })
-        .await;
+        let found = tokio::task::spawn_blocking(move || computer::find_best_text_target(&q)).await;
         let hit = match found {
             Ok(Ok(hit)) => hit,
             Ok(Err(err)) => return tool_error("Click text", err),

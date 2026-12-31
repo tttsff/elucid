@@ -29,6 +29,8 @@ import {
   approvalQuestion,
   backgroundPrompt,
   backgroundRequest,
+  isScreenAction,
+  refersToCamera,
   refersToScreen,
 } from './runtime'
 
@@ -135,6 +137,7 @@ export class Conversation {
   private readonly levels = new Set<(level: number) => void>()
   private options: ConversationOptions
   private session: string | null = null
+  private describeSession: string | null = null
   /** Counts up with every command: what an older one still says is dropped. */
   private turn = 0
   private alive = 0
@@ -248,17 +251,66 @@ export class Conversation {
     }
   }
 
-  /** Real-time camera narration: describe what just appeared on the live camera feed. */
+  /** Real-time camera narration in an isolated session so command history stays clean. */
   async describeLiveCamera(initial: boolean): Promise<void> {
     if (this.phase !== 'idle' || this.speaking || this.state.status !== 'listening' || this.state.approval) {
       return
     }
-    const { provider, consentRemote } = this.options
+    const { provider, consentRemote, ready } = this.options
     if (!provider || (!provider.local && !consentRemote)) return
-    const prompt = initial
-      ? 'Describe briefly in one or two spoken sentences what you see right now on my live camera. If it is a diagram, sketch, whiteboard or text, summarize what it shows.'
-      : 'My live camera view just changed. Briefly describe in one or two spoken sentences what is new or what I am showing you now.'
-    await this.ask(prompt, initial ? 'Looking at camera…' : 'Camera changed')
+    const cameraImg = await this.takeCameraPicture()
+    if (!cameraImg || this.phase !== 'idle' || this.speaking || this.state.status !== 'listening') {
+      return
+    }
+    const turn = ++this.turn
+    const isCurrent = () => turn === this.turn
+    this.setPhase('busy')
+    this.set({ status: 'thinking', note: initial ? 'Live camera' : 'Scene changed', error: null })
+    try {
+      await ready?.()
+      if (!isCurrent()) return
+      this.describeSession ??= (await createVoiceSession()).id
+      if (!isCurrent()) return
+      const feed = new SentenceFeed()
+      const speak = (sentences: string[], more: boolean) => {
+        const text = speakableText(sentences.join(' '))
+        if (text || !more) this.say(text, more)
+      }
+      let answer = ''
+      const prompt = initial
+        ? 'In one or two short spoken sentences, describe what you see on my live webcam right now (especially any diagram, sketch, text, or object held up).'
+        : 'In one or two short spoken sentences, describe what is new on my live webcam right now.'
+      await sendVoiceMessage(
+        {
+          sessionId: this.describeSession,
+          prompt,
+          profileId: provider.id,
+          consentRemote,
+          skillActivations: [],
+          contextItems: [],
+          images: [cameraImg],
+        },
+        (event: AgentStreamEvent) => {
+          if (!isCurrent()) return
+          if (event.type === 'delta') {
+            answer += event.text
+            this.set({ answer })
+            const sents = feed.push(event.text)
+            if (sents.length > 0) speak(sents, true)
+          } else if (event.type === 'message' && event.message.role === 'assistant') {
+            const sents = feed.finish()
+            if (sents.length > 0) speak(sents, true)
+            if (event.message.content.trim()) this.set({ answer: event.message.content })
+          }
+        },
+      )
+      if (isCurrent()) speak(feed.finish(), false)
+    } catch {
+      // Ignore transient narration errors without disrupting voice listening.
+    }
+    if (!isCurrent()) return
+    this.setPhase('idle')
+    this.set({ status: this.resting() })
   }
 
   /** A typed command. */
@@ -576,9 +628,11 @@ export class Conversation {
     this.answering = true
     this.setPhase('busy')
     this.set({ status: 'thinking', answer: '', activity: '', error: null, answeredMs: null })
-    const screenPic =
-      this.picture ?? (includeScreen && refersToScreen(shown) ? this.takePicture() : null)
-    const cameraPic = includeCamera ? this.takeCameraPicture() : null
+    const screenAction = isScreenAction(shown)
+    const wantsScreen = (includeScreen && refersToScreen(shown)) || (includeScreen && screenAction)
+    const screenPic = this.picture ?? (wantsScreen ? this.takePicture() : null)
+    const wantsCamera = Boolean(includeCamera && (!screenAction || refersToCamera(shown)))
+    const cameraPic = wantsCamera ? this.takeCameraPicture() : null
     this.picture = null
     try {
       const [screenImg, cameraImg] = await Promise.all([screenPic, cameraPic, ready?.()])

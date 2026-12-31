@@ -559,3 +559,153 @@ async fn live_camera_stream_emits_real_time_frames_and_stops_cleanly() {
     engine.camera_live_stop();
     let _ = fs::remove_dir_all(&data);
 }
+
+#[tokio::test]
+#[ignore = "requires live Wayland/Hyprland desktop with /dev/uinput, grim, tesseract, ffmpeg, and GTK3"]
+async fn live_cookie_dialog_clicks_colored_i_accept_button_not_prose() {
+    let data = temp_dir("voice-live-cookie");
+    let proof =
+        std::env::temp_dir().join(format!("elucid-cookie-proof-{}.txt", std::process::id()));
+    let _ = fs::remove_file(&proof);
+
+    let gtk_code = format!(
+        concat!(
+            "import base64, gi\n",
+            "gi.require_version('Gtk', '3.0')\n",
+            "gi.require_version('WebKit2', '4.1')\n",
+            "from gi.repository import Gtk, WebKit2\n",
+            "win = Gtk.Window(title='ELUCID_COOKIE_TEST')\n",
+            "win.set_default_size(640, 420)\n",
+            "wv = WebKit2.WebView()\n",
+            "html = base64.b64decode('PCFkb2N0eXBlIGh0bWw+CjxodG1sPjxib2R5IHN0eWxlPSJtYXJnaW46MDtwYWRkaW5nOjQ4cHg7YmFja2dyb3VuZDojZjhmYWZjO2ZvbnQtZmFtaWx5OnNhbnMtc2VyaWY7Y29sb3I6IzBmMTcyYSI+CiAgPGRpdiBzdHlsZT0ibWF4LXdpZHRoOjU2MHB4O2JhY2tncm91bmQ6I2ZmZjtwYWRkaW5nOjI4cHg7Ym9yZGVyLXJhZGl1czoxNnB4O2JveC1zaGFkb3c6MCA4cHggMzBweCByZ2JhKDAsMCwwLDAuMTIpIj4KICAgIDxoMiBzdHlsZT0ibWFyZ2luOjAgMCAxMnB4O2ZvbnQtc2l6ZToyMHB4Ij5XZSB2YWx1ZSB5b3VyIHByaXZhY3k8L2gyPgogICAgPHAgc3R5bGU9ImZvbnQtc2l6ZToxNHB4O2xpbmUtaGVpZ2h0OjEuNTU7Y29sb3I6IzMzNDE1NSI+CiAgICAgIFlvdXIgZGV2aWNlLiBTZWxlY3RpbmcgSSBBY2NlcHQgZW5hYmxlcyB0cmFja2luZyB0ZWNobm9sb2dpZXMgdG8gc3VwcG9ydCB0aGUgcHVycG9zZXMgc2hvd24gdW5kZXIgb3VyIHByaXZhY3kgbm90aWNlLgogICAgPC9wPgogICAgPGRpdiBzdHlsZT0ibWFyZ2luLXRvcDoyNHB4O2Rpc3BsYXk6ZmxleDtnYXA6MTJweDtqdXN0aWZ5LWNvbnRlbnQ6ZmxleC1lbmQiPgogICAgICA8YnV0dG9uIHN0eWxlPSJiYWNrZ3JvdW5kOiNlMmU4ZjA7Y29sb3I6IzBmMTcyYTtib3JkZXI6MDtib3JkZXItcmFkaXVzOjk5OXB4O3BhZGRpbmc6MTFweCAyMnB4O2ZvbnQtc2l6ZToxNHB4O2ZvbnQtd2VpZ2h0OjcwMCI+UmVqZWN0IGFsbDwvYnV0dG9uPgogICAgICA8YnV0dG9uIG9uY2xpY2s9ImRvY3VtZW50LnRpdGxlPSdDTElDS0VEX09LJyIgc3R5bGU9ImJhY2tncm91bmQ6I2VhNTgwYztjb2xvcjojZmZmZmZmO2JvcmRlcjowO2JvcmRlci1yYWRpdXM6OTk5cHg7cGFkZGluZzoxMXB4IDI2cHg7Zm9udC1zaXplOjE0cHg7Zm9udC13ZWlnaHQ6NzAwIj5JIEFjY2VwdDwvYnV0dG9uPgogICAgPC9kaXY+CiAgPC9kaXY+CjwvYm9keT48L2h0bWw+').decode()\n",
+            "def on_title(view, _):\n",
+            "    if view.get_title() == 'CLICKED_OK':\n",
+            "        open({:?}, 'w').write('CLICKED_REAL_I_ACCEPT_BUTTON')\n",
+            "        Gtk.main_quit()\n",
+            "wv.connect('notify::title', on_title)\n",
+            "wv.load_html(html, 'http://localhost/')\n",
+            "win.add(wv)\n",
+            "win.connect('destroy', Gtk.main_quit)\n",
+            "win.show_all()\n",
+            "Gtk.main()\n"
+        ),
+        proof.to_string_lossy()
+    );
+
+    let orig_addr = std::process::Command::new("hyprctl")
+        .args([
+            "repl",
+            "local w = hl.get_active_window() return w and tostring(w.address) or ''",
+        ])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .unwrap_or_default();
+
+    let mut gtk_proc = std::process::Command::new("python3")
+        .args(["-c", &gtk_code])
+        .spawn()
+        .expect("spawn cookie dialog");
+
+    for _ in 0..40 {
+        let out = std::process::Command::new("hyprctl")
+            .args([
+                "repl",
+                "for _, w in ipairs(hl.get_windows()) do if w.title == 'ELUCID_COOKIE_TEST' then hl.dispatch(hl.dsp.focus({ window = w })) return 'OK' end end return ''",
+            ])
+            .output()
+            .unwrap();
+        if String::from_utf8_lossy(&out.stdout).contains("OK") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(400));
+
+    // Float the cookie dialog so it stays visible on top (not hidden behind maximized kitty)!
+    let _ = std::process::Command::new("hyprctl")
+        .args([
+            "repl",
+            "for _, w in ipairs(hl.get_windows()) do if w.title == 'ELUCID_COOKIE_TEST' then hl.dispatch(hl.dsp.window.float({ window = w, action = 'set' })) hl.dispatch(hl.dsp.focus({ window = w })) return 'OK' end end return ''",
+        ])
+        .output();
+    std::thread::sleep(std::time::Duration::from_millis(850));
+
+    let engine = Engine::new(&data).unwrap();
+    let session = engine.agent_create_voice_session().await.unwrap();
+    let (base_url, server) = spawn_mock_openai(vec![
+        "Clicking I Accept.\n```engine-tool\n{\"tool\":\"click_text\",\"arguments\":{\"text\":\"I Accept\"}}\n```".to_owned(),
+        "Accepted cookies.".to_owned(),
+    ]);
+    let profile = engine
+        .ai_save_provider(AiProviderInput {
+            id: Some("mock-cookie".to_owned()),
+            name: "Mock Cookie".to_owned(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url,
+            model: "mock-model".to_owned(),
+            timeout_ms: 5000,
+            context_tokens: 16384,
+            is_default: true,
+        })
+        .unwrap();
+
+    let engine_for_approvals = engine.clone();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let send_engine = engine.clone();
+    let send_task = tokio::spawn(async move {
+        send_engine
+            .agent_send_voice(
+                AgentSendRequest {
+                    session_id: session.id,
+                    prompt: "Press I Accept".to_owned(),
+                    profile_id: Some(profile.id),
+                    consent_remote: false,
+                    skill_activations: vec![],
+                    context_items: vec![],
+                    images: vec![],
+                },
+                tx,
+            )
+            .await
+    });
+
+    while let Some(ev) = rx.recv().await {
+        match ev {
+            AgentStreamEvent::ApprovalRequested {
+                call_id, summary, ..
+            } => {
+                println!("Approval summary: {summary}");
+                engine_for_approvals
+                    .agent_approve(&call_id, AgentApprovalDecision::Approve)
+                    .unwrap();
+            }
+            AgentStreamEvent::Done { .. } => break,
+            AgentStreamEvent::Error { message, .. } => panic!("Agent error: {message}"),
+            _ => {}
+        }
+    }
+
+    send_task.await.unwrap().unwrap();
+    server.join().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let _ = gtk_proc.kill();
+    let _ = gtk_proc.wait();
+
+    if !orig_addr.is_empty() {
+        let _ = std::process::Command::new("hyprctl")
+            .args([
+                "repl",
+                &format!(
+                    "for _, w in ipairs(hl.get_windows()) do if tostring(w.address) == '{orig_addr}' then hl.dispatch(hl.dsp.focus({{ window = w }})) end end return 'OK'"
+                ),
+            ])
+            .output();
+    }
+
+    let got = fs::read_to_string(&proof)
+        .expect("Colored 'I Accept' button MUST be clicked (not the prose paragraph)!");
+    assert_eq!(got, "CLICKED_REAL_I_ACCEPT_BUTTON");
+    let _ = fs::remove_file(&proof);
+    let _ = fs::remove_dir_all(&data);
+}

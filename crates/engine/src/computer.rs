@@ -619,13 +619,34 @@ return table.concat(out, '\\n')";
 }
 
 /// Active non-Elucid window (the one the user was interacting with).
-/// Window rectangles belonging to this Elucid process (excluded from OCR click targets).
+fn active_workspace_name() -> Option<String> {
+    if !on_hyprland() {
+        return None;
+    }
+    hyprland(
+        "local aw = hl.get_active_workspace() return tostring(aw and (aw.name or aw.id) or '')",
+    )
+    .ok()
+    .map(|s| s.trim().to_owned())
+    .filter(|s| !s.is_empty())
+}
+
+/// Window rectangles belonging to Elucid on the *currently visible* workspace (excluded from OCR click targets).
 pub(crate) fn self_window_rects() -> Vec<(i32, i32, i32, i32)> {
     let my_pid = std::process::id();
+    let active_ws = active_workspace_name();
     list_windows()
         .unwrap_or_default()
         .into_iter()
-        .filter(|w| w.pid == my_pid)
+        .filter(|w| {
+            let on_active_ws = active_ws
+                .as_deref()
+                .is_none_or(|ws| w.workspace.is_empty() || w.workspace == ws);
+            on_active_ws
+                && (w.pid == my_pid
+                    || w.class.eq_ignore_ascii_case("elucid")
+                    || w.class.eq_ignore_ascii_case("engine-desktop"))
+        })
         .map(|w| (w.x, w.y, w.x + w.width, w.y + w.height))
         .collect()
 }
@@ -636,9 +657,19 @@ pub(crate) fn point_in_any_rect(x: i32, y: i32, rects: &[(i32, i32, i32, i32)]) 
         .any(|(l, t, r, b)| x >= *l && x <= *r && y >= *t && y <= *b)
 }
 
+/// Active non-Elucid window on the currently visible workspace.
 pub(crate) fn active_other_window() -> Option<WindowInfo> {
     let my_pid = std::process::id();
-    list_windows().ok()?.into_iter().find(|w| w.pid != my_pid)
+    let active_ws = active_workspace_name();
+    list_windows().ok()?.into_iter().find(|w| {
+        let on_active_ws = active_ws
+            .as_deref()
+            .is_none_or(|ws| w.workspace.is_empty() || w.workspace == ws);
+        on_active_ws
+            && w.pid != my_pid
+            && !w.class.eq_ignore_ascii_case("elucid")
+            && !w.class.eq_ignore_ascii_case("engine-desktop")
+    })
 }
 
 fn lua_escape(text: &str) -> String {
@@ -848,9 +879,48 @@ pub(crate) struct ScreenTextItem {
     pub width: i32,
     pub height: i32,
     pub conf: i32,
+    #[serde(skip)]
+    pub line_words: usize,
+    #[serde(skip)]
+    pub is_button: bool,
 }
 
-/// Parse `tesseract stdout tsv` output into grouped lines with clickable center `(x, y)`.
+/// Normalize common OCR quirks on UI buttons (e.g. `| Accept` -> `i accept`, strip decorative icons).
+pub(crate) fn normalize_ocr_text(raw: &str) -> String {
+    let mut tokens = Vec::new();
+    for tok in raw.split_whitespace() {
+        let trimmed = tok.trim_matches(|c: char| !c.is_alphanumeric() && c != '|');
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed == "|" {
+            tokens.push("i".to_owned());
+        } else if let Some(rest) = trimmed.strip_prefix('|').filter(|r| !r.is_empty()) {
+            tokens.push(format!("i{}", rest.to_lowercase()));
+        } else {
+            tokens.push(trimmed.to_lowercase());
+        }
+    }
+    tokens.join(" ")
+}
+
+/// Strip leading filler words ("the", "button", "i") for secondary button fallback.
+pub(crate) fn core_button_query(norm_query: &str) -> Option<String> {
+    let words: Vec<&str> = norm_query
+        .split_whitespace()
+        .filter(|w| !matches!(*w, "the" | "a" | "an" | "button" | "knapp" | "knappen"))
+        .collect();
+    if words.len() >= 2 && matches!(words[0], "i" | "we") {
+        let rest = words[1..].join(" ");
+        if rest.len() >= 3 {
+            return Some(rest);
+        }
+    }
+    let joined = words.join(" ");
+    (joined != norm_query && joined.len() >= 3).then_some(joined)
+}
+
+/// Parse `tesseract stdout ... tsv` output into grouped lines and tight matching spans.
 pub(crate) fn parse_tesseract_tsv(
     tsv: &str,
     query: Option<&str>,
@@ -863,17 +933,13 @@ pub(crate) fn parse_tesseract_tsv(
     let mut lines: BTreeMap<LineKey, Vec<TsvWord>> = BTreeMap::new();
     for (idx, row) in tsv.lines().enumerate() {
         if idx == 0 {
-            continue; // header
+            continue;
         }
         let cols: Vec<&str> = row.split('\t').collect();
         if cols.len() < 12 {
             continue;
         }
-        let level: i32 = match cols[0].parse() {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-        if level != 5 {
+        if cols[0].parse::<i32>().ok() != Some(5) {
             continue;
         }
         let text = cols[11].trim();
@@ -881,14 +947,14 @@ pub(crate) fn parse_tesseract_tsv(
             continue;
         }
         let conf: f32 = cols[10].parse().unwrap_or(-1.0);
-        if conf < 25.0 {
+        if conf < 20.0 {
             continue;
         }
         let (Ok(page), Ok(block), Ok(par), Ok(line)) = (
             cols[1].parse(),
             cols[2].parse(),
             cols[3].parse(),
-            cols[4].parse(),
+            cols[4].parse::<i32>(),
         ) else {
             continue;
         };
@@ -900,52 +966,89 @@ pub(crate) fn parse_tesseract_tsv(
         ) else {
             continue;
         };
-        lines.entry((page, block, par, line)).or_default().push((
-            left,
-            top,
-            left + w,
-            top + h,
-            conf as i32,
-            text.to_owned(),
-        ));
+        // Split wide gaps (> 45px in image space) inside the same OCR line into separate UI pills!
+        let sub_line = lines
+            .range((page, block, par, line * 100)..=(page, block, par, line * 100 + 99))
+            .next_back()
+            .map(|(k, prev_words)| {
+                let prev_right = prev_words.last().map(|w| w.2).unwrap_or(left);
+                if left - prev_right > 180 {
+                    k.3 + 1
+                } else {
+                    k.3
+                }
+            })
+            .unwrap_or(line * 100);
+        lines
+            .entry((page, block, par, sub_line))
+            .or_default()
+            .push((left, top, left + w, top + h, conf as i32, text.to_owned()));
     }
-    let needle = query
-        .map(|q| q.trim().to_lowercase())
-        .filter(|q| !q.is_empty());
+    let needle = query.map(normalize_ocr_text).filter(|q| !q.is_empty());
+    let fallback_needle = needle.as_deref().and_then(core_button_query);
     let mut items = Vec::new();
     for words in lines.into_values() {
         if words.is_empty() {
             continue;
         }
+        let total_words = words.len();
         let joined = words
             .iter()
             .map(|w| w.5.as_str())
             .collect::<Vec<_>>()
             .join(" ");
+        let norm_joined = normalize_ocr_text(&joined);
         if let Some(q) = &needle {
-            let lower = joined.to_lowercase();
-            if lower.contains(q.as_str()) {
-                // If a single word or contiguous span matches, report its tighter bbox.
-                let q_words: Vec<&str> = q.split_whitespace().collect();
+            let matched_q = if norm_joined.contains(q.as_str()) {
+                Some(q.as_str())
+            } else if let Some(fb) = fallback_needle.as_deref()
+                && norm_joined.contains(fb)
+            {
+                Some(fb)
+            } else {
+                None
+            };
+            if let Some(active_q) = matched_q {
+                let q_words: Vec<&str> = active_q.split_whitespace().collect();
                 let mut best_span: Option<&[TsvWord]> = None;
                 if !q_words.is_empty() && q_words.len() <= words.len() {
-                    for start in 0..=words.len() - q_words.len() {
-                        let span_text = words[start..start + q_words.len()]
-                            .iter()
-                            .map(|w| w.5.to_lowercase())
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                        if span_text.contains(q.as_str()) {
-                            best_span = Some(&words[start..start + q_words.len()]);
+                    for win in q_words.len()..=(q_words.len() + 1).min(words.len()) {
+                        for start in 0..=words.len() - win {
+                            let span_raw = words[start..start + win]
+                                .iter()
+                                .map(|w| w.5.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            if normalize_ocr_text(&span_raw).contains(active_q) {
+                                best_span = Some(&words[start..start + win]);
+                                break;
+                            }
+                        }
+                        if best_span.is_some() {
                             break;
                         }
                     }
                 }
                 let chosen = best_span.unwrap_or(&words);
-                items.push(make_item(joined, chosen, scale_x, scale_y));
+                let chosen_text = if total_words <= 5 {
+                    joined
+                } else {
+                    chosen
+                        .iter()
+                        .map(|w| w.5.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                };
+                items.push(make_item(
+                    chosen_text,
+                    chosen,
+                    total_words,
+                    scale_x,
+                    scale_y,
+                ));
             }
         } else {
-            items.push(make_item(joined, &words, scale_x, scale_y));
+            items.push(make_item(joined, &words, total_words, scale_x, scale_y));
         }
     }
     if items.len() > MAX_OCR_ITEMS {
@@ -957,6 +1060,7 @@ pub(crate) fn parse_tesseract_tsv(
 fn make_item(
     text: String,
     words: &[(i32, i32, i32, i32, i32, String)],
+    line_words: usize,
     scale_x: f64,
     scale_y: f64,
 ) -> ScreenTextItem {
@@ -976,6 +1080,8 @@ fn make_item(
         width,
         height,
         conf: avg_conf,
+        line_words,
+        is_button: false,
     }
 }
 
@@ -1004,6 +1110,273 @@ pub(crate) fn is_sensitive_window(class: &str, title: &str) -> bool {
     .any(|needle| hay.contains(needle))
 }
 
+fn png_dimensions(path: &Path) -> Option<(u32, u32)> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut hdr = [0u8; 24];
+    f.read_exact(&mut hdr).ok()?;
+    if &hdr[0..8] != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    let w = u32::from_be_bytes([hdr[16], hdr[17], hdr[18], hdr[19]]);
+    let h = u32::from_be_bytes([hdr[20], hdr[21], hdr[22], hdr[23]]);
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+/// Pure-Rust UI button-pill detector + parallel per-button `--psm 7` OCR.
+/// Finds colored, dark, and gray button pills (e.g. orange "I Accept", blue "Sign in", gray "Reject all")
+/// that full-page OCR drops due to window borders or dark/colored pill backgrounds.
+fn detect_and_ocr_buttons(
+    img_path: &str,
+    tesseract: &Path,
+    query: Option<&str>,
+    scale_x: f64,
+    scale_y: f64,
+) -> Vec<ScreenTextItem> {
+    let Some(ffmpeg) = on_path("ffmpeg") else {
+        return Vec::new();
+    };
+    let Some((img_w, img_h)) = png_dimensions(Path::new(img_path)) else {
+        return Vec::new();
+    };
+    let dw: usize = 720;
+    let dh: usize =
+        ((u64::from(img_h) * dw as u64) / u64::from(img_w).max(1)).clamp(120, 720) as usize;
+    let out = match Command::new(&ffmpeg)
+        .args([
+            "-loglevel",
+            "error",
+            "-i",
+            img_path,
+            "-vf",
+            &format!("scale={dw}:{dh}"),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ])
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(o) if o.status.success() && o.stdout.len() >= dw * dh * 3 => o.stdout,
+        _ => return Vec::new(),
+    };
+
+    // Same-color connected components (works for light modals on dark screens AND dark modals on light screens!):
+    // A button pill has a uniform fill color (e.g. orange, blue, gray, dark) distinct from its surrounding modal.
+    // Note: text glyphs sit *inside* the button, so we measure the bounding box of the button's background color.
+    let total = dw * dh;
+    let mut visited = vec![0u8; total];
+    let mut boxes: Vec<(u32, u32, u32, u32, bool)> = Vec::new();
+    let sx = f64::from(img_w) / dw as f64;
+    let sy = f64::from(img_h) / dh as f64;
+    let mut stack = Vec::with_capacity(512);
+    for y in 0..dh {
+        for x in 0..dw {
+            let start = y * dw + x;
+            if visited[start] != 0 {
+                continue;
+            }
+            let so = start * 3;
+            let (sr, sg, sb) = (
+                i16::from(out[so]),
+                i16::from(out[so + 1]),
+                i16::from(out[so + 2]),
+            );
+            stack.clear();
+            stack.push(start);
+            visited[start] = 1;
+            let (mut minx, mut maxx, mut miny, mut maxy) = (x, x, y, y);
+            let mut area: usize = 0;
+            while let Some(cur) = stack.pop() {
+                let cx = cur % dw;
+                let cy = cur / dw;
+                area += 1;
+                minx = minx.min(cx);
+                maxx = maxx.max(cx);
+                miny = miny.min(cy);
+                maxy = maxy.max(cy);
+                // Early stop if component grows clearly larger than any UI button (saves CPU on big backgrounds!)
+                if maxx - minx > 280 || maxy - miny > 64 {
+                    // Still mark contiguous region visited? Just finish flood without storing box.
+                }
+                let mut try_push = |next: usize| {
+                    if visited[next] == 0 {
+                        let o = next * 3;
+                        let diff = (i16::from(out[o]) - sr).abs()
+                            + (i16::from(out[o + 1]) - sg).abs()
+                            + (i16::from(out[o + 2]) - sb).abs();
+                        if diff <= 36 {
+                            visited[next] = 1;
+                            stack.push(next);
+                        }
+                    }
+                };
+                if cx > 0 {
+                    try_push(cur - 1);
+                }
+                if cx + 1 < dw {
+                    try_push(cur + 1);
+                }
+                if cy > 0 {
+                    try_push(cur - dw);
+                }
+                if cy + 1 < dh {
+                    try_push(cur + dw);
+                }
+            }
+            let bw = maxx - minx + 1;
+            let bh = maxy - miny + 1;
+            // Inside a button pill, text holes occupy ~10-35% of the bbox, so solid fill is ~0.35..0.95.
+            let fill = area as f64 / (bw * bh).max(1) as f64;
+            if (20..=260).contains(&bw) && (9..=48).contains(&bh) && fill >= 0.35 {
+                let luma = 0.30 * f64::from(sr) + 0.59 * f64::from(sg) + 0.11 * f64::from(sb);
+                let sat = sr.max(sg).max(sb) - sr.min(sg).min(sb);
+                let is_dark_or_color = luma < 185.0 || sat > 55;
+                let px = (minx as f64 * sx).round() as u32;
+                let py = (miny as f64 * sy).round() as u32;
+                let pw = (bw as f64 * sx).round() as u32;
+                let ph = (bh as f64 * sy).round() as u32;
+                boxes.push((px, py, pw, ph, is_dark_or_color));
+            }
+        }
+    }
+    if boxes.is_empty() {
+        return Vec::new();
+    }
+    // Prioritize boxes inside the active non-Elucid window and sort by real button-pill geometry
+    // (solid fill, button-like aspect ratio & size) BEFORE capping so top-bar icons never crowd out page buttons!
+    let active_phys = active_other_window()
+        .filter(|w| !w.class.eq_ignore_ascii_case("elucid") && w.width > 0 && w.height > 0)
+        .map(|w| {
+            (
+                (w.x as f64 / scale_x).round() as i32,
+                (w.y as f64 / scale_y).round() as i32,
+                ((w.x + w.width) as f64 / scale_x).round() as i32,
+                ((w.y + w.height) as f64 / scale_y).round() as i32,
+            )
+        });
+    boxes.sort_by_key(|&(px, py, pw, ph, is_color)| {
+        let cx = (px + pw / 2) as i32;
+        let cy = (py + ph / 2) as i32;
+        let in_active =
+            active_phys.is_some_and(|(l, t, r, b)| cx >= l && cx <= r && cy >= t && cy <= b);
+        let good_aspect = pw >= ph && pw <= ph * 10;
+        std::cmp::Reverse((
+            in_active,
+            good_aspect,
+            is_color,
+            u64::from(pw) * u64::from(ph),
+        ))
+    });
+    if boxes.len() > 64 {
+        boxes.truncate(64);
+    }
+
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let pid = std::process::id();
+    let norm_q = query.map(normalize_ocr_text).filter(|q| !q.is_empty());
+    let fb_q = norm_q.as_deref().and_then(core_button_query);
+
+    let results: Vec<Option<ScreenTextItem>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = boxes
+            .iter()
+            .enumerate()
+            .map(|(idx, &(bx, by, bw, bh, is_dark_or_color))| {
+                let ff = &ffmpeg;
+                let tess = tesseract;
+                let norm_q = &norm_q;
+                let fb_q = &fb_q;
+                scope.spawn(move || {
+                    let inset_x = (bw / 6).min(14);
+                    let inset_y = (bh / 6).min(6);
+                    let ix = bx + inset_x;
+                    let iy = by + inset_y;
+                    let iw = bw.saturating_sub(2 * inset_x).max(8);
+                    let ih = bh.saturating_sub(2 * inset_y).max(8);
+                    let crop_path = std::env::temp_dir()
+                        .join(format!("elucid-btn-{pid}-{stamp}-{idx}.png"));
+                    let crop_str = crop_path.to_string_lossy().into_owned();
+                    let ok = if is_dark_or_color {
+                        let lavfi = format!(
+                            "[0:v]crop={iw}:{ih}:{ix}:{iy},format=rgb24,extractplanes=r+g+b[r][g][b];\
+                             [r][g]blend=all_mode=darken[rg];[rg][b]blend=all_mode=darken,negate,\
+                             eq=contrast=1.4:brightness=0.12,pad=iw+28:ih+28:14:14:white"
+                        );
+                        Command::new(ff)
+                            .args(["-y", "-loglevel", "error", "-i", img_path, "-lavfi", &lavfi, &crop_str])
+                            .stdin(Stdio::null())
+                            .status()
+                            .map(|s| s.success())
+                            .unwrap_or(false)
+                    } else {
+                        let vf = format!(
+                            "crop={iw}:{ih}:{ix}:{iy},format=gray,eq=contrast=1.3:brightness=0.08,pad=iw+28:ih+28:14:14:white"
+                        );
+                        Command::new(ff)
+                            .args(["-y", "-loglevel", "error", "-i", img_path, "-vf", &vf, &crop_str])
+                            .stdin(Stdio::null())
+                            .status()
+                            .map(|s| s.success())
+                            .unwrap_or(false)
+                    };
+                    if !ok {
+                        let _ = std::fs::remove_file(&crop_path);
+                        return None;
+                    }
+                    let text = Command::new(tess)
+                        .args([&crop_str, "stdout", "-l", "eng", "--psm", "7", "-c", "tessedit_do_invert=0"])
+                        .stdin(Stdio::null())
+                        .output()
+                        .ok()
+                        .filter(|o| o.status.success())
+                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+                        .unwrap_or_default();
+                    let _ = std::fs::remove_file(&crop_path);
+                    let norm_t = normalize_ocr_text(&text);
+                    if norm_t.is_empty() {
+                        return None;
+                    }
+                    if let Some(q) = norm_q.as_deref() {
+                        let q_compact = q.replace(' ', "");
+                        let t_compact = norm_t.replace(' ', "");
+                        let matched = norm_t.contains(q)
+                            || t_compact.contains(&q_compact)
+                            || fb_q.as_deref().is_some_and(|f| norm_t.contains(f));
+                        if !matched {
+                            return None;
+                        }
+                    }
+                    let cx = (((bx as f64) + (bw as f64) * 0.5) * scale_x).round() as i32;
+                    let cy = (((by as f64) + (bh as f64) * 0.5) * scale_y).round() as i32;
+                    let lw = (bw as f64 * scale_x).round() as i32;
+                    let lh = (bh as f64 * scale_y).round() as i32;
+                    let word_count = norm_t.split_whitespace().count().max(1);
+                    Some(ScreenTextItem {
+                        text: text.trim_matches(|c: char| !c.is_alphanumeric() && !c.is_whitespace()).trim().to_owned(),
+                        x: cx,
+                        y: cy,
+                        width: lw,
+                        height: lh,
+                        conf: 90,
+                        line_words: word_count,
+                        is_button: true,
+                    })
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().ok().flatten())
+            .collect()
+    });
+    results.into_iter().flatten().collect()
+}
+
 pub(crate) fn screen_text(
     query: Option<&str>,
 ) -> Result<(DesktopBounds, Vec<ScreenTextItem>), String> {
@@ -1019,8 +1392,13 @@ pub(crate) fn screen_text(
         .ok_or_else(|| "tesseract is not installed, so screen text cannot be read.".to_owned())?;
     let monitors = list_monitors();
     let bounds = compute_desktop_bounds(&monitors);
-    let tmp = std::env::temp_dir().join(format!("elucid-ocr-{}.png", std::process::id()));
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!("elucid-ocr-{}-{stamp}.png", std::process::id()));
     let tmp_str = tmp.to_string_lossy().into_owned();
+    // Capture at FULL physical retina resolution (no `-s 1` downscale!) so small button pills stay razor-sharp.
     let captured = if cfg!(target_os = "macos") {
         Command::new("screencapture")
             .args(["-x", &tmp_str])
@@ -1028,9 +1406,8 @@ pub(crate) fn screen_text(
             .map_err(|e| format!("screencapture failed: {e}"))?
             .success()
     } else {
-        // `-s 1` captures in logical coordinates matching Hyprland windows & uinput ABS bounds!
         Command::new("grim")
-            .args(["-s", "1", &tmp_str])
+            .args([&tmp_str])
             .status()
             .map_err(|e| format!("grim failed: {e}"))?
             .success()
@@ -1039,17 +1416,45 @@ pub(crate) fn screen_text(
         let _ = std::fs::remove_file(&tmp);
         return Err("Failed to capture the screen for OCR.".to_owned());
     }
-    let out = Command::new(tesseract)
-        .args([&tmp_str, "stdout", "-l", "eng", "tsv"])
-        .stdin(Stdio::null())
-        .output();
-    let _ = std::fs::remove_file(&tmp);
-    let out = out.map_err(|e| format!("tesseract failed: {e}"))?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+    let (scale_x, scale_y) = match png_dimensions(&tmp) {
+        Some((pw, ph)) => (bounds.width / f64::from(pw), bounds.height / f64::from(ph)),
+        None => (1.0, 1.0),
+    };
+
+    let run_tess = |img_path: &str, psm: &str| -> Result<Vec<ScreenTextItem>, String> {
+        let out = Command::new(&tesseract)
+            .args([img_path, "stdout", "-l", "eng", "--psm", psm, "tsv"])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("tesseract failed: {e}"))?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+        }
+        let tsv = String::from_utf8_lossy(&out.stdout);
+        Ok(parse_tesseract_tsv(&tsv, query, scale_x, scale_y))
+    };
+
+    // Pass 1: PSM 3 preserves prose paragraphs (high line_words) while reading normal text.
+    let mut items = run_tess(&tmp_str, "3").unwrap_or_default();
+
+    // Pass 2: Pure-Rust button-pill detector + parallel per-button PSM-7 OCR finds colored,
+    // dark, and gray buttons (e.g. orange "I Accept", blue "Sign in", gray "Reject all").
+    if query.is_some() || items.is_empty() {
+        let btn_items = detect_and_ocr_buttons(&tmp_str, &tesseract, query, scale_x, scale_y);
+        for cand in btn_items {
+            let dup = items.iter().any(|e| {
+                e.is_button
+                    && (e.x - cand.x).abs() <= 16
+                    && (e.y - cand.y).abs() <= 12
+                    && normalize_ocr_text(&e.text) == normalize_ocr_text(&cand.text)
+            });
+            if !dup {
+                items.push(cand);
+            }
+        }
     }
-    let tsv = String::from_utf8_lossy(&out.stdout);
-    let items = parse_tesseract_tsv(&tsv, query, 1.0, 1.0);
+    let _ = std::fs::remove_file(&tmp);
+
     // Offset by virtual desktop min_x/min_y and drop hits inside Elucid's own window.
     let self_rects = self_window_rects();
     let items = items
@@ -1486,24 +1891,108 @@ pub(crate) fn type_text(text: &str, press_enter: bool) -> Result<String, String>
     })
 }
 
-/// Pick the strongest OCR match for a button/label click (exact > phrase > highest conf).
+/// Focus the non-Elucid window under `(x, y)` (so clicking Approve on Elucid never steals/eats the click).
+pub(crate) fn focus_window_at(x: i32, y: i32) {
+    if !on_hyprland() {
+        return;
+    }
+    let my_pid = std::process::id();
+    let script = format!(
+        "local best = nil
+         for _, w in ipairs(hl.get_windows()) do
+           local aw = hl.get_active_workspace()
+             local aw_name = aw and tostring(aw.name or aw.id or '') or ''
+             local w_ws = (w.workspace and tostring(w.workspace.name or w.workspace.id or '')) or ''
+             local cls = string.lower(tostring(w.class or ''))
+             if w.pid ~= {my_pid} and cls ~= 'elucid' and cls ~= 'engine-desktop' and w.mapped ~= false and (aw_name == '' or w_ws == aw_name) then
+             local wx = math.floor((w.at and w.at.x) or 0)
+             local wy = math.floor((w.at and w.at.y) or 0)
+             local ww = math.floor((w.size and w.size.x) or 0)
+             local wh = math.floor((w.size and w.size.y) or 0)
+             if {x} >= wx and {x} <= wx + ww and {y} >= wy and {y} <= wy + wh then
+               if not best or (w.focus_history_id or 0) < (best.focus_history_id or 0) then best = w end
+             end
+           end
+         end
+         if best then hl.dispatch(hl.dsp.focus({{ window = best }})) return 'OK' end
+         return 'NONE'"
+    );
+    if hyprland(&script).is_ok_and(|r| r.contains("OK")) {
+        std::thread::sleep(Duration::from_millis(65));
+    }
+}
+
+/// Pick the strongest OCR match for a button/label click:
+/// standalone buttons (`line_words <= 4`) ALWAYS beat words buried inside prose sentences!
 pub(crate) fn best_text_match<'a>(
     items: &'a [ScreenTextItem],
     query: &str,
 ) -> Option<&'a ScreenTextItem> {
-    let q = query.trim().to_lowercase();
+    let q = normalize_ocr_text(query);
     if q.is_empty() {
         return None;
     }
+    let fb = core_button_query(&q);
     items
         .iter()
-        .filter(|i| i.text.to_lowercase().contains(&q))
-        .max_by_key(|i| {
-            let t = i.text.trim().to_lowercase();
-            let exact = i32::from(t == q);
-            let tight = i32::from(t.len() <= q.len() + 8);
-            (exact, tight, i.conf, -(i.text.len() as i32))
+        .filter_map(|i| {
+            let t = normalize_ocr_text(&i.text);
+            let q_compact = q.replace(' ', "");
+            let t_compact = t.replace(' ', "");
+            let full_hit = t.contains(&q) || t_compact.contains(&q_compact);
+            let fb_hit = !full_hit && fb.as_deref().is_some_and(|f| t.contains(f));
+            if !full_hit && !fb_hit {
+                return None;
+            }
+            let exact = i32::from(t == q || t_compact == q_compact);
+            let fb_exact = i32::from(fb.as_deref().is_some_and(|f| t == f));
+            // Detected UI button pills beat standalone labels, which ALWAYS beat words inside prose!
+            let button = i32::from(i.is_button);
+            let standalone = i32::from(i.line_words <= 4);
+            let full_score = i32::from(full_hit);
+            let tight = i32::from(t.len() <= q.len() + 6);
+            Some((
+                (
+                    button,
+                    standalone,
+                    exact,
+                    full_score,
+                    fb_exact,
+                    tight,
+                    i.conf,
+                    -(i.line_words as i32),
+                ),
+                i,
+            ))
         })
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, item)| item)
+}
+
+pub(crate) fn find_best_text_target(query: &str) -> Result<ScreenTextItem, String> {
+    let (_, items) = screen_text(Some(query))?;
+    let active_rect = active_other_window()
+        .filter(|w| !w.class.eq_ignore_ascii_case("elucid") && w.width > 0 && w.height > 0)
+        .map(|w| vec![(w.x, w.y, w.x + w.width, w.y + w.height)]);
+    let in_active: Vec<ScreenTextItem> = match &active_rect {
+        Some(rect) => items
+            .iter()
+            .filter(|i| point_in_any_rect(i.x, i.y, rect))
+            .cloned()
+            .collect(),
+        None => Vec::new(),
+    };
+    let pool = if in_active.iter().any(|i| i.line_words <= 4)
+        || (!in_active.is_empty() && !items.iter().any(|i| i.line_words <= 4))
+    {
+        &in_active
+    } else {
+        &items
+    };
+    best_text_match(pool, query)
+        .or_else(|| best_text_match(&items, query))
+        .cloned()
+        .ok_or_else(|| format!("Could not find '{query}' on screen (outside Elucid's bar)."))
 }
 
 pub(crate) fn click_text(
@@ -1511,10 +2000,7 @@ pub(crate) fn click_text(
     button: &str,
     double: bool,
 ) -> Result<(ScreenTextItem, String), String> {
-    let (_, items) = screen_text(Some(query))?;
-    let hit = best_text_match(&items, query)
-        .cloned()
-        .ok_or_else(|| format!("Could not find '{query}' on screen (outside Elucid's bar)."))?;
+    let hit = find_best_text_target(query)?;
     let action = if double {
         "double_click"
     } else if button.eq_ignore_ascii_case("right") {
@@ -1597,6 +2083,11 @@ pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
             }
             if kind == "drag" && (x2.is_none() || y2.is_none()) {
                 return Err("drag requires numeric x, y, x2, and y2 coordinates.".to_owned());
+            }
+            if kind == "click"
+                && let (Some(px), Some(py)) = (x, y)
+            {
+                focus_window_at(px.round() as i32, py.round() as i32);
             }
             if uinput_writable() && on_path("python3").is_some() {
                 run_uinput(&json!({
@@ -2468,23 +2959,27 @@ level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theigh
         assert!(!point_in_any_rect(735, 612, &rects));
         let items = vec![
             ScreenTextItem {
-                text: "Can you press Reject all?".to_owned(),
-                x: 587,
-                y: 38,
-                width: 100,
-                height: 14,
+                text: "Your device. Selecting | Accept enables tracking technologies".to_owned(),
+                x: 191,
+                y: 728,
+                width: 420,
+                height: 16,
                 conf: 95,
+                line_words: 9,
+                is_button: false,
             },
             ScreenTextItem {
-                text: "Reject all".to_owned(),
+                text: "| Accept".to_owned(),
                 x: 735,
                 y: 612,
                 width: 80,
                 height: 22,
-                conf: 88,
+                conf: 72,
+                line_words: 2,
+                is_button: true,
             },
         ];
-        let best = best_text_match(&items, "reject all").unwrap();
+        let best = best_text_match(&items, "I Accept").unwrap();
         assert_eq!(best.x, 735);
         assert_eq!(best.y, 612);
     }
