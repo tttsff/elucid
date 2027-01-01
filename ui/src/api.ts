@@ -281,6 +281,14 @@ export function setNodeTracing(enabled: boolean): Promise<boolean> {
   return invoke<boolean>('set_node_tracing_enabled', { enabled })
 }
 
+export function getPythonTracing(): Promise<boolean> {
+  return invoke<boolean>('python_tracing_enabled')
+}
+
+export function setPythonTracing(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>('set_python_tracing_enabled', { enabled })
+}
+
 export function readPayload(hash: string): Promise<Payload | null> {
   return invoke<Payload | null>('read_payload', { hash })
 }

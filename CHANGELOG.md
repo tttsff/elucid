@@ -8,6 +8,7 @@ All notable changes to Elucid are documented here. The format follows
 
 ### Added
 - **Automatic Node.js tracing:** launching a Node.js app records HTTP and database steps in the Story without project changes. The pinned OpenTelemetry packages ship with Elucid (`scripts/prepare-node-agent.sh`). Tracing can be turned off per project, a tracing failure still starts the app, and package-manager processes such as `npm` are not instrumented.
+- **Automatic Python tracing:** launching a Python app records HTTP and database steps in the Story without project changes. The pinned OpenTelemetry packages ship with Elucid (`scripts/prepare-python-agent.sh`) and stay outside the project's virtualenv. The bootstrap restores `PYTHONPATH` before application code runs, so child processes do not inherit the agent. Tracing can be turned off per project, and a tracing failure still starts the app.
 
 ## [0.3.0] - 2026-12-31
 

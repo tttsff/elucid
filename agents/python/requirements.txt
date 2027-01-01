@@ -1,0 +1,27 @@
+# Pinned OpenTelemetry packages for the Elucid Python agent.
+# Direct dependencies and the versions resolved with them on 2027-01-01.
+# scripts/prepare-python-agent.sh installs this set into agents/python/packages.
+opentelemetry-api==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
+opentelemetry-exporter-otlp-proto-common==1.46.2
+opentelemetry-proto==1.46.2
+opentelemetry-instrumentation==0.67b2
+opentelemetry-instrumentation-flask==0.67b2
+opentelemetry-instrumentation-wsgi==0.67b2
+opentelemetry-instrumentation-sqlite3==0.67b2
+opentelemetry-instrumentation-dbapi==0.67b2
+opentelemetry-semantic-conventions==0.67b2
+opentelemetry-util-http==0.67b2
+opentelemetry-exporter-otlp-common==0.67b2
+opentelemetry-exporter-http-transport==0.67b2
+googleapis-common-protos==1.76.0
+protobuf==7.37.1
+requests==2.34.2
+urllib3==2.8.1
+certifi==2026.11.20
+charset-normalizer==3.5.3
+idna==3.22
+wrapt==2.5.2
+typing-extensions==4.16.0
+packaging==26.4

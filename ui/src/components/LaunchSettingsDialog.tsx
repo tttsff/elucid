@@ -8,7 +8,7 @@ import type { LaunchMode } from '../launch'
 import type { RunPlan, RunPlanView } from '../types'
 import { RunPlanEditor } from './RunPlanEditor'
 import { confirmAction } from '../confirm'
-import { getNodeTracing, setNodeTracing } from '../api'
+import { getNodeTracing, getPythonTracing, setNodeTracing, setPythonTracing } from '../api'
 
 export type LaunchSettingsDialogProps = {
   open: boolean
@@ -69,6 +69,7 @@ export function LaunchSettingsDialog({
   const [trackedOpen, setTrackedOpen] = useState(open)
   const tabRefs = useRef<Partial<Record<LaunchMode, HTMLButtonElement | null>>>({})
   const [nodeTracing, setNodeTracingState] = useState<boolean | null>(null)
+  const [pythonTracing, setPythonTracingState] = useState<boolean | null>(null)
   const [tracingError, setTracingError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -81,6 +82,13 @@ export function LaunchSettingsDialog({
       .catch(() => {
         if (!cancelled) setNodeTracingState(null)
       })
+    getPythonTracing()
+      .then((enabled) => {
+        if (!cancelled) setPythonTracingState(enabled)
+      })
+      .catch(() => {
+        if (!cancelled) setPythonTracingState(null)
+      })
     return () => {
       cancelled = true
     }
@@ -90,6 +98,15 @@ export function LaunchSettingsDialog({
     setTracingError(null)
     try {
       setNodeTracingState(await setNodeTracing(enabled))
+    } catch (error) {
+      setTracingError(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  async function changePythonTracing(enabled: boolean) {
+    setTracingError(null)
+    try {
+      setPythonTracingState(await setPythonTracing(enabled))
     } catch (error) {
       setTracingError(error instanceof Error ? error.message : String(error))
     }
@@ -185,6 +202,23 @@ export function LaunchSettingsDialog({
                   project without code changes. Applies from the next start.
                 </p>
                 {tracingError ? <p role="alert">{tracingError}</p> : null}
+              </div>
+            ) : null}
+            {tracingProjectOpen && pythonTracing !== null ? (
+              <div className="field launch-tracing-setting">
+                <label className="form-label" htmlFor="launch-python-tracing">
+                  <input
+                    id="launch-python-tracing"
+                    type="checkbox"
+                    checked={pythonTracing}
+                    onChange={(event) => void changePythonTracing(event.target.checked)}
+                  />{' '}
+                  Automatic Python tracing
+                </label>
+                <p className="form-hint">
+                  Records backend and database steps for Python apps in this
+                  project without code changes. Applies from the next start.
+                </p>
               </div>
             ) : null}
 

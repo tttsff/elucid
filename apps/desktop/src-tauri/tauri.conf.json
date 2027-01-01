@@ -46,6 +46,10 @@
       "../../../agents/node/register.cjs": "agents/node/register.cjs",
       "../../../agents/node/package.json": "agents/node/package.json",
       "../../../agents/node/node_modules/": "agents/node/node_modules/",
+      "../../../agents/python/bootstrap/": "agents/python/bootstrap/",
+      "../../../agents/python/elucid_python_register.py": "agents/python/elucid_python_register.py",
+      "../../../agents/python/requirements.txt": "agents/python/requirements.txt",
+      "../../../agents/python/packages/": "agents/python/packages/",
       "../../../docs/release/third-party-notices.md": "notices/third-party-notices.md",
       "../../../docs/release/sbom/engine-0.1.cdx.json": "notices/engine-0.1.cdx.json",
       "../../../docs/release/licenses/opentelemetry-javaagent-2.34.0-licenses.md": "notices/opentelemetry-javaagent-2.34.0-licenses.md"

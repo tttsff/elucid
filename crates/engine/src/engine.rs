@@ -212,6 +212,7 @@ pub(crate) struct EngineInner {
     commit_lock: tokio::sync::Mutex<()>,
     adapters: Arc<AdapterRegistry>,
     node_tracing: StdMutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
+    python_tracing: StdMutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
     skill_tokens: Arc<crate::staging::SkillTokenRegistry>,
     memory_tokens: Arc<crate::memory_import::MemoryTokenRegistry>,
     path_selection: Arc<crate::selection::PathSelectionService>,
@@ -644,6 +645,7 @@ impl Engine {
                 commit_lock: tokio::sync::Mutex::new(()),
                 adapters,
                 node_tracing: StdMutex::new(None),
+                python_tracing: StdMutex::new(None),
                 skill_tokens,
                 memory_tokens,
                 path_selection,
@@ -714,6 +716,54 @@ impl Engine {
             .store
             .set_app_setting(&key, if enabled { "on" } else { "off" })?;
         if let Some(switch) = self.node_tracing_switch() {
+            switch.store(enabled, std::sync::atomic::Ordering::Relaxed);
+        }
+        Ok(enabled)
+    }
+
+    #[cfg(unix)]
+    /// Connect the Python adapter's per-project tracing switch. The desktop
+    /// shell calls this with the switch of the adapter it registered.
+    pub fn set_python_tracing_switch(&self, switch: Arc<std::sync::atomic::AtomicBool>) {
+        *self
+            .inner
+            .python_tracing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(switch);
+    }
+
+    fn python_tracing_switch(&self) -> Option<Arc<std::sync::atomic::AtomicBool>> {
+        self.inner
+            .python_tracing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn python_tracing_setting(&self, root: &Path) -> Result<bool, EngineError> {
+        let key = format!("tracing.python:{}", root.display());
+        Ok(self.inner.store.app_setting(&key)?.as_deref() != Some("off"))
+    }
+
+    /// Whether automatic Python tracing is on for the open project. Tracing
+    /// is on unless the project turned it off.
+    pub async fn python_tracing_enabled(&self) -> Result<bool, EngineError> {
+        let state = self.inner.state.lock().await;
+        let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        self.python_tracing_setting(&active.files.root)
+    }
+
+    /// Turn automatic Python tracing on or off for the open project. The
+    /// change applies from the next launch; a running session keeps its
+    /// current tracing until it is restarted.
+    pub async fn set_python_tracing_enabled(&self, enabled: bool) -> Result<bool, EngineError> {
+        let state = self.inner.state.lock().await;
+        let active = state.project.as_ref().ok_or(EngineError::ProjectNotOpen)?;
+        let key = format!("tracing.python:{}", active.files.root.display());
+        self.inner
+            .store
+            .set_app_setting(&key, if enabled { "on" } else { "off" })?;
+        if let Some(switch) = self.python_tracing_switch() {
             switch.store(enabled, std::sync::atomic::Ordering::Relaxed);
         }
         Ok(enabled)
@@ -1708,6 +1758,12 @@ impl Engine {
         if let Some(switch) = self.node_tracing_switch() {
             switch.store(
                 self.node_tracing_setting(&project_root)?,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+        if let Some(switch) = self.python_tracing_switch() {
+            switch.store(
+                self.python_tracing_setting(&project_root)?,
                 std::sync::atomic::Ordering::Relaxed,
             );
         }

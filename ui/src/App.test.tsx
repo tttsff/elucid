@@ -231,6 +231,8 @@ vi.mock('./api', () => ({
   getCapabilities: vi.fn(),
   getNodeTracing: vi.fn().mockResolvedValue(true),
   setNodeTracing: vi.fn().mockResolvedValue(true),
+  getPythonTracing: vi.fn().mockResolvedValue(true),
+  setPythonTracing: vi.fn().mockResolvedValue(true),
   gitGutter: vi.fn().mockResolvedValue({ path: '', documentVersion: 1, savedHash: '', output: { stdout: '', stderr: '', code: 0 }, suppressed: true, reason: null }),
   getAiProviders: vi.fn().mockResolvedValue([]),
   getLaunchProjectPath: vi.fn().mockResolvedValue(null),

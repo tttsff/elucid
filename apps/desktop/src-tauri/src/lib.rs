@@ -4,7 +4,8 @@ mod url_guard;
 
 use engine::{AdapterRegistry, DaemonClient, Engine};
 use engine_adapters::{
-    JvmAdapter, JvmAgentPaths, NodeAdapter, NodeAgentPaths, ReactAdapter, SpringBootAdapter,
+    JvmAdapter, JvmAgentPaths, NodeAdapter, NodeAgentPaths, PythonAdapter, PythonAgentPaths,
+    ReactAdapter, SpringBootAdapter,
 };
 use std::io;
 use std::path::{Path, PathBuf};
@@ -249,6 +250,8 @@ pub fn run() -> tauri::Result<()> {
             commands::set_values_mode,
             commands::node_tracing_enabled,
             commands::set_node_tracing_enabled,
+            commands::python_tracing_enabled,
+            commands::set_python_tracing_enabled,
             commands::read_payload,
             commands::index_status,
             commands::index_report,
@@ -436,6 +439,20 @@ fn initialize_engine<R: tauri::Runtime>(app: &tauri::App<R>) -> io::Result<Engin
     let node_adapter = NodeAdapter::new(node_paths);
     let node_tracing = node_adapter.tracing_switch();
     adapters.register_runtime(Arc::new(node_adapter));
+    let mut python_paths = PythonAgentPaths::from_environment(&workspace_root());
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        let bundled_python_agent = resource_dir.join("agents").join("python");
+        if std::env::var_os("ENGINE_PYTHON_AGENT_DIR").is_none()
+            && bundled_python_agent
+                .join("elucid_python_register.py")
+                .is_file()
+        {
+            python_paths.agent_dir = bundled_python_agent;
+        }
+    }
+    let python_adapter = PythonAdapter::new(python_paths);
+    let python_tracing = python_adapter.tracing_switch();
+    adapters.register_runtime(Arc::new(python_adapter));
     adapters.register_browser(Arc::new(ReactAdapter::new()));
     let engine = Engine::new_with_adapters(&data_dir, Arc::new(adapters)).map_err(|error| {
         io::Error::other(format!(
@@ -444,6 +461,7 @@ fn initialize_engine<R: tauri::Runtime>(app: &tauri::App<R>) -> io::Result<Engin
         ))
     })?;
     engine.set_node_tracing_switch(node_tracing);
+    engine.set_python_tracing_switch(python_tracing);
     if let Ok(resource_dir) = app.path().resource_dir() {
         engine.set_bundled_skills_root(Some(resource_dir.join("skills")));
     }

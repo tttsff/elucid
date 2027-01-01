@@ -1185,6 +1185,25 @@ pub async fn set_node_tracing_enabled(
 }
 
 #[tauri::command]
+pub async fn python_tracing_enabled(engine: State<'_, Engine>) -> Result<bool, String> {
+    engine
+        .python_tracing_enabled()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn set_python_tracing_enabled(
+    engine: State<'_, Engine>,
+    enabled: bool,
+) -> Result<bool, String> {
+    engine
+        .set_python_tracing_enabled(enabled)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn set_values_mode(
     engine: State<'_, Engine>,
     enabled: bool,

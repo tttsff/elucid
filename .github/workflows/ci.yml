@@ -75,6 +75,8 @@ jobs:
           npm ci --prefix fixtures/web-generic
           npm ci --prefix fixtures/web-spring/web
           npm ci --prefix fixtures/node-sql
+          python3 -m venv fixtures/python-sql/.venv
+          fixtures/python-sql/.venv/bin/pip install -r fixtures/python-sql/requirements.txt
 
       - name: Build fixtures
         run: |
@@ -87,6 +89,9 @@ jobs:
 
       - name: Prepare OpenTelemetry Node agent
         run: scripts/prepare-node-agent.sh
+
+      - name: Prepare OpenTelemetry Python agent
+        run: scripts/prepare-python-agent.sh
 
       - name: Build and test Engine JVM extension
         run: |
@@ -160,6 +165,7 @@ jobs:
           cargo test -p engine --test jvm_adapter
           cargo test -p engine --test spring_react_onboarding
           cargo test -p engine --test node_adapter
+          cargo test -p engine --test python_adapter
 
 
   # macOS tests run on pull requests and manual dispatches, where no packaging job
@@ -228,6 +234,8 @@ jobs:
           npm ci --prefix fixtures/web-generic
           npm ci --prefix fixtures/web-spring/web
           npm ci --prefix fixtures/node-sql
+          python3 -m venv fixtures/python-sql/.venv
+          fixtures/python-sql/.venv/bin/pip install -r fixtures/python-sql/requirements.txt
 
       - name: Build fixtures
         run: |
@@ -240,6 +248,9 @@ jobs:
 
       - name: Prepare OpenTelemetry Node agent
         run: scripts/prepare-node-agent.sh
+
+      - name: Prepare OpenTelemetry Python agent
+        run: scripts/prepare-python-agent.sh
 
       - name: Build and test Engine JVM extension
         run: |
@@ -313,6 +324,7 @@ jobs:
           cargo test -p engine --test jvm_adapter
           cargo test -p engine --test spring_react_onboarding
           cargo test -p engine --test node_adapter
+          cargo test -p engine --test python_adapter
 
   dependency-policy:
     name: Dependency policy
@@ -392,6 +404,7 @@ jobs:
         run: |
           scripts/prepare-jvm-agent.sh
           scripts/prepare-node-agent.sh
+          scripts/prepare-python-agent.sh
           mvn -B -q -DskipTests -f agents/jvm/pom.xml package
 
       - name: Install Linux system dependencies
