@@ -2141,6 +2141,11 @@ fn unavailable_roots_keep_pins_and_returning_content_is_revalidated() {
     let h = Harness::new();
     let optional = h.home.join(".claude/skills");
     write_skill(&optional, "unavailable-skill", "Unavailable", "Body.");
+    let optional_path = optional
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
     let token = h
         .service
         .path_selection()
@@ -2185,7 +2190,7 @@ fn unavailable_roots_keep_pins_and_returning_content_is_revalidated() {
         overview
             .roots
             .iter()
-            .any(|root| root.path == optional.to_string_lossy() && !root.available)
+            .any(|root| root.path == optional_path && !root.available)
     );
     assert_eq!(h.store.skill_preferences().unwrap().len(), 1);
     fs::rename(&moved, &optional).unwrap();
