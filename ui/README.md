@@ -51,8 +51,8 @@ src/styles.css        Design tokens and surfaces for dark, light and high-contra
   write or command. Approvals show a diff and approved writes can be restored per change or
   for the session (raw checkpoints are opt-in). Messages and tool calls stream over a Tauri
   channel.
-- **API workspace.** Requests with variables and secrets, OpenAPI import, docs and history;
-  contacting a new origin requires explicit consent.
+- **API workspace.** Requests with variables, secrets and checks, collection runs, OpenAPI,
+  cURL and Postman import, docs and history; contacting a new origin requires explicit consent.
 - **Voice.** Dictate in the Agent composer, or use the compact always-on-top voice mode
   with local TinyASR / MiniCPM-o or an API provider.
 - **Plugins and remote hosts.** Add a `plugin.json`, grant only the capabilities you trust,

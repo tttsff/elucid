@@ -17569,3 +17569,240 @@ input[type="radio"] {
     padding: 20px;
   }
 }
+/* API checks, collection runs and request import */
+.api-collection-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.api-checks-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.api-checks-note code {
+  color: var(--ink-accent);
+  font-family: var(--font-mono);
+}
+
+.api-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+}
+
+.api-check-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.api-check-row select {
+  flex: 0 0 auto;
+}
+
+.api-check-property,
+.api-check-expected {
+  flex: 1 1 140px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.api-check-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.api-check-summary,
+.api-run-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.api-check-summary.is-passed,
+.api-run-summary.is-passed,
+.api-check-result-list li.is-passed,
+.api-run-outcome.is-passed {
+  color: var(--ink-success);
+}
+
+.api-check-summary.is-failed,
+.api-run-summary.is-failed,
+.api-check-result-list li.is-failed,
+.api-run-outcome.is-failed {
+  color: var(--ink-danger);
+}
+
+.api-run-outcome.is-error,
+.api-run-outcome.is-skipped {
+  color: var(--ink-warning);
+}
+
+.api-check-result-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  font-size: 0.6875rem;
+}
+
+.api-check-result-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.api-check-result-list li > span:not(.api-visually-hidden) {
+  color: var(--ink-body);
+}
+
+.api-check-result-list code {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+}
+
+.api-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.api-run-view,
+.api-import-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 18px;
+}
+
+.api-run-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.api-run-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+}
+
+.api-run-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.api-run-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.api-run-outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 64px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.api-run-request {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.api-run-request:hover {
+  text-decoration: underline;
+}
+
+.api-run-request:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--signal) 65%, transparent);
+  outline-offset: 2px;
+}
+
+.api-run-meta {
+  margin-left: auto;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+}
+
+.api-run-row p {
+  margin: 0;
+}
+
+.api-run-pending {
+  flex-direction: row;
+  align-items: center;
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+}
+
+.api-import-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.api-import-section h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.api-import-command {
+  min-height: 96px;
+  margin-top: 0;
+}
+
+.api-import-panel .api-import-report {
+  max-height: none;
+}

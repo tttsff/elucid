@@ -5,8 +5,12 @@
 //! scope, the workspace file, keychain-backed secret variables, policy grants
 //! and history metadata. Request/response bodies never enter history.
 
+mod checks;
+mod import;
 mod openapi;
 
+pub use checks::{ApiCheck, ApiCheckOperator, ApiCheckTarget, ApiRunInput, ApiRunResult};
+pub use import::ApiRequestImport;
 pub use openapi::{ApiImportReport, ApiOpenApiImport, ApiSpecView};
 
 use crate::engine::{Engine, FileWriteRequest, SourceContent};
@@ -79,6 +83,9 @@ pub struct ApiSavedRequest {
     pub body: Option<String>,
     #[serde(default)]
     pub source_spec: Option<String>,
+    /// Expectations on the response; requests saved before checks existed have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<checks::ApiCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -462,6 +469,8 @@ fn validate_saved_request(request: &ApiSavedRequest) -> Result<(), EngineError> 
             request.method, request.name
         )));
     }
+    checks::validate_checks(&request.checks)
+        .map_err(|error| EngineError::Api(format!("{}: {error}", request.name)))?;
     for header in &request.headers {
         engine_http::validate_header(&header.name, &header.value)
             .map_err(|error| EngineError::Api(format!("{}: {error}", request.name)))?;
@@ -1089,6 +1098,60 @@ impl Engine {
     pub async fn api_import_openapi(&self, path: &str) -> Result<ApiOpenApiImport, EngineError> {
         let content = self.read_file(path).await?;
         openapi::import_openapi(path, &content.content)
+    }
+
+    /// Import a cURL command. The command is only parsed; nothing is run and no
+    /// shell is involved. Credentials move to the keychain straight away.
+    pub async fn api_import_curl(&self, command: &str) -> Result<ApiRequestImport, EngineError> {
+        let taken = self.api_variable_names().await?;
+        let (import, secrets) = import::import_curl(command, &taken)?;
+        self.api_store_imported_secrets(import, secrets).await
+    }
+
+    /// Import a Postman collection (v2.0 or v2.1) from a project file. Scripts
+    /// in the collection are never run.
+    pub async fn api_import_postman(&self, path: &str) -> Result<ApiRequestImport, EngineError> {
+        let taken = self.api_variable_names().await?;
+        let content = self.read_file(path).await?;
+        let (import, secrets) = import::import_postman(&content.content, &taken)?;
+        self.api_store_imported_secrets(import, secrets).await
+    }
+
+    async fn api_variable_names(&self) -> Result<Vec<String>, EngineError> {
+        Ok(self
+            .api_workspace()
+            .await?
+            .workspace
+            .variables
+            .into_iter()
+            .map(|variable| variable.name)
+            .collect())
+    }
+
+    async fn api_store_imported_secrets(
+        &self,
+        mut import: ApiRequestImport,
+        secrets: Vec<import::ImportedSecret>,
+    ) -> Result<ApiRequestImport, EngineError> {
+        let (_root, project_key) = self.api_context().await?;
+        let runtime = self.inner_api_runtime();
+        let mut session_only = Vec::new();
+        for secret in secrets {
+            let status = runtime.set_secret(&project_key, &secret.name, &secret.value);
+            if !status.persisted {
+                session_only.push(secret.name);
+            }
+        }
+        if !session_only.is_empty() {
+            import.report.warnings.push(format!(
+                "The OS keychain was unavailable, so these secrets are kept for this session only: {}",
+                session_only.join(", ")
+            ));
+        }
+        for variable in &mut import.variables {
+            variable.value = variable.value.take().filter(|_| !variable.secret);
+        }
+        Ok(import)
     }
 
     pub async fn api_history(&self) -> Result<Vec<ApiHistoryEntry>, EngineError> {

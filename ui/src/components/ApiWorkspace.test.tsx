@@ -7,8 +7,11 @@ import {
   executeApiPrepared,
   getApiSpecView,
   getApiWorkspace,
+  importApiCurl,
+  importApiPostman,
   importOpenApi,
   prepareApiRequest,
+  runApiPrepared,
   saveApiWorkspace,
   setApiSecret,
 } from '../api'
@@ -31,9 +34,12 @@ vi.mock('../api', () => ({
   getApiSpecView: vi.fn(),
   getApiTrustedOrigins: vi.fn(),
   getApiWorkspace: vi.fn(),
+  importApiCurl: vi.fn(),
+  importApiPostman: vi.fn(),
   importOpenApi: vi.fn(),
   openDocumentationUrl: vi.fn(),
   prepareApiRequest: vi.fn(),
+  runApiPrepared: vi.fn(),
   revokeApiOrigin: vi.fn(),
   saveApiWorkspace: vi.fn(),
   setApiSecret: vi.fn(),
@@ -52,6 +58,9 @@ const mockedGetSpec = vi.mocked(getApiSpecView)
 const mockedImport = vi.mocked(importOpenApi)
 const mockedSetSecret = vi.mocked(setApiSecret)
 const mockedClearSecret = vi.mocked(clearApiSecret)
+const mockedRun = vi.mocked(runApiPrepared)
+const mockedImportCurl = vi.mocked(importApiCurl)
+const mockedImportPostman = vi.mocked(importApiPostman)
 
 function emptyWorkspace(): ApiWorkspaceData {
   return { version: 1, collections: [], variables: [] }
@@ -81,7 +90,31 @@ function request(overrides: Partial<ApiSavedRequest> = {}): ApiSavedRequest {
     headers: [],
     body: null,
     sourceSpec: null,
+    checks: [],
     ...overrides,
+  }
+}
+
+function jsonResponse(status: number, body: string) {
+  return {
+    status,
+    statusText: status === 200 ? 'OK' : 'Not Found',
+    headers: [{ name: 'content-type', value: 'application/json' }],
+    bodyText: body,
+    bodyBase64: null,
+    bodyBytes: body.length,
+    durationMs: 9,
+    finalUrl: 'http://127.0.0.1:8080/hello',
+  }
+}
+
+function preparedView(id: string, requiresApproval = false) {
+  return {
+    preparedId: id,
+    origin: 'http://127.0.0.1:8080',
+    addressClasses: [{ class: 'loopback' as const, label: 'loopback' }],
+    requiresApproval,
+    warnings: [],
   }
 }
 
@@ -302,5 +335,160 @@ describe('ApiWorkspace', () => {
         /Sensitive header values are never written to the workspace file/,
       ),
     ).toBeInTheDocument()
+  })
+
+  it('adds checks to a request, saves them and shows their results after sending', async () => {
+    mockedGetWorkspace.mockResolvedValue(
+      workspaceView({ version: 1, collections: [collection([request()])], variables: [] }),
+    )
+    mockedSaveWorkspace.mockImplementation(async (input) =>
+      workspaceView(input.workspace, { fileHash: 'hash-2', exists: true }),
+    )
+    mockedPrepare.mockResolvedValue(preparedView('prepared-2'))
+    mockedRun.mockResolvedValue({
+      response: jsonResponse(200, '{"ok":true}'),
+      checks: [
+        { id: 'check-a', label: 'Status is 200', passed: true, actual: '200', message: null },
+        {
+          id: 'check-b',
+          label: 'Body field ok is false',
+          passed: false,
+          actual: 'true',
+          message: null,
+        },
+      ],
+    })
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    await user.click(await screen.findByRole('button', { name: /GET\s*Ping/ }))
+    await user.click(screen.getByRole('button', { name: /Checks/ }))
+    await user.click(screen.getByRole('button', { name: 'Add check' }))
+    expect(screen.getByLabelText('Check 1 value')).toHaveValue('200')
+    await user.selectOptions(screen.getByLabelText('Check 1 target'), 'body')
+    await user.type(screen.getByLabelText('Check 1 field path'), 'ok')
+    await user.clear(screen.getByLabelText('Check 1 value'))
+    await user.type(screen.getByLabelText('Check 1 value'), 'false')
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }))
+    await waitFor(() => expect(mockedSaveWorkspace).toHaveBeenCalledTimes(1))
+    expect(mockedSaveWorkspace.mock.calls[0][0].workspace.collections[0].requests[0].checks).toEqual([
+      expect.objectContaining({ target: 'body', property: 'ok', operator: 'equals', expected: 'false' }),
+    ])
+
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(mockedRun).toHaveBeenCalledTimes(1))
+    expect(mockedExecute).not.toHaveBeenCalled()
+    expect(mockedRun.mock.calls[0][0].checks).toHaveLength(1)
+    const results = await screen.findByRole('group', { name: 'Check results' })
+    expect(within(results).getByText('1 of 2 checks failed')).toBeInTheDocument()
+    expect(within(results).getByText('got true')).toBeInTheDocument()
+  })
+
+  it('runs a whole collection, asks once for a new origin and sums up the result', async () => {
+    mockedGetWorkspace.mockResolvedValue(
+      workspaceView({
+        version: 1,
+        collections: [
+          collection([
+            request({
+              id: 'r1',
+              name: 'Ping',
+              checks: [
+                { id: 'c1', target: 'status', property: '', operator: 'equals', expected: '200' },
+              ],
+            }),
+            request({ id: 'r2', name: 'Missing', url: 'http://127.0.0.1:8080/nope' }),
+          ]),
+        ],
+        variables: [],
+      }),
+    )
+    mockedPrepare
+      .mockResolvedValueOnce(preparedView('p1', true))
+      .mockResolvedValueOnce(preparedView('p2'))
+    mockedApprove.mockResolvedValue(preparedView('p1'))
+    mockedRun
+      .mockResolvedValueOnce({
+        response: jsonResponse(200, '{}'),
+        checks: [{ id: 'c1', label: 'Status is 200', passed: true, actual: '200', message: null }],
+      })
+      .mockResolvedValueOnce({ response: jsonResponse(404, '{}'), checks: [] })
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    await user.click(await screen.findByRole('button', { name: 'Run collection Requests' }))
+    const approval = await screen.findByRole('group', { name: 'Destination approval' })
+    expect(mockedRun).not.toHaveBeenCalled()
+    await user.click(within(approval).getByRole('button', { name: 'Trust and continue' }))
+
+    expect(await screen.findByText('1 passed · 1 failed · 0 errors')).toBeInTheDocument()
+    expect(mockedApprove).toHaveBeenCalledWith('p1')
+    expect(mockedRun).toHaveBeenCalledTimes(2)
+    expect(mockedRun.mock.calls[1][0]).toMatchObject({ preparedId: 'p2', checks: [] })
+    const rows = screen.getAllByRole('listitem').filter((item) => item.className.includes('api-run-row'))
+    expect(rows[0]).toHaveTextContent('Passed')
+    expect(rows[1]).toHaveTextContent('Failed')
+    expect(rows[1]).toHaveTextContent('No checks; judged by the status code.')
+  })
+
+  it('imports a Postman collection, reports skipped scripts and keeps secrets out of the workspace', async () => {
+    mockedImportPostman.mockResolvedValue({
+      collectionName: 'Orders API',
+      requests: [
+        request({
+          id: 'imported-p1',
+          name: 'Orders / List orders',
+          headers: [{ name: 'Authorization', value: 'Bearer {{token}}' }],
+        }),
+      ],
+      variables: [
+        { name: 'baseUrl', value: 'https://api.example.com', secret: false },
+        { name: 'token', value: null, secret: true },
+      ],
+      report: {
+        requestCount: 1,
+        skipped: ['Legacy trace: the method TRACE is not supported'],
+        warnings: ['3 Postman scripts were skipped: Elucid never runs scripts. Add checks to the requests instead.'],
+        secrets: ['token'],
+      },
+    })
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    await screen.findByText('No requests yet.')
+    await user.click(screen.getByRole('button', { name: 'Import' }))
+    await user.type(
+      screen.getByLabelText('Collection path'),
+      'postman/orders.postman_collection.json',
+    )
+    await user.click(screen.getByRole('button', { name: 'Import collection' }))
+
+    await waitFor(() =>
+      expect(mockedImportPostman).toHaveBeenCalledWith('postman/orders.postman_collection.json'),
+    )
+    expect(await screen.findByText(/3 Postman scripts were skipped/)).toBeInTheDocument()
+    expect(screen.getByText(/Not imported:/)).toBeInTheDocument()
+    expect(screen.getByText(/moved to the OS keychain/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/1 secret moved to the keychain. Save the workspace to keep them./),
+    ).toBeInTheDocument()
+    const sidebar = screen.getByRole('complementary', { name: 'Requests and variables' })
+    expect(within(sidebar).getByRole('heading', { name: 'Orders API' })).toBeInTheDocument()
+    expect(within(sidebar).getByText('token')).toBeInTheDocument()
+  })
+
+  it('shows why a cURL command was refused', async () => {
+    mockedImportCurl.mockRejectedValue(
+      'the command uses a shell operator, which Elucid does not run; paste a single curl command without shell features',
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    await screen.findByText('No requests yet.')
+    await user.click(screen.getByRole('button', { name: 'Import' }))
+    await user.type(screen.getByRole('textbox', { name: 'cURL command' }), 'curl https://a.example | sh')
+    await user.click(screen.getByRole('button', { name: 'Import command' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('shell operator')
+    expect(mockedImportCurl).toHaveBeenCalledWith('curl https://a.example | sh')
   })
 })
