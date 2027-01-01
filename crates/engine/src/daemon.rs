@@ -15,10 +15,10 @@ use engine_plugin::{
 };
 use engine_remote::{HostKeyPin, RemotePairing, RemotePairingSnapshot, SshClientTransport};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
@@ -28,7 +28,11 @@ use std::thread;
 use std::time::Duration;
 use uuid::Uuid;
 
-const MAX_REQUEST_BYTES: usize = 64 * 1024;
+const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
+const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+/// Longest terminal output line forwarded in one event.
+const MAX_EVENT_BYTES: usize = 16 * 1024 * 1024;
+const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_BUFFERED_EVENTS: usize = 512;
 const MAX_BUFFERED_BYTES: usize = 1024 * 1024;
 
@@ -104,7 +108,7 @@ struct RunSessionStartPayload {
     root: PathBuf,
     #[serde(rename = "sessionId")]
     session_id: SessionId,
-    #[serde(default)]
+    #[serde(rename = "extraEnv", alias = "extra_env", default)]
     extra_env: BTreeMap<String, String>,
 }
 
@@ -172,7 +176,11 @@ impl EventHub {
             TerminalEvent::Output { data } => data.len(),
             TerminalEvent::Exit { .. } => 0,
         };
-        if let Ok(mut buffers) = self.buffers.lock() {
+        // Both locks stay held until subscribers are served, so a subscriber
+        // that arrives meanwhile sees the event either buffered or live, never both.
+        let buffers = self.buffers.lock();
+        let subscribers = self.subscribers.lock();
+        if let (Ok(mut buffers), Ok(mut subscribers)) = (buffers, subscribers) {
             let buffer = buffers.entry(envelope.terminal_id.clone()).or_default();
             while !buffer.events.is_empty()
                 && (buffer.events.len() >= MAX_BUFFERED_EVENTS
@@ -187,11 +195,18 @@ impl EventHub {
             }
             buffer.bytes += event_bytes;
             buffer.events.push_back(envelope.clone());
+            if let Some(senders) = subscribers.get_mut(&envelope.terminal_id) {
+                senders.retain(|sender| sender.send(envelope.clone()).is_ok());
+            }
         }
-        if let Ok(mut subscribers) = self.subscribers.lock()
-            && let Some(senders) = subscribers.get_mut(&envelope.terminal_id)
-        {
-            senders.retain(|sender| sender.send(envelope.clone()).is_ok());
+    }
+
+    fn forget(&self, terminal_id: &str) {
+        if let Ok(mut buffers) = self.buffers.lock() {
+            buffers.remove(terminal_id);
+        }
+        if let Ok(mut subscribers) = self.subscribers.lock() {
+            subscribers.remove(terminal_id);
         }
     }
 
@@ -316,10 +331,12 @@ struct NocaMcpPayload {
     request: serde_json::Value,
 }
 
+#[derive(Clone)]
 struct DaemonContext {
     terminals: Arc<TerminalManager>,
     events: Arc<EventHub>,
     sessions: Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
+    starting: Arc<Mutex<HashSet<SessionId>>>,
     plugins: Arc<Mutex<PluginRegistry>>,
     noca: Arc<Mutex<NocaControlPlane>>,
     noca_runtime: Arc<dyn NocaRuntime>,
@@ -338,6 +355,7 @@ pub struct SessionDaemon {
     terminals: Arc<TerminalManager>,
     events: Arc<EventHub>,
     sessions: Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
+    starting: Arc<Mutex<HashSet<SessionId>>>,
     _lock_file: File,
     shutdown: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
@@ -381,7 +399,7 @@ impl SessionDaemon {
         }
         let listener = UnixListener::bind(&socket_path)?;
         fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600))?;
-        listener.set_nonblocking(true)?;
+        // Blocking accept: shutdown() connects once to wake it.
 
         let token = Uuid::new_v4().simple().to_string();
         let token_path = data_dir.join("session-daemon.token");
@@ -392,6 +410,7 @@ impl SessionDaemon {
         let terminals = Arc::new(TerminalManager::default());
         let events = Arc::new(EventHub::default());
         let sessions = Arc::new(Mutex::new(HashMap::new()));
+        let starting = Arc::new(Mutex::new(HashSet::new()));
         let plugins = Arc::new(Mutex::new(load_plugins(&data_dir.join("plugins.json"))));
         let noca = Arc::new(Mutex::new(NocaControlPlane::new()));
         let noca_runtime: Arc<dyn NocaRuntime> = Arc::new(TerpPilotRuntime::from_env());
@@ -402,6 +421,7 @@ impl SessionDaemon {
             terminals: Arc::clone(&terminals),
             events: Arc::clone(&events),
             sessions: Arc::clone(&sessions),
+            starting: Arc::clone(&starting),
             plugins: Arc::clone(&plugins),
             noca: Arc::clone(&noca),
             noca_runtime: Arc::clone(&noca_runtime),
@@ -414,10 +434,13 @@ impl SessionDaemon {
             .spawn(move || {
                 while !context.shutdown.load(Ordering::SeqCst) {
                     match listener.accept() {
-                        Ok((stream, _)) => handle_connection(stream, &thread_token, &context),
-                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(10));
+                        Ok((stream, _)) => {
+                            if context.shutdown.load(Ordering::SeqCst) {
+                                break;
+                            }
+                            dispatch(stream, &thread_token, &context);
                         }
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                         Err(_) => break,
                     }
                 }
@@ -432,6 +455,7 @@ impl SessionDaemon {
             terminals,
             events,
             sessions,
+            starting,
             _lock_file: lock_file,
             shutdown,
             thread: Some(thread),
@@ -513,6 +537,7 @@ impl SessionDaemon {
     ) -> Result<(), EngineError> {
         start_run_session(
             &self.sessions,
+            &self.starting,
             &self.data_dir,
             plan,
             root,
@@ -530,7 +555,7 @@ impl SessionDaemon {
     }
 
     pub fn stop_run_session(&self, session_id: &SessionId) -> Result<(), EngineError> {
-        stop_run_session(&self.sessions, session_id)
+        stop_run_session(&self.sessions, &self.starting, session_id)
     }
 
     pub fn restart_run_node(
@@ -634,16 +659,42 @@ fn save_remote_pairing(context: &DaemonContext) {
     }
 }
 
+/// Writes a sibling temporary file and renames it over `path`, so a crash
+/// never leaves a half-written registry or token behind.
 fn write_private_file(path: &Path, contents: &[u8]) -> Result<(), EngineError> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(path)?;
-    file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    file.write_all(contents)?;
-    file.flush()?;
-    Ok(())
+    let temporary = path.with_extension(format!("tmp-{}", Uuid::new_v4().simple()));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
+        fs::rename(&temporary, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result.map_err(EngineError::from)
+}
+
+/// Reads one line of at most `limit` bytes. `Ok(0)` means the peer closed.
+fn read_bounded_line(
+    reader: &mut impl BufRead,
+    line: &mut String,
+    limit: usize,
+) -> std::io::Result<usize> {
+    line.clear();
+    let mut bytes = Vec::new();
+    let read = reader
+        .take(limit as u64 + 1)
+        .read_until(b'\n', &mut bytes)?;
+    if bytes.len() > limit {
+        return Err(std::io::Error::other("daemon message is too large"));
+    }
+    line.push_str(&String::from_utf8_lossy(&bytes));
+    Ok(read)
 }
 
 fn request_on_socket(
@@ -653,8 +704,9 @@ fn request_on_socket(
     payload: Option<serde_json::Value>,
 ) -> Result<DaemonResponse, EngineError> {
     let stream = UnixStream::connect(socket_path)?;
-    stream.set_read_timeout(Some(Duration::from_secs(15)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(15)))?;
+    // No read timeout: starting a session or running a plugin command can take
+    // minutes, and a daemon that dies closes the socket, which ends the read.
+    stream.set_write_timeout(Some(REQUEST_READ_TIMEOUT))?;
     let request = DaemonRequest {
         token: token.into(),
         command: command.into(),
@@ -668,8 +720,9 @@ fn request_on_socket(
 
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
-    reader.read_line(&mut line)?;
-    if line.len() > MAX_REQUEST_BYTES {
+    read_bounded_line(&mut reader, &mut line, MAX_RESPONSE_BYTES)
+        .map_err(|error| EngineError::Daemon(error.to_string()))?;
+    if line.len() > MAX_RESPONSE_BYTES {
         return Err(EngineError::Daemon("daemon response is too large".into()));
     }
     serde_json::from_str(&line).map_err(|error| EngineError::Daemon(error.to_string()))
@@ -681,8 +734,8 @@ fn subscribe_terminal_on_socket(
     terminal_id: &str,
 ) -> Result<DaemonSubscription, EngineError> {
     let stream = UnixStream::connect(socket_path)?;
-    stream.set_read_timeout(Some(Duration::from_secs(15)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(15)))?;
+    stream.set_read_timeout(Some(REQUEST_READ_TIMEOUT))?;
+    stream.set_write_timeout(Some(REQUEST_READ_TIMEOUT))?;
     let request = DaemonRequest {
         token: token.to_owned(),
         command: "subscribeTerminal".into(),
@@ -696,7 +749,8 @@ fn subscribe_terminal_on_socket(
 
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
-    reader.read_line(&mut line)?;
+    read_bounded_line(&mut reader, &mut line, MAX_RESPONSE_BYTES)
+        .map_err(|error| EngineError::Daemon(error.to_string()))?;
     let response: DaemonResponse =
         serde_json::from_str(&line).map_err(|error| EngineError::Daemon(error.to_string()))?;
     if !response.ok {
@@ -714,6 +768,9 @@ fn subscribe_terminal_on_socket(
             .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
     )
     .map_err(|error| EngineError::Daemon(error.to_string()))?;
+    // A terminal may stay quiet for any length of time; the stream ends when
+    // the daemon closes it.
+    reader.get_ref().set_read_timeout(None)?;
     let (sender, receiver) = mpsc::channel();
     thread::Builder::new()
         .name("elucid-daemon-subscription".into())
@@ -721,12 +778,9 @@ fn subscribe_terminal_on_socket(
             let mut reader = reader;
             loop {
                 let mut line = String::new();
-                match reader.read_line(&mut line) {
+                match read_bounded_line(&mut reader, &mut line, MAX_EVENT_BYTES) {
                     Ok(0) | Err(_) => break,
                     Ok(_) => {
-                        if line.len() > MAX_REQUEST_BYTES {
-                            break;
-                        }
                         if let Ok(envelope) = serde_json::from_str::<TerminalEventEnvelope>(&line)
                             && sender.send(envelope).is_err()
                         {
@@ -742,22 +796,34 @@ fn subscribe_terminal_on_socket(
 
 fn start_run_session(
     sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
+    starting: &Arc<Mutex<HashSet<SessionId>>>,
     data_dir: &Path,
     plan: &RunPlan,
     root: &Path,
     session_id: &SessionId,
     extra_env: BTreeMap<String, String>,
 ) -> Result<Option<(u16, String)>, EngineError> {
-    let mut sessions = sessions
-        .lock()
-        .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?;
-    if sessions.contains_key(session_id) {
-        return Err(EngineError::SessionActive);
+    let unavailable = || EngineError::Daemon("session state is unavailable".into());
+    {
+        let sessions = sessions.lock().map_err(|_| unavailable())?;
+        let mut starting = starting.lock().map_err(|_| unavailable())?;
+        if sessions.contains_key(session_id) || !starting.insert(session_id.clone()) {
+            return Err(EngineError::SessionActive);
+        }
     }
-    let session = SupervisedSession::start(plan, root, session_id, data_dir, extra_env)
-        .map_err(EngineError::Launch)?;
+    // Startup runs prep steps and waits for readiness, which can take minutes.
+    // Other sessions and terminal input keep working meanwhile.
+    let started = SupervisedSession::start(plan, root, session_id, data_dir, extra_env)
+        .map_err(EngineError::Launch);
+    if let Ok(mut starting) = starting.lock() {
+        starting.remove(session_id);
+    }
+    let session = started?;
     let preview_target = session.preview_target();
-    sessions.insert(session_id.clone(), session);
+    sessions
+        .lock()
+        .map_err(|_| unavailable())?
+        .insert(session_id.clone(), session);
     Ok(preview_target)
 }
 
@@ -776,11 +842,24 @@ fn run_session_snapshots(
 
 fn stop_run_session(
     sessions: &Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
+    starting: &Arc<Mutex<HashSet<SessionId>>>,
     session_id: &SessionId,
 ) -> Result<(), EngineError> {
+    let unavailable = || EngineError::Daemon("session state is unavailable".into());
+    // A stop that arrives while the session is still starting waits for it.
+    loop {
+        let in_flight = starting
+            .lock()
+            .map_err(|_| unavailable())?
+            .contains(session_id);
+        if !in_flight {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
     let mut session = sessions
         .lock()
-        .map_err(|_| EngineError::Daemon("session state is unavailable".into()))?
+        .map_err(|_| unavailable())?
         .remove(session_id)
         .ok_or(EngineError::SessionNotActive)?;
     session
@@ -824,33 +903,63 @@ fn bounded_plugin_output(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn handle_connection(mut stream: UnixStream, expected_token: &str, context: &DaemonContext) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
-    if !peer_is_owner(&stream) {
-        write_response(&mut stream, DaemonResponse::failure("unauthorized"));
+/// Terminal input and pings run inline so keystrokes keep their order.
+/// Everything else may wait on a process, the network or a readiness check,
+/// so it runs on its own thread and cannot stall typing.
+fn dispatch(mut stream: UnixStream, token: &str, context: &DaemonContext) {
+    let Some(request) = read_request(&mut stream, token) else {
+        return;
+    };
+    if matches!(
+        request.command.as_str(),
+        "ping" | "writeTerminal" | "resizeTerminal"
+    ) {
+        handle_request(stream, request, context);
         return;
     }
-    let mut reader = match stream.try_clone() {
-        Ok(cloned) => BufReader::new(cloned),
-        Err(_) => return,
-    };
+    let owned_context = context.clone();
+    let fallback = stream.try_clone().ok();
+    let spawned = thread::Builder::new()
+        .name("elucid-daemon-request".into())
+        .spawn(move || handle_request(stream, request, &owned_context));
+    if spawned.is_err()
+        && let Some(mut stream) = fallback
+    {
+        write_response(&mut stream, DaemonResponse::failure("daemon is busy"));
+    }
+}
+
+/// Checks the peer and the token, then reads one request line. Writes the
+/// failure response itself and returns `None` when the request is refused.
+fn read_request(stream: &mut UnixStream, expected_token: &str) -> Option<DaemonRequest> {
+    let _ = stream.set_read_timeout(Some(REQUEST_READ_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(REQUEST_READ_TIMEOUT));
+    if !peer_is_owner(stream) {
+        write_response(stream, DaemonResponse::failure("unauthorized"));
+        return None;
+    }
+    let mut reader = BufReader::new(stream.try_clone().ok()?);
     let mut line = String::new();
-    if reader.read_line(&mut line).is_err() || line.len() > MAX_REQUEST_BYTES {
-        write_response(&mut stream, DaemonResponse::failure("invalid_request"));
-        return;
+    if !matches!(read_bounded_line(&mut reader, &mut line, MAX_REQUEST_BYTES), Ok(read) if read > 0)
+    {
+        write_response(stream, DaemonResponse::failure("invalid_request"));
+        return None;
     }
     let request = match serde_json::from_str::<DaemonRequest>(&line) {
         Ok(request) => request,
         Err(_) => {
-            write_response(&mut stream, DaemonResponse::failure("invalid_request"));
-            return;
+            write_response(stream, DaemonResponse::failure("invalid_request"));
+            return None;
         }
     };
     if request.token != expected_token {
-        write_response(&mut stream, DaemonResponse::failure("unauthorized"));
-        return;
+        write_response(stream, DaemonResponse::failure("unauthorized"));
+        return None;
     }
+    Some(request)
+}
+
+fn handle_request(mut stream: UnixStream, request: DaemonRequest, context: &DaemonContext) {
     if request.command == "subscribeTerminal" {
         handle_subscription(
             stream,
@@ -1013,7 +1122,10 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 return DaemonResponse::failure("invalid_payload");
             };
             match context.terminals.close(&payload.terminal_id) {
-                Ok(()) => DaemonResponse::success(serde_json::Value::Null),
+                Ok(()) => {
+                    context.events.forget(&payload.terminal_id);
+                    DaemonResponse::success(serde_json::Value::Null)
+                }
                 Err(error) => DaemonResponse::failure(error.to_string()),
             }
         }
@@ -1026,6 +1138,7 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
             };
             match start_run_session(
                 &context.sessions,
+                &context.starting,
                 &context.data_dir,
                 &payload.plan,
                 &payload.root,
@@ -1086,7 +1199,7 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            match stop_run_session(&context.sessions, &payload.session_id) {
+            match stop_run_session(&context.sessions, &context.starting, &payload.session_id) {
                 Ok(()) => DaemonResponse::success(serde_json::Value::Null),
                 Err(error) => DaemonResponse::failure(error.to_string()),
             }
@@ -1172,14 +1285,13 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
             }) else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = context
+            let command = context
                 .plugins
                 .lock()
                 .map_err(|_| "plugin registry unavailable".to_owned())
                 .and_then(|registry| {
                     let registration = registry
                         .get(&payload.id)
-                        .cloned()
                         .ok_or_else(|| format!("unknown plugin {}", payload.id))?;
                     if !registry.can(&payload.id, PluginCapability::Commands) {
                         return Err("plugin commands capability is not granted".to_owned());
@@ -1191,20 +1303,25 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                         .find(|command| command.id == payload.command)
                         .cloned()
                         .ok_or_else(|| format!("unknown plugin command {}", payload.command))?;
-                    let program = command
-                        .program
-                        .ok_or_else(|| "plugin command has no executable".to_owned())?;
-                    let output = ProcessCommand::new(program)
-                        .args(&command.args)
-                        .current_dir(&registration.root)
-                        .output()
-                        .map_err(|error| error.to_string())?;
-                    Ok(serde_json::json!({
-                        "exitCode": output.status.code(),
-                        "stdout": bounded_plugin_output(&output.stdout),
-                        "stderr": bounded_plugin_output(&output.stderr),
-                    }))
+                    Ok((command, registration.root.clone()))
                 });
+            // The command may run for a long time; listing or disabling
+            // plugins must not wait for it.
+            let result = command.and_then(|(command, root)| {
+                let program = command
+                    .program
+                    .ok_or_else(|| "plugin command has no executable".to_owned())?;
+                let output = ProcessCommand::new(program)
+                    .args(&command.args)
+                    .current_dir(&root)
+                    .output()
+                    .map_err(|error| error.to_string())?;
+                Ok(serde_json::json!({
+                    "exitCode": output.status.code(),
+                    "stdout": bounded_plugin_output(&output.stdout),
+                    "stderr": bounded_plugin_output(&output.stderr),
+                }))
+            });
             match result {
                 Ok(result) => DaemonResponse::success(result),
                 Err(error) => DaemonResponse::failure(error),
@@ -1426,25 +1543,26 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            let result = context
+            let pinned = context
                 .remote
                 .lock()
                 .map_err(|_| "remote pairing unavailable".to_owned())
-                .and_then(|pairing| {
-                    if pairing.pin(&payload.host).is_none() {
-                        return Err(format!("no host key is pinned for {}", payload.host));
-                    }
-                    let ssh_binary = std::env::var_os("REMOTE_SSH_BIN")
-                        .map(PathBuf::from)
-                        .unwrap_or_else(|| PathBuf::from("ssh"));
-                    let transport = SshClientTransport::new(
-                        ssh_binary,
-                        context.data_dir.join("remote_known_hosts"),
-                    );
-                    pairing
-                        .connect(&payload.host, &transport)
-                        .map_err(|error| error.to_string())
-                });
+                .map(|pairing| pairing.clone());
+            let result = pinned.and_then(|pairing| {
+                if pairing.pin(&payload.host).is_none() {
+                    return Err(format!("no host key is pinned for {}", payload.host));
+                }
+                let ssh_binary = std::env::var_os("REMOTE_SSH_BIN")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("ssh"));
+                let transport = SshClientTransport::new(
+                    ssh_binary,
+                    context.data_dir.join("remote_known_hosts"),
+                );
+                pairing
+                    .connect(&payload.host, &transport)
+                    .map_err(|error| error.to_string())
+            });
             match result {
                 Ok(()) => DaemonResponse::success(serde_json::json!({ "connected": true })),
                 Err(error) => DaemonResponse::failure(error),

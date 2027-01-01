@@ -96,7 +96,7 @@ impl SshTransport for SshClientTransport {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct RemotePairing {
     pins: BTreeMap<String, HostKeyPin>,
     revoked: BTreeSet<String>,
