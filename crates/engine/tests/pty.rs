@@ -152,7 +152,10 @@ async fn a_shell_exit_cleans_background_jobs_even_when_they_hold_the_pty() {
         .await
         .unwrap();
     engine
-        .write_terminal(&info.id, "sleep 60 & echo ENGINE_BG=$!; exit\n")
+        .write_terminal(
+            &info.id,
+            "exec /bin/sh -c 'sleep 60 & echo ENGINE_BG=$!; exit'\n",
+        )
         .await
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
