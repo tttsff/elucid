@@ -375,6 +375,11 @@ impl SessionDaemon {
             }
         }
 
+        let token = Uuid::new_v4().simple().to_string();
+        let token_path = data_dir.join("session-daemon.token");
+        write_private_file(&token_path, token.as_bytes())?;
+
+        // Publish the token before the socket becomes visible to connecting clients.
         let socket_path = data_dir.join("session-daemon.sock");
         if socket_path.exists() {
             fs::remove_file(&socket_path)?;
@@ -382,10 +387,6 @@ impl SessionDaemon {
         let listener = UnixListener::bind(&socket_path)?;
         fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
-
-        let token = Uuid::new_v4().simple().to_string();
-        let token_path = data_dir.join("session-daemon.token");
-        write_private_file(&token_path, token.as_bytes())?;
 
         let shutdown = Arc::new(AtomicBool::new(false));
         let thread_token = token.clone();

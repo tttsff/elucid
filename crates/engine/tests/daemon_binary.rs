@@ -20,15 +20,20 @@ fn standalone_daemon_serves_an_authenticated_ping() {
     let socket = dir.path().join("session-daemon.sock");
     let token_path = dir.path().join("session-daemon.token");
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !socket.exists() || !token_path.exists() {
+    let token = loop {
+        if socket.exists()
+            && let Ok(token) = fs::read_to_string(&token_path)
+            && !token.trim().is_empty()
+        {
+            break token;
+        }
         assert!(
             Instant::now() < deadline,
-            "daemon socket or token file was not created"
+            "daemon socket or token file was not ready"
         );
         assert!(child.try_wait().unwrap().is_none(), "daemon exited early");
         std::thread::sleep(Duration::from_millis(20));
-    }
-    let token = fs::read_to_string(&token_path).unwrap();
+    };
     let mut stream = UnixStream::connect(&socket).unwrap();
     writeln!(
         stream,
@@ -40,7 +45,7 @@ fn standalone_daemon_serves_an_authenticated_ping() {
     let mut line = String::new();
     reader.read_line(&mut line).unwrap();
     let response: Value = serde_json::from_str(&line).unwrap();
-    assert_eq!(response["ok"], true);
+    assert_eq!(response["ok"], true, "daemon rejected ping: {response}");
     assert_eq!(response["result"]["status"], "ready");
     child.kill().unwrap();
     child.wait().unwrap();
