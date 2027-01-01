@@ -687,7 +687,6 @@ impl Engine {
         })
     }
 
-    #[cfg(unix)]
     /// Connect the Node adapter's per-project tracing switch. The desktop
     /// shell calls this with the switch of the adapter it registered.
     pub fn set_node_tracing_switch(&self, switch: Arc<std::sync::atomic::AtomicBool>) {
@@ -735,7 +734,6 @@ impl Engine {
         Ok(enabled)
     }
 
-    #[cfg(unix)]
     /// Connect the Python adapter's per-project tracing switch. The desktop
     /// shell calls this with the switch of the adapter it registered.
     pub fn set_python_tracing_switch(&self, switch: Arc<std::sync::atomic::AtomicBool>) {
