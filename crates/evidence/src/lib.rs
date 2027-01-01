@@ -5,6 +5,7 @@ mod project_handle;
 mod redact;
 mod sourcemaps;
 mod story;
+mod story_test;
 
 use engine_code::ProjectFiles;
 use engine_domain::{IdError, SourceRef};
@@ -20,6 +21,11 @@ pub use project_handle::ProjectFilesHandle;
 pub use redact::{redact_action, redact_content, redact_step_evidence, redact_text, redact_value};
 pub use sourcemaps::{ReqwestFetcher, ScriptFetcher, SourceMapResolver};
 pub use story::build_story;
+pub use story_test::{
+    GeneratedStoryTest, StoryTestError, StoryTestInput, StoryTestKind, StoryTestOptions,
+    StoryTestPlaceholder, StoryTestRequestChoice, StoryTestRunner, StoryTestRunnerChoice,
+    TestSetup, detect_test_setup, generate_story_test, next_free_relative_path,
+};
 
 /// Link a resolved source location to the most specific enclosing UCM node.
 /// This is additive navigation metadata; static facts never become Steps.
