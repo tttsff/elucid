@@ -2,6 +2,7 @@ mod agent;
 mod agent_context;
 mod agent_memory;
 mod agent_skills;
+mod agent_usage;
 mod agent_voice;
 mod ai;
 mod api;
@@ -56,6 +57,7 @@ pub use agent::{
 pub use agent_context::{
     AgentContextItem, AgentContextPreview, AgentContextPreviewItem, AgentContextPreviewLimits,
 };
+pub use agent_usage::{AgentContextFill, AgentUsageView};
 pub use ai::{
     AiAnswerView, AiExplainRequest, AiKeyStatus, AiPreview, AiPreviewRequest, AiProviderInput,
     AiProviderView, AiSource, AiStreamEvent, AiTarget, AiTurn,

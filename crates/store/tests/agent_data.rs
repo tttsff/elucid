@@ -362,7 +362,7 @@ fn make_preference(
 #[test]
 fn migration_thirteen_creates_the_frozen_schema_at_version_thirteen() {
     let (_dir, _store, data) = open_store();
-    assert_eq!(SCHEMA_VERSION, 14);
+    assert_eq!(SCHEMA_VERSION, 15);
 
     let conn = Connection::open(data.join("engine.db")).unwrap();
     assert_eq!(migration_count(&conn, 13), 1);

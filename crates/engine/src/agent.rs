@@ -13,7 +13,9 @@ use crate::{
     TestCatalog, TestCatalogReport, TestItem, TestProfileKind, TestProviderStatus, TestRoot,
     TestRunRequest, TestScope, TestStatus,
 };
-use engine_ai::{AiError, ChatMessage, ChatRequest, ProviderKind, ProviderProfile, stream_chat};
+use engine_ai::{
+    AiError, ChatMessage, ChatRequest, ProviderKind, ProviderProfile, stream_chat_metered,
+};
 use engine_domain::SessionId;
 use engine_evidence::redact_text;
 use engine_launch::{ProcessSpec, start_node_process};
@@ -212,6 +214,7 @@ pub struct AgentSessionDetail {
     pub session: AgentSessionView,
     pub messages: Vec<AgentMessageView>,
     pub file_changes: Vec<AgentFileChangeView>,
+    pub usage: crate::AgentUsageView,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -265,6 +268,9 @@ pub enum AgentStreamEvent {
         summary: String,
         details: serde_json::Value,
         diff: Option<String>,
+    },
+    Usage {
+        usage: crate::AgentUsageView,
     },
     Done {
         session_id: String,
@@ -521,6 +527,7 @@ impl Engine {
             .map(file_change_view)
             .collect();
         Ok(AgentSessionDetail {
+            usage: self.agent_usage_view(&session.id)?,
             session: session_view(session),
             messages,
             file_changes,
@@ -3076,6 +3083,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     async fn agent_stream_provider(
         &self,
+        session_id: &str,
         profile: &ProviderProfile,
         key: Option<&str>,
         messages: Vec<ChatMessage>,
@@ -3087,7 +3095,11 @@ impl Engine {
         let sink = sink.clone();
         let mut visible = VisibleTextStream::default();
         let cancel_for_delta = Arc::clone(&cancel);
-        let answer = stream_chat(
+        let mut meter =
+            crate::agent_usage::RequestMeter::new(session_id, profile, &messages, images);
+        let received_chars = meter.received_chars();
+        let usage_sink = sink.clone();
+        let answer = stream_chat_metered(
             profile,
             key,
             &ChatRequest {
@@ -3096,7 +3108,9 @@ impl Engine {
                 images: images.to_vec(),
             },
             cancel,
+            &mut meter.reported,
             move |delta| {
+                received_chars.fetch_add(delta.chars().count(), Ordering::Relaxed);
                 if cancel_for_delta.load(Ordering::SeqCst) {
                     return false;
                 }
@@ -3107,8 +3121,9 @@ impl Engine {
                 sink.send(AgentStreamEvent::Delta { text }).is_ok()
             },
         )
-        .await?;
-        Ok(answer.text)
+        .await;
+        self.agent_record_usage(meter, &answer, &usage_sink);
+        Ok(answer?.text)
     }
 
     pub async fn agent_send(
@@ -3458,6 +3473,7 @@ impl Engine {
             let messages = assembly.messages;
             let answer = self
                 .agent_stream_provider(
+                    &session.id,
                     &profile,
                     key.as_deref(),
                     messages,
