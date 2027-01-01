@@ -356,9 +356,8 @@ export function IndexDialog({
                 {report?.root ?? status?.root ?? 'No project open'}
               </Dialog.Description>
             </div>
-            <Dialog.Close className="index-dialog-close">
-              <X size={15} aria-hidden="true" />
-              Close
+            <Dialog.Close className="palette-close" aria-label="Close" title="Close">
+              <X size={14} aria-hidden="true" />
             </Dialog.Close>
           </header>
 

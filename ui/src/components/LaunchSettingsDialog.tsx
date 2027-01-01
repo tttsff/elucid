@@ -329,7 +329,7 @@ export function LaunchSettingsDialog({
             )}
           </div>
 
-          <footer className="web-access-footer">
+          <footer className="keymap-footer is-end">
             <div className="web-access-actions">
               <Button type="button" size="sm" onClick={() => void requestOpenChange(false)}>
                 Done

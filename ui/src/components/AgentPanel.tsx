@@ -78,6 +78,7 @@ import { VoiceSettingsDialog } from './VoiceSettingsDialog'
 import { WebAccessDialog } from './WebAccessDialog'
 import { McpServersDialog } from './McpServersDialog'
 import { SkillPicker } from './SkillPicker'
+import { AgentReply } from './AgentReply'
 import { AgentTurnEvidence } from './AgentTurnEvidence'
 import { AgentUsageMeter } from './AgentUsageMeter'
 import { NocaPanel } from './NocaPanel'
@@ -2137,7 +2138,7 @@ export function AgentPanel({
                   <div key={message.id} className="agent-step">
                     {message.content.trim() ? (
                       <MessageBubble role="assistant">
-                        {message.content}
+                        <AgentReply content={message.content} />
                       </MessageBubble>
                     ) : null}
                     {!call && message.content.trim() ? (
