@@ -84,6 +84,7 @@ pub use engine::{
 };
 pub use engine_adapter_api::{AdapterRegistry, AgentSummary, RuntimeCapability};
 pub use engine_domain::Payload;
+pub use engine_evidence::{RepeatedQuery, StoryComparison};
 pub use engine_gateway::RecorderInjection;
 pub use engine_http::{AddressClass, ApiHttpHeader, ApiHttpResponse};
 pub use engine_languages::lsp::editor::{EditorSessionCommand, EditorSessionEvent};

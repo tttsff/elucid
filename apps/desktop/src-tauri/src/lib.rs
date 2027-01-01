@@ -236,6 +236,8 @@ pub fn run() -> tauri::Result<()> {
             commands::voice_window_height,
             commands::list_actions,
             commands::get_story,
+            commands::repeated_queries,
+            commands::compare_stories,
             commands::read_source,
             commands::read_file,
             commands::write_file,

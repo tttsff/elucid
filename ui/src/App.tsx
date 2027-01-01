@@ -2500,6 +2500,7 @@ export default function App() {
                 onCollapse={() => collapsePane('story')}
                 collapseDisabled={openPaneCount <= 1}
                 hidden={collapsedPanes.story}
+                projectRoot={projectRoot}
               />
               {collapsedPanes.story ? (
                 <CollapsedPaneStrip
