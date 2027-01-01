@@ -19,6 +19,21 @@ fn fixture_root() -> PathBuf {
     repo_root().join("fixtures/node-sql")
 }
 
+fn database_ready(fixture: &Path, database: &str) -> bool {
+    Command::new("node")
+        .args([
+            "-e",
+            "const {Client}=require('pg'); const client=new Client({connectionString:process.env.DATABASE_URL}); client.connect().then(()=>client.end()).catch(()=>process.exit(1));",
+        ])
+        .env("DATABASE_URL", database)
+        .current_dir(fixture)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
 fn command_ok(program: &str, args: &[&str]) -> bool {
     Command::new(program)
         .args(args)
@@ -53,7 +68,7 @@ async fn node_adapter_records_http_and_database_steps() {
     let ready = missing.is_empty()
         && command_ok("node", &["--version"])
         && fixture.join("node_modules/express/package.json").is_file()
-        && command_ok("psql", &[&database, "-c", "SELECT 1"]);
+        && database_ready(&fixture, &database);
     if !ready {
         let reason = format!(
             "agent {:?}, fixture dependencies, node or database {database}",

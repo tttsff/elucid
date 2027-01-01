@@ -147,7 +147,9 @@ jobs:
             sudo -u postgres psql -c "CREATE DATABASE app OWNER app" || true
           else
             brew install postgresql@16
+            export PATH="$(brew --prefix postgresql@16)/bin:$PATH"
             brew services start postgresql@16
+            for _ in $(seq 1 30); do pg_isready && break; sleep 1; done
             createuser -s app || true
             psql -d postgres -c "ALTER USER app PASSWORD 'app'" || true
             createdb -O app app || true
@@ -298,7 +300,9 @@ jobs:
             sudo -u postgres psql -c "CREATE DATABASE app OWNER app" || true
           else
             brew install postgresql@16
+            export PATH="$(brew --prefix postgresql@16)/bin:$PATH"
             brew services start postgresql@16
+            for _ in $(seq 1 30); do pg_isready && break; sleep 1; done
             createuser -s app || true
             psql -d postgres -c "ALTER USER app PASSWORD 'app'" || true
             createdb -O app app || true
