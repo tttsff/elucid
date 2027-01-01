@@ -25,6 +25,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import {
+  agentStoryContext,
   approveAgentTool,
   cancelAgent,
   cancelVoiceRecording,
@@ -59,6 +60,7 @@ import type {
   AgentStreamEvent,
   AgentTestScopeDetails,
   AiProvider,
+  StoryTarget,
   VoiceCaptureInfo,
   VoiceStatus,
   VoiceTranscript,
@@ -71,6 +73,7 @@ import { SpeakButton } from './SpeakButton'
 import { VoiceSettingsDialog } from './VoiceSettingsDialog'
 import { WebAccessDialog } from './WebAccessDialog'
 import { SkillPicker } from './SkillPicker'
+import { AgentSentStory } from './AgentStoryContext'
 import { AgentTurnEvidence } from './AgentTurnEvidence'
 import { NocaPanel } from './NocaPanel'
 import { contextExtensions } from '../agent/contextExtensions'
@@ -85,6 +88,8 @@ export type AgentPanelProps = {
   skillsRevision?: number
   initialSessionId?: string
   onInitialSessionHandled?: () => void
+  storyTarget?: StoryTarget | null
+  onStoryTargetHandled?: () => void
 }
 
 type ApprovalRequest = Extract<
@@ -172,6 +177,12 @@ function toolLabel(name: string): string {
       return 'Read web page'
     case 'web_action':
       return 'Web page action'
+    case 'list_stories':
+      return 'List Stories'
+    case 'read_story':
+      return 'Read Story'
+    case 'read_run_logs':
+      return 'Read run logs'
     default:
       return name
   }
@@ -199,6 +210,11 @@ function toolIcon(name: string) {
     case 'web_snapshot':
     case 'web_action':
       return <Globe2 size={13} aria-hidden="true" />
+    case 'list_stories':
+    case 'read_story':
+      return <ListChecks size={13} aria-hidden="true" />
+    case 'read_run_logs':
+      return <Terminal size={13} aria-hidden="true" />
     default:
       return <Wrench size={13} aria-hidden="true" />
   }
@@ -667,6 +683,14 @@ function DiffBlock({ diff }: { diff: string }) {
   )
 }
 
+function sentToLabel(metadata: Record<string, unknown>): string | null {
+  const sentTo = metadata.sentTo
+  if (!isRecord(sentTo) || typeof sentTo.provider !== 'string') return null
+  return sentTo.remote === true
+    ? `Masked text sent to the remote provider ${sentTo.provider}`
+    : `Masked text sent to ${sentTo.provider} on this computer`
+}
+
 function ToolCard({
   call,
   result,
@@ -698,6 +722,7 @@ function ToolCard({
     typeof result?.metadata.diff === 'string'
       ? result.metadata.diff
       : approval?.diff ?? null
+  const sentTo = result ? sentToLabel(result.metadata) : null
   const showApproval = !result && approval !== null
   const contentAsText =
     Boolean(result) &&
@@ -762,7 +787,7 @@ function ToolCard({
             ) : (
               <details className="agent-tool-detail">
                 <summary>
-                  {call.name === 'run_command' ? 'Command output' : 'Result'}
+                  {sentTo ?? (call.name === 'run_command' ? 'Command output' : 'Result')}
                 </summary>
                 <pre className="agent-tool-output">{result.content}</pre>
               </details>
@@ -870,6 +895,8 @@ export function AgentPanel({
   skillsRevision = 0,
   initialSessionId,
   onInitialSessionHandled,
+  storyTarget = null,
+  onStoryTargetHandled,
 }: AgentPanelProps) {
   const [sessions, setSessions] = useState<AgentSessionView[]>([])
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
@@ -936,6 +963,11 @@ export function AgentPanel({
   const previousRunningRef = useRef(false)
   const initialSessionHandledRef = useRef(false)
   const selectSessionRef = useRef<(id: string) => void>(() => undefined)
+  const attachStoryRef = useRef<(target: StoryTarget) => Promise<void>>(
+    async () => undefined,
+  )
+  const contextItemsRef = useRef<AgentContextItem[]>([])
+  const storyTargetHandledRef = useRef<StoryTarget | null>(null)
 
   useEffect(() => {
     if (!active || !projectRoot) return
@@ -1186,6 +1218,8 @@ export function AgentPanel({
 
   useEffect(() => {
     selectSessionRef.current = selectSession
+    attachStoryRef.current = attachStory
+    contextItemsRef.current = contextItems
   })
 
   useEffect(() => {
@@ -1203,8 +1237,19 @@ export function AgentPanel({
     onInitialSessionHandled?.()
   }, [initialSessionId, sessionsLoaded, sessions, onInitialSessionHandled])
 
-  async function startSession() {
-    if (!projectRoot || creating || running) return
+  const readyForStory =
+    active && sessionsLoaded && !running && !creating && !detailLoading
+
+  useEffect(() => {
+    if (!storyTarget || !readyForStory) return
+    if (storyTargetHandledRef.current === storyTarget) return
+    storyTargetHandledRef.current = storyTarget
+    void attachStoryRef.current(storyTarget)
+    onStoryTargetHandled?.()
+  }, [storyTarget, readyForStory, onStoryTargetHandled])
+
+  async function startSession(): Promise<boolean> {
+    if (!projectRoot || creating || running) return false
     setCreating(true)
     setError(null)
     setNotice(null)
@@ -1229,10 +1274,48 @@ export function AgentPanel({
       setDeleteConfirm(false)
       setRestoreAllConfirm(false)
       setSessionsLoaded(true)
+      return true
     } catch (reason: unknown) {
       setError(errorMessage(reason))
+      return false
     } finally {
       setCreating(false)
+    }
+  }
+
+  async function attachStory(target: StoryTarget) {
+    if (!selectedId && !(await startSession())) return
+    setError(null)
+    try {
+      const item = await agentStoryContext(
+        target.actionId,
+        target.kind === 'step' ? target.stepId : null,
+      )
+      const next = [
+        ...contextItemsRef.current.filter(
+          (current) => current.contextId !== item.contextId,
+        ),
+        item,
+      ]
+      const scalars = next.reduce(
+        (total, current) => total + Array.from(current.retainedText).length,
+        0,
+      )
+      if (next.length > 8 || scalars > 16_000) {
+        setError(
+          'The Story does not fit in this message. Remove other context and try again.',
+        )
+        return
+      }
+      setContextItems(next)
+      const suggestion =
+        Number(item.descriptor.errors) > 0
+          ? 'Find out why this failed and suggest a fix.'
+          : 'Explain what happens in this Story.'
+      setPrompt((current) => (current.trim() ? current : suggestion))
+      composerRef.current?.focus()
+    } catch (reason: unknown) {
+      setError(errorMessage(reason))
     }
   }
 
@@ -2065,6 +2148,7 @@ export function AgentPanel({
                       message={message}
                       onOpenMemory={onOpenMemory}
                     />
+                    <AgentSentStory message={message} />
                   </div>
                 )
               }
@@ -2548,7 +2632,9 @@ export function AgentPanel({
               onChange={(event) => setConsentRemote(event.target.checked)}
             />
             Send this message and its workspace context to the remote provider{' '}
-            <strong>{selectedProvider.name}</strong>.
+            <strong>{selectedProvider.name}</strong>. The agent can also read
+            recorded Stories and run logs. Secrets are masked, and the chat
+            shows each text that is sent.
           </label>
         ) : null}
         {!providerReady && providersLoaded ? (

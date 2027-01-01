@@ -950,6 +950,14 @@ export function resolveAttachments(
   return invoke('resolve_attachments', { sessionId, requests })
 }
 
+/** Masked, bounded text for one Story or Story step. Sends nothing. */
+export function agentStoryContext(
+  actionId: string,
+  stepId: string | null,
+): Promise<AgentContextItem> {
+  return invoke('agent_story_context', { actionId, stepId })
+}
+
 export function previewAttachments(
   sessionId: string,
   requests: AgentAttachmentRequest[],
