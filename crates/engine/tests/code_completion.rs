@@ -133,7 +133,7 @@ async fn local_model_suggests_code_and_secret_files_are_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_newer_request_cancels_the_older_one_without_waiting_for_the_model() {
-    let (base_url, _) = fake_ollama(Duration::from_millis(1500), "slow();").await;
+    let (base_url, generated) = fake_ollama(Duration::from_millis(1500), "slow();").await;
     let data = tempdir().unwrap();
     let engine = Engine::new(data.path()).unwrap();
     engine
@@ -142,7 +142,14 @@ async fn a_newer_request_cancels_the_older_one_without_waiting_for_the_model() {
 
     let first_engine = engine.clone();
     let first = tokio::spawn(async move { first_engine.code_complete(1, request("a.rs")).await });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while generated.load(Ordering::SeqCst) == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "the first request never reached the model"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     let started = Instant::now();
     let second = engine.code_complete(2, request("a.rs")).await.unwrap();
     let first = first.await.unwrap().unwrap();

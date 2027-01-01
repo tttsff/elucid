@@ -324,11 +324,13 @@ impl Engine {
             Err(message) => return Ok(unavailable(message)),
         };
         let key = runtime.api_key(&profile.id);
+        // Register this request before awaiting the probe so a newer request
+        // always cancels the older one, whatever order the probes finish in.
+        let flag = completion.begin(request_id);
         let backend = match self.completion_backend(&profile, key.as_deref()).await {
             Ok(backend) => backend,
             Err(message) => return Ok(unavailable(message)),
         };
-        let flag = completion.begin(request_id);
         let context = CompletionContext {
             prefix: request.prefix,
             suffix: request.suffix,
