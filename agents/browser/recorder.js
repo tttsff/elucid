@@ -35,11 +35,18 @@
   const MAX_STEP_NAME = 240;
   const MAX_VALUE_CHARS = 8192;
   const MAX_TARGET_LABEL = 160;
+  const MAX_LOCATOR_TEXT = 100;
+  const MAX_LOCATOR_SCAN = 3000;
+  const MAX_PAGE_URL = 2048;
 
   let activeAction = null;
   let inputSession = null;
   const pendingBodies = [];
   let flushScheduled = false;
+  const pageId = randomHex(8);
+  const formNumbers = new WeakMap();
+  let formCount = 0;
+  let uiSequence = 0;
 
   function randomHex(byteLength) {
     const bytes = new Uint8Array(byteLength);
@@ -485,6 +492,388 @@
     );
   }
 
+  // Element selection for replay. Labels above are written for people; the
+  // descriptors below let a generated test find the same element again. They
+  // describe the control only and never contain a field's value.
+  const TEST_ID_ATTRIBUTES = [
+    'data-testid',
+    'data-test-id',
+    'data-test',
+    'data-cy',
+    'data-qa',
+  ];
+  const CONTROL_SELECTOR = [
+    'button',
+    'a[href]',
+    'summary',
+    'label',
+    'input',
+    'select',
+    'textarea',
+    '[contenteditable=""]',
+    '[contenteditable="true"]',
+    ...[
+      'button',
+      'link',
+      'tab',
+      'menuitem',
+      'menuitemcheckbox',
+      'menuitemradio',
+      'option',
+      'checkbox',
+      'radio',
+      'switch',
+      'treeitem',
+      'combobox',
+    ].map((role) => `[role="${role}"]`),
+  ].join(', ');
+  const NATIVE_ROLE_SELECTORS = {
+    button:
+      'button, input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]',
+    link: 'a[href]',
+    checkbox: 'input[type="checkbox"]',
+    radio: 'input[type="radio"]',
+    combobox: 'select',
+    listbox: 'select',
+    textbox: 'input, textarea',
+    searchbox: 'input[type="search"]',
+    spinbutton: 'input[type="number"]',
+  };
+  const ROLES_NAMED_BY_CONTENT = new Set([
+    'button',
+    'link',
+    'tab',
+    'menuitem',
+    'menuitemcheckbox',
+    'menuitemradio',
+    'option',
+    'checkbox',
+    'radio',
+    'switch',
+    'treeitem',
+  ]);
+
+  function collapse(text) {
+    return String(text || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function inputType(element) {
+    return (element.getAttribute('type') || 'text').toLowerCase();
+  }
+
+  function isHidden(element) {
+    if (element.closest('[aria-hidden="true"], [hidden]')) return true;
+    return (
+      typeof element.checkVisibility === 'function' &&
+      !element.checkVisibility({ visibilityProperty: true })
+    );
+  }
+
+  function roleOf(element) {
+    const explicit = (element.getAttribute('role') || '').trim().split(/\s+/)[0];
+    if (explicit) return explicit;
+    const tag = element.tagName.toLowerCase();
+    if (tag === 'button') return 'button';
+    if (tag === 'a') return element.hasAttribute('href') ? 'link' : null;
+    if (tag === 'textarea') return 'textbox';
+    if (tag === 'select') return element.multiple || element.size > 1 ? 'listbox' : 'combobox';
+    if (tag !== 'input') return null;
+    const type = inputType(element);
+    if (['button', 'submit', 'reset', 'image'].includes(type)) return 'button';
+    if (type === 'checkbox' || type === 'radio') return type;
+    if (type === 'number') return 'spinbutton';
+    if (element.hasAttribute('list')) return 'combobox';
+    if (type === 'search') return 'searchbox';
+    return ['text', 'email', 'tel', 'url'].includes(type) ? 'textbox' : null;
+  }
+
+  function contentText(element) {
+    let text = '';
+    for (const child of element.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        text += child.textContent || '';
+        continue;
+      }
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      // Nested fields hold user data; hidden nodes are not part of the name.
+      if (child.matches('input, select, textarea, script, style') || isHidden(child)) continue;
+      const inner =
+        child.getAttribute('aria-label') ||
+        (child.tagName.toLowerCase() === 'img'
+          ? child.getAttribute('alt') || ''
+          : contentText(child));
+      const inline = window.getComputedStyle(child).display === 'inline';
+      text += inline && child.tagName !== 'BR' ? inner : ` ${inner} `;
+    }
+    return text;
+  }
+
+  function accessibleName(element, role) {
+    const referenced = (element.getAttribute('aria-labelledby') || '')
+      .split(/\s+/)
+      .map((id) => (id ? document.getElementById(id) : null))
+      .filter(Boolean)
+      .map((node) => contentText(node))
+      .join(' ');
+    if (collapse(referenced)) return collapse(referenced);
+    const ariaLabel = collapse(element.getAttribute('aria-label'));
+    if (ariaLabel) return ariaLabel;
+    if (element.tagName.toLowerCase() === 'input' && role === 'button') {
+      const caption = collapse(element.getAttribute('value') || element.getAttribute('alt'));
+      if (caption) return caption;
+      const type = inputType(element);
+      return type === 'submit' ? 'Submit' : type === 'reset' ? 'Reset' : '';
+    }
+    const labels = labelText(element);
+    if (labels) return labels;
+    if (ROLES_NAMED_BY_CONTENT.has(role)) {
+      const content = collapse(contentText(element));
+      if (content) return content;
+    }
+    return collapse(element.getAttribute('title') || element.getAttribute('placeholder'));
+  }
+
+  function labelText(element) {
+    return element.labels
+      ? collapse(Array.from(element.labels, (label) => contentText(label)).join(' '))
+      : '';
+  }
+
+  function shortened(text) {
+    if (text.length <= MAX_LOCATOR_TEXT) return text;
+    const cut = text.slice(0, MAX_LOCATOR_TEXT);
+    const space = cut.lastIndexOf(' ');
+    return space > 20 ? cut.slice(0, space) : cut;
+  }
+
+  // Playwright matches text case-insensitively and as a substring unless asked
+  // for an exact match, so count candidates the same way.
+  function textMatch(element, candidates, textOf, fullText) {
+    const text = shortened(fullText);
+    if (candidates.length > MAX_LOCATOR_SCAN) return { text, exact: false, count: null, index: 0 };
+    const needle = text.toLowerCase();
+    const loose = [];
+    for (const candidate of candidates) {
+      const value = textOf(candidate);
+      if (value.toLowerCase().includes(needle)) loose.push({ candidate, value });
+    }
+    let matches = loose;
+    let exact = false;
+    if (loose.length > 1 && text === fullText) {
+      const strict = loose.filter((entry) => entry.value === text);
+      if (strict.length > 0 && strict.length < loose.length) {
+        matches = strict;
+        exact = true;
+      }
+    }
+    return {
+      text,
+      exact,
+      count: matches.length,
+      index: Math.max(0, matches.findIndex((entry) => entry.candidate === element)),
+    };
+  }
+
+  function cssMatch(element, value) {
+    const matches = Array.from(document.querySelectorAll(value));
+    return {
+      by: 'css',
+      value,
+      count: matches.length,
+      index: Math.max(0, matches.indexOf(element)),
+    };
+  }
+
+  function attributeSelector(name, value) {
+    return `[${name}="${value.replace(/["\\]/g, '\\$&')}"]`;
+  }
+
+  // Ids made by component libraries change between builds or renders.
+  function stableId(element) {
+    const id = element.id;
+    return /^[A-Za-z][\w-]*$/.test(id) &&
+      id.length <= 60 &&
+      !/\d{2,}|^_?r_|^(radix|headlessui|react-|mui|ember|downshift)/i.test(id)
+      ? id
+      : null;
+  }
+
+  function cssPath(element) {
+    const parts = [];
+    for (let node = element; node && node !== document.body && parts.length < 8; ) {
+      const id = stableId(node);
+      if (id) {
+        parts.unshift(`#${id}`);
+        return parts.join(' > ');
+      }
+      const tag = node.tagName.toLowerCase();
+      const siblings = node.parentElement
+        ? Array.from(node.parentElement.children).filter(
+            (sibling) => sibling.tagName === node.tagName,
+          )
+        : [node];
+      parts.unshift(siblings.length > 1 ? `${tag}:nth-of-type(${siblings.indexOf(node) + 1})` : tag);
+      node = node.parentElement;
+    }
+    return parts.join(' > ');
+  }
+
+  function textLocator(element) {
+    const fullText = collapse(contentText(element));
+    if (!fullText || !document.body) return null;
+    const text = shortened(fullText).toLowerCase();
+    const all = Array.from(document.body.querySelectorAll('*'));
+    if (all.length > MAX_LOCATOR_SCAN) return { by: 'text', text: shortened(fullText), exact: false, count: null, index: 0 };
+    const textOf = (node) => collapse(node.textContent);
+    // getByText resolves to the innermost element that contains the text.
+    const innermost = all.filter(
+      (node) =>
+        !node.matches('script, style') &&
+        textOf(node).toLowerCase().includes(text) &&
+        !Array.from(node.children).some((child) => textOf(child).toLowerCase().includes(text)),
+    );
+    const own = innermost.find((node) => element.contains(node)) || element;
+    return { by: 'text', ...textMatch(own, innermost, textOf, fullText) };
+  }
+
+  function locatorsFor(element, isField) {
+    const locators = [];
+    const unique = () => locators.some((locator) => locator.count === 1);
+    for (const attribute of TEST_ID_ATTRIBUTES) {
+      const value = element.getAttribute(attribute);
+      if (!value || value.length > MAX_LOCATOR_TEXT) continue;
+      const match = cssMatch(element, attributeSelector(attribute, value));
+      locators.push({ ...match, by: 'testid', attribute, value });
+      break;
+    }
+    const role = roleOf(element);
+    const name = role ? accessibleName(element, role) : '';
+    if (role && name) {
+      const selector = [`[role="${role}"]`, NATIVE_ROLE_SELECTORS[role]].filter(Boolean).join(', ');
+      const candidates = Array.from(document.querySelectorAll(selector)).filter(
+        (candidate) => roleOf(candidate) === role && !isHidden(candidate),
+      );
+      const match = textMatch(
+        element,
+        candidates,
+        (candidate) => accessibleName(candidate, role),
+        name,
+      );
+      locators.push({ by: 'role', role, ...match });
+    }
+    if (isField) {
+      const label = labelText(element) || collapse(element.getAttribute('aria-label'));
+      if (label) {
+        const candidates = Array.from(
+          document.querySelectorAll('input, select, textarea, [aria-label]'),
+        );
+        const labelOf = (field) =>
+          labelText(field) || collapse(field.getAttribute('aria-label'));
+        locators.push({ by: 'label', ...textMatch(element, candidates, labelOf, label) });
+      }
+      const placeholder = collapse(element.getAttribute('placeholder'));
+      if (placeholder) {
+        const candidates = Array.from(document.querySelectorAll('[placeholder]'));
+        const placeholderOf = (field) => collapse(field.getAttribute('placeholder'));
+        locators.push({
+          by: 'placeholder',
+          ...textMatch(element, candidates, placeholderOf, placeholder),
+        });
+      }
+    }
+    const id = stableId(element);
+    if (id) locators.push(cssMatch(element, `#${id}`));
+    if (!isField && !unique()) {
+      const text = textLocator(element);
+      if (text) locators.push(text);
+    }
+    const fieldName = element.getAttribute('name');
+    if (isField && fieldName && fieldName.length <= MAX_LOCATOR_TEXT) {
+      locators.push(
+        cssMatch(element, `${element.tagName.toLowerCase()}${attributeSelector('name', fieldName)}`),
+      );
+    }
+    if (!unique()) locators.push(cssMatch(element, cssPath(element)));
+    return locators;
+  }
+
+  function controlKind(element) {
+    const tag = element.tagName.toLowerCase();
+    if (tag === 'select') return 'select';
+    if (tag === 'textarea' || element.isContentEditable) return 'text';
+    if (tag === 'label') return element.control ? 'label' : 'click';
+    if (tag !== 'input') return 'click';
+    const type = inputType(element);
+    if (['button', 'submit', 'reset', 'image'].includes(type)) return 'click';
+    return ['checkbox', 'radio', 'file'].includes(type) ? type : 'text';
+  }
+
+  function isConfidentialField(element) {
+    if (element.tagName.toLowerCase() === 'input' && inputType(element) === 'password') return true;
+    return /password|one-time-code|^cc-| cc-/i.test(element.getAttribute('autocomplete') || '');
+  }
+
+  function formNumber(element) {
+    const form = element.form || element.closest('form');
+    if (!form) return null;
+    if (!formNumbers.has(form)) {
+      formCount += 1;
+      formNumbers.set(form, formCount);
+    }
+    return formNumbers.get(form);
+  }
+
+  function elementAttributes(target) {
+    try {
+      if (!(target instanceof Element)) return {};
+      const element = target.closest(CONTROL_SELECTOR) || target;
+      const control = controlKind(element);
+      let located = element;
+      if (control === 'checkbox' || control === 'radio') {
+        // Styled toggles hide the native input; people click its label.
+        const box = element.getBoundingClientRect();
+        const hidden =
+          typeof element.checkVisibility === 'function' &&
+          (isHidden(element) || box.width <= 1 || box.height <= 1);
+        if (hidden && element.labels && element.labels.length > 0) located = element.labels[0];
+      }
+      const descriptor = {
+        tag: element.tagName.toLowerCase(),
+        control,
+        locators: locatorsFor(located, control !== 'click' && control !== 'label' && located === element),
+      };
+      if (descriptor.tag === 'input') descriptor.type = inputType(element);
+      const form = formNumber(element);
+      if (form !== null) descriptor.form = form;
+      if (isConfidentialField(element)) descriptor.confidential = true;
+      return { 'ui.element': descriptor };
+    } catch {
+      // A missing descriptor only makes a generated test less precise.
+      return {};
+    }
+  }
+
+  function pageAttributes() {
+    uiSequence += 1;
+    const attributes = { 'page.id': pageId, 'ui.sequence': uiSequence };
+    try {
+      const url = new URL(window.location.href);
+      // Keep client-side routes, drop other fragments: they can carry tokens.
+      if (!/^#!?\//.test(url.hash)) url.hash = '';
+      if (url.href.length > MAX_PAGE_URL) url.search = '';
+      if (url.href.length <= MAX_PAGE_URL) attributes['page.url'] = url.href;
+    } catch {
+      // The page address is optional.
+    }
+    return attributes;
+  }
+
+  function fieldAttributes(target) {
+    return inputSession && inputSession.element === target
+      ? inputSession.attributes
+      : elementAttributes(target);
+  }
+
   function isEditableTarget(target) {
     if (!(target instanceof Element)) return false;
     if (target.isContentEditable) return true;
@@ -549,7 +938,7 @@
       trigger: info.trigger,
       timestamp_ms: timestampMs,
       frames: frames || captureFrames(),
-      attributes: info.attributes || {},
+      attributes: { ...pageAttributes(), ...(info.attributes || {}) },
     });
     scheduleIdleEnd(action);
     return action;
@@ -565,14 +954,15 @@
       touch(activeAction);
       return inputSession.action;
     }
+    const attributes = elementAttributes(target);
     const action = startAction({
       label: inputActionLabel(target),
       trigger: target.id
         ? `${target.tagName.toLowerCase()}#${target.id}`
         : fieldLabel(target),
-      attributes: adapterUiAttributes(target),
+      attributes: { ...adapterUiAttributes(target), ...attributes },
     });
-    inputSession = { action, element: target };
+    inputSession = { action, element: target, attributes };
     return action;
   }
 
@@ -601,6 +991,7 @@
       error: error || null,
       attributes: {
         'engine.event': kindName,
+        ...pageAttributes(),
         ...(attributes || {}),
       },
       frames: frames || [],
@@ -648,7 +1039,7 @@
             activeAction,
             'click',
             targetInfo.label.replace(/^Click /, 'click '),
-            { 'ui.target': targetInfo.trigger },
+            { 'ui.target': targetInfo.trigger, ...elementAttributes(target) },
             captureFrames(),
           );
         }
@@ -657,7 +1048,10 @@
       const targetInfo = describeTarget(target);
       if (!targetInfo) return;
       inputSession = null;
-      startAction({ ...targetInfo, attributes: adapterUiAttributes(target) });
+      startAction({
+        ...targetInfo,
+        attributes: { ...adapterUiAttributes(target), ...elementAttributes(target) },
+      });
     } catch {
       // The recorder must never interfere with the application.
     }
@@ -672,7 +1066,11 @@
         action,
         'focus',
         `focus "${fieldLabel(target)}"`,
-        { 'ui.target': fieldLabel(target), ...adapterUiAttributes(target) },
+        {
+          'ui.target': fieldLabel(target),
+          ...adapterUiAttributes(target),
+          ...fieldAttributes(target),
+        },
         captureFrames(),
       );
     } catch {
@@ -689,7 +1087,11 @@
         action,
         'input',
         `input "${fieldLabel(target)}"`,
-        { 'ui.target': fieldLabel(target), ...adapterUiAttributes(target) },
+        {
+          'ui.target': fieldLabel(target),
+          ...adapterUiAttributes(target),
+          ...fieldAttributes(target),
+        },
         [],
       );
     } catch {
@@ -706,7 +1108,7 @@
         action,
         'change',
         `change "${fieldLabel(target)}"`,
-        { 'ui.target': fieldLabel(target) },
+        { 'ui.target': fieldLabel(target), ...fieldAttributes(target) },
         [],
       );
     } catch {
@@ -750,6 +1152,17 @@
         startInputSession(target);
       } else {
         touch(activeAction);
+      }
+      // Inside a form, Enter shows up as a submit. Without one, this step is
+      // the only trace of what started the request.
+      if (target.tagName.toLowerCase() === 'input' && !target.form) {
+        postUiStep(
+          activeAction,
+          'enter',
+          `press Enter in "${fieldLabel(target)}"`,
+          { 'ui.target': fieldLabel(target), ...fieldAttributes(target) },
+          captureFrames(),
+        );
       }
     } catch {
       // Never affect the application.

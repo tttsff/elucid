@@ -155,4 +155,6 @@ pub enum EngineError {
     Speech(#[from] engine_speech::SpeechError),
     #[error("test service: {0}")]
     TestService(#[from] TestServiceError),
+    #[error("{0}")]
+    StoryTest(String),
 }

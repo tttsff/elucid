@@ -6,6 +6,7 @@ mod redact;
 mod sourcemaps;
 mod story;
 mod story_check;
+mod story_test;
 
 use engine_code::ProjectFiles;
 use engine_domain::{IdError, SourceRef};
@@ -24,6 +25,11 @@ pub use story::build_story;
 pub use story_check::{
     ComparedStep, QueryLocation, RepeatedQuery, StepRuns, StoryComparison, StoryTotals,
     TimingChange, compare_stories, repeated_queries,
+};
+pub use story_test::{
+    GeneratedStoryTest, StoryTestError, StoryTestInput, StoryTestKind, StoryTestOptions,
+    StoryTestPlaceholder, StoryTestRequestChoice, StoryTestRunner, StoryTestRunnerChoice,
+    TestSetup, detect_test_setup, generate_story_test, next_free_relative_path,
 };
 
 /// Link a resolved source location to the most specific enclosing UCM node.

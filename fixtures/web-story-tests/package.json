@@ -1,0 +1,17 @@
+{
+  "name": "engine-fixture-web-story-tests",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "playwright": "1.66.1",
+    "vitest": "3.2.4"
+  }
+}

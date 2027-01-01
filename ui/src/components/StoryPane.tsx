@@ -25,6 +25,7 @@ export type StoryPaneProps = {
   onSelectAction: (actionId: string) => void
   onSelectStep: (stepId: string) => void
   onExplain?: (target: AiTarget) => void
+  onCreateTest?: (actionId: string) => void
   pinnedActionIds?: ReadonlySet<string>
   onTogglePin?: (actionId: string, pinned: boolean) => void
   projectOpen?: boolean
@@ -71,6 +72,7 @@ export function StoryPane({
   onSelectAction,
   onSelectStep,
   onExplain,
+  onCreateTest,
   pinnedActionIds,
   onTogglePin,
   projectOpen = true,
@@ -360,6 +362,16 @@ export function StoryPane({
                       title="Explain this action with AI"
                     >
                       Explain action
+                    </button>
+                  ) : null}
+                  {selectedAction && onCreateTest ? (
+                    <button
+                      type="button"
+                      className="ai-inline-button"
+                      onClick={() => onCreateTest(selectedAction.id)}
+                      title="Create a test from this Story"
+                    >
+                      Create test
                     </button>
                   ) : null}
                 </div>

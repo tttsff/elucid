@@ -1,6 +1,7 @@
 mod commands;
 mod debug_commands;
 mod instance;
+mod story_test;
 mod url_guard;
 
 use engine::{AdapterRegistry, DaemonClient, Engine};
@@ -246,6 +247,8 @@ pub fn run() -> tauri::Result<()> {
             commands::get_story,
             commands::repeated_queries,
             commands::compare_stories,
+            story_test::preview_story_test,
+            story_test::save_story_test,
             commands::read_source,
             commands::read_file,
             commands::write_file,
