@@ -4,8 +4,10 @@ import { MarkdownPreview } from './MarkdownPreview'
 import { isMdxPath, resolveMarkdownPath } from './markdownPaths'
 import { LinkConfirmDialog } from './LinkConfirmDialog'
 import { openValidatedLink } from '../api'
+import { renderMermaid } from '../mermaid/client'
 
 vi.mock('../api', () => ({ openValidatedLink: vi.fn() }))
+vi.mock('../mermaid/client', () => ({ renderMermaid: vi.fn() }))
 
 describe('MarkdownPreview', () => {
   beforeEach(() => {
@@ -67,6 +69,36 @@ describe('MarkdownPreview', () => {
       'docs/screenshots/start.png',
     )
     expect(renderProjectImage).toHaveBeenCalledWith('docs/screenshots/start.png')
+  })
+
+  it('draws Mermaid blocks as diagrams and leaves other code blocks alone', async () => {
+    vi.mocked(renderMermaid).mockResolvedValue({
+      ok: true,
+      svg: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      width: 100,
+      height: 50,
+      label: 'Mermaid diagram (flowchart)',
+    })
+    const { container } = render(
+      <MarkdownPreview
+        content={'```mermaid\nflowchart LR\n  A --> B\n```\n\n```js\nconst x = 1\n```'}
+      />,
+    )
+    expect(
+      await screen.findByRole('img', { name: 'Mermaid diagram (flowchart)' }),
+    ).toBeInTheDocument()
+    expect(renderMermaid).toHaveBeenCalledTimes(1)
+    expect(renderMermaid).toHaveBeenCalledWith(
+      'flowchart LR\n  A --> B\n',
+      expect.any(AbortSignal),
+    )
+    expect(container.querySelectorAll('pre')).toHaveLength(1)
+    expect(container.querySelector('pre code')).toHaveTextContent('const x = 1')
+  })
+
+  it('does not load the diagram renderer for files without Mermaid blocks', () => {
+    render(<MarkdownPreview content={'# Title\n\n```mermaid-like\nA\n```\n\n```\nmermaid\n```'} />)
+    expect(renderMermaid).not.toHaveBeenCalled()
   })
 
   it('excludes MDX and supports dialog cancel', () => {
