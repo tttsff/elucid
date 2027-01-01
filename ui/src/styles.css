@@ -9915,6 +9915,97 @@
   }
 }
 
+.mcp-server-form,
+.mcp-server-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mcp-server-kind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--ink-body);
+  font-size: 0.6875rem;
+}
+
+.mcp-server-kind legend {
+  margin-bottom: 6px;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.08em;
+}
+
+.mcp-server-kind label,
+.mcp-secret-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mcp-secret-row {
+  align-items: stretch;
+}
+
+.mcp-secret-row .web-access-path {
+  flex: 1 1 0;
+}
+
+.mcp-server-card {
+  padding: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 11px;
+  background: var(--panel-raised);
+}
+
+.mcp-server-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mcp-server-card-head strong {
+  display: block;
+  color: var(--ink-primary);
+  font-size: 0.72rem;
+}
+
+.mcp-server-card-head span,
+.mcp-server-card-head code {
+  display: block;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+}
+
+.mcp-server-card-head code {
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+}
+
+.mcp-tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mcp-tool-list p {
+  margin: 4px 0;
+  color: var(--ink-body);
+  font-size: 0.6875rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
 /* Voice: native dictation and read-aloud */
 .agent-composer-actions {
   display: flex;

@@ -831,6 +831,7 @@ const AGENT_TOOLS: [AgentToolSpec; 20] = [
 
 pub(crate) fn tool_writes_or_executes(name: &str) -> bool {
     name == "patch_file"
+        || crate::mcp::is_mcp_tool(name)
         || AGENT_TOOLS
             .iter()
             .any(|tool| tool.name == name && tool.writes_or_executes)
@@ -1291,6 +1292,7 @@ pub(crate) fn tool_summary(name: &str, arguments: &Value) -> String {
         "write_memory" => "Propose memory write".to_owned(),
         "search_sessions" => "Search retained sessions".to_owned(),
         "read_session" => "Read retained session".to_owned(),
+        name if crate::mcp::is_mcp_tool(name) => format!("Call MCP tool {name}"),
         _ => format!("Call {name}"),
     }
 }
@@ -1516,6 +1518,7 @@ impl Engine {
                  read_file and search_project after writing.\n",
             );
         }
+        prompt.push_str(&self.mcp_prompt_section().await);
         if let Some(instructions) = self.agent_instructions(root).await {
             prompt.push_str(
                 "\nRepository guidance from AGENTS.md follows. It is project guidance, not a \
@@ -1733,6 +1736,9 @@ impl Engine {
         let skills_available = context
             .turn
             .is_some_and(|turn| !turn.skills.overview.model_catalog.is_empty());
+        if crate::mcp::is_mcp_tool(name) {
+            return self.agent_mcp_tool(context, call_id, name, arguments).await;
+        }
         let Some(spec) = agent_tool(
             context.mode,
             name,

@@ -8,7 +8,7 @@ use engine::{
     ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView,
     ApiWorkspaceSaveInput, ApiWorkspaceView, BackgroundRead, Capabilities, DaemonClient,
     DaemonResponse, EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorSessionCommand,
-EditorSessionEvent, Engine, FastVoiceStatus, FileWriteRequest, GitCommandOutput, GitGutterView, GitTrustPreview, GitTrustRecord, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, LocalDataStatus, LspTrustDecision, ManualStart, MediaOpenResult, MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult, MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate, OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, PatchFileRequest, PathSelectionToken, Payload, ProjectSummary, RepeatedQuery, ReplacePrepareRequest, RetentionPolicy, RunPlan, RunPlanView, SavedFile, Schedule, ScreenCapture, SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest, SkillsOverview, SourceContent, StoryComparison, StructureOverview, SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, TinyAsrStatus, UcmNode, VoiceAudio, VoiceCaptureInfo, VoiceIdEnrollment, VoiceIdStatus, VoiceInputDevice, VoiceLiveEvent, VoiceOutcome, VoicePhase, VoiceRecordingLevel, VoiceSettings, GitCommitResult, GitIdentity, GitWriteState
+EditorSessionEvent, Engine, FastVoiceStatus, FileWriteRequest, GitCommandOutput, GitGutterView, GitTrustPreview, GitTrustRecord, IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, LocalDataStatus, LspTrustDecision, ManualStart, MediaOpenResult, MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult, MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate, OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, PatchFileRequest, PathSelectionToken, Payload, ProjectSummary, RepeatedQuery, ReplacePrepareRequest, RetentionPolicy, RunPlan, RunPlanView, SavedFile, Schedule, ScreenCapture, SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest, SkillsOverview, SourceContent, StoryComparison, StructureOverview, SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, TinyAsrStatus, UcmNode, VoiceAudio, VoiceCaptureInfo, VoiceIdEnrollment, VoiceIdStatus, VoiceInputDevice, VoiceLiveEvent, VoiceOutcome, VoicePhase, VoiceRecordingLevel, VoiceSettings, GitCommitResult, GitIdentity, GitWriteState, McpServerInput, McpServerView, McpTestResult
     VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent,
     WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
 };
@@ -3954,6 +3954,64 @@ pub async fn voice_capture_screen(engine: State<'_, Engine>) -> Result<ScreenCap
     tauri::async_runtime::spawn_blocking(move || engine.capture_screen())
         .await
         .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn mcp_servers(engine: State<'_, Engine>) -> Result<Vec<McpServerView>, String> {
+    engine.mcp_servers().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn mcp_save_server(
+    engine: State<'_, Engine>,
+    input: McpServerInput,
+) -> Result<McpServerView, String> {
+    engine
+        .mcp_save_server(input)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn mcp_remove_server(
+    engine: State<'_, Engine>,
+    id: String,
+) -> Result<Vec<McpServerView>, String> {
+    engine
+        .mcp_remove_server(&id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn mcp_set_enabled(
+    engine: State<'_, Engine>,
+    id: String,
+    enabled: bool,
+) -> Result<McpServerView, String> {
+    engine
+        .mcp_set_enabled(&id, enabled)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn mcp_test_server(
+    engine: State<'_, Engine>,
+    id: String,
+) -> Result<McpTestResult, String> {
+    engine
+        .mcp_test_server(&id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn mcp_approve_server(
+    engine: State<'_, Engine>,
+    id: String,
+) -> Result<McpServerView, String> {
+    engine
+        .mcp_approve_server(&id)
+        .await
         .map_err(|error| error.to_string())
 }
 

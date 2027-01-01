@@ -19,6 +19,7 @@ members = [
     "crates/speech",
     "crates/http",
     "crates/launch",
+    "crates/mcp",
     "crates/plugin",
     "crates/noca",
     "crates/remote",

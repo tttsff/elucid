@@ -55,6 +55,7 @@ vi.mock('../api', () => ({
   getAgentSession: vi.fn(),
   getAgentSessions: vi.fn(),
   getAiProviders: vi.fn(),
+  getMcpServers: vi.fn().mockResolvedValue([]),
   getWebStatus: vi.fn(),
   restoreAgentFileChange: vi.fn(),
   restoreAgentSessionChanges: vi.fn(),

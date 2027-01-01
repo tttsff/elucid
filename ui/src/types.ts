@@ -1327,6 +1327,16 @@ export type AgentApprovalDetails =
   | { kind: 'openUrl'; url: string }
   | { kind: 'openPath'; path: string }
   | { kind: 'launchApp'; program: string; resolvedProgram?: string; args: string[] }
+  | {
+      kind: 'mcpCall'
+      serverId: string
+      serverName: string
+      tool: string
+      description: string
+      parameters: string
+      arguments: unknown
+      transport: string
+    }
   | AgentRunTestsDetails
   | AgentDiscoverTestsDetails
 
@@ -1365,6 +1375,64 @@ export type AgentStreamEvent =
   | { type: 'done'; sessionId: string }
   | { type: 'cancelled'; sessionId: string }
   | { type: 'error'; code: string; message: string }
+
+export type McpTransport =
+  | { type: 'stdio'; command: string; args: string[] }
+  | { type: 'http'; url: string }
+
+export type McpToolDefinition = {
+  name: string
+  description: string
+  parameters: string
+  digest: string
+}
+
+export type McpSkippedTool = {
+  name: string
+  reason: string
+}
+
+export type McpSecretStatus = {
+  name: string
+  present: boolean
+}
+
+export type McpServerView = {
+  id: string
+  name: string
+  enabled: boolean
+  transport: McpTransport
+  secrets: McpSecretStatus[]
+  approved: boolean
+  needsReview: boolean
+  tools: McpToolDefinition[]
+}
+
+export type McpToolChanges = {
+  changed: string[]
+  added: string[]
+  removed: string[]
+}
+
+export type McpTestResult = {
+  ok: boolean
+  error: string | null
+  tools: McpToolDefinition[]
+  skipped: McpSkippedTool[]
+  changes: McpToolChanges | null
+}
+
+export type McpSecretInput = {
+  name: string
+  value?: string | null
+}
+
+export type McpServerInput = {
+  id?: string | null
+  name: string
+  transport: McpTransport
+  secrets: McpSecretInput[]
+}
 
 export type WebSettings = {
   enabled: boolean
