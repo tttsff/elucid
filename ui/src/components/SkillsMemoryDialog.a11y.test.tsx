@@ -279,6 +279,12 @@ function parseColor(value: string, label: string): Rgba {
           : 1,
     }
   }
+  const fade =
+    /^color-mix\(in srgb, (.+) ([\d.]+)%, transparent\)$/.exec(trimmed)
+  if (fade) {
+    const base = parseColor(fade[1], label)
+    return { ...base, a: base.a * (Number.parseFloat(fade[2]) / 100) }
+  }
   const rgb = /^rgba?\(([^)]+)\)$/.exec(trimmed)
   if (!rgb) throw new Error(`${label}: unsupported colour ${value}`)
   const parts = rgb[1].split(/[,\s/]+/).filter(Boolean)
@@ -601,7 +607,7 @@ function skillsDialogContrastPairs(theme: ThemeName) {
     { label: 'tab label', selector: '.code-tab', background: panel },
     {
       label: 'active tab label',
-      selector: '.skills-memory-tabs .code-tab.is-active',
+      selector: '.code-tab.is-active',
       background: panel,
     },
     { label: 'SKILL.md text', selector: '.skills-skillmd', background: code },

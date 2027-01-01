@@ -16882,6 +16882,11 @@ input[type="radio"] {
 .resume-card {
   padding: 16px 20px;
 }
+/* A scroll container here would let the grid row collapse the card to nothing. */
+.start-mode-grid .workspace-onboarding {
+  min-height: 0;
+  overflow: visible;
+}
 .start-mode-grid .onboarding-steps {
   display: flex;
   flex: 1;
@@ -17044,6 +17049,21 @@ input[type="radio"] {
   }
 }
 
+@container editor-main (max-width: 440px) {
+  .editor-toolbar {
+    row-gap: 2px;
+  }
+  .editor-toolbar .editor-current-path {
+    flex: 1 1 calc(100% - 130px);
+  }
+  .editor-toolbar .editor-state {
+    margin-right: 0;
+  }
+  .editor-toolbar .editor-state + [data-slot='button'] {
+    margin-left: -8px;
+  }
+}
+
 /* API: section switches read as tabs, like every other workspace. */
 .api-view-tab {
   position: relative;
@@ -17094,12 +17114,18 @@ input[type="radio"] {
   border-radius: 10px;
   font-size: 0.78rem;
 }
-.attachment-picker-hint {
-  flex: 1 1 62%;
-}
+.attachment-picker > span,
 .agent-context-budget {
-  align-self: flex-end;
+  order: 1;
   padding-bottom: 0;
+}
+.attachment-picker > p,
+.attachment-picker-hint {
+  order: 2;
+}
+.agent-context-chips,
+.agent-context-chip {
+  order: 3;
 }
 
 /* Dialogs */
@@ -17172,7 +17198,7 @@ input[type="radio"] {
   border-radius: 10px;
   font-size: 0.72rem;
 }
-.skills-warnings > svg {
+.skills-warnings svg {
   position: absolute;
   top: 13px;
   left: 13px;
@@ -17182,8 +17208,9 @@ input[type="radio"] {
   border-radius: 10px;
 }
 .skills-master input[type='checkbox'] {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0;
 }
 .omni-model-block,
 .models-setup-panel,
