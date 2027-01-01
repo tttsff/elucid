@@ -10,6 +10,8 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  // Lets the Mermaid worker split each diagram type into its own chunk.
+  worker: { format: 'es' },
   build: {
     rollupOptions: {
       onwarn(warning, warn) {

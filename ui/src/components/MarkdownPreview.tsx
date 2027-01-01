@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { openValidatedLink } from '../api'
 import { LinkConfirmDialog } from './LinkConfirmDialog'
 import { resolveMarkdownPath } from './markdownPaths'
+import { MermaidDiagram } from './MermaidDiagram'
 
 export type MarkdownPreviewProps = {
   content: string
@@ -11,6 +12,19 @@ export type MarkdownPreviewProps = {
   onOpenProjectLink?: (path: string) => void
   renderProjectImage?: (path: string) => ReactNode
   onError?: (message: string) => void
+}
+
+/** Module-level, so a diagram is not remounted and redrawn on every preview render. */
+function MarkdownPre({ node, children }: { children?: ReactNode } & ExtraProps) {
+  const code = node?.children[0]
+  if (code?.type === 'element' && code.tagName === 'code') {
+    const classes = code.properties.className
+    if (Array.isArray(classes) && classes.includes('language-mermaid')) {
+      const text = code.children[0]
+      return <MermaidDiagram source={text?.type === 'text' ? text.value : ''} />
+    }
+  }
+  return <pre>{children}</pre>
 }
 
 export function MarkdownPreview({
@@ -27,6 +41,7 @@ export function MarkdownPreview({
         remarkPlugins={[remarkGfm]}
         skipHtml
         components={{
+          pre: MarkdownPre,
           a: ({ href, children }) => {
             const target = href ?? ''
             if (target.startsWith('http://') || target.startsWith('https://')) {

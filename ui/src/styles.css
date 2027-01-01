@@ -3618,6 +3618,36 @@
   border-radius: 8px;
 }
 
+.markdown-preview .mermaid-diagram {
+  margin: 0 0 0.9em;
+  overflow-x: auto;
+}
+
+.markdown-preview .mermaid-diagram img {
+  height: auto;
+  margin: 0 auto;
+  border: 0;
+  border-radius: 0;
+}
+
+.markdown-preview .mermaid-diagram-status {
+  color: var(--ink-muted);
+}
+
+.markdown-preview .mermaid-diagram-error {
+  margin: 0 0 0.9em;
+  color: var(--ink-warning);
+  font-size: 0.75rem;
+}
+
+.markdown-preview .mermaid-diagram-error pre {
+  margin: 0.35em 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+}
+
 .markdown-preview hr {
   margin: 1.4em 0;
   border: 0;
