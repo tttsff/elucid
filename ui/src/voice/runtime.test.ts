@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   SentenceFeed,
+  changesCourse,
+  withoutQueueLead,
   approvalDecision,
   approvalQuestion,
   classifyVoiceCommand,
@@ -82,6 +84,15 @@ describe('voice runtime', () => {
     expect(approvalDecision('no wait')).toBe('deny')
 
     expect(approvalDecision('')).toBeNull()
+  })
+
+  it('keeps a queued request and a correction apart', () => {
+    expect(withoutQueueLead('After that, tell me a joke')).toBe('tell me a joke')
+    expect(withoutQueueLead('Efter det, berätta ett skämt')).toBe('berätta ett skämt')
+    expect(withoutQueueLead('Tell me a joke')).toBe('Tell me a joke')
+    expect(changesCourse('Actually, tell me about Lund')).toBe(true)
+    expect(changesCourse('Nej, jag menade Lund')).toBe(true)
+    expect(changesCourse('And tell me a joke')).toBe(false)
   })
 
   it('looks at the screen only for questions about it', () => {
