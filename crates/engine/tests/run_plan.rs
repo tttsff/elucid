@@ -240,7 +240,10 @@ async fn legacy_manual_plan_gets_preview_readiness_and_reconfirmation() {
 
     let store = Store::open(&data).unwrap();
     store
-        .save_run_plan(&root, &serde_json::to_string(&legacy).unwrap())
+        .save_run_plan(
+            &root.canonicalize().unwrap(),
+            &serde_json::to_string(&legacy).unwrap(),
+        )
         .unwrap();
 
     let view = engine.run_plan_view().await.unwrap();
@@ -262,8 +265,13 @@ async fn legacy_manual_plan_gets_preview_readiness_and_reconfirmation() {
         } if port == "http" && path == "/" && *timeout_ms == 20_000
     )));
 
-    let persisted: RunPlan =
-        serde_json::from_str(&store.load_run_plan(&root).unwrap().unwrap()).unwrap();
+    let persisted: RunPlan = serde_json::from_str(
+        &store
+            .load_run_plan(&root.canonicalize().unwrap())
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
     assert!(persisted.confirmed_fingerprint.is_none());
     assert!(persisted.nodes[0].readiness.iter().any(|check| matches!(
         check,
@@ -411,7 +419,9 @@ async fn session_history_tracks_start_and_stop() {
     let info = engine.start_plan().await.unwrap();
     let data = _dir.path().join("data");
     let store = Store::open(&data).unwrap();
-    let sessions = store.list_run_sessions(&root, 10).unwrap();
+    let sessions = store
+        .list_run_sessions(&root.canonicalize().unwrap(), 10)
+        .unwrap();
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].session_id, info.session_id.to_string());
     assert_eq!(sessions[0].state, "running");
