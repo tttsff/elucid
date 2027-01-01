@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
@@ -663,6 +663,18 @@ describe('SearchOverlay', () => {
     await user.click(within(review).getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(mockReplaceUndo).toHaveBeenCalledWith('replace-1'))
     expect(await within(review).findByText(/Restored 1 file/)).toBeInTheDocument()
+  })
+
+  it('does not open a result when Enter confirms an input method', async () => {
+    mockSearchProject.mockResolvedValue(response)
+    const user = userEvent.setup()
+    const { onOpenSource } = renderOverlay()
+    const input = await screen.findByRole('searchbox', { name: 'Search query' })
+    await user.type(input, 'checkoutCart{Enter}')
+    await screen.findByRole('option', { name: /web\/src\/cart\.ts:7/ })
+    await user.keyboard('{ArrowDown}')
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    expect(onOpenSource).not.toHaveBeenCalled()
   })
 
   it('blocks a replace when a target file has unsaved editor changes', async () => {

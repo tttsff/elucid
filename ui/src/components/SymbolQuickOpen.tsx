@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { editorLspClient } from '../lspClient'
+import { isImeKey } from '../imeComposition'
 
 type SymbolResult = {
   name: string
@@ -101,6 +102,7 @@ export function SymbolQuickOpen({
             setActive(0)
           }}
           onKeyDown={(event) => {
+            if (isImeKey(event)) return
             if (event.key === 'ArrowDown') {
               event.preventDefault()
               setActive((current) => Math.min(current + 1, results.length - 1))

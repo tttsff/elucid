@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { MoreHorizontal, Plus, X } from 'lucide-react'
 import type { TerminalTab } from '../terminal/workspace'
+import { isImeKey } from '../imeComposition'
 
 // Keep in sync with `--terminal-tab-actions-width` in styles.css
 // (2 × 18px actions + 6px gap).
@@ -178,6 +179,7 @@ export function TerminalTabs({
                   onChange={(event) => setRenameValue(event.target.value)}
                   onBlur={() => commitRename(tab.id)}
                   onKeyDown={(event) => {
+                    if (isImeKey(event)) return
                     if (event.key === 'Enter') {
                       event.preventDefault()
                       commitRename(tab.id)

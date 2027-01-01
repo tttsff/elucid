@@ -103,6 +103,27 @@ async function addRunningTab(
 }
 
 describe('useTerminalWorkspace', () => {
+  it('sends input in order and joins what arrives while a write is pending', async () => {
+    const fake = createFakeClient()
+    const finish: (() => void)[] = []
+    const sent: string[] = []
+    fake.client.write = (_id, data) => {
+      sent.push(data)
+      return new Promise((resolve) => finish.push(resolve))
+    }
+    const { result } = renderWorkspace(fake)
+    const id = await addRunningTab(result, fake, 'pty-1')
+    result.current.write(id, 'a')
+    result.current.write(id, 'b')
+    result.current.write(id, 'c')
+    expect(sent).toEqual(['a'])
+    await act(async () => finish[0]())
+    expect(sent).toEqual(['a', 'bc'])
+    await act(async () => finish[1]())
+    result.current.write(id, 'd')
+    expect(sent).toEqual(['a', 'bc', 'd'])
+  })
+
   it('addTab opens an 80x24 PTY with shell integration and marks the tab running and active', async () => {
     const fake = createFakeClient()
     const { result } = renderWorkspace(fake)

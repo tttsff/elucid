@@ -12,6 +12,7 @@ import { getIndexReport } from '../api'
 import { editableProjectFiles } from '../fileTree'
 import { useDialogFocusReturn } from '../focusReturn'
 import type { IndexReport, ProjectFileInfo } from '../types'
+import { isImeKey } from '../imeComposition'
 
 export type QuickOpenProps = {
   projectOpen: boolean
@@ -149,6 +150,7 @@ export function QuickOpen({
                 setActiveIndex(0)
               }}
               onKeyDown={(event) => {
+                if (isImeKey(event)) return
                 if (event.key === 'ArrowDown') {
                   event.preventDefault()
                   setActiveIndex((current) =>

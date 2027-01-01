@@ -74,6 +74,7 @@ import { SkillPicker } from './SkillPicker'
 import { AgentTurnEvidence } from './AgentTurnEvidence'
 import { NocaPanel } from './NocaPanel'
 import { contextExtensions } from '../agent/contextExtensions'
+import { isImeKey } from '../imeComposition'
 
 export type AgentPanelProps = {
   projectRoot: string | null
@@ -2346,7 +2347,7 @@ export function AgentPanel({
               if (
                 event.key === 'Enter' &&
                 !event.shiftKey &&
-                !event.nativeEvent.isComposing
+                !isImeKey(event)
               ) {
                 event.preventDefault()
                 if (!sendDisabled) void sendPrompt()

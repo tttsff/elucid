@@ -3,8 +3,36 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { RunPlanEditor } from './RunPlanEditor'
 import { planFixture, runPlanViewFixture } from '../test/fixtures'
+import type { RunPlan, RunPlanView } from '../types'
 
 describe('RunPlanEditor', () => {
+  it('accepts an environment variable typed one character at a time', async () => {
+    const user = userEvent.setup()
+    const plan = planFixture()
+    const onSave = vi
+      .fn<(next: RunPlan) => Promise<RunPlanView>>()
+      .mockResolvedValue(runPlanViewFixture({ saved: plan }))
+    render(
+      <RunPlanEditor
+        view={runPlanViewFixture({ saved: plan, confirmationRequired: false })}
+        busy={false}
+        error={null}
+        onSave={onSave}
+      />,
+    )
+    const env = screen.getByLabelText('Environment (KEY=VALUE per line)', {
+      selector: '#node-env-app',
+    })
+    await user.type(env, '{Enter}DEBUG=app:*')
+    expect(env).toHaveValue('PORT=8787\nDEBUG=app:*')
+    await user.click(screen.getByRole('button', { name: 'Save plan' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    expect(onSave.mock.calls[0]![0].nodes[0].env).toEqual({
+      PORT: '8787',
+      DEBUG: 'app:*',
+    })
+  })
+
   it('shows detected candidates with evidence and saves the selected candidate', async () => {
     const user = userEvent.setup()
     const candidate = planFixture()
