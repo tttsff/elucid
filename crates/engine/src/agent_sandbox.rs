@@ -93,6 +93,7 @@ fn seatbelt_path() -> Option<PathBuf> {
 #[cfg(target_os = "linux")]
 const LINUX_READ_ONLY: &[&str] = &[
     "/usr",
+    "/usr/local",
     "/bin",
     "/sbin",
     "/lib",
@@ -123,13 +124,22 @@ fn linux_args(project: &Path, temp: &Path, program: &str, args: &[String]) -> Ve
         out.push((*directory).to_owned());
         out.push((*directory).to_owned());
     }
-    // User-installed toolchains (rustup, nvm, pip --user) stay readable.
+    // Installed toolchains (rustup, cargo, nvm, pip --user) stay readable,
+    // including custom CARGO_HOME and RUSTUP_HOME locations.
+    let mut toolchain_dirs: Vec<PathBuf> = ["CARGO_HOME", "RUSTUP_HOME"]
+        .iter()
+        .filter_map(|key| std::env::var_os(key).map(PathBuf::from))
+        .collect();
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
         for name in [
             ".cargo", ".rustup", ".nvm", ".local", ".npm", ".cache", "go", ".gradle", ".m2",
         ] {
-            let path = home.join(name);
-            if path.is_dir() {
+            toolchain_dirs.push(home.join(name));
+        }
+    }
+    {
+        for path in toolchain_dirs {
+            if path.is_absolute() && path.is_dir() && !path.starts_with("/tmp") {
                 out.push("--ro-bind-try".to_owned());
                 out.push(path.to_string_lossy().into_owned());
                 out.push(path.to_string_lossy().into_owned());
@@ -174,8 +184,8 @@ fn linux_args(project: &Path, temp: &Path, program: &str, args: &[String]) -> Ve
             "LANG",
             std::env::var("LANG").unwrap_or_else(|_| "C.UTF-8".to_owned()),
         ),
-        ("CARGO_HOME", home_join(".cargo")),
-        ("RUSTUP_HOME", home_join(".rustup")),
+        ("CARGO_HOME", toolchain_home("CARGO_HOME", ".cargo")),
+        ("RUSTUP_HOME", toolchain_home("RUSTUP_HOME", ".rustup")),
     ] {
         if !value.is_empty() {
             out.push("--setenv".to_owned());
@@ -192,14 +202,11 @@ fn linux_args(project: &Path, temp: &Path, program: &str, args: &[String]) -> Ve
 }
 
 #[cfg(target_os = "linux")]
-fn home_join(name: &str) -> String {
-    std::env::var_os("HOME")
-        .map(|home| {
-            PathBuf::from(home)
-                .join(name)
-                .to_string_lossy()
-                .into_owned()
-        })
+fn toolchain_home(variable: &str, fallback: &str) -> String {
+    std::env::var_os(variable)
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(fallback)))
+        .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
 
