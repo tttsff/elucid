@@ -22,7 +22,7 @@ members = [
     "crates/launch",
     "crates/mcp",
     "crates/plugin",
-    "crates/noca",
+    "crates/elucid",
     "crates/remote",
     "crates/store",
     "crates/testing",

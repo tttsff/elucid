@@ -14,7 +14,7 @@ engine-adapters = { path = "../../../crates/adapters" }
 engine-domain = { path = "../../../crates/domain" }
 engine-workspace = { path = "../../../crates/workspace" }
 engine-plugin = { path = "../../../crates/plugin" }
-engine-noca = { path = "../../../crates/noca" }
+engine-elucid = { path = "../../../crates/elucid" }
 engine-remote = { path = "../../../crates/remote" }
 open = "5"
 serde = { version = "1", features = ["derive"] }

@@ -571,7 +571,7 @@ fn daemon_executes_only_granted_plugin_commands() {
 }
 
 #[test]
-fn daemon_ipc_supports_noca_control_plane() {
+fn daemon_ipc_supports_elucid_control_plane() {
     let _serial = serial();
     use serde_json::json;
 
@@ -579,14 +579,14 @@ fn daemon_ipc_supports_noca_control_plane() {
     let daemon = SessionDaemon::start(dir.path()).unwrap();
     let target = daemon
         .request_payload(
-            "registerNocaTarget",
+            "registerElucidTarget",
             json!({ "id": "isolated", "provider": "ssh", "isolated": true }),
         )
         .unwrap();
     assert!(target.ok, "target failed: {:?}", target.error);
     let task = daemon
         .request_payload(
-            "createNocaTask",
+            "createElucidTask",
             json!({ "targetId": "isolated", "prompt": "inspect" }),
         )
         .unwrap();
@@ -594,19 +594,19 @@ fn daemon_ipc_supports_noca_control_plane() {
     let task_id = task.result["id"].as_str().unwrap().to_owned();
     let approval = daemon
         .request_payload(
-            "requestNocaApproval",
+            "requestElucidApproval",
             json!({ "taskId": task_id, "action": "screen" }),
         )
         .unwrap();
     assert!(approval.ok, "approval failed: {:?}", approval.error);
     let decided = daemon
         .request_payload(
-            "decideNocaApproval",
+            "decideElucidApproval",
             json!({ "taskId": task_id, "action": "screen", "approved": true }),
         )
         .unwrap();
     assert!(decided.ok, "decision failed: {:?}", decided.error);
-    let audit = daemon.request_payload("nocaAudit", json!({})).unwrap();
+    let audit = daemon.request_payload("elucidAudit", json!({})).unwrap();
     assert!(audit.ok);
     assert!(audit.result.as_array().unwrap().len() >= 3);
     daemon.stop().unwrap();
@@ -690,7 +690,7 @@ fn daemon_clients_share_terminal_state() {
 }
 
 #[test]
-fn daemon_ipc_supports_noca_mcp() {
+fn daemon_ipc_supports_elucid_mcp() {
     let _serial = serial();
     use serde_json::json;
 
@@ -698,7 +698,7 @@ fn daemon_ipc_supports_noca_mcp() {
     let daemon = SessionDaemon::start(dir.path()).unwrap();
     let initialized = daemon
         .request_payload(
-            "nocaMcp",
+            "elucidMcp",
             json!({ "request": { "jsonrpc": "2.0", "id": 1, "method": "initialize" } }),
         )
         .unwrap();
@@ -713,7 +713,7 @@ fn daemon_ipc_supports_noca_mcp() {
     );
     let tools = daemon
         .request_payload(
-            "nocaMcp",
+            "elucidMcp",
             json!({ "request": { "jsonrpc": "2.0", "id": 2, "method": "tools/list" } }),
         )
         .unwrap();

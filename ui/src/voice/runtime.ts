@@ -11,7 +11,7 @@ export function classifyVoiceCommand(text: string): VoiceRisk {
     ['javascript:', 'vbscript:', 'file://', 'data:text/html'].some((needle) =>
       value.includes(needle),
     ) ||
-    ['self-tamper', 'noca.config', 'safetygate'].some((needle) =>
+    ['self-tamper', 'elucid.config', 'safetygate'].some((needle) =>
       value.includes(needle),
     )
   ) {

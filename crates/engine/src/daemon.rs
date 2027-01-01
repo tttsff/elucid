@@ -5,11 +5,11 @@ use crate::pty::{
     TerminalEvent, TerminalEventEnvelope, TerminalInfo, TerminalManager, TerminalOpenRequest,
 };
 use engine_domain::SessionId;
-use engine_launch::{NodeSnapshot, RunPlan, SupervisedSession};
-use engine_noca::computer_use::{
-    NocaOperation, NocaOperationRequest, NocaRuntime, TerpPilotRuntime,
+use engine_elucid::computer_use::{
+    ElucidComputerRuntime, ElucidOperation, ElucidOperationRequest, ElucidRuntime,
 };
-use engine_noca::{NocaControlPlane, NocaMcpServer, NocaTargetProvider};
+use engine_elucid::{ElucidControlPlane, ElucidMcpServer, ElucidTargetProvider};
+use engine_launch::{NodeSnapshot, RunPlan, SupervisedSession};
 use engine_plugin::{
     PluginCapability, PluginManifest, PluginRegistration, PluginRegistry, PluginState,
 };
@@ -273,34 +273,34 @@ impl DaemonClient {
 }
 
 #[derive(Debug, Deserialize)]
-struct NocaTargetPayload {
+struct ElucidTargetPayload {
     id: String,
-    provider: NocaTargetProvider,
+    provider: ElucidTargetProvider,
     isolated: bool,
 }
 
 #[derive(Debug, Deserialize)]
-struct NocaTaskPayload {
+struct ElucidTaskPayload {
     #[serde(rename = "targetId")]
     target_id: String,
     prompt: String,
 }
 
 #[derive(Debug, Deserialize)]
-struct NocaTaskIdPayload {
+struct ElucidTaskIdPayload {
     #[serde(rename = "taskId")]
     task_id: String,
 }
 
 #[derive(Debug, Deserialize)]
-struct NocaApprovalRequestPayload {
+struct ElucidApprovalRequestPayload {
     #[serde(rename = "taskId")]
     task_id: String,
     action: String,
 }
 
 #[derive(Debug, Deserialize)]
-struct NocaApprovalDecisionPayload {
+struct ElucidApprovalDecisionPayload {
     #[serde(rename = "taskId")]
     task_id: String,
     action: String,
@@ -320,14 +320,14 @@ struct RemoteHostPayload {
 }
 
 #[derive(Debug, Deserialize)]
-struct NocaOperationPayload {
+struct ElucidOperationPayload {
     #[serde(rename = "taskId")]
     task_id: String,
     payload: serde_json::Value,
 }
 
 #[derive(Debug, Deserialize)]
-struct NocaMcpPayload {
+struct ElucidMcpPayload {
     request: serde_json::Value,
 }
 
@@ -338,8 +338,8 @@ struct DaemonContext {
     sessions: Arc<Mutex<HashMap<SessionId, SupervisedSession>>>,
     starting: Arc<Mutex<HashSet<SessionId>>>,
     plugins: Arc<Mutex<PluginRegistry>>,
-    noca: Arc<Mutex<NocaControlPlane>>,
-    noca_runtime: Arc<dyn NocaRuntime>,
+    elucid: Arc<Mutex<ElucidControlPlane>>,
+    elucid_runtime: Arc<dyn ElucidRuntime>,
     remote: Arc<Mutex<RemotePairing>>,
     shutdown: Arc<AtomicBool>,
     data_dir: PathBuf,
@@ -413,8 +413,8 @@ impl SessionDaemon {
         let sessions = Arc::new(Mutex::new(HashMap::new()));
         let starting = Arc::new(Mutex::new(HashSet::new()));
         let plugins = Arc::new(Mutex::new(load_plugins(&data_dir.join("plugins.json"))));
-        let noca = Arc::new(Mutex::new(NocaControlPlane::new()));
-        let noca_runtime: Arc<dyn NocaRuntime> = Arc::new(TerpPilotRuntime::from_env());
+        let elucid = Arc::new(Mutex::new(ElucidControlPlane::new()));
+        let elucid_runtime: Arc<dyn ElucidRuntime> = Arc::new(ElucidComputerRuntime::from_env());
         let remote = Arc::new(Mutex::new(load_remote_pairing(
             &data_dir.join("remote-hosts.json"),
         )));
@@ -424,8 +424,8 @@ impl SessionDaemon {
             sessions: Arc::clone(&sessions),
             starting: Arc::clone(&starting),
             plugins: Arc::clone(&plugins),
-            noca: Arc::clone(&noca),
-            noca_runtime: Arc::clone(&noca_runtime),
+            elucid: Arc::clone(&elucid),
+            elucid_runtime: Arc::clone(&elucid_runtime),
             remote: Arc::clone(&remote),
             shutdown: Arc::clone(&shutdown),
             data_dir: data_dir.to_path_buf(),
@@ -1016,24 +1016,24 @@ fn handle_subscription(
         });
 }
 
-fn execute_noca_operation(
+fn execute_elucid_operation(
     context: &DaemonContext,
-    operation: NocaOperation,
-    payload: NocaOperationPayload,
+    operation: ElucidOperation,
+    payload: ElucidOperationPayload,
 ) -> DaemonResponse {
     let result = context
-        .noca
+        .elucid
         .lock()
-        .map_err(|_| "NOCA control plane unavailable".to_owned())
+        .map_err(|_| "Elucid control plane unavailable".to_owned())
         .and_then(|mut control| {
             control
                 .execute_computer_use(
                     &payload.task_id,
-                    NocaOperationRequest {
+                    ElucidOperationRequest {
                         operation,
                         payload: payload.payload,
                     },
-                    context.noca_runtime.as_ref(),
+                    context.elucid_runtime.as_ref(),
                 )
                 .map_err(|error| error.to_string())
         });
@@ -1045,16 +1045,16 @@ fn execute_noca_operation(
     }
 }
 
-fn noca_mcp(context: &DaemonContext, payload: NocaMcpPayload) -> DaemonResponse {
+fn elucid_mcp(context: &DaemonContext, payload: ElucidMcpPayload) -> DaemonResponse {
     let result = context
-        .noca
+        .elucid
         .lock()
-        .map_err(|_| "NOCA control plane unavailable".to_owned())
+        .map_err(|_| "Elucid control plane unavailable".to_owned())
         .map(|mut control| {
-            NocaMcpServer::handle_json_rpc(
+            ElucidMcpServer::handle_json_rpc(
                 &payload.request,
                 &mut control,
-                context.noca_runtime.as_ref(),
+                context.elucid_runtime.as_ref(),
             )
         });
     match result {
@@ -1356,17 +1356,17 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 .unwrap_or(false);
             DaemonResponse::success(serde_json::json!({ "allowed": allowed }))
         }
-        "registerNocaTarget" => {
+        "registerElucidTarget" => {
             let Some(payload) = request
                 .payload
-                .and_then(|value| serde_json::from_value::<NocaTargetPayload>(value).ok())
+                .and_then(|value| serde_json::from_value::<ElucidTargetPayload>(value).ok())
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
             let result = context
-                .noca
+                .elucid
                 .lock()
-                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .map_err(|_| "Elucid control plane unavailable".to_owned())
                 .and_then(|mut control| {
                     control
                         .register_target(payload.id, payload.provider, payload.isolated)
@@ -1379,17 +1379,17 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 Err(error) => DaemonResponse::failure(error),
             }
         }
-        "createNocaTask" => {
+        "createElucidTask" => {
             let Some(payload) = request
                 .payload
-                .and_then(|value| serde_json::from_value::<NocaTaskPayload>(value).ok())
+                .and_then(|value| serde_json::from_value::<ElucidTaskPayload>(value).ok())
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
             let result = context
-                .noca
+                .elucid
                 .lock()
-                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .map_err(|_| "Elucid control plane unavailable".to_owned())
                 .and_then(|mut control| {
                     control
                         .create_task(&payload.target_id, payload.prompt)
@@ -1402,17 +1402,16 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 Err(error) => DaemonResponse::failure(error),
             }
         }
-        "requestNocaApproval" => {
-            let Some(payload) = request
-                .payload
-                .and_then(|value| serde_json::from_value::<NocaApprovalRequestPayload>(value).ok())
-            else {
+        "requestElucidApproval" => {
+            let Some(payload) = request.payload.and_then(|value| {
+                serde_json::from_value::<ElucidApprovalRequestPayload>(value).ok()
+            }) else {
                 return DaemonResponse::failure("invalid_payload");
             };
             let result = context
-                .noca
+                .elucid
                 .lock()
-                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .map_err(|_| "Elucid control plane unavailable".to_owned())
                 .and_then(|mut control| {
                     control
                         .request_approval(&payload.task_id, payload.action)
@@ -1425,16 +1424,16 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 Err(error) => DaemonResponse::failure(error),
             }
         }
-        "decideNocaApproval" => {
+        "decideElucidApproval" => {
             let Some(payload) = request.payload.and_then(|value| {
-                serde_json::from_value::<NocaApprovalDecisionPayload>(value).ok()
+                serde_json::from_value::<ElucidApprovalDecisionPayload>(value).ok()
             }) else {
                 return DaemonResponse::failure("invalid_payload");
             };
             let result = context
-                .noca
+                .elucid
                 .lock()
-                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .map_err(|_| "Elucid control plane unavailable".to_owned())
                 .and_then(|mut control| {
                     control
                         .decide_approval(&payload.task_id, &payload.action, payload.approved)
@@ -1445,17 +1444,17 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 Err(error) => DaemonResponse::failure(error),
             }
         }
-        "cancelNocaTask" => {
+        "cancelElucidTask" => {
             let Some(payload) = request
                 .payload
-                .and_then(|value| serde_json::from_value::<NocaTaskIdPayload>(value).ok())
+                .and_then(|value| serde_json::from_value::<ElucidTaskIdPayload>(value).ok())
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
             let result = context
-                .noca
+                .elucid
                 .lock()
-                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .map_err(|_| "Elucid control plane unavailable".to_owned())
                 .and_then(|mut control| {
                     control
                         .cancel_task(&payload.task_id)
@@ -1466,16 +1465,16 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 Err(error) => DaemonResponse::failure(error),
             }
         }
-        "listNocaTargets" | "listNocaTasks" | "listNocaApprovals" | "nocaAudit" => {
+        "listElucidTargets" | "listElucidTasks" | "listElucidApprovals" | "elucidAudit" => {
             let result = context
-                .noca
+                .elucid
                 .lock()
-                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .map_err(|_| "Elucid control plane unavailable".to_owned())
                 .and_then(|control| {
                     let result = match request.command.as_str() {
-                        "listNocaTargets" => serde_json::to_value(control.targets()),
-                        "listNocaTasks" => serde_json::to_value(control.tasks()),
-                        "listNocaApprovals" => serde_json::to_value(control.approvals()),
+                        "listElucidTargets" => serde_json::to_value(control.targets()),
+                        "listElucidTasks" => serde_json::to_value(control.tasks()),
+                        "listElucidApprovals" => serde_json::to_value(control.approvals()),
                         _ => serde_json::to_value(control.audit()),
                     };
                     result.map_err(|error| error.to_string())
@@ -1606,27 +1605,27 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 Err(error) => DaemonResponse::failure(error),
             }
         }
-        "nocaLook" | "nocaAct" | "nocaCheck" | "nocaTask" | "nocaStop" => {
+        "elucidLook" | "elucidAct" | "elucidCheck" | "elucidTask" | "elucidStop" => {
             let Some(payload) = request
                 .payload
-                .and_then(|value| serde_json::from_value::<NocaOperationPayload>(value).ok())
+                .and_then(|value| serde_json::from_value::<ElucidOperationPayload>(value).ok())
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
             let operation = match request.command.as_str() {
-                "nocaLook" => NocaOperation::Look,
-                "nocaAct" => NocaOperation::Act,
-                "nocaCheck" => NocaOperation::Check,
-                "nocaTask" => NocaOperation::Task,
-                _ => NocaOperation::Stop,
+                "elucidLook" => ElucidOperation::Look,
+                "elucidAct" => ElucidOperation::Act,
+                "elucidCheck" => ElucidOperation::Check,
+                "elucidTask" => ElucidOperation::Task,
+                _ => ElucidOperation::Stop,
             };
-            execute_noca_operation(context, operation, payload)
+            execute_elucid_operation(context, operation, payload)
         }
-        "nocaUndo" => {
+        "elucidUndo" => {
             let result = context
-                .noca
+                .elucid
                 .lock()
-                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .map_err(|_| "Elucid control plane unavailable".to_owned())
                 .map(|mut control| control.undo_last());
             match result {
                 Ok(snapshot) => DaemonResponse::success(
@@ -1635,17 +1634,17 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 Err(error) => DaemonResponse::failure(error),
             }
         }
-        "nocaComplete" => {
+        "elucidComplete" => {
             let Some(payload) = request
                 .payload
-                .and_then(|value| serde_json::from_value::<NocaTaskIdPayload>(value).ok())
+                .and_then(|value| serde_json::from_value::<ElucidTaskIdPayload>(value).ok())
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
             let result = context
-                .noca
+                .elucid
                 .lock()
-                .map_err(|_| "NOCA control plane unavailable".to_owned())
+                .map_err(|_| "Elucid control plane unavailable".to_owned())
                 .and_then(|mut control| {
                     control
                         .complete_task(&payload.task_id)
@@ -1656,14 +1655,14 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 Err(error) => DaemonResponse::failure(error),
             }
         }
-        "nocaMcp" => {
+        "elucidMcp" => {
             let Some(payload) = request
                 .payload
-                .and_then(|value| serde_json::from_value::<NocaMcpPayload>(value).ok())
+                .and_then(|value| serde_json::from_value::<ElucidMcpPayload>(value).ok())
             else {
                 return DaemonResponse::failure("invalid_payload");
             };
-            noca_mcp(context, payload)
+            elucid_mcp(context, payload)
         }
         _ => DaemonResponse::failure("unknown_command"),
     }

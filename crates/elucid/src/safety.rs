@@ -1,31 +1,31 @@
-use crate::computer_use::NocaOperation;
+use crate::computer_use::ElucidOperation;
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NocaSafetyRisk {
+pub struct ElucidSafetyRisk {
     pub hard_blocked: bool,
     pub approval_required: bool,
     pub reason: String,
 }
 
-pub struct NocaSafetyGate;
+pub struct ElucidSafetyGate;
 
-impl NocaSafetyGate {
-    pub fn evaluate(operation: NocaOperation, payload: &Value) -> NocaSafetyRisk {
+impl ElucidSafetyGate {
+    pub fn evaluate(operation: ElucidOperation, payload: &Value) -> ElucidSafetyRisk {
         let text = payload.to_string().to_lowercase();
         if contains_credential_path(&text)
             || contains_unsafe_scheme(&text)
             || contains_self_tamper(&text)
         {
-            return NocaSafetyRisk {
+            return ElucidSafetyRisk {
                 hard_blocked: true,
                 approval_required: true,
                 reason: "credential, unsafe URL or self-tampering action is hard blocked".into(),
             };
         }
-        let approval_required = matches!(operation, NocaOperation::Act | NocaOperation::Task)
+        let approval_required = matches!(operation, ElucidOperation::Act | ElucidOperation::Task)
             || contains_risky_action(&text);
-        NocaSafetyRisk {
+        ElucidSafetyRisk {
             hard_blocked: false,
             approval_required,
             reason: if approval_required {
@@ -63,7 +63,7 @@ fn contains_unsafe_scheme(text: &str) -> bool {
 fn contains_self_tamper(text: &str) -> bool {
     [
         "self-tamper",
-        "noca.config",
+        "elucid.config",
         "safetygate",
         "approval-policy",
     ]

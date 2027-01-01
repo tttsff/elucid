@@ -34,7 +34,9 @@ use engine::{
     WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, SpanId, Story};
-use engine_noca::{NocaApproval, NocaAuditEntry, NocaTarget, NocaTargetProvider, NocaTask};
+use engine_elucid::{
+    ElucidApproval, ElucidAuditEntry, ElucidTarget, ElucidTargetProvider, ElucidTask,
+};
 use engine_plugin::{PluginCapability, PluginManifest, PluginRegistration};
 use engine_workspace::snapshot::{SnapshotId, WorkspaceSnapshotSummary, WorkspaceSnapshotV1};
 use engine_workspace::write_guard::{
@@ -694,19 +696,19 @@ pub async fn remote_status(
 }
 
 #[tauri::command]
-pub async fn noca_computer_use(
+pub async fn elucid_computer_use(
     state: State<'_, DaemonTerminalState>,
     task_id: String,
     operation: String,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let command = match operation.as_str() {
-        "look" => "nocaLook",
-        "act" => "nocaAct",
-        "check" => "nocaCheck",
-        "task" => "nocaTask",
-        "stop" => "nocaStop",
-        _ => return Err("unknown NOCA operation".into()),
+        "look" => "elucidLook",
+        "act" => "elucidAct",
+        "check" => "elucidCheck",
+        "task" => "elucidTask",
+        "stop" => "elucidStop",
+        _ => return Err("unknown Elucid operation".into()),
     };
     let client = plugin_client(&state)?;
     let response = client
@@ -722,10 +724,12 @@ pub async fn noca_computer_use(
 }
 
 #[tauri::command]
-pub async fn noca_undo(state: State<'_, DaemonTerminalState>) -> Result<serde_json::Value, String> {
+pub async fn elucid_undo(
+    state: State<'_, DaemonTerminalState>,
+) -> Result<serde_json::Value, String> {
     let client = plugin_client(&state)?;
     let response = client
-        .request("nocaUndo", None)
+        .request("elucidUndo", None)
         .map_err(|error| error.to_string())?;
     if !response.ok {
         return Err(daemon_error(response));
@@ -734,14 +738,14 @@ pub async fn noca_undo(state: State<'_, DaemonTerminalState>) -> Result<serde_js
 }
 
 #[tauri::command]
-pub async fn noca_complete(
+pub async fn elucid_complete(
     state: State<'_, DaemonTerminalState>,
     task_id: String,
 ) -> Result<serde_json::Value, String> {
     let client = plugin_client(&state)?;
     let response = client
         .request(
-            "nocaComplete",
+            "elucidComplete",
             Some(serde_json::json!({ "taskId": task_id })),
         )
         .map_err(|error| error.to_string())?;
@@ -752,13 +756,13 @@ pub async fn noca_complete(
 }
 
 #[tauri::command]
-pub async fn noca_mcp(
+pub async fn elucid_mcp(
     state: State<'_, DaemonTerminalState>,
     request: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let client = plugin_client(&state)?;
     let response = client
-        .request("nocaMcp", Some(serde_json::json!({ "request": request })))
+        .request("elucidMcp", Some(serde_json::json!({ "request": request })))
         .map_err(|error| error.to_string())?;
     if !response.ok {
         return Err(daemon_error(response));
@@ -767,16 +771,16 @@ pub async fn noca_mcp(
 }
 
 #[tauri::command]
-pub async fn register_noca_target(
+pub async fn register_elucid_target(
     state: State<'_, DaemonTerminalState>,
     id: String,
-    provider: NocaTargetProvider,
+    provider: ElucidTargetProvider,
     isolated: bool,
-) -> Result<NocaTarget, String> {
+) -> Result<ElucidTarget, String> {
     let client = plugin_client(&state)?;
     let response = client
         .request(
-            "registerNocaTarget",
+            "registerElucidTarget",
             Some(serde_json::json!({ "id": id, "provider": provider, "isolated": isolated })),
         )
         .map_err(|error| error.to_string())?;
@@ -787,15 +791,15 @@ pub async fn register_noca_target(
 }
 
 #[tauri::command]
-pub async fn create_noca_task(
+pub async fn create_elucid_task(
     state: State<'_, DaemonTerminalState>,
     target_id: String,
     prompt: String,
-) -> Result<NocaTask, String> {
+) -> Result<ElucidTask, String> {
     let client = plugin_client(&state)?;
     let response = client
         .request(
-            "createNocaTask",
+            "createElucidTask",
             Some(serde_json::json!({ "targetId": target_id, "prompt": prompt })),
         )
         .map_err(|error| error.to_string())?;
@@ -806,15 +810,15 @@ pub async fn create_noca_task(
 }
 
 #[tauri::command]
-pub async fn request_noca_approval(
+pub async fn request_elucid_approval(
     state: State<'_, DaemonTerminalState>,
     task_id: String,
     action: String,
-) -> Result<NocaApproval, String> {
+) -> Result<ElucidApproval, String> {
     let client = plugin_client(&state)?;
     let response = client
         .request(
-            "requestNocaApproval",
+            "requestElucidApproval",
             Some(serde_json::json!({ "taskId": task_id, "action": action })),
         )
         .map_err(|error| error.to_string())?;
@@ -825,7 +829,7 @@ pub async fn request_noca_approval(
 }
 
 #[tauri::command]
-pub async fn decide_noca_approval(
+pub async fn decide_elucid_approval(
     state: State<'_, DaemonTerminalState>,
     task_id: String,
     action: String,
@@ -834,7 +838,7 @@ pub async fn decide_noca_approval(
     let client = plugin_client(&state)?;
     let response = client
         .request(
-            "decideNocaApproval",
+            "decideElucidApproval",
             Some(serde_json::json!({
                 "taskId": task_id,
                 "action": action,
@@ -846,14 +850,14 @@ pub async fn decide_noca_approval(
 }
 
 #[tauri::command]
-pub async fn cancel_noca_task(
+pub async fn cancel_elucid_task(
     state: State<'_, DaemonTerminalState>,
     task_id: String,
 ) -> Result<(), String> {
     let client = plugin_client(&state)?;
     let response = client
         .request(
-            "cancelNocaTask",
+            "cancelElucidTask",
             Some(serde_json::json!({ "taskId": task_id })),
         )
         .map_err(|error| error.to_string())?;
@@ -861,34 +865,34 @@ pub async fn cancel_noca_task(
 }
 
 #[tauri::command]
-pub async fn list_noca_targets(
+pub async fn list_elucid_targets(
     state: State<'_, DaemonTerminalState>,
-) -> Result<Vec<NocaTarget>, String> {
-    noca_list(state, "listNocaTargets").await
+) -> Result<Vec<ElucidTarget>, String> {
+    elucid_list(state, "listElucidTargets").await
 }
 
 #[tauri::command]
-pub async fn list_noca_tasks(
+pub async fn list_elucid_tasks(
     state: State<'_, DaemonTerminalState>,
-) -> Result<Vec<NocaTask>, String> {
-    noca_list(state, "listNocaTasks").await
+) -> Result<Vec<ElucidTask>, String> {
+    elucid_list(state, "listElucidTasks").await
 }
 
 #[tauri::command]
-pub async fn list_noca_approvals(
+pub async fn list_elucid_approvals(
     state: State<'_, DaemonTerminalState>,
-) -> Result<Vec<NocaApproval>, String> {
-    noca_list(state, "listNocaApprovals").await
+) -> Result<Vec<ElucidApproval>, String> {
+    elucid_list(state, "listElucidApprovals").await
 }
 
 #[tauri::command]
-pub async fn noca_audit(
+pub async fn elucid_audit(
     state: State<'_, DaemonTerminalState>,
-) -> Result<Vec<NocaAuditEntry>, String> {
-    noca_list(state, "nocaAudit").await
+) -> Result<Vec<ElucidAuditEntry>, String> {
+    elucid_list(state, "elucidAudit").await
 }
 
-async fn noca_list<T: serde::de::DeserializeOwned>(
+async fn elucid_list<T: serde::de::DeserializeOwned>(
     state: State<'_, DaemonTerminalState>,
     command: &str,
 ) -> Result<Vec<T>, String> {

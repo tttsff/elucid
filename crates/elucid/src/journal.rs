@@ -1,11 +1,11 @@
-use crate::computer_use::NocaOperation;
-use crate::{NocaError, NocaTaskState};
+use crate::computer_use::ElucidOperation;
+use crate::{ElucidError, ElucidTaskState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub enum NocaJournalEntry {
+pub enum ElucidJournalEntry {
     OpenedUrl {
         url: String,
     },
@@ -19,26 +19,26 @@ pub enum NocaJournalEntry {
         app: String,
     },
     ComputerUse {
-        operation: NocaOperation,
+        operation: ElucidOperation,
         payload: Value,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NocaTaskSnapshot {
+pub struct ElucidTaskSnapshot {
     pub command: String,
-    pub entries: Vec<NocaJournalEntry>,
+    pub entries: Vec<ElucidJournalEntry>,
 }
 
 #[derive(Debug, Default)]
-pub struct NocaActionJournal {
+pub struct ElucidActionJournal {
     current_command: Option<String>,
-    current_entries: Vec<NocaJournalEntry>,
-    last_completed: Option<NocaTaskSnapshot>,
+    current_entries: Vec<ElucidJournalEntry>,
+    last_completed: Option<ElucidTaskSnapshot>,
 }
 
-impl NocaActionJournal {
+impl ElucidActionJournal {
     pub fn new() -> Self {
         Self::default()
     }
@@ -48,7 +48,7 @@ impl NocaActionJournal {
         self.current_entries.clear();
     }
 
-    pub fn record(&mut self, entry: NocaJournalEntry) {
+    pub fn record(&mut self, entry: ElucidJournalEntry) {
         if self.current_command.is_some() {
             self.current_entries.push(entry);
         }
@@ -60,7 +60,7 @@ impl NocaActionJournal {
         if entries.is_empty() {
             return None;
         }
-        let snapshot = NocaTaskSnapshot { command, entries };
+        let snapshot = ElucidTaskSnapshot { command, entries };
         let summary = summarize(&snapshot.entries);
         self.last_completed = Some(snapshot);
         Some(summary)
@@ -73,7 +73,7 @@ impl NocaActionJournal {
         rewind_plan(&snapshot.entries)
     }
 
-    pub fn undo_last(&mut self) -> Option<NocaTaskSnapshot> {
+    pub fn undo_last(&mut self) -> Option<ElucidTaskSnapshot> {
         let snapshot = self.last_completed.take()?;
         let plan = rewind_plan(&snapshot.entries);
         if plan.is_empty() {
@@ -83,11 +83,11 @@ impl NocaActionJournal {
     }
 }
 
-fn summarize(entries: &[NocaJournalEntry]) -> String {
+fn summarize(entries: &[ElucidJournalEntry]) -> String {
     let mut parts = Vec::new();
     let urls = entries
         .iter()
-        .filter(|entry| matches!(entry, NocaJournalEntry::OpenedUrl { .. }))
+        .filter(|entry| matches!(entry, ElucidJournalEntry::OpenedUrl { .. }))
         .count();
     if urls > 0 {
         parts.push(format!("{urls} tab(s)"));
@@ -95,14 +95,14 @@ fn summarize(entries: &[NocaJournalEntry]) -> String {
     if entries.iter().any(|entry| {
         matches!(
             entry,
-            NocaJournalEntry::TypedText { .. } | NocaJournalEntry::ComputerUse { .. }
+            ElucidJournalEntry::TypedText { .. } | ElucidJournalEntry::ComputerUse { .. }
         )
     }) {
         parts.push("computer-use actions".into());
     }
     if entries
         .iter()
-        .any(|entry| matches!(entry, NocaJournalEntry::ModifiedClipboard { .. }))
+        .any(|entry| matches!(entry, ElucidJournalEntry::ModifiedClipboard { .. }))
     {
         parts.push("clipboard".into());
     }
@@ -113,17 +113,17 @@ fn summarize(entries: &[NocaJournalEntry]) -> String {
     }
 }
 
-fn rewind_plan(entries: &[NocaJournalEntry]) -> Vec<String> {
+fn rewind_plan(entries: &[ElucidJournalEntry]) -> Vec<String> {
     let mut steps = Vec::new();
     let mut prior_app = None;
     let mut restored_clipboard = false;
     for entry in entries.iter().rev() {
         match entry {
-            NocaJournalEntry::OpenedUrl { url } => steps.push(format!("close_tab:{url}")),
-            NocaJournalEntry::TypedText { .. } | NocaJournalEntry::ComputerUse { .. } => {
+            ElucidJournalEntry::OpenedUrl { url } => steps.push(format!("close_tab:{url}")),
+            ElucidJournalEntry::TypedText { .. } | ElucidJournalEntry::ComputerUse { .. } => {
                 steps.push("cmd_z".into());
             }
-            NocaJournalEntry::ModifiedClipboard { previous } => {
+            ElucidJournalEntry::ModifiedClipboard { previous } => {
                 if !restored_clipboard {
                     restored_clipboard = true;
                     steps.push(format!(
@@ -132,7 +132,7 @@ fn rewind_plan(entries: &[NocaJournalEntry]) -> Vec<String> {
                     ));
                 }
             }
-            NocaJournalEntry::SwitchedApp { app } => prior_app = Some(app.clone()),
+            ElucidJournalEntry::SwitchedApp { app } => prior_app = Some(app.clone()),
         }
     }
     if let Some(app) = prior_app {
@@ -141,15 +141,15 @@ fn rewind_plan(entries: &[NocaJournalEntry]) -> Vec<String> {
     steps
 }
 
-impl crate::NocaControlPlane {
-    pub fn complete_task(&mut self, task_id: &str) -> Result<Option<String>, NocaError> {
+impl crate::ElucidControlPlane {
+    pub fn complete_task(&mut self, task_id: &str) -> Result<Option<String>, ElucidError> {
         let task = self
             .tasks
             .get_mut(task_id)
-            .ok_or_else(|| NocaError::NotFound(task_id.to_owned()))?;
-        task.state = NocaTaskState::Completed;
+            .ok_or_else(|| ElucidError::NotFound(task_id.to_owned()))?;
+        task.state = ElucidTaskState::Completed;
         let summary = self.journal.finish_task();
-        self.audit.push(crate::NocaAuditEntry {
+        self.audit.push(crate::ElucidAuditEntry {
             sequence: self.audit.len() as u64 + 1,
             kind: "task_completed".into(),
             task_id: Some(task_id.to_owned()),
@@ -158,9 +158,9 @@ impl crate::NocaControlPlane {
         Ok(summary)
     }
 
-    pub fn undo_last(&mut self) -> Option<NocaTaskSnapshot> {
+    pub fn undo_last(&mut self) -> Option<ElucidTaskSnapshot> {
         let snapshot = self.journal.undo_last()?;
-        self.audit.push(crate::NocaAuditEntry {
+        self.audit.push(crate::ElucidAuditEntry {
             sequence: self.audit.len() as u64 + 1,
             kind: "journal_undo".into(),
             task_id: None,

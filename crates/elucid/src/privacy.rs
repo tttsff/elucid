@@ -1,8 +1,8 @@
 use serde_json::Value;
 
-pub struct NocaPrivacyRedactor;
+pub struct ElucidPrivacyRedactor;
 
-impl NocaPrivacyRedactor {
+impl ElucidPrivacyRedactor {
     pub fn redact_text(input: &str) -> String {
         let mut text = input.to_owned();
         text = redact_pem(&text);

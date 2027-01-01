@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { NocaController } from './controller'
-import type { NocaApi } from './types'
+import { ElucidController } from './controller'
+import type { ElucidApi } from './types'
 
-function api(): NocaApi {
+function api(): ElucidApi {
   return {
     registerTarget: vi.fn().mockImplementation((id, _provider, isolated) =>
       Promise.resolve({ id, provider: 'ssh', isolated }),
@@ -22,10 +22,10 @@ function api(): NocaApi {
   }
 }
 
-describe('NocaController', () => {
+describe('ElucidController', () => {
   it('rejects non-isolated targets and forwards approval decisions', async () => {
     const pluginApi = api()
-    const controller = new NocaController(pluginApi)
+    const controller = new ElucidController(pluginApi)
     await expect(controller.registerTarget('host', 'ssh', false)).rejects.toThrow('isolated')
     await controller.registerTarget('isolated', 'ssh', true)
     await controller.createTask('isolated', 'inspect')

@@ -84,7 +84,7 @@ import { AgentReply } from './AgentReply'
 import { AgentSentStory } from './AgentStoryContext'
 import { AgentTurnEvidence } from './AgentTurnEvidence'
 import { AgentUsageMeter } from './AgentUsageMeter'
-import { NocaPanel } from './NocaPanel'
+import { ElucidPanel } from './ElucidPanel'
 import { contextExtensions } from '../agent/contextExtensions'
 import { isImeKey } from '../imeComposition'
 
@@ -2799,7 +2799,7 @@ export function AgentPanel({
           </p>
         )}
       </footer>
-      <NocaPanel />
+      <ElucidPanel />
     </section>
   )
 }

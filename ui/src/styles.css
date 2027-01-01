@@ -14889,8 +14889,8 @@ input[type="radio"] {
 .skill-picker > select,
 .attachment-picker select,
 .attachment-picker input,
-.noca-panel-body select,
-.noca-panel-body input {
+.elucid-panel-body select,
+.elucid-panel-body input {
   min-width: 0;
   height: 27px;
   padding: 0 7px;
@@ -14910,9 +14910,9 @@ input[type="radio"] {
 .attachment-picker select:focus-visible,
 .attachment-picker input:focus-visible,
 .attachment-picker textarea:focus-visible,
-.noca-panel-body select:focus-visible,
-.noca-panel-body input:focus-visible,
-.noca-panel-body textarea:focus-visible {
+.elucid-panel-body select:focus-visible,
+.elucid-panel-body input:focus-visible,
+.elucid-panel-body textarea:focus-visible {
   outline: 2px solid var(--signal);
   outline-offset: -1px;
 }
@@ -15107,8 +15107,8 @@ input[type="radio"] {
   grid-area: actions;
 }
 
-/* Computer Use (NOCA) disclosure below the composer. */
-.noca-panel {
+/* Computer Use (Elucid) disclosure below the composer. */
+.elucid-panel {
   flex: 0 0 auto;
   padding: 0 12px 10px;
   border-top: 1px solid var(--hairline);
@@ -15117,7 +15117,7 @@ input[type="radio"] {
   font-size: 0.6875rem;
 }
 
-.noca-panel > summary {
+.elucid-panel > summary {
   padding: 8px 0;
   color: var(--ink-muted);
   font-family: var(--font-mono);
@@ -15126,12 +15126,12 @@ input[type="radio"] {
   cursor: pointer;
 }
 
-.noca-panel > summary:focus-visible {
+.elucid-panel > summary:focus-visible {
   outline: 2px solid var(--signal);
   outline-offset: 1px;
 }
 
-.noca-panel-body {
+.elucid-panel-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -15141,18 +15141,18 @@ input[type="radio"] {
   background: var(--panel-raised);
 }
 
-.noca-panel-body p {
+.elucid-panel-body p {
   margin: 0;
 }
 
-.noca-panel-body h4 {
+.elucid-panel-body h4 {
   margin: 4px 0 0;
   color: var(--ink-body);
   font-size: 0.6875rem;
   font-weight: 600;
 }
 
-.noca-panel-body label {
+.elucid-panel-body label {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -15160,7 +15160,7 @@ input[type="radio"] {
   font-size: 0.6875rem;
 }
 
-.noca-panel-body textarea {
+.elucid-panel-body textarea {
   min-width: 0;
   min-height: 54px;
   padding: 6px 7px;
@@ -15173,8 +15173,8 @@ input[type="radio"] {
   resize: vertical;
 }
 
-.noca-panel-body ul,
-.noca-panel-body ol {
+.elucid-panel-body ul,
+.elucid-panel-body ol {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -15184,11 +15184,11 @@ input[type="radio"] {
   line-height: 1.4;
 }
 
-.noca-panel-body li {
+.elucid-panel-body li {
   overflow-wrap: anywhere;
 }
 
-.noca-panel-body pre {
+.elucid-panel-body pre {
   margin: 0;
   max-height: 160px;
   overflow: auto;
@@ -15200,7 +15200,7 @@ input[type="radio"] {
   font-size: 0.6875rem;
 }
 
-.noca-panel-body [role="alert"] {
+.elucid-panel-body [role="alert"] {
   color: var(--ink-danger);
 }
 

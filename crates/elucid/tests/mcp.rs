@@ -1,15 +1,15 @@
-use engine_noca::computer_use::{NocaOperationResult, NocaRuntime};
-use engine_noca::{NocaControlPlane, NocaError, NocaMcpServer, NocaTargetProvider};
+use engine_elucid::computer_use::{ElucidOperationResult, ElucidRuntime};
+use engine_elucid::{ElucidControlPlane, ElucidError, ElucidMcpServer, ElucidTargetProvider};
 use serde_json::json;
 
 struct MockRuntime;
 
-impl NocaRuntime for MockRuntime {
+impl ElucidRuntime for MockRuntime {
     fn execute(
         &self,
-        _request: &engine_noca::NocaOperationRequest,
-    ) -> Result<NocaOperationResult, NocaError> {
-        Ok(NocaOperationResult {
+        _request: &engine_elucid::ElucidOperationRequest,
+    ) -> Result<ElucidOperationResult, ElucidError> {
+        Ok(ElucidOperationResult {
             ok: true,
             output: json!({ "echo": true }),
             error: None,
@@ -17,10 +17,10 @@ impl NocaRuntime for MockRuntime {
     }
 }
 
-fn approved_task() -> (NocaControlPlane, String) {
-    let mut control = NocaControlPlane::new();
+fn approved_task() -> (ElucidControlPlane, String) {
+    let mut control = ElucidControlPlane::new();
     control
-        .register_target("isolated", NocaTargetProvider::Ssh, true)
+        .register_target("isolated", ElucidTargetProvider::Ssh, true)
         .unwrap();
     let task = control.create_task("isolated", "demo").unwrap();
     control.request_approval(&task.id, "screen").unwrap();
@@ -31,13 +31,13 @@ fn approved_task() -> (NocaControlPlane, String) {
 #[test]
 fn mcp_initialize_and_tools_list() {
     let (mut control, _) = approved_task();
-    let response = NocaMcpServer::handle_json_rpc(
+    let response = ElucidMcpServer::handle_json_rpc(
         &json!({"jsonrpc":"2.0","id":1,"method":"initialize"}),
         &mut control,
         &MockRuntime,
     );
     assert_eq!(response["result"]["protocolVersion"], "2024-11-05");
-    let response = NocaMcpServer::handle_json_rpc(
+    let response = ElucidMcpServer::handle_json_rpc(
         &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
         &mut control,
         &MockRuntime,
@@ -48,10 +48,10 @@ fn mcp_initialize_and_tools_list() {
 #[test]
 fn mcp_act_returns_observation_after_action() {
     let (mut control, task_id) = approved_task();
-    let response = NocaMcpServer::handle_json_rpc(
+    let response = ElucidMcpServer::handle_json_rpc(
         &json!({
             "jsonrpc":"2.0", "id":3, "method":"tools/call",
-            "params": {"name":"noca_act", "arguments":{"taskId":task_id,"payload":{"action":"screen"}}}
+            "params": {"name":"elucid_act", "arguments":{"taskId":task_id,"payload":{"action":"screen"}}}
         }),
         &mut control,
         &MockRuntime,

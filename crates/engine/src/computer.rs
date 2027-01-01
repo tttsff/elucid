@@ -2244,7 +2244,7 @@ pub(crate) fn click_text(
 }
 
 // ---------------------------------------------------------------------------
-// SkyCUA-inspired fast screen-change verification (detects missed clicks & stalls)
+// Fast screen-change verification (detects missed clicks & stalls)
 // ---------------------------------------------------------------------------
 
 /// Capture a tiny 160x100 grayscale screen fingerprint (~40ms) to verify whether a GUI action took effect.
@@ -2314,7 +2314,7 @@ pub(crate) fn screen_diff_percent(before: &[u8], after: &[u8]) -> f32 {
     (changed as f32 * 100.0) / (n as f32)
 }
 
-/// Resolve either logical desktop coordinates or SkyCUA [0..999] normalized coordinates.
+/// Resolve either logical desktop coordinates or Elucid [0..999] normalized coordinates.
 pub(crate) fn resolve_screen_xy(
     arguments: &Value,
     x_key: &str,
@@ -2336,7 +2336,7 @@ pub(crate) fn resolve_screen_xy(
     }
 }
 
-/// Resolve scroll `(delta, hdelta)` supporting SkyCUA `direction` + `amount` (1..8) OR legacy `delta`.
+/// Resolve scroll `(delta, hdelta)` supporting Elucid `direction` + `amount` (1..8) OR legacy `delta`.
 pub(crate) fn resolve_scroll_deltas(arguments: &Value) -> (i64, i64) {
     if let Some(dir) = arguments.get("direction").and_then(Value::as_str) {
         let amount = arguments
@@ -2560,7 +2560,7 @@ pub(crate) fn input_action(arguments: &Value) -> Result<String, String> {
             Ok(results.join(" → "))
         }
         "type" => {
-            // SkyCUA atomic compound type: optional (x, y) click-to-focus + clear + multiline Enter + enter!
+            // Elucid atomic compound type: optional (x, y) click-to-focus + clear + multiline Enter + enter!
             if let Some((px, py)) = resolve_screen_xy(arguments, "x", "y", bounds) {
                 input_action(&json!({ "action": "click", "x": px, "y": py }))?;
                 std::thread::sleep(Duration::from_millis(45));
@@ -2976,7 +2976,7 @@ pub fn capture_camera(preferred_device: Option<&str>) -> Result<CameraCapture, S
 }
 
 // ---------------------------------------------------------------------------
-// Audio output switching, mic mute, and read-only PC diagnostics (TerpPilot-inspired)
+// Audio output switching, mic mute, and read-only PC diagnostics
 // ---------------------------------------------------------------------------
 
 pub(crate) fn switch_audio_output(headphones: bool) -> Result<String, String> {
@@ -3648,7 +3648,7 @@ level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theigh
     }
 
     #[test]
-    fn skycua_normalized_coords_scroll_diff_and_batch_validation() {
+    fn elucid_normalized_coords_scroll_diff_and_batch_validation() {
         let bounds = DesktopBounds {
             min_x: 0.0,
             min_y: 0.0,
