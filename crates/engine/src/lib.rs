@@ -61,8 +61,9 @@ pub use ai::{
     AiProviderView, AiSource, AiStreamEvent, AiTarget, AiTurn,
 };
 pub use api::{
-    ApiCollection, ApiDestinationClass, ApiHistoryEntry, ApiImportReport, ApiOpenApiImport,
-    ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiRequestInput, ApiSavedRequest,
+    ApiCheck, ApiCheckOperator, ApiCheckTarget, ApiCollection, ApiDestinationClass,
+    ApiHistoryEntry, ApiImportReport, ApiOpenApiImport, ApiOriginGrant, ApiPrepareInput,
+    ApiPreparedView, ApiRequestImport, ApiRequestInput, ApiRunInput, ApiRunResult, ApiSavedRequest,
     ApiSecretStatus, ApiSpecView, ApiVariable, ApiWorkspace, ApiWorkspaceSaveInput,
     ApiWorkspaceView,
 };

@@ -3,10 +3,13 @@ import {
   Braces,
   CircleAlert,
   Clock3,
+  FileInput,
   History,
   KeyRound,
+  ListChecks,
   LoaderCircle,
   Lock,
+  Play,
   Plus,
   RefreshCw,
   Save,
@@ -24,6 +27,7 @@ import {
   getApiWorkspace,
   importOpenApi,
   prepareApiRequest,
+  runApiPrepared,
   saveApiWorkspace,
   setApiSecret,
 } from '../api'
@@ -32,8 +36,10 @@ import type {
   ApiCollection,
   ApiHttpResponse,
   ApiImportReport,
-  ApiOpenApiImport,
+
+  ApiCheckResult,
   ApiPreparedView,
+  ApiRequestImport,
   ApiRequestInput,
   ApiSavedRequest,
   ApiSecretStatus,
@@ -42,7 +48,10 @@ import type {
   ApiWorkspace as ApiWorkspaceData,
 } from '../types'
 import type { Theme } from '../theme'
+import { ApiCheckResults, ApiChecksEditor } from './ApiChecks'
+import { ApiCollectionRun, type ApiCollectionRunState, type ApiRunRow } from './ApiCollectionRun'
 import { ApiHistoryPanel } from './ApiHistoryPanel'
+import { ApiImportPanel } from './ApiImportPanel'
 import { Button } from './ui/button'
 import { confirmAction } from '../confirm'
 
@@ -51,8 +60,8 @@ const OpenApiDocs = lazy(() => import('./OpenApiDocs'))
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 const BINARY_PREVIEW_LIMIT = 4000
 
-type ApiView = 'client' | 'docs' | 'history'
-type RequestSection = 'headers' | 'body'
+type ApiView = 'client' | 'docs' | 'import' | 'history'
+type RequestSection = 'headers' | 'body' | 'checks'
 type ResponseSection = 'body' | 'headers'
 
 export type ApiWorkspaceProps = {
@@ -161,16 +170,26 @@ function uniqueCollectionName(collections: ApiCollection[], base: string): strin
 
 function mergeImport(
   workspace: ApiWorkspaceData,
-  imported: ApiOpenApiImport,
+  imported: {
+    collectionName: string
+    requests: ApiSavedRequest[]
+    suggestedVariables: ApiVariable[]
+  },
 ): { workspace: ApiWorkspaceData; addedVariables: number } {
   const existingNames = new Set(workspace.variables.map((variable) => variable.name))
   const addedVariables = imported.suggestedVariables.filter(
     (variable) => !existingNames.has(variable.name),
   )
+  const takenIds = new Set(
+    workspace.collections.flatMap((item) => item.requests.map((request) => request.id)),
+  )
   const collection: ApiCollection = {
     id: newId('collection'),
     name: uniqueCollectionName(workspace.collections, imported.collectionName),
-    requests: imported.requests,
+    // Imports made before this workspace was saved may repeat an id.
+    requests: imported.requests.map((request) =>
+      takenIds.has(request.id) ? { ...request, id: newId('request') } : request,
+    ),
   }
   return {
     workspace: {
@@ -213,6 +232,10 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
   const [importing, setImporting] = useState(false)
   const [importReport, setImportReport] = useState<ApiImportReport | null>(null)
   const [loadRevision, setLoadRevision] = useState(0)
+  const [checkResults, setCheckResults] = useState<ApiCheckResult[] | null>(null)
+  const [run, setRun] = useState<ApiCollectionRunState | null>(null)
+  const runStopRef = useRef(false)
+  const runApprovalRef = useRef<((trusted: boolean) => void) | null>(null)
   const loadedRef = useRef(false)
 
   useEffect(() => {
@@ -228,6 +251,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
         setSecretStatuses(secretMap(next.secrets))
         setSelectedRequestId(null)
         setResponse(null)
+        setCheckResults(null)
         setPrepared(null)
         setPreparedWarnings([])
         setLoading(false)
@@ -291,6 +315,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
     if (id !== selectedRequestId) {
       setSelectedRequestId(id)
       setResponse(null)
+      setCheckResults(null)
       setPrepared(null)
       setPreparedWarnings([])
       setRequestSection('headers')
@@ -330,6 +355,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
       headers: [],
       body: null,
       sourceSpec: null,
+      checks: [],
     }
     next = {
       ...next,
@@ -343,6 +369,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
     setSelectedRequestId(request.id)
     setView('client')
     setResponse(null)
+    setCheckResults(null)
     setPrepared(null)
     setPreparedWarnings([])
     setRequestSection('headers')
@@ -368,6 +395,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
     })
     setSelectedRequestId(null)
     setResponse(null)
+    setCheckResults(null)
     setPrepared(null)
     setPreparedWarnings([])
     setDirty(true)
@@ -558,6 +586,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
     setWorkspace(null)
     setSelectedRequestId(null)
     setResponse(null)
+    setCheckResults(null)
     setPrepared(null)
     setPreparedWarnings([])
     setSecretDrafts({})
@@ -579,8 +608,10 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
     setError(null)
     setNotice(null)
     setResponse(null)
+    setCheckResults(null)
     setPreparedWarnings([])
     setResponseSection('body')
+    setCheckResults(null)
     try {
       const next = await prepareApiRequest({
         request: requestInput(selectedRequest),
@@ -592,8 +623,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
         setPrepared(next)
         return
       }
-      const result = await executeApiPrepared(next.preparedId)
-      setResponse(result)
+      await showRunResult(next.preparedId, selectedRequest)
     } catch (reason) {
       setError(errorMessage(reason, 'The request could not be sent.'))
     } finally {
@@ -601,17 +631,33 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
     }
   }
 
+  /** Send an approved request; requests with checks also get their results. */
+  async function showRunResult(preparedId: string, request: ApiSavedRequest) {
+    const checks = request.checks ?? []
+    if (checks.length === 0 || !workspace) {
+      setResponse(await executeApiPrepared(preparedId))
+      return
+    }
+    const result = await runApiPrepared({
+      preparedId,
+      checks,
+      variables: workspace.variables,
+    })
+    setResponse(result.response)
+    setCheckResults(result.checks)
+  }
+
   async function approveAndSend() {
-    if (!prepared || sending) return
+    if (!prepared || sending || !selectedRequest) return
     const id = prepared.preparedId
     setSending(true)
     setError(null)
     setNotice(null)
     setResponse(null)
+    setCheckResults(null)
     try {
       await approveApiPrepared(id)
-      const result = await executeApiPrepared(id)
-      setResponse(result)
+      await showRunResult(id, selectedRequest)
     } catch (reason) {
       setError(errorMessage(reason, 'The request could not be sent.'))
     } finally {
@@ -674,6 +720,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
         setWorkspace(merged.workspace)
         setSelectedRequestId(result.requests[0]?.id ?? null)
         setResponse(null)
+        setCheckResults(null)
         setPrepared(null)
         setPreparedWarnings([])
         setDirty(true)
@@ -692,6 +739,133 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
 
   function openClientFromImport() {
     setView('client')
+  }
+
+  function mergeRequestImport(imported: ApiRequestImport, source: string) {
+    if (!workspace || imported.requests.length === 0) return
+    const merged = mergeImport(workspace, {
+      collectionName: imported.collectionName,
+      requests: imported.requests,
+      suggestedVariables: imported.variables,
+    })
+    setWorkspace(merged.workspace)
+    setSelectedRequestId(merged.workspace.collections.at(-1)?.requests[0]?.id ?? null)
+    setResponse(null)
+    setCheckResults(null)
+    setCheckResults(null)
+    setPrepared(null)
+    setPreparedWarnings([])
+    setDirty(true)
+    const secrets = imported.report.secrets.length
+    setNotice(
+      `Imported ${imported.requests.length} request${imported.requests.length === 1 ? '' : 's'} from ${source}${
+        secrets > 0 ? `; ${secrets} secret${secrets === 1 ? '' : 's'} moved to the keychain` : ''
+      }. Save the workspace to keep them.`,
+    )
+  }
+
+  /**
+   * Run every request of a collection in order. A request passes when all its
+   * checks pass, or, without checks, when the status is below 400. The run
+   * stops to ask before contacting an origin that is not trusted yet.
+   */
+  async function runCollection(collection: ApiCollection) {
+    if (!workspace || run?.running || sending || collection.requests.length === 0) return
+    runStopRef.current = false
+    const variables = workspace.variables
+    const base: ApiCollectionRunState = {
+      collectionId: collection.id,
+      collectionName: collection.name,
+      total: collection.requests.length,
+      rows: [],
+      running: true,
+      stopped: false,
+      approval: null,
+    }
+    setRun(base)
+    setView('client')
+    setError(null)
+    setNotice(null)
+    const rows: ApiRunRow[] = []
+    let stopped = false
+    for (const request of collection.requests) {
+      if (runStopRef.current) {
+        stopped = true
+        break
+      }
+      const row: ApiRunRow = {
+        requestId: request.id,
+        name: request.name,
+        method: request.method,
+        outcome: 'error',
+        status: null,
+        durationMs: null,
+        checks: [],
+        error: null,
+      }
+      try {
+        const preparedRequest = await prepareApiRequest({
+          request: requestInput(request),
+          variables,
+          title: request.name,
+        })
+        if (preparedRequest.requiresApproval) {
+          setRun({ ...base, rows: [...rows], approval: preparedRequest })
+          const trusted = await new Promise<boolean>((resolve) => {
+            runApprovalRef.current = resolve
+          })
+          runApprovalRef.current = null
+          if (!trusted) {
+            stopped = true
+            break
+          }
+          await approveApiPrepared(preparedRequest.preparedId)
+        }
+        setRun({ ...base, rows: [...rows], approval: null })
+        const checks = request.checks ?? []
+        const result = await runApiPrepared({
+          preparedId: preparedRequest.preparedId,
+          checks,
+          variables,
+        })
+        row.status = result.response.status
+        row.durationMs = result.response.durationMs
+        row.checks = result.checks
+        const passed =
+          checks.length > 0
+            ? result.checks.every((check) => check.passed)
+            : result.response.status < 400
+        row.outcome = passed ? 'passed' : 'failed'
+      } catch (reason) {
+        row.error = errorMessage(reason, 'The request could not be sent.')
+      }
+      rows.push(row)
+      setRun({ ...base, rows: [...rows] })
+    }
+    if (stopped) {
+      for (const request of collection.requests.slice(rows.length)) {
+        rows.push({
+          requestId: request.id,
+          name: request.name,
+          method: request.method,
+          outcome: 'skipped',
+          status: null,
+          durationMs: null,
+          checks: [],
+          error: null,
+        })
+      }
+    }
+    setRun({ ...base, rows, running: false, stopped, approval: null })
+  }
+
+  function stopRun() {
+    runStopRef.current = true
+    runApprovalRef.current?.(false)
+  }
+
+  function answerRunApproval(trusted: boolean) {
+    runApprovalRef.current?.(trusted)
   }
 
   if (!workspace) {
@@ -741,6 +915,15 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
           >
             <BookOpen size={14} aria-hidden="true" />
             OpenAPI docs
+          </button>
+          <button
+            type="button"
+            className={`api-view-tab${view === 'import' ? ' is-active' : ''}`}
+            aria-pressed={view === 'import'}
+            onClick={() => openView('import')}
+          >
+            <FileInput size={14} aria-hidden="true" />
+            Import
           </button>
           <button
             type="button"
@@ -833,8 +1016,8 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
 
             {workspace.collections.length === 0 ? (
               <p className="api-sidebar-empty api-muted">
-                <strong>No requests yet.</strong> Use New, or import an OpenAPI 3
-                document from the docs tab.
+                <strong>No requests yet.</strong> Use New, import an OpenAPI 3
+                document from the docs tab, or import cURL or Postman from the Import tab.
               </p>
             ) : (
               <div className="api-collections">
@@ -842,14 +1025,28 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
                   <section key={collection.id} className="api-collection">
                     <div className="api-collection-head">
                       <h4>{collection.name}</h4>
-                      <button
-                        type="button"
-                        className="api-icon-button"
-                        onClick={() => createRequest(collection.id)}
-                        aria-label={`New request in ${collection.name}`}
-                      >
-                        <Plus size={14} aria-hidden="true" />
-                      </button>
+                      <div className="api-collection-actions">
+                        <button
+                          type="button"
+                          className="api-icon-button"
+                          onClick={() => void runCollection(collection)}
+                          disabled={
+                            collection.requests.length === 0 || sending || Boolean(run?.running)
+                          }
+                          aria-label={`Run collection ${collection.name}`}
+                          title="Run every request and its checks"
+                        >
+                          <Play size={14} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="api-icon-button"
+                          onClick={() => createRequest(collection.id)}
+                          aria-label={`New request in ${collection.name}`}
+                        >
+                          <Plus size={14} aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
                     {collection.requests.length === 0 ? (
                       <p className="api-muted api-collection-empty">No requests</p>
@@ -1014,7 +1211,19 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
         </aside>
 
         <section className="api-main" aria-label="API workspace">
-          {view === 'client' ? (
+          {view === 'client' && run ? (
+            <ApiCollectionRun
+              run={run}
+              onStop={stopRun}
+              onApprove={() => answerRunApproval(true)}
+              onCancelApproval={() => answerRunApproval(false)}
+              onClose={() => setRun(null)}
+              onSelectRequest={(id) => {
+                setRun(null)
+                selectRequest(id)
+              }}
+            />
+          ) : view === 'client' ? (
             selectedRequest ? (
               <div className="api-client-view">
                 <section className="api-request-pane" aria-label="Request">
@@ -1183,9 +1392,28 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
                     >
                       Body
                     </button>
+                    <button
+                      type="button"
+                      className={`api-subtab${requestSection === 'checks' ? ' is-active' : ''}`}
+                      aria-pressed={requestSection === 'checks'}
+                      onClick={() => setRequestSection('checks')}
+                    >
+                      <ListChecks size={13} aria-hidden="true" />
+                      Checks
+                      <span className="api-count">{selectedRequest.checks?.length ?? 0}</span>
+                    </button>
                   </div>
 
-                  {requestSection === 'headers' ? (
+                  {requestSection === 'checks' ? (
+                    <ApiChecksEditor
+                      checks={selectedRequest.checks ?? []}
+                      disabled={sending}
+                      newId={() => newId('check')}
+                      onChange={(checks) =>
+                        updateSelectedRequest((request) => ({ ...request, checks }))
+                      }
+                    />
+                  ) : requestSection === 'headers' ? (
                     <div className="api-headers-panel">
                       {selectedRequest.headers.length > 0 ? (
                         <div className="api-header-table">
@@ -1297,6 +1525,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
                         <span>{formatBytes(response.bodyBytes)}</span>
                         <code title={response.finalUrl}>{response.finalUrl}</code>
                       </div>
+                      {checkResults ? <ApiCheckResults results={checkResults} /> : null}
                       <div className="api-request-tabs" role="group" aria-label="Response sections">
                         <button
                           type="button"
@@ -1374,6 +1603,12 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
                 </Button>
               </div>
             )
+          ) : view === 'import' ? (
+            <ApiImportPanel
+              onImported={mergeRequestImport}
+              onOpenClient={() => setView('client')}
+              onError={setError}
+            />
           ) : view === 'docs' ? (
             <div className="api-docs-panel">
               <div className="api-view-intro">

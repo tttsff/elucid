@@ -1505,6 +1505,61 @@ export type ApiSavedRequest = {
   headers: ApiHttpHeader[]
   body: string | null
   sourceSpec: string | null
+  /** Absent on requests saved before checks existed. */
+  checks?: ApiCheck[]
+}
+
+export type ApiCheckTarget = 'status' | 'header' | 'body' | 'responseTime'
+
+export type ApiCheckOperator =
+  | 'equals'
+  | 'notEquals'
+  | 'contains'
+  | 'notContains'
+  | 'exists'
+  | 'notExists'
+  | 'lessThan'
+  | 'greaterThan'
+
+export type ApiCheck = {
+  id: string
+  target: ApiCheckTarget
+  property: string
+  operator: ApiCheckOperator
+  expected: string
+}
+
+export type ApiCheckResult = {
+  id: string
+  label: string
+  passed: boolean
+  actual: string | null
+  message: string | null
+}
+
+export type ApiRunInput = {
+  preparedId: string
+  checks: ApiCheck[]
+  variables: ApiVariable[]
+}
+
+export type ApiRunResult = {
+  response: ApiHttpResponse
+  checks: ApiCheckResult[]
+}
+
+export type ApiRequestImportReport = {
+  requestCount: number
+  skipped: string[]
+  warnings: string[]
+  secrets: string[]
+}
+
+export type ApiRequestImport = {
+  collectionName: string
+  requests: ApiSavedRequest[]
+  variables: ApiVariable[]
+  report: ApiRequestImportReport
 }
 
 export type ApiCollection = {

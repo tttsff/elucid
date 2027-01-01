@@ -511,11 +511,8 @@ impl Engine {
     pub async fn api_run_prepared(&self, input: ApiRunInput) -> Result<ApiRunResult, EngineError> {
         let (_root, project_key) = self.api_context().await?;
         validate_checks(&input.checks)?;
-        let (variables, missing, secrets) = build_variables(
-            &self.inner_api_runtime(),
-            &project_key,
-            &input.variables,
-        )?;
+        let (variables, missing, secrets) =
+            build_variables(&self.inner_api_runtime(), &project_key, &input.variables)?;
         let expected = input
             .checks
             .iter()
@@ -695,10 +692,7 @@ mod tests {
             check(ApiCheckTarget::Body, "", ApiCheckOperator::Exists, ""),
             &long,
         );
-        assert_eq!(
-            result.actual.unwrap().chars().count(),
-            MAX_ACTUAL_CHARS + 1
-        );
+        assert_eq!(result.actual.unwrap().chars().count(), MAX_ACTUAL_CHARS + 1);
     }
 
     #[test]

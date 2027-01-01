@@ -5,31 +5,31 @@ use engine::{
     AgentProfileRecord, AgentSendRequest, AgentSessionCreateRequest, AgentSessionDetail,
     AgentSessionView, AgentStreamEvent, AiExplainRequest, AiPreview, AiPreviewRequest,
     AiProviderInput, AiProviderView, AiStreamEvent, ApiHttpResponse, ApiOpenApiImport,
-    ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView,
-    ApiWorkspaceSaveInput, ApiWorkspaceView, BackgroundRead, Capabilities, DaemonClient,
-    DaemonResponse, EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorSessionCommand,
-    EditorSessionEvent, Engine, FastVoiceStatus, FileWriteRequest, GitCommandOutput, GitGutterView,
-    GitTrustPreview, GitTrustRecord, IndexReport, IndexStatus, LanguageServerStatus,
-    LanguageServerUpdate, LocalDataStatus, LspTrustDecision, ManualStart, MediaOpenResult,
-    MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView,
-    MemoryExportResult, MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview,
-    MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch,
-    MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings,
-    MemorySettingsUpdate, OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus,
-    PatchFileRequest, PathSelectionToken, Payload, ProjectSummary, ReplacePrepareRequest,
-    RetentionPolicy, RunPlan, RunPlanView, SavedFile, Schedule, ScreenCapture, SearchRequest,
-    SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
-    SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
-    SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
-    SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
-    SkillsOverview, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
-    TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult,
-    TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent,
-    TestWatchId, TestWatchInfo, TestWatchStopResult, TinyAsrStatus, UcmNode, VoiceAudio,
-    VoiceCaptureInfo, VoiceIdEnrollment, VoiceIdStatus, VoiceInputDevice, VoiceLiveEvent,
-    VoiceOutcome, VoicePhase, VoiceRecordingLevel, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
-    VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope,
-    WorkspacePreferences, WorkspacePurgeReport,
+    ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiRequestImport, ApiRunInput, ApiRunResult,
+    ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, BackgroundRead,
+    Capabilities, DaemonClient, DaemonResponse, EditorLspDiagnosticSnapshot,
+    EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent, Engine, FastVoiceStatus,
+    FileWriteRequest, GitCommandOutput, GitGutterView, GitTrustPreview, GitTrustRecord,
+    IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, LocalDataStatus,
+    LspTrustDecision, ManualStart, MediaOpenResult, MemoryClear, MemoryClearReport,
+    MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
+    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
+    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
+    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
+    OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, PatchFileRequest, PathSelectionToken,
+    Payload, ProjectSummary, ReplacePrepareRequest, RetentionPolicy, RunPlan, RunPlanView,
+    SavedFile, Schedule, ScreenCapture, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
+    SessionRead, SessionSearchResponse, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest,
+    SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination, SkillImportPreview,
+    SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry,
+    SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview, SymbolContext,
+    TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult,
+    TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest,
+    TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, TinyAsrStatus, UcmNode,
+    VoiceAudio, VoiceCaptureInfo, VoiceIdEnrollment, VoiceIdStatus, VoiceInputDevice,
+    VoiceLiveEvent, VoiceOutcome, VoicePhase, VoiceRecordingLevel, VoiceSettings,
+    VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent,
+    WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
 use engine_noca::{NocaApproval, NocaAuditEntry, NocaTarget, NocaTargetProvider, NocaTask};
@@ -3459,6 +3459,39 @@ pub async fn api_import_openapi(
 ) -> Result<ApiOpenApiImport, String> {
     engine
         .api_import_openapi(&path)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_run_prepared(
+    engine: State<'_, Engine>,
+    input: ApiRunInput,
+) -> Result<ApiRunResult, String> {
+    engine
+        .api_run_prepared(input)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_import_curl(
+    engine: State<'_, Engine>,
+    command: String,
+) -> Result<ApiRequestImport, String> {
+    engine
+        .api_import_curl(&command)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn api_import_postman(
+    engine: State<'_, Engine>,
+    path: String,
+) -> Result<ApiRequestImport, String> {
+    engine
+        .api_import_postman(&path)
         .await
         .map_err(|error| error.to_string())
 }

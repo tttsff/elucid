@@ -32,6 +32,9 @@ import type {
   ApiOriginGrant,
   ApiPreparedView,
   ApiPrepareInput,
+  ApiRequestImport,
+  ApiRunInput,
+  ApiRunResult,
   ApiSecretStatus,
   ApiSpecView,
   ApiWorkspaceSaveInput,
@@ -792,6 +795,18 @@ export function executeApiPrepared(
   preparedId: string,
 ): Promise<ApiHttpResponse> {
   return invoke<ApiHttpResponse>('api_execute_prepared', { preparedId })
+}
+
+export function runApiPrepared(input: ApiRunInput): Promise<ApiRunResult> {
+  return invoke<ApiRunResult>('api_run_prepared', { input })
+}
+
+export function importApiCurl(command: string): Promise<ApiRequestImport> {
+  return invoke<ApiRequestImport>('api_import_curl', { command })
+}
+
+export function importApiPostman(path: string): Promise<ApiRequestImport> {
+  return invoke<ApiRequestImport>('api_import_postman', { path })
 }
 
 export function getApiHistory(): Promise<ApiHistoryEntry[]> {

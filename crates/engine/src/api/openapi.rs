@@ -945,6 +945,7 @@ fn import_operation(
         headers,
         body,
         source_spec: Some(builder.spec_path.clone()),
+        checks: Vec::new(),
     };
     match validate_saved_request(&request) {
         Ok(()) => Some(request),

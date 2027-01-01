@@ -1,0 +1,155 @@
+{
+  "info": {
+    "_postman_id": "7d3f2a10-4c1e-4b8e-9a57-2f6f0c9e1b21",
+    "name": "Orders API",
+    "description": "Requests the mobile app sends to the orders service.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": ["pm.collectionVariables.set('requestId', pm.variables.replaceIn('{{$guid}}'));"]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "https://api.example.com", "type": "string" },
+    { "key": "token", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "Sign in",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.collectionVariables.set('token', body.accessToken);",
+              "pm.test('signed in', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"ada@example.com\",\n  \"password\": \"correct horse battery\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/login",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "login"]
+        }
+      }
+    },
+    {
+      "name": "Orders",
+      "item": [
+        {
+          "name": "List orders",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "X-Disabled", "value": "no", "disabled": true }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders?status=open&legacy=1",
+              "host": ["{{baseUrl}}"],
+              "path": ["orders"],
+              "query": [
+                { "key": "status", "value": "open" },
+                { "key": "legacy", "value": "1", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create order",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"A-1\",\n  \"quantity\": 2\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["orders"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Archive",
+          "auth": {
+            "type": "apikey",
+            "apikey": [
+              { "key": "key", "value": "X-Api-Key", "type": "string" },
+              { "key": "value", "value": "ak_live_51H8xYz", "type": "string" },
+              { "key": "in", "value": "header", "type": "string" }
+            ]
+          },
+          "item": [
+            {
+              "name": "Archive order",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": { "type": "text/javascript", "exec": ["pm.response.to.be.ok;"] }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/orders/:orderId",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["orders", ":orderId"],
+                  "variable": [{ "key": "orderId", "value": "42" }]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Health",
+      "request": {
+        "auth": {
+          "type": "digest",
+          "digest": [
+            { "key": "username", "value": "monitor", "type": "string" },
+            { "key": "password", "value": "monitor-pass", "type": "string" }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": "https://status.example.com/health"
+      }
+    },
+    {
+      "name": "Legacy trace",
+      "request": {
+        "method": "TRACE",
+        "header": [],
+        "url": "https://api.example.com/orders"
+      }
+    }
+  ]
+}

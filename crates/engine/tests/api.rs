@@ -34,6 +34,7 @@ fn workspace_with_request() -> ApiWorkspace {
                 }],
                 body: None,
                 source_spec: None,
+                checks: Vec::new(),
             }],
         }],
         variables: vec![ApiVariable {
@@ -543,4 +544,264 @@ async fn openapi_external_refs_are_rejected() {
     std::fs::write(project.join("external.yaml"), EXTERNAL_REF_SPEC).unwrap();
     let error = engine.api_spec_view("external.yaml").await.unwrap_err();
     assert!(error.to_string().contains("external $ref"), "{error}");
+}
+
+fn check(
+    id: &str,
+    target: engine::ApiCheckTarget,
+    property: &str,
+    operator: engine::ApiCheckOperator,
+    expected: &str,
+) -> engine::ApiCheck {
+    engine::ApiCheck {
+        id: id.to_owned(),
+        target,
+        property: property.to_owned(),
+        operator,
+        expected: expected.to_owned(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn checks_are_saved_with_requests_and_evaluated_after_sending() {
+    use engine::{ApiCheckOperator as Op, ApiCheckTarget as Target};
+    let (server, _captured, server_task) =
+        json_server(r#"{"items":[{"id":7,"name":"Ada"}],"token":"server-secret-77"}"#).await;
+    let (root, engine) = project_engine().await;
+    let mut workspace = workspace_with_request();
+    workspace.variables[0].value = Some(server.clone());
+    workspace.collections[0].requests[0].checks = vec![
+        check("c1", Target::Status, "", Op::Equals, "2xx"),
+        check("c2", Target::Header, "Content-Type", Op::Contains, "json"),
+        check("c3", Target::Body, "items[0].name", Op::Equals, "Ada"),
+        check("c4", Target::Body, "items[0].id", Op::Equals, "8"),
+        check("c5", Target::ResponseTime, "", Op::LessThan, "10000"),
+        check("c6", Target::Body, "token", Op::Equals, "{{apiToken}}"),
+    ];
+    workspace.variables.push(ApiVariable {
+        name: "apiToken".to_owned(),
+        value: Some("server-secret-77".to_owned()),
+        secret: true,
+    });
+    let saved = engine
+        .api_save_workspace(ApiWorkspaceSaveInput {
+            workspace,
+            expected_hash: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(saved.workspace.collections[0].requests[0].checks.len(), 6);
+    let file =
+        std::fs::read_to_string(root.path().join("project/.engine/api/workspace.json")).unwrap();
+    assert!(file.contains("\"items[0].name\""), "{file}");
+
+    let request = saved.workspace.collections[0].requests[0].clone();
+    let input = || ApiPrepareInput {
+        request: ApiRequestInput {
+            method: request.method.clone(),
+            url: request.url.clone(),
+            headers: request.headers.clone(),
+            body: request.body.clone(),
+        },
+        variables: saved.workspace.variables.clone(),
+        title: Some(request.name.clone()),
+    };
+    let prepared = engine.api_prepare_request(input()).await.unwrap();
+    engine
+        .api_approve_prepared(&prepared.prepared_id)
+        .await
+        .unwrap();
+    let result = engine
+        .api_run_prepared(engine::ApiRunInput {
+            prepared_id: prepared.prepared_id.clone(),
+            checks: request.checks.clone(),
+            variables: saved.workspace.variables.clone(),
+        })
+        .await
+        .unwrap();
+    server_task.await.unwrap();
+    assert_eq!(result.response.status, 200);
+    let outcomes = result
+        .checks
+        .iter()
+        .map(|check| (check.id.as_str(), check.passed))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        outcomes,
+        vec![
+            ("c1", true),
+            ("c2", true),
+            ("c3", true),
+            ("c4", false),
+            ("c5", true),
+            ("c6", true)
+        ]
+    );
+    let failed = &result.checks[3];
+    assert_eq!(failed.actual.as_deref(), Some("7"));
+    assert_eq!(failed.label, "Body field items[0].id is 8");
+    let shown = serde_json::to_string(&result.checks).unwrap();
+    assert!(!shown.contains("server-secret-77"), "{shown}");
+
+    // A check whose variable is missing fails before anything is sent.
+    let prepared = engine.api_prepare_request(input()).await.unwrap();
+    let error = engine
+        .api_run_prepared(engine::ApiRunInput {
+            prepared_id: prepared.prepared_id,
+            checks: vec![check("c7", Target::Status, "", Op::Equals, "{{missing}}")],
+            variables: saved.workspace.variables.clone(),
+        })
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("missing"), "{error}");
+    engine.api_clear_secret("apiToken").await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn saved_requests_without_checks_still_load() {
+    let (root, engine) = project_engine().await;
+    let folder = root.path().join("project/.engine/api");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("workspace.json"),
+        r#"{"version":1,"collections":[{"id":"c","name":"Old","requests":[{"id":"r","name":"Ping","method":"GET","url":"http://127.0.0.1:9/ping","headers":[],"body":null,"sourceSpec":null}]}],"variables":[]}"#,
+    )
+    .unwrap();
+    let loaded = engine.api_workspace().await.unwrap();
+    assert!(
+        loaded.workspace.collections[0].requests[0]
+            .checks
+            .is_empty()
+    );
+    let saved = engine
+        .api_save_workspace(ApiWorkspaceSaveInput {
+            workspace: loaded.workspace,
+            expected_hash: loaded.file_hash,
+        })
+        .await
+        .unwrap();
+    assert!(saved.exists);
+    let file = std::fs::read_to_string(folder.join("workspace.json")).unwrap();
+    assert!(!file.contains("checks"), "{file}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn curl_and_postman_imports_keep_secrets_out_of_the_project() {
+    let (root, engine) = project_engine().await;
+    let project = root.path().join("project");
+
+    let curl = engine
+        .api_import_curl(
+            "curl 'http://127.0.0.1:18099/v1/orders?limit=5' -H 'Authorization: Bearer abc123def456ghi' -H 'Accept: application/json'",
+        )
+        .await
+        .unwrap();
+    assert_eq!(curl.requests.len(), 1);
+    assert_eq!(curl.report.secrets, vec!["Authorization_secret"]);
+    assert!(
+        curl.variables
+            .iter()
+            .all(|variable| !variable.secret || variable.value.is_none())
+    );
+    let status = engine.api_workspace().await.unwrap();
+    assert!(!status.exists, "an import does not write the workspace");
+
+    std::fs::write(
+        project.join("orders.postman_collection.json"),
+        include_str!("fixtures/api/orders.postman_collection.json"),
+    )
+    .unwrap();
+    let postman = engine
+        .api_import_postman("orders.postman_collection.json")
+        .await
+        .unwrap();
+    assert_eq!(postman.collection_name, "Orders API");
+    assert_eq!(postman.requests.len(), 5);
+    assert!(
+        postman
+            .report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("scripts were skipped"))
+    );
+    let returned = serde_json::to_string(&postman).unwrap();
+    for secret in [
+        "correct horse",
+        "ak_live",
+        "abc123def456ghi",
+        "monitor-pass",
+    ] {
+        assert!(!returned.contains(secret), "{secret} was returned");
+    }
+
+    // Saving the imported requests stores no secret value in the project.
+    let saved = engine
+        .api_save_workspace(ApiWorkspaceSaveInput {
+            workspace: ApiWorkspace {
+                version: 1,
+                collections: vec![
+                    ApiCollection {
+                        id: "curl".to_owned(),
+                        name: curl.collection_name,
+                        requests: curl.requests,
+                    },
+                    ApiCollection {
+                        id: "postman".to_owned(),
+                        name: postman.collection_name,
+                        requests: postman.requests,
+                    },
+                ],
+                variables: curl
+                    .variables
+                    .into_iter()
+                    .chain(postman.variables)
+                    .collect(),
+            },
+            expected_hash: None,
+        })
+        .await
+        .unwrap();
+    for name in ["Authorization_secret", "password", "X-Api-Key"] {
+        assert!(
+            saved
+                .secrets
+                .iter()
+                .any(|status| status.name == name && status.present),
+            "{name} should be in the keychain: {:?}",
+            saved.secrets
+        );
+        engine.api_clear_secret(name).await.unwrap();
+    }
+    let mut files = String::new();
+    // The collection file itself is the user's; Elucid must not copy its secrets elsewhere.
+    for entry in walk(&project) {
+        if entry.ends_with("orders.postman_collection.json") {
+            continue;
+        }
+        files.push_str(&std::fs::read_to_string(&entry).unwrap_or_default());
+    }
+    assert!(files.contains(".engine") || project.join(".engine/api/workspace.json").exists());
+    for secret in ["correct horse", "ak_live", "abc123def456ghi"] {
+        assert!(
+            !files.contains(secret),
+            "{secret} was written to the project"
+        );
+    }
+    assert!(
+        engine.api_import_postman("../outside.json").await.is_err(),
+        "imports stay inside the project"
+    );
+}
+
+fn walk(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files.extend(walk(&path));
+        } else {
+            files.push(path);
+        }
+    }
+    files
 }
