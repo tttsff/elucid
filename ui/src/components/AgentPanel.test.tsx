@@ -30,6 +30,7 @@ import type {
   AgentRunTestsDetails,
   AgentSessionView,
   AgentStreamEvent,
+  AgentUsage,
   AiProvider,
   SkillsOverview,
   VoiceStatus,
@@ -204,6 +205,20 @@ function session(id = 'session-1', mode: AgentMode = 'build'): AgentSessionView 
   }
 }
 
+function noUsage(sessionId: string): AgentUsage {
+  return {
+    sessionId,
+    requests: 0,
+    reportedInputTokens: 0,
+    reportedOutputTokens: 0,
+    estimatedInputTokens: 0,
+    estimatedOutputTokens: 0,
+    incompleteRequests: 0,
+    unrecordedReplies: 0,
+    latest: null,
+  }
+}
+
 function addMessage(
   sessionId: string,
   role: AgentMessageView['role'],
@@ -275,6 +290,7 @@ function installBackend(initialSessions: AgentSessionView[] = []) {
       session: found,
       messages: [...(messages.get(sessionId) ?? [])],
       fileChanges: [...(fileChanges.get(sessionId) ?? [])],
+      usage: noUsage(sessionId),
     }
   })
   mockCreateAgentSession.mockImplementation(async (mode: AgentMode) => {
@@ -691,6 +707,7 @@ describe('AgentPanel', () => {
         session: session('session-1', 'build'),
         messages: [],
         fileChanges: [],
+        usage: noUsage('session-1'),
       }),
     )
     expect(plan).toHaveAttribute('aria-pressed', 'true')

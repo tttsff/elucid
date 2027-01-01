@@ -414,7 +414,7 @@ fn migration_thirteen_from_v12_backfills_only_user_and_assistant_session_fts() {
             .file_name()
             .unwrap()
             .to_string_lossy()
-            .starts_with("engine.db.pre-migration-v12-to-v14-")
+            .starts_with("engine.db.pre-migration-v12-to-v15-")
     );
 
     let backup = Connection::open(&backups[0]).unwrap();
@@ -473,7 +473,7 @@ fn migration_thirteen_from_v11_applies_both_pending_migrations_after_one_backup(
         .to_string_lossy()
         .to_string();
     assert!(
-        backup_name.starts_with("engine.db.pre-migration-v11-to-v14-"),
+        backup_name.starts_with("engine.db.pre-migration-v11-to-v15-"),
         "{backup_name}"
     );
     let backup = Connection::open(&backups[0]).unwrap();
