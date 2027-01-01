@@ -6,6 +6,9 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Token usage in the Agent panel:** how full the model context is after the latest request and how many tokens the session has used, from the numbers OpenAI-compatible, Anthropic and Gemini providers report. Estimates are marked, missing numbers show as not known, and sessions from earlier versions still open.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
