@@ -339,6 +339,12 @@ fn run_session(
             live.message = Some("The debugger exited.".to_owned());
             publish(&live, &snapshot, &on_event);
         }
+        if live.status == DebugStatus::Ended {
+            // The program finished on its own. Stop the adapter group so it
+            // does not stay behind after the session ends.
+            let _ = live.process.stop(STOP_GRACE);
+            break;
+        }
     }
     if live.status != DebugStatus::Ended {
         let _ = live.process.stop(STOP_GRACE);
