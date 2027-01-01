@@ -41,6 +41,10 @@ const ENDING_PATIENCE_MS = 6_000
 const RESTARTS = 5
 const RESTART_AFTER_MS = 1_500
 
+/** The microphone is opened again this often while it gives nothing but silence. */
+const SILENT_CHECK_MS = 3_000
+const SILENT_CHECKS = 3
+
 /** Words that come this soon after a sentence belong to it. */
 const CONTINUES_WITHIN_MS = 2_500
 
@@ -148,9 +152,19 @@ export class Conversation {
   private sentAt = 0
   private answering = false
   private current = ''
-  private queued = ''
-  private waitingForConsent = ''
+  /** What waits for the running turn, and what to show for it. */
+  private queued: { prompt: string; shown: string } | null = null
+  private waitingForConsent: { prompt: string; shown: string } | null = null
   private restarts = 0
+  /** The microphone is off because listening is paused. */
+  private paused = false
+  /** The last answer, kept when the user starts to say something new. */
+  private lastAnswer = ''
+  /** Counts up whenever the microphone is opened or closed. */
+  private micLife = 0
+  private silentChecks = 0
+  private silentTimer: ReturnType<typeof setTimeout> | null = null
+  private heardSound = false
   private backgroundToken = 0
   private picture: Promise<string | null> | null = null
 
@@ -189,20 +203,69 @@ export class Conversation {
       await startVoiceLive(this.options.consentRemote, (event) => {
         if (life === this.alive) this.receive(event)
       })
-      if (life !== this.alive) await stopVoiceLive()
+      // A newer start or stop has taken over: it decides about the microphone.
+      if (life !== this.alive) return
+      this.silentChecks = 0
+      this.watchSilence()
     } catch (reason) {
-      if (life === this.alive) this.set({ status: 'off', error: errorMessage(reason) })
+      if (life !== this.alive) return
+      this.set({ status: 'off', error: errorMessage(reason) })
+      // A microphone that was unplugged may come back a moment later.
+      if (this.restarts > 0) this.restartLater()
     }
+  }
+
+  private restartLater(): void {
+    if (this.restarts >= RESTARTS) return
+    const life = this.alive
+    this.restarts += 1
+    setTimeout(() => {
+      if (life === this.alive) void this.start()
+    }, RESTART_AFTER_MS)
+  }
+
+  /**
+   * A microphone that the system keeps from an app, or that is muted in
+   * hardware, gives silence without any error. Say so instead of listening on.
+   */
+  private watchSilence(): void {
+    const mic = ++this.micLife
+    this.heardSound = false
+    const check = () => {
+      if (mic !== this.micLife || this.heardSound) return
+      if (this.paused) {
+        this.silentTimer = setTimeout(check, SILENT_CHECK_MS)
+        return
+      }
+      if (this.silentChecks >= SILENT_CHECKS) {
+        this.set({
+          error:
+            'The microphone gives only silence. Check that it is not muted and that Elucid may use it in the system privacy settings.',
+        })
+        return
+      }
+      this.silentChecks += 1
+      this.silentTimer = setTimeout(check, SILENT_CHECK_MS)
+    }
+    this.silentTimer = setTimeout(check, SILENT_CHECK_MS)
+  }
+
+  private stopWatching(): void {
+    this.micLife += 1
+    if (this.silentTimer) clearTimeout(this.silentTimer)
+    this.silentTimer = null
   }
 
   async stop(): Promise<void> {
     this.alive += 1
+    this.stopWatching()
+    this.paused = false
     this.turn += 1
     this.backgroundToken += 1
     if (this.phase !== 'idle') void cancelAgent().catch(() => undefined)
     this.phase = 'idle'
     this.speaking = false
-    this.queued = ''
+    this.queued = null
     this.set({ status: 'off', approval: null })
     await stopVoiceLive().catch(() => undefined)
   }
@@ -216,7 +279,8 @@ export class Conversation {
       void this.start()
       return
     }
-    const pause = this.state.status !== 'paused'
+    const pause = !this.paused
+    this.paused = pause
     void muteVoiceLive(pause).catch(() => undefined)
     if (pause) {
       this.set({ status: 'paused', heard: '' })
@@ -230,7 +294,7 @@ export class Conversation {
   halt(): void {
     this.turn += 1
     this.backgroundToken += 1
-    this.queued = ''
+    this.queued = null
     if (this.phase !== 'idle') void cancelAgent().catch(() => undefined)
     void hushVoiceLive().catch(() => undefined)
     this.speaking = false
@@ -307,6 +371,7 @@ export class Conversation {
       if (isCurrent()) speak(feed.finish(), false)
     } catch {
       // Ignore transient narration errors without disrupting voice listening.
+      if (isCurrent()) this.say('', false)
     }
     if (!isCurrent()) return
     this.setPhase('idle')
@@ -332,9 +397,9 @@ export class Conversation {
   allow(options: ConversationOptions): void {
     this.options = options
     const waiting = this.waitingForConsent
-    this.waitingForConsent = ''
+    this.waitingForConsent = null
     this.set({ needsConsent: false, error: null })
-    if (waiting) void this.ask(waiting)
+    if (waiting) void this.ask(waiting.prompt, waiting.shown)
   }
 
   private recordTurn(said: string, reply: string): void {
@@ -350,7 +415,8 @@ export class Conversation {
   }
 
   private resting(): ConversationStatus {
-    if (this.state.status === 'off' || this.state.status === 'paused') return this.state.status
+    if (this.state.status === 'off') return 'off'
+    if (this.paused) return 'paused'
     if (this.state.approval) return 'approval'
     if (this.speaking) return 'speaking'
     if (this.phase !== 'idle') return 'thinking'
@@ -366,6 +432,10 @@ export class Conversation {
   private receive(event: VoiceLiveEvent): void {
     switch (event.type) {
       case 'level':
+        if (event.level > 0) {
+          this.heardSound = true
+          if (this.state.error?.startsWith('The microphone gives only silence')) this.set({ error: null })
+        }
         for (const listener of this.levels) listener(event.level)
         break
       case 'ready': {
@@ -384,16 +454,14 @@ export class Conversation {
         if (losingApproval) {
           this.turn += 1
           void cancelAgent().catch(() => undefined)
+          // Nothing waits for the answer any more.
+          this.setPhase('idle')
         }
         this.set({
           dormant: event.dormant,
           approval: event.dormant ? null : this.state.approval,
-          status: event.dormant
-            ? 'dormant'
-            : this.phase === 'idle' && !this.speaking
-              ? 'listening'
-              : this.state.status,
         })
+        this.set({ status: event.dormant ? 'dormant' : this.resting() })
         break
       }
       case 'rejected':
@@ -409,6 +477,7 @@ export class Conversation {
           this.picture = this.takePicture()
         }
         if (this.phase === 'idle') {
+          if (this.state.answer) this.lastAnswer = this.state.answer
           this.set({ heard: event.text, answer: '', note: '', status: 'hearing' })
         } else {
           this.set({ heard: event.text })
@@ -442,20 +511,17 @@ export class Conversation {
         this.speaking = false
         this.interrupted ||= event.interrupted
         this.set({ status: this.resting() })
+        // What arrived while the reply was read is asked now.
+        if (this.phase === 'idle' && !this.interrupted) this.askQueued()
         break
       case 'problem':
         this.set({ error: event.message })
         break
       case 'stopped':
         this.alive += 1
+        this.stopWatching()
         this.set({ status: 'off', error: event.error })
-        if (event.error && this.restarts < RESTARTS) {
-          const life = this.alive
-          this.restarts += 1
-          setTimeout(() => {
-            if (life === this.alive) void this.start()
-          }, RESTART_AFTER_MS)
-        }
+        if (event.error) this.restartLater()
         break
     }
   }
@@ -479,6 +545,11 @@ export class Conversation {
       this.follow(text, outcome)
       return
     }
+    if (!outcome.rest && !outcome.failed) {
+      // Only the wake word, while the agent works: nothing to ask or queue.
+      this.set({ status: this.resting() })
+      return
+    }
     if (this.interrupted) {
       this.halt()
       void this.ask(text)
@@ -489,7 +560,7 @@ export class Conversation {
       this.set({ heard: whole })
       void this.ask(whole)
     } else {
-      this.queued = text
+      this.queued = { prompt: text, shown: text }
       this.set({ heard: text, note: 'Next', status: this.resting() })
     }
   }
@@ -544,7 +615,7 @@ export class Conversation {
         ) {
           void this.ask(prompt, text)
         } else {
-          this.queued = prompt
+          this.queued = { prompt, shown: text }
         }
       })
       .catch((reason: unknown) => {
@@ -574,14 +645,15 @@ export class Conversation {
         this.options.onExit?.()
         break
       case 'repeat':
-        if (this.state.answer) this.say(speakableText(this.state.answer), false)
+        const again = this.state.answer || this.lastAnswer
+        if (again) this.say(speakableText(again), false)
         this.set({ status: this.resting() })
         break
     }
   }
 
   private say(text: string, more: boolean): void {
-    if (!this.options.speak) return
+    if (!this.options.speak || this.paused) return
     void sayVoiceLive(text, this.language, more).catch(() => undefined)
   }
 
@@ -616,7 +688,7 @@ export class Conversation {
       return
     }
     if (!provider.local && !consentRemote) {
-      this.waitingForConsent = prompt
+      this.waitingForConsent = { prompt, shown }
       this.set({ needsConsent: true, status: this.resting() })
       return
     }
@@ -645,20 +717,29 @@ export class Conversation {
         : prompt
       await this.send(finalPrompt, images.length > 0 ? images : undefined, provider, isCurrent)
     } catch (reason) {
-      if (isCurrent()) this.set({ error: errorMessage(reason) })
+      if (isCurrent()) {
+        this.set({ error: errorMessage(reason) })
+        // Sentences were read as parts of a reply that is now over.
+        this.say('', false)
+      }
     }
     if (!isCurrent()) return
     this.answering = false
     this.setPhase('idle')
     const finalReply = speakableText(this.state.answer)
+    if (finalReply) this.lastAnswer = finalReply
     if (shown.trim() && finalReply) this.recordTurn(shown, finalReply)
     this.set({ approval: null, activity: '', status: this.resting() })
+    this.askQueued()
+  }
+
+  /** Ask what waited, once nothing else is going on. */
+  private askQueued(): void {
     const next = this.queued
-    this.queued = ''
-    if (next) {
-      this.set({ note: '' })
-      void this.ask(next)
-    }
+    if (!next || this.phase !== 'idle' || this.speaking || this.state.approval) return
+    this.queued = null
+    this.set({ note: '' })
+    void this.ask(next.prompt, next.shown)
   }
 
   private async send(
@@ -726,7 +807,8 @@ export class Conversation {
                 activity: '',
               })
               this.setPhase('approval')
-              this.say(approvalQuestion(event.tool, event.details, this.language), true)
+              // The question is the whole reply: once it is read, a spoken answer counts.
+              this.say(approvalQuestion(event.tool, event.details, this.language), false)
             } else if (event.type === 'error') {
               this.set({ error: event.message })
             }

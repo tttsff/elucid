@@ -141,7 +141,17 @@ const YES = [
   'godkänn', 'godkann', 'kör', 'kor', 'tillåt', 'tillat', 'absolut', 'gärna',
 ]
 
-/** A spoken yes or no. Anything longer or unclear is neither. */
+/** Words that may stand around a yes without changing it. */
+const AROUND = [
+  'please', 'thanks', 'thank', 'you', 'do', 'it', 'ja', 'gör', 'gor', 'det', 'tack', 'snälla',
+  'kör', 'kor', 'visst', 'okej', 'ok', 'okay',
+]
+const PLAIN_YES = ['do it', 'go ahead', 'kör på', 'kor pa', 'gör det', 'gor det', 'ja visst', 'yes please']
+
+/**
+ * A spoken yes or no. Anything longer or unclear is neither: a yes word inside
+ * another sentence ("go back", "is that ok") does not approve.
+ */
 export function approvalDecision(text: string): 'approve' | 'deny' | null {
   const words = text
     .toLowerCase()
@@ -149,8 +159,15 @@ export function approvalDecision(text: string): 'approve' | 'deny' | null {
     .split(/\s+/)
     .filter(Boolean)
   if (words.length === 0 || words.length > 5) return null
+  // A no anywhere is a no: refusing by mistake is the safe side.
   if (words.some((word) => NO.includes(word))) return 'deny'
-  if (words.some((word) => YES.includes(word)) || words.join(' ') === 'do it') return 'approve'
+  const plain = words.join(' ')
+  if (PLAIN_YES.includes(plain)) return 'approve'
+  if (words.some((word) => YES.includes(word) && word !== 'go')) {
+    return words.every((word) => (YES.includes(word) && word !== 'go') || AROUND.includes(word))
+      ? 'approve'
+      : null
+  }
   return null
 }
 
