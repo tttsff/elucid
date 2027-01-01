@@ -38,6 +38,7 @@ import {
   restoreAgentFileChange,
   restoreAgentSessionChanges,
   cancelAgent,
+  applyAgentWorkspace,
   writeTerminal,
   resizeTerminal,
   closeTerminal,
@@ -298,6 +299,8 @@ describe('session, capability and terminal API', () => {
     await restoreAgentFileChange('change-1')
     await restoreAgentSessionChanges('session-1')
     await cancelAgent()
+    await cancelAgent('session-1')
+    await applyAgentWorkspace('session-1')
 
     const onEvent = vi.fn()
     mockedInvoke.mockResolvedValueOnce(undefined)
@@ -335,7 +338,13 @@ describe('session, capability and terminal API', () => {
     expect(mockedInvoke).toHaveBeenCalledWith('agent_restore_session_changes', {
       sessionId: 'session-1',
     })
-    expect(mockedInvoke).toHaveBeenCalledWith('agent_cancel')
+    expect(mockedInvoke).toHaveBeenCalledWith('agent_cancel', {})
+    expect(mockedInvoke).toHaveBeenCalledWith('agent_cancel', {
+      sessionId: 'session-1',
+    })
+    expect(mockedInvoke).toHaveBeenCalledWith('agent_apply_workspace', {
+      sessionId: 'session-1',
+    })
     const call = mockedInvoke.mock.calls.find(
       ([command]) => command === 'agent_send',
     )

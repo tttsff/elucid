@@ -262,12 +262,17 @@ export class Conversation {
     this.paused = false
     this.turn += 1
     this.backgroundToken += 1
-    if (this.phase !== 'idle') void cancelAgent().catch(() => undefined)
+    if (this.phase !== 'idle') void this.cancelVoiceAgent()
     this.phase = 'idle'
     this.speaking = false
     this.queued = null
     this.set({ status: 'off', approval: null })
     await stopVoiceLive().catch(() => undefined)
+  }
+
+  private cancelVoiceAgent(): void {
+    const sessionId = this.session ?? this.describeSession
+    if (sessionId) void cancelAgent(sessionId).catch(() => undefined)
   }
 
   get isPaused(): boolean {
@@ -295,7 +300,7 @@ export class Conversation {
     this.turn += 1
     this.backgroundToken += 1
     this.queued = null
-    if (this.phase !== 'idle') void cancelAgent().catch(() => undefined)
+    if (this.phase !== 'idle') void this.cancelVoiceAgent()
     void hushVoiceLive().catch(() => undefined)
     this.speaking = false
     this.setPhase('idle')
@@ -453,7 +458,7 @@ export class Conversation {
         const losingApproval = event.dormant && this.state.approval !== null
         if (losingApproval) {
           this.turn += 1
-          void cancelAgent().catch(() => undefined)
+          void this.cancelVoiceAgent()
           // Nothing waits for the answer any more.
           this.setPhase('idle')
         }

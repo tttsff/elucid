@@ -183,6 +183,11 @@ pub struct AgentSessionView {
     pub model: Option<String>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    pub workspace_root: Option<String>,
+    pub workspace_branch: Option<String>,
+    pub workspace_port: Option<u16>,
+    pub isolated: bool,
+    pub running: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -285,12 +290,17 @@ pub enum AgentStreamEvent {
     },
 }
 
+/// How many agent turns may run at the same time.
+pub(crate) const MAX_PARALLEL_AGENT_TURNS: usize = 4;
+
+struct AgentTurnSlot {
+    cancel: Arc<AtomicBool>,
+    approvals: HashMap<String, oneshot::Sender<AgentApprovalDecision>>,
+}
+
 #[derive(Default)]
 pub(crate) struct AgentRuntime {
-    active: AtomicBool,
-    cancel: Arc<AtomicBool>,
-    session_id: StdMutex<Option<String>>,
-    approvals: StdMutex<HashMap<String, oneshot::Sender<AgentApprovalDecision>>>,
+    turns: StdMutex<HashMap<String, AgentTurnSlot>>,
     lifecycle: StdMutex<()>,
 }
 
@@ -300,32 +310,59 @@ impl AgentRuntime {
             .lifecycle
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if self.active.load(Ordering::SeqCst) {
+        let mut turns = self
+            .turns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if turns.contains_key(session_id) || turns.len() >= MAX_PARALLEL_AGENT_TURNS {
             return None;
         }
-        self.cancel.store(false, Ordering::SeqCst);
-        *self
-            .session_id
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(session_id.to_owned());
-        self.active.store(true, Ordering::SeqCst);
+        turns.insert(
+            session_id.to_owned(),
+            AgentTurnSlot {
+                cancel: Arc::new(AtomicBool::new(false)),
+                approvals: HashMap::new(),
+            },
+        );
         Some(AgentActiveGuard {
             runtime: Arc::clone(self),
+            session_id: session_id.to_owned(),
         })
     }
 
+    pub(crate) fn begin_refusal(&self, session_id: &str) -> String {
+        if self.session_is_active(session_id) {
+            "this agent session is already running".to_owned()
+        } else if self.active_count() >= MAX_PARALLEL_AGENT_TURNS {
+            format!("at most {MAX_PARALLEL_AGENT_TURNS} agent turns can run at once")
+        } else {
+            "another agent turn is already running".to_owned()
+        }
+    }
+
+    /// Cancel every running turn. Used when the project closes and when the app exits.
     pub(crate) fn cancel(&self) {
+        let sessions = self.active_sessions();
+        for session_id in sessions {
+            self.cancel_session(&session_id);
+        }
+    }
+
+    pub(crate) fn cancel_session(&self, session_id: &str) {
         let pending = {
             let _lifecycle = self
                 .lifecycle
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            self.cancel.store(true, Ordering::SeqCst);
-            let mut approvals = self
-                .approvals
+            let mut turns = self
+                .turns
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            approvals
+            let Some(turn) = turns.get_mut(session_id) else {
+                return;
+            };
+            turn.cancel.store(true, Ordering::SeqCst);
+            turn.approvals
                 .drain()
                 .map(|(_, sender)| sender)
                 .collect::<Vec<_>>()
@@ -335,73 +372,120 @@ impl AgentRuntime {
         }
     }
 
-    pub(crate) fn cancel_flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.cancel)
+    pub(crate) fn cancel_flag(&self, session_id: &str) -> Arc<AtomicBool> {
+        let turns = self
+            .turns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        turns
+            .get(session_id)
+            .map(|turn| Arc::clone(&turn.cancel))
+            .unwrap_or_else(|| Arc::new(AtomicBool::new(true)))
     }
 
     pub(crate) fn active_session(&self) -> Option<String> {
-        self.session_id
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        self.active_sessions().into_iter().next()
     }
 
-    pub(crate) fn is_cancelled(&self) -> bool {
-        self.cancel.load(Ordering::SeqCst)
+    pub(crate) fn active_sessions(&self) -> Vec<String> {
+        let mut sessions = self
+            .turns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+        sessions.sort();
+        sessions
+    }
+
+    pub(crate) fn active_count(&self) -> usize {
+        self.turns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len()
+    }
+
+    pub(crate) fn session_is_active(&self, session_id: &str) -> bool {
+        self.turns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains_key(session_id)
+    }
+
+    pub(crate) fn is_cancelled(&self, session_id: &str) -> bool {
+        self.turns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(session_id)
+            .is_none_or(|turn| turn.cancel.load(Ordering::SeqCst))
     }
 
     fn resolve_approval(&self, call_id: &str, decision: AgentApprovalDecision) -> bool {
-        let sender = self
-            .approvals
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(call_id);
+        let sender = {
+            let mut turns = self
+                .turns
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            turns
+                .values_mut()
+                .find_map(|turn| turn.approvals.remove(call_id))
+        };
         sender.is_some_and(|sender| sender.send(decision).is_ok())
     }
 
-    fn approval_receiver(&self, call_id: &str) -> Option<oneshot::Receiver<AgentApprovalDecision>> {
+    fn approval_receiver(
+        &self,
+        session_id: &str,
+        call_id: &str,
+    ) -> Option<oneshot::Receiver<AgentApprovalDecision>> {
         let (sender, receiver) = oneshot::channel();
-        let mut approvals = self
-            .approvals
+        let mut turns = self
+            .turns
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        // `cancel()` stores the flag before taking this lock. Checking while
-        // holding the approvals lock makes registration atomic with that drain:
-        // a cancel either sees and denies this sender, or this check sees the
-        // flag and refuses to register it at all.
-        if self.is_cancelled() {
+        let turn = turns.get_mut(session_id)?;
+        // Cancel stores the flag before draining approvals under the same
+        // lifecycle lock. Checking the flag while holding the turns lock keeps
+        // registration atomic with that drain.
+        if turn.cancel.load(Ordering::SeqCst) {
             return None;
         }
-        approvals.insert(call_id.to_owned(), sender);
+        turn.approvals.insert(call_id.to_owned(), sender);
         Some(receiver)
     }
 
     fn withdraw_approval(&self, call_id: &str) {
-        self.approvals
+        let mut turns = self
+            .turns
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(call_id);
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for turn in turns.values_mut() {
+            if turn.approvals.remove(call_id).is_some() {
+                break;
+            }
+        }
     }
 
-    fn finish_turn(&self) {
+    fn finish_turn(&self, session_id: &str) {
         let pending = {
             let _lifecycle = self
                 .lifecycle
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            *self
-                .session_id
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-            self.active.store(false, Ordering::SeqCst);
-            let mut approvals = self
-                .approvals
+            let mut turns = self
+                .turns
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            approvals
-                .drain()
-                .map(|(_, sender)| sender)
-                .collect::<Vec<_>>()
+            turns
+                .remove(session_id)
+                .map(|mut turn| {
+                    turn.approvals
+                        .drain()
+                        .map(|(_, sender)| sender)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
         };
         for sender in pending {
             let _ = sender.send(AgentApprovalDecision::Deny);
@@ -411,11 +495,12 @@ impl AgentRuntime {
 
 pub(crate) struct AgentActiveGuard {
     runtime: Arc<AgentRuntime>,
+    session_id: String,
 }
 
 impl Drop for AgentActiveGuard {
     fn drop(&mut self) {
-        self.runtime.finish_turn();
+        self.runtime.finish_turn(&self.session_id);
     }
 }
 
@@ -436,7 +521,21 @@ fn session_view(record: AgentSessionRecord) -> AgentSessionView {
         model: record.model,
         created_at_ms: record.created_at_ms,
         updated_at_ms: record.updated_at_ms,
+        workspace_root: None,
+        workspace_branch: None,
+        workspace_port: None,
+        isolated: false,
+        running: false,
     }
+}
+
+fn command_env(port: Option<u16>) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+    if let Some(port) = port {
+        env.insert("PORT".to_owned(), port.to_string());
+        env.insert("ELUCID_WORKSPACE_PORT".to_owned(), port.to_string());
+    }
+    env
 }
 
 fn message_view(record: AgentMessageRecord) -> AgentMessageView {
@@ -470,6 +569,23 @@ fn file_change_view(record: AgentFileChangeRecord) -> AgentFileChangeView {
 impl Engine {
     pub(crate) fn agent_store(&self) -> Arc<Store> {
         self.retention_store()
+    }
+
+    fn session_view_for(
+        &self,
+        record: AgentSessionRecord,
+        runtime: &AgentRuntime,
+    ) -> Result<AgentSessionView, EngineError> {
+        let workspace = self.agent_store().agent_workspace(&record.id)?;
+        let mut view = session_view(record);
+        view.running = runtime.session_is_active(&view.id);
+        if let Some(workspace) = workspace {
+            view.workspace_root = Some(workspace.workspace_root);
+            view.workspace_branch = Some(workspace.branch);
+            view.workspace_port = Some(workspace.port);
+            view.isolated = true;
+        }
+        Ok(view)
     }
 
     async fn agent_project(&self) -> Result<std::path::PathBuf, EngineError> {
@@ -506,12 +622,15 @@ impl Engine {
 
     pub async fn agent_sessions(&self) -> Result<Vec<AgentSessionView>, EngineError> {
         let root = self.agent_project().await?;
-        Ok(self
+        let runtime = self.agent_runtime();
+        let mut sessions = Vec::new();
+        for record in self
             .agent_store()
             .agent_sessions_for_project(&root, AGENT_SESSION_LIST_LIMIT)?
-            .into_iter()
-            .map(session_view)
-            .collect())
+        {
+            sessions.push(self.session_view_for(record, &runtime)?);
+        }
+        Ok(sessions)
     }
 
     pub async fn agent_session(&self, session_id: &str) -> Result<AgentSessionDetail, EngineError> {
@@ -529,7 +648,7 @@ impl Engine {
             .collect();
         Ok(AgentSessionDetail {
             usage: self.agent_usage_view(&session.id)?,
-            session: session_view(session),
+            session: self.session_view_for(session, &self.agent_runtime())?,
             messages,
             file_changes,
         })
@@ -580,7 +699,7 @@ impl Engine {
             updated_at_ms: now,
         };
         self.agent_store().insert_agent_session(&session)?;
-        Ok(session_view(session))
+        self.session_view_for(session, &self.agent_runtime())
     }
 
     pub async fn agent_set_mode(
@@ -588,7 +707,7 @@ impl Engine {
         session_id: &str,
         mode: AgentMode,
     ) -> Result<AgentSessionView, EngineError> {
-        if self.agent_runtime().active_session().is_some() {
+        if self.agent_runtime().session_is_active(session_id) {
             return Err(EngineError::Agent(
                 "an agent turn is already running".to_owned(),
             ));
@@ -603,11 +722,14 @@ impl Engine {
                 "session not found: {session_id}"
             )));
         }
-        Ok(session_view(AgentSessionRecord {
-            mode: mode.as_str().to_owned(),
-            updated_at_ms: now,
-            ..session
-        }))
+        self.session_view_for(
+            AgentSessionRecord {
+                mode: mode.as_str().to_owned(),
+                updated_at_ms: now,
+                ..session
+            },
+            &self.agent_runtime(),
+        )
     }
 
     /// Wait briefly for the active agent turn (including any cancelled
@@ -627,12 +749,13 @@ impl Engine {
     }
 
     pub async fn agent_delete_session(&self, session_id: &str) -> Result<bool, EngineError> {
-        if self.agent_runtime().active_session().as_deref() == Some(session_id) {
+        if self.agent_runtime().session_is_active(session_id) {
             return Err(EngineError::Agent(
                 "stop the running session before deleting it".to_owned(),
             ));
         }
         let (session, _) = self.agent_project_session(session_id).await?;
+        self.remove_agent_workspace(&session.id)?;
         let deleted = self.agent_store().delete_agent_session(&session.id)?;
         self.inner.command_rules.clear_session(&session.id);
         Ok(deleted)
@@ -1416,7 +1539,7 @@ pub(super) fn tool_call_block(name: &str, arguments: &Value) -> String {
 impl Engine {
     async fn agent_instructions(&self, expected_root: &Path) -> Option<String> {
         let _guard = self.agent_project_guard(expected_root).await.ok()?;
-        match self.read_file("AGENTS.md").await {
+        match self.read_agent_file(expected_root, "AGENTS.md").await {
             Ok(source) => Some(redacted(&source.content, AGENT_INSTRUCTIONS_LIMIT)),
             Err(_) => None,
         }
@@ -1555,6 +1678,15 @@ impl Engine {
                  read_file and search_project after writing.\n",
             );
         }
+        if let Ok(Some(workspace)) = self.agent_store().agent_workspace_for_root(root) {
+            prompt.push_str(&format!(
+                "\nThis turn runs in an isolated copy of the project at {}. \
+                 Branch: {}. Reserved port: {}. Edits stay in this copy until the user applies them. \
+                 Use port {} for any local server. Test Explorer tools are unavailable in an isolated copy; \
+                 run the project's own test command only if the user asks, and do not treat the open editor as this copy.\n",
+                workspace.workspace_root, workspace.branch, workspace.port, workspace.port
+            ));
+        }
         prompt.push_str(&self.mcp_prompt_section().await);
         if let Some(instructions) = self.agent_instructions(root).await {
             prompt.push_str(
@@ -1620,6 +1752,8 @@ pub(crate) struct AgentToolContext<'a> {
     pub web_enabled: bool,
     pub search_enabled: bool,
     pub turn: Option<&'a AgentTurnContext>,
+    pub workspace_port: Option<u16>,
+    pub isolated: bool,
 }
 
 pub(crate) fn tool_error(summary: impl Into<String>, content: impl Into<String>) -> ToolOutcome {
@@ -1715,7 +1849,10 @@ impl Engine {
         details: Value,
         diff: Option<String>,
     ) -> ApprovalOutcome {
-        let Some(receiver) = context.runtime.approval_receiver(call_id) else {
+        let Some(receiver) = context
+            .runtime
+            .approval_receiver(context.session_id, call_id)
+        else {
             return ApprovalOutcome::Cancelled;
         };
         if context
@@ -1734,14 +1871,14 @@ impl Engine {
         }
         match timeout(agent_approval_timeout(), receiver).await {
             Ok(Ok(AgentApprovalDecision::Approve)) => {
-                if context.runtime.is_cancelled() {
+                if context.runtime.is_cancelled(context.session_id) {
                     ApprovalOutcome::Cancelled
                 } else {
                     ApprovalOutcome::Approved
                 }
             }
             Ok(Ok(AgentApprovalDecision::Deny)) => {
-                if context.runtime.is_cancelled() {
+                if context.runtime.is_cancelled(context.session_id) {
                     ApprovalOutcome::Cancelled
                 } else {
                     ApprovalOutcome::Denied
@@ -1762,7 +1899,7 @@ impl Engine {
         name: &str,
         arguments: &Value,
     ) -> ToolOutcome {
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return ToolOutcome {
                 status: ToolStatus::Cancelled,
                 summary: format!("{} cancelled", tool_summary(name, arguments)),
@@ -1793,15 +1930,15 @@ impl Engine {
         };
         match spec.name {
             "read_file" => match self.agent_project_guard(context.project_root).await {
-                Ok(_guard) => self.agent_read_file(arguments).await,
+                Ok(_guard) => self.agent_read_file(context, arguments).await,
                 Err(error) => tool_error("Read file failed", error.to_string()),
             },
             "list_files" => match self.agent_project_guard(context.project_root).await {
-                Ok(_guard) => self.agent_list_files(arguments).await,
+                Ok(_guard) => self.agent_list_files(context, arguments).await,
                 Err(error) => tool_error("List files failed", error.to_string()),
             },
             "search_project" => match self.agent_project_guard(context.project_root).await {
-                Ok(_guard) => self.agent_search_project(arguments).await,
+                Ok(_guard) => self.agent_search_project(context, arguments).await,
                 Err(error) => tool_error("Search project failed", error.to_string()),
             },
             "write_file" => self.agent_write_file(context, call_id, arguments).await,
@@ -1846,7 +1983,11 @@ impl Engine {
         }
     }
 
-    async fn agent_read_file(&self, arguments: &Value) -> ToolOutcome {
+    async fn agent_read_file(
+        &self,
+        context: &AgentToolContext<'_>,
+        arguments: &Value,
+    ) -> ToolOutcome {
         let Some(path) = arguments
             .get("path")
             .and_then(Value::as_str)
@@ -1871,7 +2012,7 @@ impl Engine {
         {
             return tool_error("Read file", "end_line must be at least start_line.");
         }
-        let source = match self.read_file(path).await {
+        let source = match self.read_agent_file(context.project_root, path).await {
             Ok(source) => source,
             Err(error) => return tool_error(format!("Read {path} failed"), error.to_string()),
         };
@@ -1924,7 +2065,11 @@ impl Engine {
         }
     }
 
-    async fn agent_list_files(&self, arguments: &Value) -> ToolOutcome {
+    async fn agent_list_files(
+        &self,
+        context: &AgentToolContext<'_>,
+        arguments: &Value,
+    ) -> ToolOutcome {
         let prefix = match arguments.get("path") {
             None | Some(Value::Null) => None,
             Some(Value::String(value)) => Some(value.trim_end_matches('/').to_owned()),
@@ -1934,21 +2079,28 @@ impl Engine {
             Ok(value) => value.unwrap_or(100).clamp(1, 500),
             Err(message) => return tool_error("List files", message),
         };
-        let report = match self.index_report().await {
-            Ok(report) => report,
-            Err(error) => return tool_error("List files", error.to_string()),
+        let mut files = if context.isolated {
+            match self.list_agent_files(context.project_root, prefix.as_deref(), 500) {
+                Ok((files, _)) => files,
+                Err(error) => return tool_error("List files", error.to_string()),
+            }
+        } else {
+            let report = match self.index_report().await {
+                Ok(report) => report,
+                Err(error) => return tool_error("List files", error.to_string()),
+            };
+            report
+                .files
+                .into_iter()
+                .filter(|file| file.is_content())
+                .map(|file| file.relative_path)
+                .filter(|path| {
+                    prefix
+                        .as_deref()
+                        .is_none_or(|prefix| prefix.is_empty() || path.starts_with(prefix))
+                })
+                .collect::<Vec<_>>()
         };
-        let mut files = report
-            .files
-            .into_iter()
-            .filter(|file| file.is_content())
-            .map(|file| file.relative_path)
-            .filter(|path| {
-                prefix
-                    .as_deref()
-                    .is_none_or(|prefix| prefix.is_empty() || path.starts_with(prefix))
-            })
-            .collect::<Vec<_>>();
         files.sort();
         let total = files.len();
         let shown = total.min(limit);
@@ -1976,7 +2128,11 @@ impl Engine {
         }
     }
 
-    async fn agent_search_project(&self, arguments: &Value) -> ToolOutcome {
+    async fn agent_search_project(
+        &self,
+        context: &AgentToolContext<'_>,
+        arguments: &Value,
+    ) -> ToolOutcome {
         let Some(query) = arguments
             .get("query")
             .and_then(Value::as_str)
@@ -1992,6 +2148,26 @@ impl Engine {
             Ok(value) => value.unwrap_or(10).clamp(1, 25),
             Err(message) => return tool_error("Search project", message),
         };
+        if context.isolated {
+            let hits = match self.search_agent_files(context.project_root, query, limit) {
+                Ok(hits) => hits,
+                Err(error) => return tool_error(format!("Search for {query}"), error.to_string()),
+            };
+            let mut content = format!(
+                "Search for {query} ({} hits in this isolated copy):\n",
+                hits.len()
+            );
+            for (path, line, snippet) in &hits {
+                content.push_str(&format!("{path}:{line}: {snippet}\n"));
+            }
+            let content = truncate_chars(&content, AGENT_TOOL_OUTPUT_LIMIT);
+            return ToolOutcome {
+                status: ToolStatus::Ok,
+                summary: format!("Search for {query}"),
+                content,
+                metadata: json!({"query": query, "hits": hits.len(), "isolated": true}),
+            };
+        }
         let response = match self
             .search(SearchRequest {
                 query: query.to_owned(),
@@ -2072,12 +2248,12 @@ impl Engine {
             Err(message) => return tool_error("Search the web", message),
         };
         let summary = tool_summary("web_search", arguments);
-        let cancel = context.runtime.cancel_flag();
+        let cancel = context.runtime.cancel_flag(context.session_id);
         let result = context
             .browser
             .search(query, limit, Some(cancel.as_ref()))
             .await;
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         let result = match result {
@@ -2123,12 +2299,12 @@ impl Engine {
             Err(message) => return tool_error("Open web page", message),
         };
         let summary = format!("Open {url}");
-        let cancel = context.runtime.cancel_flag();
+        let cancel = context.runtime.cancel_flag(context.session_id);
         let result = context
             .browser
             .open_page(url.as_str(), Some(cancel.as_ref()))
             .await;
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         let result = match result {
@@ -2167,9 +2343,9 @@ impl Engine {
             );
         }
         let summary = "Read the current web page".to_owned();
-        let cancel = context.runtime.cancel_flag();
+        let cancel = context.runtime.cancel_flag(context.session_id);
         let result = context.browser.snapshot(Some(cancel.as_ref())).await;
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         let result = match result {
@@ -2312,7 +2488,7 @@ impl Engine {
             "url": page.as_ref().map(|page| page.url.clone()),
             "title": page.as_ref().map(|page| page.title.clone()),
         });
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         match self
@@ -2342,15 +2518,15 @@ impl Engine {
                 );
             }
         }
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
-        let cancel = context.runtime.cancel_flag();
+        let cancel = context.runtime.cancel_flag(context.session_id);
         let result = context
             .browser
             .perform_action(action, Some(cancel.as_ref()))
             .await;
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         let result = match result {
@@ -2415,7 +2591,7 @@ impl Engine {
                 Ok(guard) => guard,
                 Err(error) => return tool_error(format!("Write {path} failed"), error.to_string()),
             };
-            match self.read_file(path).await {
+            match self.read_agent_file(context.project_root, path).await {
                 Ok(source) => Some(source),
                 Err(EngineError::FileNotFound(_)) => None,
                 Err(error) => return tool_error(format!("Write {path} failed"), error.to_string()),
@@ -2481,16 +2657,19 @@ impl Engine {
                 Ok(guard) => guard,
                 Err(error) => return tool_error(format!("{summary} failed"), error.to_string()),
             };
-            if context.runtime.is_cancelled() {
+            if context.runtime.is_cancelled(context.session_id) {
                 return tool_cancelled(summary);
             }
             match self
-                .write_file(FileWriteRequest {
-                    path: path.to_owned(),
-                    content: content.to_owned(),
-                    expected_hash: before_hash.clone(),
-                    create,
-                })
+                .write_agent_file(
+                    context.project_root,
+                    FileWriteRequest {
+                        path: path.to_owned(),
+                        content: content.to_owned(),
+                        expected_hash: before_hash.clone(),
+                        create,
+                    },
+                )
                 .await
             {
                 Ok(saved) => saved,
@@ -2691,12 +2870,12 @@ impl Engine {
                 );
             }
         }
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         let session_id = SessionId::generate();
         let data_dir = self.retention_data_dir();
-        let cancel = context.runtime.cancel_flag();
+        let cancel = context.runtime.cancel_flag(context.session_id);
         let mut program_for_process = program.to_owned();
         let mut args_for_process = args.clone();
         let cwd = context.project_root.to_path_buf();
@@ -2722,12 +2901,13 @@ impl Engine {
                 }
             }
         }
+        let env = command_env(context.workspace_port);
         let outcome = tokio::task::spawn_blocking(move || {
             let spec = ProcessSpec {
                 program: program_for_process,
                 args: args_for_process,
                 cwd,
-                env: BTreeMap::new(),
+                env,
             };
             let mut process = match start_node_process(&spec, &session_id, None, &data_dir) {
                 Ok(process) => process,
@@ -2933,7 +3113,7 @@ impl Engine {
                 );
             }
         }
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         if let Some((program, pid)) = crate::desktop::open_url(&url_text, context.project_root) {
@@ -3011,7 +3191,7 @@ impl Engine {
                 );
             }
         }
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         let mut candidates: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
@@ -3147,7 +3327,7 @@ impl Engine {
                 );
             }
         }
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         match crate::desktop::spawn_detached(&resolved, &args, context.project_root) {
@@ -3296,7 +3476,7 @@ impl Engine {
         let runtime = self.agent_runtime();
         let Some(_active) = runtime.try_begin(&request.session_id) else {
             return Err(EngineError::Agent(
-                "another agent turn is already running".to_owned(),
+                runtime.begin_refusal(&request.session_id),
             ));
         };
         let (session, root, has_project) = if voice {
@@ -3307,6 +3487,14 @@ impl Engine {
             let (session, root) = self.agent_project_session(&request.session_id).await?;
             (session, root, true)
         };
+        let workspace = if has_project {
+            self.prepare_agent_workspace(&session.id, &root).await?
+        } else {
+            crate::agent_workspace::AgentWorkspace::shared(&session.id, root.clone())
+        };
+        let root = workspace.root.clone();
+        let workspace_port = workspace.port;
+        let isolated = workspace.isolated;
         let (profile, view) = self.selected_profile(request.profile_id.as_deref()).await?;
         if !profile.is_local() && !request.consent_remote {
             return Err(EngineError::AiConsentRequired);
@@ -3500,13 +3688,13 @@ impl Engine {
             .await?;
         }
         let max_tokens = agent_max_tokens(&profile);
-        let cancel = runtime.cancel_flag();
+        let cancel = runtime.cancel_flag(&session.id);
         let request_images = crate::ai::sanitize_request_images(&request.images)?;
         let rounds = AGENT_MAX_TOOL_ROUNDS.saturating_add(1);
         let mut malformed_retried = false;
         let mut last_unchanged_action: Option<String> = None;
         for round in 0..rounds {
-            if runtime.is_cancelled() {
+            if runtime.is_cancelled(&session.id) {
                 let _ = sink.send(AgentStreamEvent::Cancelled {
                     session_id: session.id.clone(),
                 });
@@ -3751,6 +3939,8 @@ impl Engine {
                         web_enabled,
                         search_enabled,
                         turn: Some(&turn),
+                        workspace_port,
+                        isolated,
                     };
                     let refused = voice
                         .then(|| crate::agent_voice::voice_tool_error(&name, has_project))
@@ -3796,7 +3986,8 @@ impl Engine {
                         &sink,
                     )
                     .await?;
-                    if outcome.status == ToolStatus::Cancelled || runtime.is_cancelled() {
+                    if outcome.status == ToolStatus::Cancelled || runtime.is_cancelled(&session.id)
+                    {
                         let _ = sink.send(AgentStreamEvent::Cancelled {
                             session_id: session.id.clone(),
                         });
@@ -3825,7 +4016,7 @@ impl Engine {
         &self,
         session_id: &str,
     ) -> Result<Vec<AgentFileChangeView>, EngineError> {
-        if self.agent_runtime().active_session().is_some() {
+        if self.agent_runtime().session_is_active(session_id) {
             return Err(EngineError::Agent(
                 "stop the running agent before restoring a checkpoint".to_owned(),
             ));
@@ -3840,6 +4031,7 @@ impl Engine {
                 "the session belongs to another project".to_owned(),
             ));
         }
+        let workspace = self.session_workspace_root(session_id, &root)?;
         let changes = store.agent_file_changes(session_id)?;
         if changes.is_empty() {
             return Ok(Vec::new());
@@ -3873,7 +4065,7 @@ impl Engine {
             }
         }
 
-        let _guard = self.agent_project_guard(&root).await?;
+        let _guard = self.agent_project_guard(&workspace).await?;
         let mut plans = Vec::new();
         for target in targets {
             if !self.inner.workspace.preferences().keep_raw_file_checkpoints
@@ -3890,7 +4082,7 @@ impl Engine {
                     target.path
                 )));
             }
-            let current = match self.read_file(&target.path).await {
+            let current = match self.read_agent_file(&workspace, &target.path).await {
                 Ok(source) => Some(source),
                 Err(EngineError::FileNotFound(_)) => None,
                 Err(error) => return Err(error),
@@ -3921,12 +4113,17 @@ impl Engine {
             let (after_hash, after_content, restored_path) = match target.before_content {
                 Some(content) => {
                     let saved = self
-                        .write_file(FileWriteRequest {
-                            path: target.path.clone(),
-                            content: content.clone(),
-                            expected_hash: current.as_ref().map(|source| source.file_hash.clone()),
-                            create: current.is_none(),
-                        })
+                        .write_agent_file(
+                            &workspace,
+                            FileWriteRequest {
+                                path: target.path.clone(),
+                                content: content.clone(),
+                                expected_hash: current
+                                    .as_ref()
+                                    .map(|source| source.file_hash.clone()),
+                                create: current.is_none(),
+                            },
+                        )
                         .await?;
                     (Some(saved.file_hash), Some(content), saved.path)
                 }
@@ -3934,7 +4131,8 @@ impl Engine {
                     let Some(current) = &current else {
                         continue;
                     };
-                    self.delete_file(&target.path, &current.file_hash).await?;
+                    self.delete_agent_file(&workspace, &target.path, &current.file_hash)
+                        .await?;
                     (None, None, current.path.clone())
                 }
             };
@@ -3966,11 +4164,6 @@ impl Engine {
         &self,
         change_id: &str,
     ) -> Result<AgentFileChangeView, EngineError> {
-        if self.agent_runtime().active_session().is_some() {
-            return Err(EngineError::Agent(
-                "stop the running agent before restoring a checkpoint".to_owned(),
-            ));
-        }
         let root = self.agent_project().await?;
         let store = self.agent_store();
         let change = store
@@ -3984,13 +4177,19 @@ impl Engine {
                 "the file change belongs to another project".to_owned(),
             ));
         }
+        if self.agent_runtime().session_is_active(&session.id) {
+            return Err(EngineError::Agent(
+                "stop the running agent before restoring a checkpoint".to_owned(),
+            ));
+        }
+        let workspace = self.session_workspace_root(&session.id, &root)?;
         if !crate::local_data::checkpoint_complete(&change) {
             return Err(EngineError::Agent(
                 "raw file checkpoints are disabled; restore unavailable".to_owned(),
             ));
         }
-        let _guard = self.agent_project_guard(&root).await?;
-        let current = match self.read_file(&change.path).await {
+        let _guard = self.agent_project_guard(&workspace).await?;
+        let current = match self.read_agent_file(&workspace, &change.path).await {
             Ok(source) => Some(source),
             Err(EngineError::FileNotFound(_)) => None,
             Err(error) => return Err(error),
@@ -4013,12 +4212,15 @@ impl Engine {
         let (after_hash, after_content, restored_path) = match change.before_content.clone() {
             Some(content) => {
                 let saved = self
-                    .write_file(FileWriteRequest {
-                        path: change.path.clone(),
-                        content: content.clone(),
-                        expected_hash: current.as_ref().map(|source| source.file_hash.clone()),
-                        create: current.is_none(),
-                    })
+                    .write_agent_file(
+                        &workspace,
+                        FileWriteRequest {
+                            path: change.path.clone(),
+                            content: content.clone(),
+                            expected_hash: current.as_ref().map(|source| source.file_hash.clone()),
+                            create: current.is_none(),
+                        },
+                    )
                     .await?;
                 (Some(saved.file_hash), Some(content), saved.path)
             }
@@ -4028,7 +4230,8 @@ impl Engine {
                         "the file is already in the requested state".to_owned(),
                     ));
                 };
-                self.delete_file(&change.path, &current.file_hash).await?;
+                self.delete_agent_file(&workspace, &change.path, &current.file_hash)
+                    .await?;
                 (None, None, current.path.clone())
             }
         };
@@ -4087,7 +4290,7 @@ impl Engine {
     ) -> AgentDiscoveryWait {
         let deadline = Instant::now() + agent_test_discovery_timeout();
         loop {
-            if context.runtime.is_cancelled() {
+            if context.runtime.is_cancelled(context.session_id) {
                 return self
                     .agent_stop_test_discovery(handle, AgentTestWaitCause::AgentCancelled)
                     .await;
@@ -4190,7 +4393,7 @@ impl Engine {
                 Ok(guard) => guard,
                 Err(error) => return tool_error("List tests", error.to_string()),
             };
-            if context.runtime.is_cancelled() {
+            if context.runtime.is_cancelled(context.session_id) {
                 return tool_cancelled("Discover project tests");
             }
             match self.start_test_discovery(false).await {
@@ -4218,6 +4421,12 @@ impl Engine {
         };
         if let Err(message) = reject_agent_argument_keys(arguments, "list_tests", &[]) {
             return tool_error("List tests", message);
+        }
+        if context.isolated {
+            return tool_error(
+                "List tests",
+                "Test Explorer is bound to the open project. This session is using an isolated copy, so list_tests is unavailable.",
+            );
         }
         let mut snapshot = match self.agent_test_snapshot(context).await {
             Ok(snapshot) => snapshot,
@@ -4321,7 +4530,7 @@ impl Engine {
                 );
             }
         }
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled("Discover project tests");
         }
         self.agent_start_test_discovery(context).await
@@ -4379,7 +4588,7 @@ impl Engine {
         let mut cancel_error = None;
         loop {
             if !cancel_requested {
-                if context.runtime.is_cancelled() {
+                if context.runtime.is_cancelled(context.session_id) {
                     cause = Some(AgentTestWaitCause::AgentCancelled);
                 } else if Instant::now() >= deadline {
                     cause = Some(AgentTestWaitCause::TimedOut);
@@ -4523,6 +4732,12 @@ impl Engine {
         ) {
             return tool_error("Run tests", message);
         }
+        if context.isolated {
+            return tool_error(
+                "Run tests",
+                "Test Explorer is bound to the open project. This session is using an isolated copy, so run_tests is unavailable.",
+            );
+        }
         let provider_id = match agent_id_argument(arguments, "run_tests", "provider_id") {
             Ok(value) => value,
             Err(message) => return tool_error("Run tests", message),
@@ -4618,7 +4833,7 @@ impl Engine {
                 );
             }
         }
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             let _ = self.release_test_preview(&preview.preview_id).await;
             return tool_cancelled("Run tests");
         }
@@ -4634,7 +4849,7 @@ impl Engine {
                     );
                 }
             };
-            if context.runtime.is_cancelled() {
+            if context.runtime.is_cancelled(context.session_id) {
                 drop(guard);
                 let _ = self.release_test_preview(&preview.preview_id).await;
                 return tool_cancelled("Run tests");
@@ -4747,6 +4962,12 @@ impl Engine {
         if let Err(message) = reject_agent_argument_keys(arguments, "get_test_results", &["run_id"])
         {
             return tool_error("Read test results", message);
+        }
+        if context.isolated {
+            return tool_error(
+                "Read test results",
+                "Test Explorer is bound to the open project. This session is using an isolated copy, so get_test_results is unavailable.",
+            );
         }
         let run_id = match arguments.get("run_id") {
             None | Some(Value::Null) => None,
@@ -6104,24 +6325,56 @@ mod tests {
         let guard = runtime
             .try_begin("session-1")
             .expect("a cancelled idle runtime must still accept a new turn");
-        assert!(!runtime.is_cancelled());
+        assert!(!runtime.is_cancelled("session-1"));
         assert_eq!(runtime.active_session().as_deref(), Some("session-1"));
         drop(guard);
         assert!(runtime.active_session().is_none());
     }
 
     #[test]
+    fn two_sessions_can_run_at_once_and_cancel_separately() {
+        let runtime = Arc::new(AgentRuntime::default());
+        let first = runtime.try_begin("session-1").expect("first turn");
+        let second = runtime.try_begin("session-2").expect("second turn");
+        assert!(runtime.try_begin("session-1").is_none());
+        let first_approval = runtime
+            .approval_receiver("session-1", "call-1")
+            .expect("first session approval");
+        let second_approval = runtime
+            .approval_receiver("session-2", "call-2")
+            .expect("second session approval");
+        runtime.cancel_session("session-1");
+        assert_eq!(
+            first_approval.blocking_recv().expect("cancel resolves"),
+            AgentApprovalDecision::Deny
+        );
+        assert!(!runtime.is_cancelled("session-2"));
+        assert!(runtime.resolve_approval("call-2", AgentApprovalDecision::Approve));
+        assert_eq!(
+            second_approval
+                .blocking_recv()
+                .expect("other session stays open"),
+            AgentApprovalDecision::Approve
+        );
+        drop(first);
+        drop(second);
+        assert_eq!(runtime.active_count(), 0);
+    }
+
+    #[test]
     fn cancelled_runtime_refuses_new_approval_registration() {
-        let runtime = AgentRuntime::default();
-        runtime.cancel();
-        assert!(runtime.approval_receiver("call-1").is_none());
+        let runtime = Arc::new(AgentRuntime::default());
+        let _guard = runtime.try_begin("session-1").expect("turn");
+        runtime.cancel_session("session-1");
+        assert!(runtime.approval_receiver("session-1", "call-1").is_none());
     }
 
     #[test]
     fn cancelling_resolves_an_already_registered_approval() {
-        let runtime = AgentRuntime::default();
+        let runtime = Arc::new(AgentRuntime::default());
+        let _guard = runtime.try_begin("session-1").expect("turn");
         let receiver = runtime
-            .approval_receiver("call-1")
+            .approval_receiver("session-1", "call-1")
             .expect("approval registration should succeed before cancellation");
         runtime.cancel();
         assert_eq!(
@@ -7491,6 +7744,8 @@ mod tests {
             web_enabled: false,
             search_enabled: false,
             turn: None,
+            workspace_port: None,
+            isolated: false,
         }
     }
 

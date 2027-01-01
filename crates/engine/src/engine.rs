@@ -881,6 +881,10 @@ impl Engine {
         self.inner.agent.cancel();
     }
 
+    pub fn agent_cancel_session(&self, session_id: &str) {
+        self.inner.agent.cancel_session(session_id);
+    }
+
     pub(crate) async fn ai_project_files(&self) -> Option<Arc<ProjectFiles>> {
         self.inner
             .state
@@ -2656,7 +2660,13 @@ impl Engine {
                 .as_ref()
                 .map(|project| project.files.root.clone())
         };
-        if current.as_deref() != Some(expected_root) {
+        let Some(current) = current else {
+            return Err(EngineError::Agent(
+                "the active project changed while the agent was working; the tool call was refused"
+                    .to_owned(),
+            ));
+        };
+        if current != expected_root && !self.workspace_is_registered(&current, expected_root) {
             return Err(EngineError::Agent(
                 "the active project changed while the agent was working; the tool call was refused"
                     .to_owned(),
@@ -3786,7 +3796,7 @@ fn map_edit_io(error: std::io::Error, raw_path: &str) -> EngineError {
     }
 }
 
-fn file_content_hash(bytes: &[u8]) -> String {
+pub(crate) fn file_content_hash(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))

@@ -68,10 +68,11 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (13, include_str!("migrations/0013_agent_skills_memory.sql")),
     (14, include_str!("migrations/0014_lsp_project.sql")),
     (15, include_str!("migrations/0015_agent_usage.sql")),
+    (16, include_str!("migrations/0016_agent_workspaces.sql")),
 ];
 
 /// Highest schema migration known to this build.
-pub const SCHEMA_VERSION: i64 = 15;
+pub const SCHEMA_VERSION: i64 = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LspProjectServerSetting {
@@ -172,6 +173,17 @@ pub struct AgentSessionRecord {
     pub model: Option<String>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentWorkspaceRecord {
+    pub session_id: String,
+    pub project_root: String,
+    pub workspace_root: String,
+    pub branch: String,
+    pub port: u16,
+    pub base_oid: String,
+    pub created_at_ms: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -856,6 +868,118 @@ impl Store {
         Ok(conn.execute(
             "UPDATE agent_sessions SET updated_at_ms = ?1 WHERE id = ?2",
             params![updated_at_ms, id],
+        )? > 0)
+    }
+
+    pub fn insert_agent_workspace(
+        &self,
+        workspace: &AgentWorkspaceRecord,
+    ) -> Result<(), StoreError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO agent_workspaces
+                (session_id, project_root, workspace_root, branch, port, base_oid, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                &workspace.session_id,
+                &workspace.project_root,
+                &workspace.workspace_root,
+                &workspace.branch,
+                i64::from(workspace.port),
+                &workspace.base_oid,
+                workspace.created_at_ms,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn agent_workspace(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<AgentWorkspaceRecord>, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn
+            .query_row(
+                "SELECT session_id, project_root, workspace_root, branch, port, base_oid, created_at_ms
+                 FROM agent_workspaces WHERE session_id = ?1",
+                params![session_id],
+                |row| {
+                    let port: i64 = row.get(4)?;
+                    Ok(AgentWorkspaceRecord {
+                        session_id: row.get(0)?,
+                        project_root: row.get(1)?,
+                        workspace_root: row.get(2)?,
+                        branch: row.get(3)?,
+                        port: u16::try_from(port).unwrap_or(0),
+                        base_oid: row.get(5)?,
+                        created_at_ms: row.get(6)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn agent_workspace_for_root(
+        &self,
+        workspace_root: &Path,
+    ) -> Result<Option<AgentWorkspaceRecord>, StoreError> {
+        let conn = self.lock()?;
+        let root = path_text(workspace_root);
+        Ok(conn
+            .query_row(
+                "SELECT session_id, project_root, workspace_root, branch, port, base_oid, created_at_ms
+                 FROM agent_workspaces WHERE workspace_root = ?1",
+                params![root],
+                |row| {
+                    let port: i64 = row.get(4)?;
+                    Ok(AgentWorkspaceRecord {
+                        session_id: row.get(0)?,
+                        project_root: row.get(1)?,
+                        workspace_root: row.get(2)?,
+                        branch: row.get(3)?,
+                        port: u16::try_from(port).unwrap_or(0),
+                        base_oid: row.get(5)?,
+                        created_at_ms: row.get(6)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn agent_workspaces_for_project(
+        &self,
+        project_root: &Path,
+    ) -> Result<Vec<AgentWorkspaceRecord>, StoreError> {
+        let conn = self.lock()?;
+        let mut statement = conn.prepare(
+            "SELECT session_id, project_root, workspace_root, branch, port, base_oid, created_at_ms
+             FROM agent_workspaces WHERE project_root = ?1",
+        )?;
+        let root = path_text(project_root);
+        let rows = statement.query_map(params![root], |row| {
+            let port: i64 = row.get(4)?;
+            Ok(AgentWorkspaceRecord {
+                session_id: row.get(0)?,
+                project_root: row.get(1)?,
+                workspace_root: row.get(2)?,
+                branch: row.get(3)?,
+                port: u16::try_from(port).unwrap_or(0),
+                base_oid: row.get(5)?,
+                created_at_ms: row.get(6)?,
+            })
+        })?;
+        let mut workspaces = Vec::new();
+        for row in rows {
+            workspaces.push(row?);
+        }
+        Ok(workspaces)
+    }
+
+    pub fn delete_agent_workspace(&self, session_id: &str) -> Result<bool, StoreError> {
+        let conn = self.lock()?;
+        Ok(conn.execute(
+            "DELETE FROM agent_workspaces WHERE session_id = ?1",
+            params![session_id],
         )? > 0)
     }
 
@@ -2634,7 +2758,7 @@ mod tests {
         );
         drop(store);
         let store = Store::open(&data).unwrap();
-        assert_eq!(SCHEMA_VERSION, 15);
+        assert_eq!(SCHEMA_VERSION, 16);
         assert!(
             store
                 .lsp_project_trust(&root, "typescript")

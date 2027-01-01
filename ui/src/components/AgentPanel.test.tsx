@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   agentStoryContext,
   allowAgentCommandForSession,
+  applyAgentWorkspace,
   approveAgentTool,
   cancelAgent,
   cancelVoiceRecording,
@@ -53,6 +54,7 @@ vi.mock('../api', () => ({
   }),
   getAgentSessionCommandRules: vi.fn().mockResolvedValue([]),
   revokeAgentSessionCommandRule: vi.fn().mockResolvedValue(true),
+  applyAgentWorkspace: vi.fn(),
   approveAgentTool: vi.fn(),
   cancelAgent: vi.fn(),
   createAgentSession: vi.fn(),
@@ -120,6 +122,7 @@ const mockAgentStoryContext = vi.mocked(agentStoryContext)
 const mockAllowAgentCommandForSession = vi.mocked(allowAgentCommandForSession)
 const mockGetAgentSandboxStatus = vi.mocked(getAgentSandboxStatus)
 const mockGetAgentSessionCommandRules = vi.mocked(getAgentSessionCommandRules)
+const mockApplyAgentWorkspace = vi.mocked(applyAgentWorkspace)
 const mockApproveAgentTool = vi.mocked(approveAgentTool)
 const mockCancelAgent = vi.mocked(cancelAgent)
 const mockCreateAgentSession = vi.mocked(createAgentSession)
@@ -332,6 +335,7 @@ function installBackend(initialSessions: AgentSessionView[] = []) {
   })
   mockApproveAgentTool.mockResolvedValue(undefined)
   mockCancelAgent.mockResolvedValue(undefined)
+  mockApplyAgentWorkspace.mockResolvedValue(['beta.txt'])
   mockRestoreAgentFileChange.mockImplementation(async (changeId: string) => {
     const all = [...fileChanges.values()].flat()
     const found = all.find((item) => item.id === changeId)
@@ -2417,5 +2421,58 @@ describe('AgentPanel', () => {
     await act(async () => {
       resolveTurn?.()
     })
+  })
+
+  it('keeps another session usable while one agent turn is running', async () => {
+    const user = userEvent.setup()
+    installBackend([
+      session('session-1'),
+      { ...session('session-2'), title: 'Second session' },
+    ])
+    let resolveTurn: (() => void) | undefined
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      const message = addMessage(request.sessionId, 'user', request.prompt)
+      onEvent({ type: 'message', message })
+      await new Promise<void>((resolve) => {
+        resolveTurn = resolve
+      })
+      onEvent({ type: 'done', sessionId: request.sessionId })
+    })
+    renderPanel()
+    const textarea = await waitForReady()
+    await user.type(textarea, 'First task')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(await screen.findByRole('button', { name: 'Stop agent' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Agent session')).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'New agent session' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Stop agent' }))
+    expect(mockCancelAgent).toHaveBeenCalledWith('session-1')
+    await user.selectOptions(screen.getByLabelText('Agent session'), 'session-2')
+    expect(await screen.findByLabelText('Agent message')).toBeEnabled()
+    await act(async () => {
+      resolveTurn?.()
+    })
+  })
+
+  it('shows an isolated copy and applies it to the project', async () => {
+    const user = userEvent.setup()
+    installBackend([
+      {
+        ...session('session-copy'),
+        title: 'Isolated session',
+        isolated: true,
+        workspaceBranch: 'elucid/agent-session',
+        workspacePort: 43123,
+        workspaceRoot: '/data/agent-workspaces/session-copy',
+      },
+    ])
+    renderPanel()
+    await waitForReady()
+    expect(
+      screen.getByText(/This session edits a separate copy on elucid\/agent-session, port 43123/),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Apply copy to project' }))
+    expect(mockApplyAgentWorkspace).toHaveBeenCalledWith('session-copy')
+    expect(await screen.findByText('Applied 1 file to the project.')).toBeInTheDocument()
   })
 })

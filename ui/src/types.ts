@@ -1005,6 +1005,11 @@ export type AgentSessionView = {
   model: string | null
   createdAtMs: number
   updatedAtMs: number
+  workspaceRoot?: string | null
+  workspaceBranch?: string | null
+  workspacePort?: number | null
+  isolated?: boolean
+  running?: boolean
 }
 
 export type AgentMessageView = {

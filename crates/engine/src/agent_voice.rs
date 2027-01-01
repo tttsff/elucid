@@ -439,12 +439,12 @@ impl Engine {
         {
             return stopped;
         }
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         let cmd_owned = command.to_owned();
         let cwd_owned = cwd.clone();
-        let cancel = context.runtime.cancel_flag();
+        let cancel = context.runtime.cancel_flag(context.session_id);
         let res = tokio::task::spawn_blocking(move || {
             computer::run_shell_command(&cmd_owned, &cwd_owned, timeout_secs, Some(&cancel))
         })
@@ -935,7 +935,7 @@ impl Engine {
         {
             return stopped;
         }
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         let args = arguments.clone();

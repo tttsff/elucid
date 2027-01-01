@@ -4296,6 +4296,20 @@
   min-height: 0;
 }
 
+.agent-parallel-status,
+.agent-workspace-copy {
+  margin: 0 12px 8px;
+  color: var(--muted, #5c6570);
+  font-size: 12px;
+}
+
+.agent-workspace-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .agent-toolbar {
   flex: 0 0 auto;
   display: flex;

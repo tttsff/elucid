@@ -29,6 +29,7 @@ import {
 import {
   agentStoryContext,
   allowAgentCommandForSession,
+  applyAgentWorkspace,
   approveAgentTool,
   cancelAgent,
   cancelVoiceRecording,
@@ -981,7 +982,7 @@ export function AgentPanel({
   const [restoreBusyId, setRestoreBusyId] = useState<string | null>(null)
   const [restoreAllBusy, setRestoreAllBusy] = useState(false)
   const [restoreAllConfirm, setRestoreAllConfirm] = useState(false)
-  const [running, setRunning] = useState(false)
+  const [runningIds, setRunningIds] = useState<string[]>([])
   const [cancelling, setCancelling] = useState(false)
   const [prompt, setPrompt] = useState('')
   const [skills, setSkills] = useState<SkillsOverview | null>(null)
@@ -1034,6 +1035,10 @@ export function AgentPanel({
   const stopRef = useRef<HTMLButtonElement | null>(null)
   const previousRunningRef = useRef(false)
   const initialSessionHandledRef = useRef(false)
+  const selectedIdRef = useRef<string | null>(null)
+  const liveRef = useRef(
+    new Map<string, { streaming: string; approval: ApprovalRequest | null }>(),
+  )
   const selectSessionRef = useRef<(id: string) => void>(() => undefined)
   const attachStoryRef = useRef<(target: StoryTarget) => Promise<void>>(
     async () => undefined,
@@ -1079,11 +1084,10 @@ export function AgentPanel({
     providersLoaded &&
     selectedProvider !== null &&
     !providerNeedsKey
+  selectedIdRef.current = selectedId
+  const running = selectedId !== null && runningIds.includes(selectedId)
   const detailLoading =
-    active &&
-    selectedId !== null &&
-    !running &&
-    loadedDetailId !== selectedId
+    active && selectedId !== null && loadedDetailId !== selectedId
 
   useEffect(() => {
     if (!active || !projectRoot) return
@@ -1093,6 +1097,11 @@ export function AgentPanel({
       .then((next) => {
         if (cancelled || listRequestRef.current !== request) return
         setSessions(next)
+        setRunningIds((current) =>
+          current.length > 0
+            ? current
+            : next.filter((item) => item.running).map((item) => item.id),
+        )
         setSessionsLoaded(true)
         setSelectedId((current) => {
           if (current && next.some((item) => item.id === current)) {
@@ -1231,7 +1240,8 @@ export function AgentPanel({
   }, [])
 
   useEffect(() => {
-    if (!active || !selectedId || running) return
+    if (!active || !selectedId) return
+    if (running && loadedDetailId === selectedId) return
     const request = ++detailRequestRef.current
     const modeRequest = modeRequestRef.current
     void getAgentSession(selectedId)
@@ -1254,7 +1264,7 @@ export function AgentPanel({
     return () => {
       if (detailRequestRef.current === request) detailRequestRef.current += 1
     }
-  }, [active, selectedId, running, detailRevision])
+  }, [active, selectedId, running, loadedDetailId, detailRevision])
 
   useEffect(() => {
     const end = messagesEndRef.current
@@ -1411,8 +1421,9 @@ export function AgentPanel({
   }
 
   function selectSession(id: string) {
-    if (running || voiceStarting || voiceRecording || voiceTranscribing) return
+    if (voiceStarting || voiceRecording || voiceTranscribing) return
     const next = sessions.find((item) => item.id === id) ?? null
+    const live = liveRef.current.get(id)
     setSelectedId(id)
     setSession(next)
     setVoiceTranscript(null)
@@ -1420,8 +1431,10 @@ export function AgentPanel({
     setMode(next?.mode ?? mode)
     setMessages([])
     setFileChanges([])
-    setPendingApproval(null)
-    setStreamingText('')
+    setLoadedDetailId(null)
+    setPendingApproval(live?.approval ?? null)
+    setStreamingText(live?.streaming ?? '')
+    setCancelling(false)
     setSkillActivations([])
     setContextItems([])
     setError(null)
@@ -1575,7 +1588,11 @@ export function AgentPanel({
       setError('Allow remote use for this message before sending it.')
       return
     }
-    setRunning(true)
+    const turnId = session.id
+    setRunningIds((current) =>
+      current.includes(turnId) ? current : [...current, turnId],
+    )
+    liveRef.current.set(turnId, { streaming: '', approval: null })
     setCancelling(false)
     setError(null)
     setNotice(null)
@@ -1587,7 +1604,7 @@ export function AgentPanel({
       let completed = false
       await sendAgentMessage(
         {
-          sessionId: session.id,
+          sessionId: turnId,
           prompt: value,
           profileId: selectedProvider.id,
           consentRemote: providerRemote ? consentRemote : false,
@@ -1595,10 +1612,25 @@ export function AgentPanel({
           contextItems,
         },
         (event: AgentStreamEvent) => {
+          const viewing = selectedIdRef.current === turnId
           if (event.type === 'delta') {
-            setStreamingText((current) => current + event.text)
+            const live = liveRef.current.get(turnId) ?? {
+              streaming: '',
+              approval: null,
+            }
+            live.streaming += event.text
+            liveRef.current.set(turnId, live)
+            if (viewing) setStreamingText(live.streaming)
           } else if (event.type === 'message') {
             const message = event.message
+            if (message.role === 'tool') {
+              const callId = toolCallIdOf(message)
+              const live = liveRef.current.get(turnId)
+              if (callId && live?.approval?.callId === callId) {
+                live.approval = null
+              }
+            }
+            if (!viewing) return
             setMessages((current) => {
               const index = current.findIndex((item) => item.id === message.id)
               if (index < 0) return [...current, message]
@@ -1634,32 +1666,42 @@ export function AgentPanel({
               }
             }
           } else if (event.type === 'approval_requested') {
-            setPendingApproval(event)
+            const live = liveRef.current.get(turnId) ?? {
+              streaming: '',
+              approval: null,
+            }
+            live.approval = event
+            liveRef.current.set(turnId, live)
+            if (viewing) setPendingApproval(event)
           } else if (event.type === 'usage') {
-            setUsage(event.usage)
+            if (viewing) setUsage(event.usage)
           } else if (event.type === 'done') {
             completed = true
           } else if (event.type === 'cancelled') {
             completed = true
-            setNotice('The agent turn was cancelled.')
+            if (viewing) setNotice('The agent turn was cancelled.')
           } else if (event.type === 'error') {
             completed = true
-            setError(event.message)
+            if (viewing) setError(event.message)
           }
         },
       )
-      if (!completed) {
+      if (!completed && selectedIdRef.current === turnId) {
         setError('The agent turn ended without a completion event.')
       }
     } catch (reason: unknown) {
       setError(errorMessage(reason))
     } finally {
-      setRunning(false)
-      setCancelling(false)
-      setStreamingText('')
-      setPendingApproval(null)
-      setApprovalBusyId(null)
-      setConsentRemote(false)
+      liveRef.current.delete(turnId)
+      setRunningIds((current) => current.filter((id) => id !== turnId))
+      if (selectedIdRef.current === turnId) {
+        setCancelling(false)
+        setStreamingText('')
+        setPendingApproval(null)
+        setApprovalBusyId(null)
+        setConsentRemote(false)
+        setDetailRevision((current) => current + 1)
+      }
       setSessionListRevision((current) => current + 1)
     }
   }
@@ -1669,7 +1711,7 @@ export function AgentPanel({
     setCancelling(true)
     setError(null)
     try {
-      await cancelAgent()
+      await cancelAgent(selectedId ?? undefined)
     } catch (reason: unknown) {
       setError(errorMessage(reason))
       setCancelling(false)
@@ -1847,7 +1889,6 @@ export function AgentPanel({
             aria-label="Agent session"
             value={selectedId ?? ''}
             disabled={
-              running ||
               deleting ||
               modeBusy ||
               voiceBusy ||
@@ -1861,6 +1902,8 @@ export function AgentPanel({
               sessions.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.title}
+                  {runningIds.includes(item.id) || item.running ? ' · running' : ''}
+                  {item.isolated ? ' · copy' : ''}
                 </option>
               ))
             )}
@@ -1869,9 +1912,7 @@ export function AgentPanel({
             type="button"
             variant="outline"
             size="sm"
-            disabled={
-              running || creating || deleting || modeBusy || voiceBusy
-            }
+            disabled={creating || deleting || modeBusy || voiceBusy}
             aria-label="New agent session"
             onClick={() => void startSession()}
           >
@@ -1972,6 +2013,47 @@ export function AgentPanel({
           </div>
         </div>
         <p className="agent-mode-help">{modeDescription(mode)}</p>
+        {runningIds.length > 1 ? (
+          <p className="agent-parallel-status" role="status">
+            {runningIds.length} agents are running. Each extra session uses its
+            own copy of the project.
+          </p>
+        ) : null}
+        {session?.isolated ? (
+          <div className="agent-workspace-copy">
+            <p>
+              This session edits a separate copy
+              {session.workspaceBranch ? ` on ${session.workspaceBranch}` : ''}
+              {session.workspacePort ? `, port ${session.workspacePort}` : ''}.
+              The open project stays unchanged until you apply the copy.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={
+                runningIds.length > 0 ||
+                sessions.some((item) => item.running) ||
+                !session
+              }
+              onClick={() => {
+                if (!session) return
+                void applyAgentWorkspace(session.id)
+                  .then((paths) => {
+                    setNotice(
+                      paths.length === 0
+                        ? 'The copy had no changes to apply.'
+                        : `Applied ${paths.length} file${paths.length === 1 ? '' : 's'} to the project.`,
+                    )
+                    onWorkspaceFilesChanged?.()
+                  })
+                  .catch((reason: unknown) => setError(errorMessage(reason)))
+              }}
+            >
+              Apply copy to project
+            </Button>
+          </div>
+        ) : null}
         <div className="agent-capability-grid">
           <div className="agent-web-row">
             <span
