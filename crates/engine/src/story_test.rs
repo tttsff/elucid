@@ -139,6 +139,16 @@ impl Engine {
     }
 
     async fn story_test_port(&self) -> Option<u16> {
+        if let Ok(Some(session)) = self.session_status().await {
+            if let Some(port) = session
+                .nodes
+                .iter()
+                .flat_map(|node| node.ports.values().copied())
+                .next()
+            {
+                return Some(port);
+            }
+        }
         let view = self.run_plan_view().await.ok()?;
         let plan = view.saved.or_else(|| {
             view.detected

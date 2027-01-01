@@ -183,7 +183,7 @@ you want.
 
 - **Story & live tracing.** Start a project and click inside the embedded preview. Follow
   every UI event, network request, backend span (OTLP, JVM/Spring, React) and SQL query
-  beside the exact source lines, **Pin** important actions, and filter by text, **Errors** or **Pinned**.
+  beside the exact source lines, **Pin** important actions, filter by text, **Errors** or **Pinned**, and **Create test** to draft a browser or API test from the recording.
 - **Search & structure.** Hybrid semantic search with EmbeddingGemma 2 (optional), BM25,
   literal and regex search, literal find-and-replace with review/undo, Quick Open and LSP.
 - **Editor, Agent, Git & tests.** CodeMirror editor with safe saves, 1-click **Copy ref** (`path:line`), Agent reply **Copy** and Markdown session export, Markdown preview, read-only

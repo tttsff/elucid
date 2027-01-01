@@ -296,6 +296,7 @@ fn old_recordings_fall_back_to_labels() {
     );
     assert!(generated.content.contains("page.locator(\"#details\")"));
     assert!(generated.content.contains("new URL(\"/\", baseURL)"));
+    assert!(generated.content.contains("STORY_TEST_BASE_URL"));
     assert!(
         generated
             .notes

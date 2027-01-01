@@ -46,13 +46,7 @@ pub fn generate(input: StoryTestInput<'_>) -> Result<GeneratedStoryTest, StoryTe
         })
         .unwrap_or(&calls[0]);
 
-    let runner = input
-        .options
-        .runner
-        .filter(|runner| {
-            input.setup.runners.contains(runner) || *runner == StoryTestRunner::Playwright
-        })
-        .unwrap_or(input.setup.default_runner);
+    let runner = input.options.runner.unwrap_or(input.setup.default_runner);
     let runner = if runner == StoryTestRunner::Playwright && !input.setup.has_playwright {
         if input.setup.runners.contains(&StoryTestRunner::Vitest) {
             StoryTestRunner::Vitest
@@ -94,6 +88,7 @@ pub fn generate(input: StoryTestInput<'_>) -> Result<GeneratedStoryTest, StoryTe
     );
     let ext = match runner {
         StoryTestRunner::Pytest => "py",
+        StoryTestRunner::Jest => "cjs",
         _ if input.setup.language == "ts" && runner != StoryTestRunner::NodeTest => "ts",
         _ => "js",
     };
@@ -438,7 +433,7 @@ fn emit_js(
         out.push_str("/**\n * @jest-environment node\n */\n\n");
     }
     out.push_str(&format!(
-        "const baseURL = process.env.BASE_URL ?? {}\n\n",
+        "const baseURL = appBase({})\n\nfunction appBase(fallback) {{\n  const candidate = process.env.STORY_TEST_BASE_URL || process.env.BASE_URL\n  return candidate && /^https?:\\/\\//.test(candidate) ? candidate : fallback\n}}\n\n",
         js(base)
     ));
     out.push_str(&format!(
@@ -484,7 +479,7 @@ fn emit_node(
     let mut out =
         String::from("import assert from 'node:assert/strict'\nimport test from 'node:test'\n\n");
     out.push_str(&format!(
-        "const baseURL = process.env.BASE_URL ?? {}\n\n",
+        "const baseURL = appBase({})\n\nfunction appBase(fallback) {{\n  const candidate = process.env.STORY_TEST_BASE_URL || process.env.BASE_URL\n  return candidate && /^https?:\\/\\//.test(candidate) ? candidate : fallback\n}}\n\n",
         js(base)
     ));
     out.push_str(&format!(
@@ -536,7 +531,8 @@ fn emit_pytest(
 ) -> String {
     let mut out = String::from("import json\nimport os\nimport urllib.request\n\n");
     out.push_str(&format!(
-        "BASE_URL = os.environ.get('BASE_URL', {})\n\n",
+        "BASE_URL = os.environ.get('STORY_TEST_BASE_URL') or os.environ.get('BASE_URL') or {}\nif not BASE_URL.startswith('http'):\n    BASE_URL = {}\n\n",
+        py(base),
         py(base)
     ));
     out.push_str(&format!(

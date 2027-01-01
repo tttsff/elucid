@@ -6,6 +6,9 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Create test from Story.** A Story can be drafted as a Playwright browser test or an API test (Playwright, Vitest, Jest, `node:test`, or pytest). The draft is shown as a diff before anything is written, existing files are never overwritten, unrecorded inputs stay as placeholders, and confidential values are read from environment variables.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

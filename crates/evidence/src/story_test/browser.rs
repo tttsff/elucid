@@ -64,8 +64,8 @@ pub fn generate(input: StoryTestInput<'_>) -> Result<GeneratedStoryTest, StoryTe
                 && let Some(path) = relative_page_path(url)
             {
                 body.push_str(&format!(
-                    "  await expect(page).toHaveURL(/{}/)\n",
-                    path_pattern(&path)
+                    "  await expect(page).toHaveURL(new RegExp({}))\n",
+                    js_string(&path_pattern(&path))
                 ));
             }
             continue;
@@ -138,8 +138,8 @@ pub fn generate(input: StoryTestInput<'_>) -> Result<GeneratedStoryTest, StoryTe
             && let Some(path) = relative_page_path(url)
         {
             body.push_str(&format!(
-                "  await expect(page).toHaveURL(/{}/)\n",
-                path_pattern(&path)
+                "  await expect(page).toHaveURL(new RegExp({}))\n",
+                js_string(&path_pattern(&path))
             ));
         }
     }
@@ -336,9 +336,9 @@ fn emit_http_waits(
         count += 1;
         let name = format!("response{count}");
         body.push_str(&format!(
-            "  const {name} = page.waitForResponse((response) => response.request().method() === {} && /{}/.test(new URL(response.url()).pathname))\n",
+            "  const {name} = page.waitForResponse((response) => response.request().method() === {} && new RegExp({}).test(new URL(response.url()).pathname))\n",
             js_string(&call.method),
-            path_pattern(call.path.split('?').next().unwrap_or(&call.path)),
+            js_string(&path_pattern(call.path.split('?').next().unwrap_or(&call.path))),
         ));
         pending.push((name, call.method.clone(), call.status, call.failed, false));
     }
@@ -402,11 +402,19 @@ fn emit_header(body: &mut String, setup: &TestSetup, typescript: bool, _start: &
     body.push_str(
         "  const value = process.env[name]\n  if (!value) throw new Error(`Set ${name} before running this test.`)\n  return value\n}\n\n",
     );
+    if typescript {
+        body.push_str("function appBase(fallback: string): string {\n");
+    } else {
+        body.push_str("function appBase(fallback) {\n");
+    }
+    body.push_str(
+        "  const candidate = process.env.STORY_TEST_BASE_URL || process.env.BASE_URL\n  return candidate && /^https?:\\/\\//.test(candidate) ? candidate : fallback\n}\n\n",
+    );
     body.push_str("test('replays the recorded story', async ({ page }) => {\n");
     if setup.base_url.is_none() {
         let port = setup.port.unwrap_or(3000);
         body.push_str(&format!(
-            "  const baseURL = process.env.BASE_URL ?? 'http://localhost:{port}'\n"
+            "  const baseURL = appBase('http://localhost:{port}')\n"
         ));
     }
 }

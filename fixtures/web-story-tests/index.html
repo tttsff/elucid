@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Customer form</title>
+  </head>
+  <body>
+    <h1>Customer</h1>
+    <form id="customer-form">
+      <label>
+        Customer name
+        <input name="customer" />
+      </label>
+      <button type="submit" id="save">Save customer</button>
+    </form>
+    <p id="result"></p>
+    <script>
+      const broken = document.body.dataset.break || ''
+      const form = document.getElementById('customer-form')
+      const button = document.getElementById('save')
+      if (broken === 'missingbutton') button.remove()
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault()
+        if (broken === 'deadhandler') return
+        const name = form.customer.value
+        const response = await fetch('/api/customer', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name }),
+        })
+        const payload = await response.json()
+        document.getElementById('result').textContent = payload.ok
+          ? 'Saved ' + payload.name
+          : 'Save failed'
+      })
+    </script>
+  </body>
+</html>
