@@ -1166,6 +1166,25 @@ pub async fn delete_folder(engine: State<'_, Engine>, path: String) -> Result<()
 }
 
 #[tauri::command]
+pub async fn node_tracing_enabled(engine: State<'_, Engine>) -> Result<bool, String> {
+    engine
+        .node_tracing_enabled()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn set_node_tracing_enabled(
+    engine: State<'_, Engine>,
+    enabled: bool,
+) -> Result<bool, String> {
+    engine
+        .set_node_tracing_enabled(enabled)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn set_values_mode(
     engine: State<'_, Engine>,
     enabled: bool,

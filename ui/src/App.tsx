@@ -2637,6 +2637,7 @@ export default function App() {
         onProgramChange={setProgram}
         onArgsChange={setArgs}
         onPortChange={setPort}
+        tracingProjectOpen={summary !== null}
       />
       {previewExpanded ? (
         <PreviewFocusDialog

@@ -6,6 +6,9 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Automatic Node.js tracing:** launching a Node.js app records HTTP and database steps in the Story without project changes. The pinned OpenTelemetry packages ship with Elucid (`scripts/prepare-node-agent.sh`). Tracing can be turned off per project, a tracing failure still starts the app, and package-manager processes such as `npm` are not instrumented.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

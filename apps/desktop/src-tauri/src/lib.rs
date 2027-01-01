@@ -3,7 +3,9 @@ mod instance;
 mod url_guard;
 
 use engine::{AdapterRegistry, DaemonClient, Engine};
-use engine_adapters::{JvmAdapter, JvmAgentPaths, ReactAdapter, SpringBootAdapter};
+use engine_adapters::{
+    JvmAdapter, JvmAgentPaths, NodeAdapter, NodeAgentPaths, ReactAdapter, SpringBootAdapter,
+};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -245,6 +247,8 @@ pub fn run() -> tauri::Result<()> {
             commands::rename_folder,
             commands::delete_folder,
             commands::set_values_mode,
+            commands::node_tracing_enabled,
+            commands::set_node_tracing_enabled,
             commands::read_payload,
             commands::index_status,
             commands::index_report,
@@ -420,6 +424,18 @@ fn initialize_engine<R: tauri::Runtime>(app: &tauri::App<R>) -> io::Result<Engin
     }
     adapters.register_runtime(Arc::new(JvmAdapter::new(paths)));
     adapters.register_runtime(Arc::new(SpringBootAdapter::new()));
+    let mut node_paths = NodeAgentPaths::from_environment(&workspace_root());
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        let bundled_node_agent = resource_dir.join("agents").join("node");
+        if std::env::var_os("ENGINE_NODE_AGENT_DIR").is_none()
+            && bundled_node_agent.join("register.cjs").is_file()
+        {
+            node_paths.agent_dir = bundled_node_agent;
+        }
+    }
+    let node_adapter = NodeAdapter::new(node_paths);
+    let node_tracing = node_adapter.tracing_switch();
+    adapters.register_runtime(Arc::new(node_adapter));
     adapters.register_browser(Arc::new(ReactAdapter::new()));
     let engine = Engine::new_with_adapters(&data_dir, Arc::new(adapters)).map_err(|error| {
         io::Error::other(format!(
@@ -427,6 +443,7 @@ fn initialize_engine<R: tauri::Runtime>(app: &tauri::App<R>) -> io::Result<Engin
             data_dir.display()
         ))
     })?;
+    engine.set_node_tracing_switch(node_tracing);
     if let Ok(resource_dir) = app.path().resource_dir() {
         engine.set_bundled_skills_root(Some(resource_dir.join("skills")));
     }

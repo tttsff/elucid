@@ -41,6 +41,8 @@ vi.mock('./api', () => ({
   setLanguageServer: vi.fn(),
   useSearchModelDirectory: vi.fn(),
   getCapabilities: vi.fn().mockResolvedValue(null),
+  getNodeTracing: vi.fn().mockResolvedValue(true),
+  setNodeTracing: vi.fn().mockResolvedValue(true),
   getIndexStatus: vi.fn().mockResolvedValue(null),
   getRunPlan: vi.fn().mockResolvedValue({
     saved: null,

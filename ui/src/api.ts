@@ -273,6 +273,14 @@ export function setValuesMode(enabled: boolean): Promise<SessionInfo> {
   return invoke<SessionInfo>('set_values_mode', { enabled })
 }
 
+export function getNodeTracing(): Promise<boolean> {
+  return invoke<boolean>('node_tracing_enabled')
+}
+
+export function setNodeTracing(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>('set_node_tracing_enabled', { enabled })
+}
+
 export function readPayload(hash: string): Promise<Payload | null> {
   return invoke<Payload | null>('read_payload', { hash })
 }
