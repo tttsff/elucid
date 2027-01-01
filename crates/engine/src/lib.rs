@@ -40,6 +40,7 @@ mod shell_integration;
 mod skills;
 mod source_fallback;
 mod staging;
+mod story_test;
 mod structure;
 mod testing;
 mod tinyasr;
@@ -174,6 +175,7 @@ pub use staging::{
     SkillTokenRegistry, StagedCandidate, StagingError, copy_verified_tree_to_staging,
     is_safe_token, remove_staging_dir,
 };
+pub use story_test::{StoryTestPreview, StoryTestPreviewRequest, StoryTestSaveRequest};
 pub use structure::{StructureFile, StructureOverview};
 pub use testing::{
     TestCancelResult, TestCatalogPage, TestCatalogSnapshot, TestCommandPreview,

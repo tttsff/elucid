@@ -1,5 +1,6 @@
 mod commands;
 mod instance;
+mod story_test;
 mod url_guard;
 
 use engine::{AdapterRegistry, DaemonClient, Engine};
@@ -236,6 +237,8 @@ pub fn run() -> tauri::Result<()> {
             commands::voice_window_height,
             commands::list_actions,
             commands::get_story,
+            story_test::preview_story_test,
+            story_test::save_story_test,
             commands::read_source,
             commands::read_file,
             commands::write_file,
