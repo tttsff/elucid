@@ -356,9 +356,17 @@ fn missing_and_lowercase_skill_file_selection() {
     let both = temp.path().join("both");
     write_file(&both.join("SKILL.md"), SKILL_MD);
     write_file(&both.join("skill.md"), b"secondary");
+    let distinct_names = fs::read_dir(&both)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .count()
+        == 2;
     let tree = scan_skill_tree(&both, &ScanOptions::default()).expect("both skill files");
     assert_eq!(tree.skill_file, "SKILL.md");
-    assert!(tree.find("skill.md").is_some());
+    if distinct_names {
+        // macOS APFS is case-insensitive, so both names cannot coexist there.
+        assert!(tree.find("skill.md").is_some());
+    }
 }
 
 #[test]

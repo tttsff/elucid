@@ -377,6 +377,8 @@ mod tests {
     fn rejects_project_local_symlinks_even_when_the_target_is_outside() {
         let dir = tempdir().unwrap();
         let root = dir.path().join("project");
+        fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
         let outside = dir.path().join("tools/fake-server");
         executable(&outside);
         let local_bin = root.join("bin");

@@ -120,6 +120,10 @@ mod tests {
         let path = root.join("web/src/with space#1.ts");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, "export const x = 1;\n").unwrap();
+        // macOS tempdirs live under /var, a symlink to /private/var, so use
+        // the canonical root for both spellings of the same file.
+        let root = root.canonicalize().unwrap();
+        let path = root.join("web/src/with space#1.ts");
 
         let uri = file_uri(&root, "web/src/with space#1.ts").unwrap();
         assert!(uri.as_str().contains("%20"), "{}", uri.as_str());
