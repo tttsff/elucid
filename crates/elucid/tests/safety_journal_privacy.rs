@@ -1,35 +1,37 @@
-use engine_noca::computer_use::NocaOperation;
-use engine_noca::journal::{NocaActionJournal, NocaJournalEntry};
-use engine_noca::privacy::NocaPrivacyRedactor;
-use engine_noca::safety::NocaSafetyGate;
+use engine_elucid::computer_use::ElucidOperation;
+use engine_elucid::journal::{ElucidActionJournal, ElucidJournalEntry};
+use engine_elucid::privacy::ElucidPrivacyRedactor;
+use engine_elucid::safety::ElucidSafetyGate;
 use serde_json::json;
 
 #[test]
 fn safety_gate_blocks_credentials_and_requires_approval_for_actions() {
     let credential =
-        NocaSafetyGate::evaluate(NocaOperation::Act, &json!({ "path": ".ssh/id_rsa" }));
+        ElucidSafetyGate::evaluate(ElucidOperation::Act, &json!({ "path": ".ssh/id_rsa" }));
     assert!(credential.hard_blocked);
-    let unsafe_url =
-        NocaSafetyGate::evaluate(NocaOperation::Act, &json!({ "url": "file:///etc/passwd" }));
+    let unsafe_url = ElucidSafetyGate::evaluate(
+        ElucidOperation::Act,
+        &json!({ "url": "file:///etc/passwd" }),
+    );
     assert!(unsafe_url.hard_blocked);
-    let delete = NocaSafetyGate::evaluate(NocaOperation::Act, &json!({ "action": "delete" }));
+    let delete = ElucidSafetyGate::evaluate(ElucidOperation::Act, &json!({ "action": "delete" }));
     assert!(delete.approval_required);
-    let look = NocaSafetyGate::evaluate(NocaOperation::Look, &json!({}));
+    let look = ElucidSafetyGate::evaluate(ElucidOperation::Look, &json!({}));
     assert!(!look.approval_required);
 }
 
 #[test]
 fn journal_rewinds_in_reverse_order() {
-    let mut journal = NocaActionJournal::new();
+    let mut journal = ElucidActionJournal::new();
     journal.begin_task("demo".into());
-    journal.record(NocaJournalEntry::OpenedUrl {
+    journal.record(ElucidJournalEntry::OpenedUrl {
         url: "https://example.test".into(),
     });
-    journal.record(NocaJournalEntry::TypedText { chars: 4 });
-    journal.record(NocaJournalEntry::ModifiedClipboard {
+    journal.record(ElucidJournalEntry::TypedText { chars: 4 });
+    journal.record(ElucidJournalEntry::ModifiedClipboard {
         previous: Some("old".into()),
     });
-    journal.record(NocaJournalEntry::SwitchedApp {
+    journal.record(ElucidJournalEntry::SwitchedApp {
         app: "editor".into(),
     });
     assert!(journal.finish_task().is_some());
@@ -46,11 +48,11 @@ fn journal_rewinds_in_reverse_order() {
 fn privacy_redactor_masks_secrets_and_preserves_structure() {
     let input =
         "sk-1234567890abcdef ghp_1234567890abcdefghij https://user:pass@example.com 123-45-6789";
-    let redacted = NocaPrivacyRedactor::redact_text(input);
+    let redacted = ElucidPrivacyRedactor::redact_text(input);
     assert!(!redacted.contains("1234567890abcdef"));
     assert!(!redacted.contains("user:pass"));
     assert!(!redacted.contains("123-45-6789"));
     assert!(redacted.contains("[redacted]"));
-    let value = NocaPrivacyRedactor::redact_value(json!({"token":"sk-1234567890abcdef"}));
+    let value = ElucidPrivacyRedactor::redact_value(json!({"token":"sk-1234567890abcdef"}));
     assert_eq!(value["token"], "[redacted]");
 }

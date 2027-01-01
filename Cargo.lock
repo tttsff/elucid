@@ -1378,7 +1378,7 @@ dependencies = [
  "engine",
  "engine-adapters",
  "engine-domain",
- "engine-noca",
+ "engine-elucid",
  "engine-plugin",
  "engine-remote",
  "engine-search",
@@ -1446,13 +1446,13 @@ dependencies = [
  "engine-code",
  "engine-debug",
  "engine-domain",
+ "engine-elucid",
  "engine-evidence",
  "engine-gateway",
  "engine-http",
  "engine-languages",
  "engine-launch",
  "engine-mcp",
- "engine-noca",
  "engine-plugin",
  "engine-remote",
  "engine-search",
@@ -1575,6 +1575,16 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "ulid",
+]
+
+[[package]]
+name = "engine-elucid"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "uuid",
 ]
 
 [[package]]
@@ -1706,16 +1716,6 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "url",
-]
-
-[[package]]
-name = "engine-noca"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.24",
- "uuid",
 ]
 
 [[package]]

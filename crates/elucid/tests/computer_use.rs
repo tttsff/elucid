@@ -1,17 +1,17 @@
-use engine_noca::computer_use::{
-    NocaOperation, NocaOperationRequest, NocaOperationResult, NocaRuntime,
+use engine_elucid::computer_use::{
+    ElucidOperation, ElucidOperationRequest, ElucidOperationResult, ElucidRuntime,
 };
-use engine_noca::{NocaControlPlane, NocaTargetProvider};
+use engine_elucid::{ElucidControlPlane, ElucidTargetProvider};
 use serde_json::json;
 
 struct MockRuntime;
 
-impl NocaRuntime for MockRuntime {
+impl ElucidRuntime for MockRuntime {
     fn execute(
         &self,
-        request: &NocaOperationRequest,
-    ) -> Result<NocaOperationResult, engine_noca::NocaError> {
-        Ok(NocaOperationResult {
+        request: &ElucidOperationRequest,
+    ) -> Result<ElucidOperationResult, engine_elucid::ElucidError> {
+        Ok(ElucidOperationResult {
             ok: true,
             output: json!({ "operation": request.operation }),
             error: None,
@@ -20,14 +20,14 @@ impl NocaRuntime for MockRuntime {
 }
 
 #[test]
-fn terppilot_style_operations_require_approval_and_write_audit() {
-    let mut control = NocaControlPlane::new();
+fn elucid_style_operations_require_approval_and_write_audit() {
+    let mut control = ElucidControlPlane::new();
     control
-        .register_target("isolated", NocaTargetProvider::Ssh, true)
+        .register_target("isolated", ElucidTargetProvider::Ssh, true)
         .unwrap();
     let task = control.create_task("isolated", "inspect").unwrap();
-    let look = NocaOperationRequest {
-        operation: NocaOperation::Look,
+    let look = ElucidOperationRequest {
+        operation: ElucidOperation::Look,
         payload: json!({}),
     };
     assert!(
@@ -36,8 +36,8 @@ fn terppilot_style_operations_require_approval_and_write_audit() {
             .is_ok()
     );
 
-    let act = NocaOperationRequest {
-        operation: NocaOperation::Act,
+    let act = ElucidOperationRequest {
+        operation: ElucidOperation::Act,
         payload: json!({ "action": "screen" }),
     };
     assert!(
@@ -53,8 +53,8 @@ fn terppilot_style_operations_require_approval_and_write_audit() {
             .is_ok()
     );
 
-    let stop = NocaOperationRequest {
-        operation: NocaOperation::Stop,
+    let stop = ElucidOperationRequest {
+        operation: ElucidOperation::Stop,
         payload: json!({}),
     };
     assert!(
@@ -64,7 +64,7 @@ fn terppilot_style_operations_require_approval_and_write_audit() {
     );
     assert_eq!(
         control.task(&task.id).unwrap().state,
-        engine_noca::NocaTaskState::Cancelled
+        engine_elucid::ElucidTaskState::Cancelled
     );
     assert!(
         control

@@ -118,11 +118,11 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:cargo/engine-noca@0.1.0",
-      "name": "engine-noca",
+      "bom-ref": "pkg:cargo/engine-elucid@0.1.0",
+      "name": "engine-elucid",
       "version": "0.1.0",
       "scope": "required",
-      "purl": "pkg:cargo/engine-noca@0.1.0"
+      "purl": "pkg:cargo/engine-elucid@0.1.0"
     },
     {
       "type": "library",
@@ -24056,7 +24056,7 @@
         "pkg:cargo/engine@0.1.0",
         "pkg:cargo/engine-adapters@0.1.0",
         "pkg:cargo/engine-domain@0.1.0",
-        "pkg:cargo/engine-noca@0.1.0",
+        "pkg:cargo/engine-elucid@0.1.0",
         "pkg:cargo/engine-plugin@0.1.0",
         "pkg:cargo/engine-remote@0.1.0",
         "pkg:cargo/engine-workspace@0.1.0",
@@ -24146,7 +24146,7 @@
         "pkg:cargo/engine-http@0.1.0",
         "pkg:cargo/engine-languages@0.1.0",
         "pkg:cargo/engine-launch@0.1.0",
-        "pkg:cargo/engine-noca@0.1.0",
+        "pkg:cargo/engine-elucid@0.1.0",
         "pkg:cargo/engine-plugin@0.1.0",
         "pkg:cargo/engine-remote@0.1.0",
         "pkg:cargo/engine-search@0.1.0",
@@ -24274,7 +24274,7 @@
       ]
     },
     {
-      "ref": "pkg:cargo/engine-noca@0.1.0",
+      "ref": "pkg:cargo/engine-elucid@0.1.0",
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
         "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157",

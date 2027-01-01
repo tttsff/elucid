@@ -1,13 +1,13 @@
-import type { NocaApi, NocaOperation, NocaTargetProvider } from './types'
+import type { ElucidApi, ElucidOperation, ElucidTargetProvider } from './types'
 
-export class NocaController {
-  private readonly api: NocaApi
+export class ElucidController {
+  private readonly api: ElucidApi
 
-  constructor(api: NocaApi) {
+  constructor(api: ElucidApi) {
     this.api = api
   }
 
-  registerTarget(id: string, provider: NocaTargetProvider, isolated = true) {
+  registerTarget(id: string, provider: ElucidTargetProvider, isolated = true) {
     if (!isolated) return Promise.reject(new Error('computer-use targets must be isolated'))
     return this.api.registerTarget(id, provider, isolated)
   }
@@ -33,23 +33,23 @@ export class NocaController {
   listApprovals() { return this.api.listApprovals() }
   audit() { return this.api.audit() }
 
-  computerUse(taskId: string, operation: NocaOperation, payload: unknown) {
-    if (!this.api.computerUse) return Promise.reject(new Error('NOCA computer use is unavailable'))
+  computerUse(taskId: string, operation: ElucidOperation, payload: unknown) {
+    if (!this.api.computerUse) return Promise.reject(new Error('Elucid computer use is unavailable'))
     return this.api.computerUse(taskId, operation, payload)
   }
 
   undo() {
-    if (!this.api.undo) return Promise.reject(new Error('NOCA undo is unavailable'))
+    if (!this.api.undo) return Promise.reject(new Error('Elucid undo is unavailable'))
     return this.api.undo()
   }
 
   complete(taskId: string) {
-    if (!this.api.complete) return Promise.reject(new Error('NOCA complete is unavailable'))
+    if (!this.api.complete) return Promise.reject(new Error('Elucid complete is unavailable'))
     return this.api.complete(taskId)
   }
 
   mcp(request: unknown) {
-    if (!this.api.mcp) return Promise.reject(new Error('NOCA MCP is unavailable'))
+    if (!this.api.mcp) return Promise.reject(new Error('Elucid MCP is unavailable'))
     return this.api.mcp(request)
   }
 }

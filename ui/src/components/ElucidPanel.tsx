@@ -1,24 +1,24 @@
 import { useEffect, useState } from 'react'
-import { tauriNocaApi } from '../noca/api'
-import { NocaController } from '../noca/controller'
+import { tauriElucidApi } from '../elucid/api'
+import { ElucidController } from '../elucid/controller'
 import type {
-  NocaApproval,
-  NocaAuditEntry,
-  NocaTarget,
-  NocaTargetProvider,
-  NocaTask,
-} from '../noca/types'
+  ElucidApproval,
+  ElucidAuditEntry,
+  ElucidTarget,
+  ElucidTargetProvider,
+  ElucidTask,
+} from '../elucid/types'
 import { Button } from './ui/button'
 
-const controller = new NocaController(tauriNocaApi)
+const controller = new ElucidController(tauriElucidApi)
 
-export function NocaPanel() {
-  const [targets, setTargets] = useState<NocaTarget[]>([])
-  const [tasks, setTasks] = useState<NocaTask[]>([])
-  const [approvals, setApprovals] = useState<NocaApproval[]>([])
-  const [audit, setAudit] = useState<NocaAuditEntry[]>([])
+export function ElucidPanel() {
+  const [targets, setTargets] = useState<ElucidTarget[]>([])
+  const [tasks, setTasks] = useState<ElucidTask[]>([])
+  const [approvals, setApprovals] = useState<ElucidApproval[]>([])
+  const [audit, setAudit] = useState<ElucidAuditEntry[]>([])
   const [targetId, setTargetId] = useState('isolated')
-  const [provider, setProvider] = useState<NocaTargetProvider>('ssh')
+  const [provider, setProvider] = useState<ElucidTargetProvider>('ssh')
   const [prompt, setPrompt] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [operationResult, setOperationResult] = useState<unknown>(null)
@@ -84,9 +84,9 @@ export function NocaPanel() {
   }
 
   return (
-    <details className="noca-panel" aria-label="Computer Use NOCA">
-      <summary>Computer Use (NOCA)</summary>
-      <div className="noca-panel-body">
+    <details className="elucid-panel" aria-label="Computer Use Elucid">
+      <summary>Computer Use (Elucid)</summary>
+      <div className="elucid-panel-body">
         <p className="agent-hint">
           Optional external runtime. Isolated targets and explicit approvals only.
         </p>
@@ -98,7 +98,7 @@ export function NocaPanel() {
           Provider
           <select
             value={provider}
-            onChange={(event) => setProvider(event.target.value as NocaTargetProvider)}
+            onChange={(event) => setProvider(event.target.value as ElucidTargetProvider)}
           >
             <option value="ssh">SSH</option>
             <option value="multipass">Multipass</option>
