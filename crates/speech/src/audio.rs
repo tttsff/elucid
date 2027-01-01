@@ -66,7 +66,15 @@ pub fn prepare_for_stt(
     if duration_seconds < MIN_RECORDING_SECONDS {
         return Err(SpeechError::RecordingTooShort);
     }
-    if duration_seconds > max_seconds as f32 + 0.25 {
+    // Sound servers do hand out values that are not numbers.
+    let mut samples = samples
+        .into_iter()
+        .map(|sample| if sample.is_finite() { sample } else { 0.0 })
+        .collect::<Vec<_>>();
+    // A recording that ran a moment past its limit keeps the limit.
+    samples.truncate(sample_rate as usize * max_seconds as usize);
+    // Far more than the limit was never recorded under it.
+    if duration_seconds > max_seconds as f32 + 1.0 {
         return Err(SpeechError::Capture(
             "the captured audio exceeded its maximum duration".to_owned(),
         ));
@@ -402,5 +410,19 @@ mod tests {
             prepare_for_stt(vec![0.0; 100], 16_000, 60),
             Err(SpeechError::RecordingTooShort)
         ));
+    }
+
+    #[test]
+    fn a_recording_a_moment_past_its_limit_is_kept_and_cleaned() {
+        let rate = 16_000;
+        let mut samples = (0..rate as usize * 60 + 4_000)
+            .map(|at| (at as f32 / 8.0).sin() * 0.3)
+            .collect::<Vec<_>>();
+        samples[100] = f32::NAN;
+        samples[200] = f32::INFINITY;
+        let (wav, _) = prepare_for_stt(samples, rate, 60).unwrap();
+        assert!(wav.len() > 44);
+        let long = vec![0.3; rate as usize * 62];
+        assert!(prepare_for_stt(long, rate, 60).is_err());
     }
 }

@@ -148,6 +148,9 @@ struct Shared {
     more: AtomicBool,
     speaking: AtomicBool,
     reply: Mutex<String>,
+    /// Held while a sentence starts to play or a reply is cut off, so that a
+    /// reply cut off meanwhile never starts.
+    playing: Mutex<()>,
     /// When the last reply ended.
     ended: Mutex<Option<Instant>>,
     player: Option<Player>,
@@ -224,10 +227,13 @@ impl Shared {
     }
 
     fn hush(&self, interrupted: bool) {
-        self.turn.fetch_add(1, Ordering::SeqCst);
-        self.more.store(false, Ordering::SeqCst);
-        if let Some(player) = &self.player {
-            player.clear();
+        {
+            let _playing = self.playing.lock().unwrap_or_else(|e| e.into_inner());
+            self.turn.fetch_add(1, Ordering::SeqCst);
+            self.more.store(false, Ordering::SeqCst);
+            if let Some(player) = &self.player {
+                player.clear();
+            }
         }
         if self.speaking.swap(false, Ordering::SeqCst) {
             self.end();
@@ -257,6 +263,8 @@ impl Shared {
             && self.speaking.swap(false, Ordering::SeqCst)
         {
             self.end();
+            // The time for an answer starts when the reply is over.
+            self.touch();
             self.emit(VoiceLiveEvent::Quiet { interrupted: false });
         }
     }
@@ -418,6 +426,10 @@ fn is_mid_thought(text: &str) -> bool {
     let text = text.trim_end();
     if text.ends_with([',', ':', ';', '-', '–', '—', '…']) || text.ends_with("...") {
         return true;
+    }
+    // A question or an exclamation is finished, whatever its last word.
+    if text.ends_with(['?', '!']) {
+        return false;
     }
     words(text).last().is_some_and(|word| {
         [
@@ -672,16 +684,60 @@ impl Reference {
         Ok(())
     }
 
-    fn is_complete(&self) -> bool {
-        self.waiting.len() >= ECHO_FRAME
-    }
-
     fn frame(&mut self) -> Vec<f32> {
         let there = self.waiting.len().min(ECHO_FRAME);
         let mut frame = self.waiting.drain(..there).collect::<Vec<_>>();
         self.owed += ECHO_FRAME - there;
+        // Speakers that stopped leave nothing to wait for.
+        self.owed = self.owed.min(RATE as usize);
         frame.resize(ECHO_FRAME, 0.0);
         frame
+    }
+}
+
+/// The speakers play on a clock of their own, which may run a little faster or
+/// slower than the microphone's. What was played is stretched or squeezed to
+/// the microphone's count, slowly, so that the reply stays in step with its echo.
+#[derive(Default)]
+struct Drift {
+    ratio: f64,
+    position: f64,
+    last: f32,
+}
+
+impl Drift {
+    /// `played`, as many samples as the microphone gave meanwhile.
+    fn follow(&mut self, played: &[f32], heard: usize) -> Vec<f32> {
+        if heard == 0 {
+            return Vec::new();
+        }
+        if self.ratio == 0.0 {
+            self.ratio = 1.0;
+        }
+        let seen = (played.len() as f64 / heard as f64).clamp(0.9, 1.1);
+        // About a minute to follow a change: sentences come and go faster.
+        self.ratio += (seen - self.ratio) * 0.002;
+        let mut source = Vec::with_capacity(played.len() + 1);
+        source.push(self.last);
+        source.extend_from_slice(played);
+        if let Some(last) = played.last() {
+            self.last = *last;
+        }
+        let mut out = Vec::with_capacity(heard);
+        let mut position = self.position;
+        while out.len() < heard && position < (source.len() - 1) as f64 {
+            let at = position as usize;
+            let share = (position - at as f64) as f32;
+            out.push(source[at] * (1.0 - share) + source[at + 1] * share);
+            position += self.ratio;
+        }
+        // Not enough played yet: silence, and start from the newest sample.
+        if out.len() < heard {
+            out.resize(heard, 0.0);
+            position = (source.len() - 1) as f64;
+        }
+        self.position = position - (source.len() - 1) as f64;
+        out
     }
 }
 
@@ -709,6 +765,9 @@ struct Listener {
     detector: Option<(tinyasr::Vad, tinyasr::VadState)>,
     noise: f32,
     reference: Option<Reference>,
+    drift: Drift,
+    /// Microphone samples since the speakers were last asked what they played.
+    heard_since: usize,
     canceller: EchoCanceller,
     echo: Echo,
     level_frames: u32,
@@ -768,9 +827,6 @@ impl Listener {
     /// The next 32 ms, or none when nothing came or listening was turned off.
     fn frame(&mut self) -> Result<Option<Frame>, EngineError> {
         self.shared.settle();
-        if self.shared.wake_expired() {
-            self.shared.go_dormant();
-        }
         while self.waiting.len() < FRAME {
             if self.is_off() {
                 return Ok(None);
@@ -782,6 +838,8 @@ impl Listener {
                 if let Some(player) = &self.shared.player {
                     let _ = player.take_played();
                     self.reference = Some(Reference::new(player.sample_rate())?);
+                    self.drift = Drift::default();
+                    self.heard_since = 0;
                 }
             }
             let Some((source, resampler)) = self.source.as_mut() else {
@@ -794,17 +852,31 @@ impl Listener {
         }
         let mut samples = self.waiting.drain(..FRAME).collect::<Vec<_>>();
         if let (Some(player), Some(reference)) = (&self.shared.player, self.reference.as_mut()) {
-            reference.add(&player.take_played())?;
-            // The speakers report in blocks as well: the last one may be on its
-            // way.
-            for _ in 0..6 {
-                if reference.is_complete() {
-                    break;
+            if player.lost() {
+                // The speakers went away: nothing is playing any more, and the
+                // next reply goes to the speakers there are now.
+                player.clear();
+                let _ = player.take_played();
+                self.reference = None;
+            } else {
+                self.heard_since += FRAME;
+                let mut played = player.take_played();
+                // The speakers report in blocks as well: the last one may be on
+                // its way.
+                for _ in 0..6 {
+                    let due = self.heard_since * player.sample_rate() as usize / RATE as usize;
+                    if played.len() >= due {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                    played.extend(player.take_played());
                 }
-                std::thread::sleep(Duration::from_millis(5));
-                reference.add(&player.take_played())?;
+                // Counted in the speakers' own samples.
+                let due = self.heard_since * player.sample_rate() as usize / RATE as usize;
+                let played = self.drift.follow(&played, due);
+                reference.add(&played)?;
+                samples = self.canceller.clean(&samples, &reference.frame());
             }
-            samples = self.canceller.clean(&samples, &reference.frame());
         }
         let rms = (samples.iter().map(|sample| sample * sample).sum::<f32>() / FRAME as f32).sqrt();
         let mut voiced = match self.detector.as_mut() {
@@ -844,6 +916,13 @@ impl Listener {
                 }
                 continue;
             };
+            // Between sentences, never in the middle of one or of a reply.
+            if self.shared.wake_expired()
+                && !self.shared.speaking.load(Ordering::SeqCst)
+                && self.shared.pending.load(Ordering::SeqCst) == 0
+            {
+                self.shared.go_dormant();
+            }
             lead.push_back(frame);
             if lead.len() > keep {
                 lead.pop_front();
@@ -1447,7 +1526,8 @@ fn say(shared: &Shared, queue: &Sender<SayJob>, text: String, language: String, 
     if text.trim().is_empty() {
         return;
     }
-    if !shared.speaking.load(Ordering::SeqCst) {
+    // A sentence queued before the one before it is heard is part of the reply.
+    if !shared.speaking.load(Ordering::SeqCst) && shared.pending.load(Ordering::SeqCst) == 0 {
         shared.reply().clear();
     }
     {
@@ -1476,8 +1556,11 @@ fn speak_queue(shared: &Shared, voice: &Voice, queue: &Receiver<SayJob>) {
         };
         if is_current() {
             match voice.sound(&job.text, &job.language) {
-                Ok((samples, rate)) if is_current() && !samples.is_empty() => {
-                    if let Some(player) = &shared.player {
+                Ok((samples, rate)) if !samples.is_empty() => {
+                    let _playing = shared.playing.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(player) = &shared.player
+                        && is_current()
+                    {
                         shared.speaking.store(true, Ordering::SeqCst);
                         match player.play(&samples, rate) {
                             Ok(()) => shared.emit(VoiceLiveEvent::Speaking {
@@ -1513,6 +1596,9 @@ struct Conversation {
 pub(crate) struct VoiceLive {
     current: Mutex<Option<Conversation>>,
     desktop: Arc<Desktop>,
+    /// Starting and stopping take turns, so that two starts never leave a
+    /// microphone open that nothing listens to.
+    switching: tokio::sync::Mutex<()>,
 }
 
 impl VoiceLive {
@@ -1549,7 +1635,8 @@ impl Engine {
         consent_remote: bool,
         sink: UnboundedSender<VoiceLiveEvent>,
     ) -> Result<(), EngineError> {
-        self.voice_live_stop().await?;
+        let _switching = self.inner.voice_live.switching.lock().await;
+        self.stop_voice_live().await?;
         let settings = self.voice_settings()?;
         let runtime = tokio::runtime::Handle::current();
         let (stt, stt_local) = self.voice_stt_request(&settings, consent_remote)?;
@@ -1621,6 +1708,7 @@ impl Engine {
                     more: AtomicBool::new(false),
                     speaking: AtomicBool::new(false),
                     reply: Mutex::new(String::new()),
+                    playing: Mutex::new(()),
                     ended: Mutex::new(None),
                     player,
                     wake_word: wake_word.clone(),
@@ -1667,6 +1755,8 @@ impl Engine {
                     .map(|detector| (detector, tinyasr::VadState::new())),
                 noise: 0.01,
                 reference,
+                drift: Drift::default(),
+                heard_since: 0,
                 canceller: EchoCanceller::default(),
                 echo: Echo::default(),
                 level_frames: 0,
@@ -1713,6 +1803,11 @@ impl Engine {
     }
 
     pub async fn voice_live_stop(&self) -> Result<(), EngineError> {
+        let _switching = self.inner.voice_live.switching.lock().await;
+        self.stop_voice_live().await
+    }
+
+    async fn stop_voice_live(&self) -> Result<(), EngineError> {
         let live = Arc::clone(&self.inner.voice_live);
         let asr = self.tinyasr_runtime();
         let fast = self.fast_voice();
@@ -1795,7 +1890,7 @@ impl Engine {
 
     pub fn voice_live_hush(&self) {
         if let Some(conversation) = self.inner.voice_live.current().as_ref() {
-            conversation.shared.hush(true);
+            conversation.shared.hush(false);
         }
     }
 }
@@ -1813,6 +1908,16 @@ mod tests {
         assert!(command < sure && sure < unsure, "{command} {sure} {unsure}");
         assert!(pause_needed("Open Firefox and", Some(0.9), idle, false, true) >= 1_000);
         assert!(pause_needed("skriv ett mejl till", Some(0.9), idle, false, true) >= 1_000);
+        // A question is finished even when its last word often starts more.
+        for question in [
+            "What are you waiting for?",
+            "Who is that?",
+            "Vad väntar du på?",
+            "Vem är det?",
+        ] {
+            let pause = pause_needed(question, Some(0.9), idle, false, true);
+            assert!(pause < 400, "{question}: {pause}");
+        }
         assert!(pause_needed("yes", None, VoicePhase::Approval, false, true) < 300);
         // A recognizer that hears nothing yet gets a fixed pause.
         assert_eq!(pause_needed("", None, idle, false, false), 700);
@@ -1993,6 +2098,7 @@ mod tests {
             more: AtomicBool::new(false),
             speaking: AtomicBool::new(false),
             reply: Mutex::new(String::new()),
+            playing: Mutex::new(()),
             ended: Mutex::new(None),
             player: None,
             wake_word: String::new(),
@@ -2019,6 +2125,8 @@ mod tests {
                 .map(|detector| (detector, tinyasr::VadState::new())),
             noise: 0.01,
             reference: None,
+            drift: Drift::default(),
+            heard_since: 0,
             canceller: EchoCanceller::default(),
             echo: Echo::default(),
             level_frames: 0,
@@ -2090,5 +2198,83 @@ mod tests {
                 path.display()
             );
         }
+    }
+
+    #[test]
+    fn the_speakers_are_kept_in_step_with_the_microphone() {
+        // The speakers give 0.1 % more samples than the microphone counts.
+        let mut drift = Drift::default();
+        let mut played_total = 0;
+        let mut out_total = 0;
+        let mut position_error = Vec::new();
+        for block in 0..2_000 {
+            let heard = 512;
+            let due = ((block + 1) * heard) as f64 * 1.001;
+            let count = due as usize - played_total;
+            let played = (0..count)
+                .map(|at| ((played_total + at) as f32 / 10.0).sin())
+                .collect::<Vec<_>>();
+            played_total += count;
+            let out = drift.follow(&played, heard);
+            assert_eq!(out.len(), heard);
+            out_total += out.len();
+            if block > 1_500 {
+                // Where the output stands in the played sound, against the
+                // microphone's count.
+                position_error.push(played_total as f64 / 1.001 - out_total as f64);
+            }
+        }
+        let first = position_error[0];
+        let last = position_error[position_error.len() - 1];
+        assert!(
+            (last - first).abs() < 64.0,
+            "drifted {} samples",
+            last - first
+        );
+        assert!((drift.ratio - 1.001).abs() < 0.0005, "{}", drift.ratio);
+    }
+
+    #[test]
+    fn a_sentence_queued_before_the_first_is_heard_belongs_to_the_reply() {
+        let (sink, _events) = tokio::sync::mpsc::unbounded_channel();
+        let (queue, jobs) = channel();
+        let shared = Shared {
+            stop: AtomicBool::new(false),
+            muted: AtomicBool::new(false),
+            phase: AtomicU8::new(0),
+            turn: AtomicU64::new(0),
+            pending: AtomicUsize::new(0),
+            more: AtomicBool::new(false),
+            speaking: AtomicBool::new(false),
+            reply: Mutex::new(String::new()),
+            playing: Mutex::new(()),
+            ended: Mutex::new(None),
+            player: None,
+            wake_word: String::new(),
+            wake_minutes: 5,
+            dormant: AtomicBool::new(false),
+            until: Mutex::new(None),
+            sink,
+        };
+        say(
+            &shared,
+            &queue,
+            "Stockholm.".to_owned(),
+            "en".to_owned(),
+            true,
+        );
+        say(
+            &shared,
+            &queue,
+            "It has many islands.".to_owned(),
+            "en".to_owned(),
+            true,
+        );
+        assert_eq!(shared.reply().trim(), "Stockholm. It has many islands.");
+        // Once the reply is over, the next one starts afresh.
+        shared.pending.store(0, Ordering::SeqCst);
+        say(&shared, &queue, "Yes?".to_owned(), "en".to_owned(), false);
+        assert_eq!(shared.reply().trim(), "Yes?");
+        drop(jobs);
     }
 }

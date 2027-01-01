@@ -1022,11 +1022,45 @@ impl TinyAsrRuntime {
 /// chose, English, and the language and country of the system ("en_SE" is
 /// somebody in Sweden with an English desktop).
 pub(crate) fn preferred_languages(hint: Option<&str>) -> Vec<String> {
-    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+    languages_of_locale(hint, &system_locale())
+}
+
+/// The language and country of the system. An app opened from the desktop on
+/// macOS or Windows is not told them in its environment.
+fn system_locale() -> String {
+    let told = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
-        .unwrap_or_default();
-    languages_of_locale(hint, &locale)
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()));
+    if let Some(locale) = told {
+        return locale;
+    }
+    let ask = |program: &str, args: &[&str]| {
+        std::process::Command::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+            .filter(|locale| !locale.is_empty())
+    };
+    let found = if cfg!(target_os = "macos") {
+        ask("defaults", &["read", "-g", "AppleLocale"])
+    } else if cfg!(target_os = "windows") {
+        ask(
+            "powershell.exe",
+            &[
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "[Globalization.CultureInfo]::CurrentCulture.Name",
+            ],
+        )
+    } else {
+        None
+    };
+    found.unwrap_or_default()
 }
 
 fn languages_of_locale(hint: Option<&str>, locale: &str) -> Vec<String> {

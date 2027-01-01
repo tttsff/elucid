@@ -6,6 +6,7 @@
 use crate::desktop::{Done, Speech, Step};
 use crate::engine::Engine;
 use crate::error::EngineError;
+use crate::schedule::{find_ignoring_case, length_ignoring_case};
 use serde::{Deserialize, Serialize};
 
 const SETTINGS_KEY: &str = "voice.routines.v1";
@@ -69,7 +70,6 @@ pub fn parse_routine(text: &str) -> Option<ParsedRoutine> {
     if trimmed.is_empty() || trimmed.len() > 400 {
         return None;
     }
-    let lower = trimmed.to_lowercase();
     let leads = [
         "when i say ",
         "whenever i say ",
@@ -79,18 +79,19 @@ pub fn parse_routine(text: &str) -> Option<ParsedRoutine> {
         "om jag säger ",
         "varje gång jag säger ",
     ];
-    let lead = leads.iter().find(|p| lower.starts_with(*p))?;
-    let rest = trimmed[lead.len()..].trim();
+    let lead = leads
+        .iter()
+        .find_map(|lead| length_ignoring_case(trimmed, lead))?;
+    let rest = trimmed[lead..].trim();
     // Split trigger from actions on the first comma, colon, " -> ", or " do "/" gör ".
     let split = [",", ":", " -> ", " => "]
         .iter()
         .filter_map(|sep| rest.find(sep).map(|idx| (idx, sep.len())))
         .min_by_key(|(idx, _)| *idx)
         .or_else(|| {
-            let rl = rest.to_lowercase();
             [" do ", " gör ", " gor "]
                 .iter()
-                .filter_map(|sep| rl.find(sep).map(|idx| (idx, sep.len())))
+                .filter_map(|sep| find_ignoring_case(rest, sep))
                 .min_by_key(|(idx, _)| *idx)
         })?;
     let trigger = clean_phrase(&rest[..split.0]);
@@ -256,6 +257,16 @@ mod tests {
             .unwrap();
         assert_eq!(sv.trigger, "god morgon");
         assert_eq!(sv.steps, vec!["öppna Firefox", "sätt volymen på 30"]);
+    }
+
+    #[test]
+    fn letters_that_change_length_in_lowercase_keep_the_split_in_place() {
+        let parsed = parse_routine("When I say ẞ do open Firefox").unwrap();
+        assert_eq!(parsed.trigger, "ẞ");
+        assert_eq!(parsed.steps, vec!["open Firefox"]);
+        let parsed = parse_routine("When I say İİ good night DO open Firefox").unwrap();
+        assert_eq!(parsed.trigger, "İİ good night");
+        assert_eq!(parsed.steps, vec!["open Firefox"]);
     }
 
     #[test]

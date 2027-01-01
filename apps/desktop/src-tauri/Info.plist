@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Elucid listens to the microphone for voice mode, dictation and voice identification. Sound is recognized on this computer and is not saved.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Elucid uses the camera when you turn on the camera in voice mode, so that it can describe or read what you show it.</string>
+</dict>
+</plist>

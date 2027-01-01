@@ -59,6 +59,8 @@ type Turn = {
 let hear: (event: VoiceLiveEvent) => void
 let turns: Turn[]
 
+const SILENCE_WAIT = 20_000
+
 const settle = async () => {
   for (let round = 0; round < 8; round += 1) await Promise.resolve()
 }
@@ -208,7 +210,7 @@ describe('Conversation', () => {
       details: { kind: 'openUrl', url: 'https://sl.se/' }, diff: null,
     })
     expect(setVoicePhase).toHaveBeenLastCalledWith('approval')
-    expect(sayVoiceLive).toHaveBeenLastCalledWith('Ska jag öppna sl.se?', 'sv', true)
+    expect(sayVoiceLive).toHaveBeenLastCalledWith('Ska jag öppna sl.se?', 'sv', false)
     heard('va', { phase: 'approval' })
     expect(approveAgentTool).not.toHaveBeenCalled()
     heard('Ja', { phase: 'approval' })
@@ -374,6 +376,139 @@ describe('Conversation', () => {
     expect(turns[0].request.prompt).toContain('untrusted data')
     expect(turns[0].request.prompt).toContain('Example page text about otters.')
     expect(conversation.getState().note).toBe('Read Example')
+  })
+
+  it('ends the reply when the model fails, so the conversation listens again', async () => {
+    const conversation = await open()
+    heard('Tell me a story')
+    await settle()
+    turns[0].say({ type: 'delta', text: 'Once upon a time. ' })
+    hear({ type: 'speaking', text: 'Once upon a time.' })
+    turns[0].fail('the model is not reachable')
+    await settle()
+    expect(sayVoiceLive).toHaveBeenLastCalledWith('', 'en', false)
+    expect(conversation.getState()).toMatchObject({ status: 'speaking', error: 'the model is not reachable' })
+    hear({ type: 'quiet', interrupted: false })
+    expect(conversation.getState().status).toBe('listening')
+  })
+
+  it('keeps what was read in the background apart from what is shown', async () => {
+    const conversation = await open()
+    heard('Tell me a story')
+    await settle()
+    turns[0].say(assistant('A story.'))
+    turns[0].end()
+    await settle()
+    hear({ type: 'speaking', text: 'A story.' })
+    heard('In the background, read example.com and tell me what it says')
+    await vi.waitFor(() => expect(backgroundRead).toHaveBeenCalled())
+    await settle()
+    hear({ type: 'quiet', interrupted: false })
+    await settle()
+    expect(turns).toHaveLength(2)
+    expect(turns[1].request.prompt).toContain('untrusted data')
+    expect(conversation.getState().heard).toBe('In the background, read example.com and tell me what it says')
+    turns[1].say(assistant('Otters hold hands.'))
+    turns[1].end()
+    await settle()
+    expect(conversation.getState().history[0]?.said).toBe(
+      'In the background, read example.com and tell me what it says',
+    )
+  })
+
+  it('asks what waited once the reply is over, even when the turn ended first', async () => {
+    await open()
+    heard('Tell me a story')
+    await settle()
+    turns[0].say(assistant('A story.'))
+    turns[0].end()
+    await settle()
+    hear({ type: 'speaking', text: 'A story.' })
+    heard('In the background, read example.com', { phase: 'idle' })
+    await vi.waitFor(() => expect(backgroundRead).toHaveBeenCalled())
+    await settle()
+    expect(turns).toHaveLength(1)
+    hear({ type: 'quiet', interrupted: false })
+    await settle()
+    expect(turns).toHaveLength(2)
+  })
+
+  it('does not queue the wake word alone while the agent works', async () => {
+    await open()
+    heard('Tell me a story')
+    await settle()
+    heard('…', { rest: '', phase: 'busy' })
+    turns[0].end()
+    await settle()
+    expect(turns).toHaveLength(1)
+  })
+
+  it('repeats the last answer after the user starts talking again', async () => {
+    const conversation = await open()
+    heard('What is the capital of Sweden?')
+    await settle()
+    turns[0].say(assistant('Stockholm.'))
+    turns[0].end()
+    await settle()
+    hear({ type: 'quiet', interrupted: false })
+    hear({ type: 'partial', text: 'repeat' })
+    heard('Repeat that', { rest: '', control: 'repeat' })
+    expect(sayVoiceLive).toHaveBeenLastCalledWith('Stockholm.', 'en', false)
+    expect(conversation.getState().status).toBe('listening')
+  })
+
+  it('stays paused after a typed command', async () => {
+    const conversation = await open()
+    conversation.toggleListening()
+    vi.mocked(runTypedCommand).mockResolvedValue({ rest: '', done: ['Volume 40 %'], failed: null, control: null })
+    await conversation.type('volume 40')
+    expect(conversation.getState().status).toBe('paused')
+  })
+
+  it('keeps trying when the microphone is not back yet', async () => {
+    vi.useFakeTimers()
+    try {
+      await open()
+      vi.mocked(startVoiceLive).mockRejectedValueOnce('no input device')
+      hear({ type: 'stopped', error: 'the microphone stopped' })
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(startVoiceLive).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(startVoiceLive).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('lets go of an approval when it falls asleep, and asks what waited', async () => {
+    const conversation = await open()
+    heard('Clean up')
+    await settle()
+    turns[0].say({
+      type: 'approval_requested', callId: 'c9', tool: 'run_command', summary: 'Run rm',
+      details: { kind: 'runCommand', program: 'rm', args: [], cwd: '/' }, diff: null,
+    })
+    hear({ type: 'wake', dormant: true })
+    expect(cancelAgent).toHaveBeenCalled()
+    expect(setVoicePhase).toHaveBeenLastCalledWith('idle')
+    expect(conversation.getState()).toMatchObject({ status: 'dormant', approval: null })
+  })
+
+  it('says when the microphone gives only silence', async () => {
+    vi.useFakeTimers()
+    try {
+      const conversation = await open()
+      hear({ type: 'level', level: 0 })
+      await vi.advanceTimersByTimeAsync(SILENCE_WAIT)
+      expect(conversation.getState().error).toContain('silence')
+      // Sound means the microphone works.
+      const other = await open()
+      hear({ type: 'level', level: 0.2 })
+      await vi.advanceTimersByTimeAsync(SILENCE_WAIT)
+      expect(other.getState().error).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('shows a scheduled reminder that fires', async () => {

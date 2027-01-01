@@ -10,7 +10,7 @@ use crate::error::EngineError;
 use crate::web::{ObscuraBrowser, validate_web_url};
 use regex::Regex;
 use serde::Serialize;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::OnceLock;
 use std::time::Duration;
 use url::Url;
@@ -19,6 +19,7 @@ const PAGE_LIMIT: usize = 6_000;
 const SEARCH_LIMIT: usize = 5;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_BYTES: usize = 2 * 1024 * 1024;
+const MAX_REDIRECTS: usize = 5;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -235,6 +236,7 @@ fn truncate(text: &str, limit: usize) -> String {
 fn private_ip(ip: &IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => {
+            let [first, second, ..] = ip.octets();
             ip.is_private()
                 || ip.is_loopback()
                 || ip.is_link_local()
@@ -242,6 +244,9 @@ fn private_ip(ip: &IpAddr) -> bool {
                 || ip.is_unspecified()
                 || ip.is_multicast()
                 || ip.is_documentation()
+                || first == 0
+                // Shared by carriers and private overlay networks.
+                || (first == 100 && (64..128).contains(&second))
         }
         IpAddr::V6(ip) => {
             ip.is_loopback()
@@ -249,36 +254,39 @@ fn private_ip(ip: &IpAddr) -> bool {
                 || ip.is_unique_local()
                 || ip.is_unicast_link_local()
                 || ip.is_multicast()
+                || ip
+                    .to_ipv4_mapped()
+                    .is_some_and(|ip| private_ip(&IpAddr::V4(ip)))
         }
     }
 }
 
-async fn public_host(url: &Url) -> Result<(), String> {
-    let host = url.host_str().ok_or("the address has no host")?;
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        return if private_ip(&ip) {
-            Err("private and local network addresses are not read.".to_owned())
-        } else {
-            Ok(())
-        };
-    }
+/// The addresses behind a URL, when every one of them is on the internet.
+async fn public_addresses(url: &Url) -> Result<Vec<SocketAddr>, String> {
     let port = url.port_or_known_default().unwrap_or(443);
-    let resolved = tokio::net::lookup_host((host, port))
-        .await
-        .map_err(|error| format!("could not find {host}: {error}"))?
-        .collect::<Vec<_>>();
-    if resolved.is_empty() {
-        return Err(format!("could not find {host}"));
+    let addresses = match url.host().ok_or("the address has no host")? {
+        url::Host::Ipv4(ip) => vec![SocketAddr::new(IpAddr::V4(ip), port)],
+        url::Host::Ipv6(ip) => vec![SocketAddr::new(IpAddr::V6(ip), port)],
+        url::Host::Domain(host) => tokio::net::lookup_host((host, port))
+            .await
+            .map_err(|error| format!("could not find {host}: {error}"))?
+            .collect(),
+    };
+    if addresses.is_empty() {
+        return Err(format!("could not find {}", url.host_str().unwrap_or("")));
     }
-    if resolved.iter().any(|address| private_ip(&address.ip())) {
+    if addresses.iter().any(|address| private_ip(&address.ip())) {
         return Err("private and local network addresses are not read.".to_owned());
     }
-    Ok(())
+    Ok(addresses)
 }
 
-fn http_client() -> Result<reqwest::Client, String> {
+/// A client for one request: it follows no redirect, and reaches the host only
+/// at the addresses that were checked, whatever the name resolves to later.
+fn http_client(host: &str, addresses: &[SocketAddr]) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::limited(5))
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve_to_addrs(host, addresses)
         .timeout(FETCH_TIMEOUT)
         .connect_timeout(Duration::from_secs(10))
         .user_agent(
@@ -288,16 +296,43 @@ fn http_client() -> Result<reqwest::Client, String> {
         .map_err(|error| error.to_string())
 }
 
+/// Open a page on the internet. Every redirect is checked like the first
+/// address, so a public page cannot lead to this computer or its network.
+async fn open_public(
+    url: &str,
+    addresses_of: impl AsyncFn(&Url) -> Result<Vec<SocketAddr>, String>,
+) -> Result<reqwest::Response, String> {
+    let mut next = validate_web_url(url)?;
+    for _ in 0..=MAX_REDIRECTS {
+        let addresses = addresses_of(&next).await?;
+        let client = http_client(next.host_str().unwrap_or(""), &addresses)?;
+        let response = client
+            .get(next.clone())
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|error| format!("could not read {url}: {error}"))?;
+        let target = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .filter(|_| response.status().is_redirection())
+            .and_then(|value| std::str::from_utf8(value.as_bytes()).ok());
+        let Some(target) = target else {
+            return Ok(response);
+        };
+        let target = next
+            .join(target)
+            .map_err(|error| format!("could not read {url}: {error}"))?;
+        next = validate_web_url(target.as_str())?;
+    }
+    Err(format!("could not read {url}: too many redirects"))
+}
+
 async fn fetch_limited(url: &str) -> Result<(String, Option<String>), String> {
-    let parsed = validate_web_url(url)?;
-    public_host(&parsed).await?;
-    let client = http_client()?;
-    let mut response = client
-        .get(parsed)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|error| format!("could not read {url}: {error}"))?;
+    read_limited(open_public(url, public_addresses).await?).await
+}
+
+async fn read_limited(mut response: reqwest::Response) -> Result<(String, Option<String>), String> {
     let content_type = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -378,16 +413,15 @@ fn decode_duckduckgo_url(href: &str) -> String {
 
 async fn search_direct(query: &str) -> Result<String, String> {
     let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
-    let client = http_client()?;
-    let html = client
-        .get(format!("https://html.duckduckgo.com/html/?q={encoded}"))
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|error| format!("the web search failed: {error}"))?
-        .text()
-        .await
-        .map_err(|error| error.to_string())?;
+    let html = open_public(
+        &format!("https://html.duckduckgo.com/html/?q={encoded}"),
+        public_addresses,
+    )
+    .await
+    .map_err(|error| format!("the web search failed: {error}"))?
+    .text()
+    .await
+    .map_err(|error| error.to_string())?;
     let hits = parse_duckduckgo(&html);
     if hits.is_empty() {
         return Err("the web search found nothing".to_owned());
@@ -593,5 +627,110 @@ mod tests {
         assert!(private_ip(&"192.168.1.2".parse().unwrap()));
         assert!(private_ip(&"::1".parse().unwrap()));
         assert!(!private_ip(&"93.184.216.34".parse().unwrap()));
+    }
+
+    #[test]
+    fn addresses_that_only_look_public_are_not_read() {
+        for address in [
+            "::ffff:127.0.0.1",
+            "::ffff:192.168.1.2",
+            "100.64.0.1",
+            "0.1.2.3",
+        ] {
+            assert!(private_ip(&address.parse().unwrap()), "{address}");
+        }
+        assert!(!private_ip(&"100.128.0.1".parse().unwrap()));
+        assert!(!private_ip(&"::ffff:93.184.216.34".parse().unwrap()));
+    }
+
+    /// A server that answers each path with a redirect or a page, and keeps the
+    /// paths it was asked for.
+    async fn server(
+        answers: Vec<(&'static str, String)>,
+    ) -> (SocketAddr, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut request = [0_u8; 4096];
+                let read = stream.read(&mut request).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..read]).into_owned();
+                let path = request.split(' ').nth(1).unwrap_or("").to_owned();
+                let answer = answers
+                    .iter()
+                    .find(|(known, _)| *known == path)
+                    .map_or("", |(_, answer)| answer.as_str());
+                seen.lock().unwrap().push(path);
+                let reply = if let Some(text) = answer.strip_prefix("text:") {
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                        text.len()
+                    )
+                } else {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: {answer}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                };
+                let _ = stream.write_all(reply.as_bytes()).await;
+            }
+        });
+        (address, asked)
+    }
+
+    /// `public.test` stands for a site on the internet; every other address goes
+    /// through the real check.
+    async fn read_from(address: SocketAddr, path: &str) -> Result<String, String> {
+        let url = format!("http://public.test:{}{path}", address.port());
+        let response = open_public(&url, async |url: &Url| {
+            if url.host_str() == Some("public.test") {
+                Ok(vec![address])
+            } else {
+                public_addresses(url).await
+            }
+        })
+        .await?;
+        read_limited(response).await.map(|(text, _)| text)
+    }
+
+    #[tokio::test]
+    async fn a_public_page_cannot_lead_to_the_local_network() {
+        let (private, asked) = server(vec![("/secret", "text:secret".to_owned())]).await;
+        let port = private.port();
+        for target in [
+            format!("http://127.0.0.1:{port}/secret"),
+            format!("http://localhost:{port}/secret"),
+            format!("http://[::ffff:127.0.0.1]:{port}/secret"),
+            format!("//127.0.0.1:{port}/secret"),
+            "http://192.168.1.1/".to_owned(),
+            "file:///etc/passwd".to_owned(),
+        ] {
+            let (public, _) = server(vec![
+                ("/direct", target.clone()),
+                ("/hop", "/direct".to_owned()),
+            ])
+            .await;
+            for path in ["/direct", "/hop"] {
+                let read = read_from(public, path).await;
+                assert!(read.is_err(), "{target}: {read:?}");
+            }
+        }
+        assert!(asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ordinary_redirects_still_reach_the_page() {
+        let (public, asked) = server(vec![
+            ("/old", "/new".to_owned()),
+            ("/new", "text:the page".to_owned()),
+            ("/loop", "/loop".to_owned()),
+        ])
+        .await;
+        assert_eq!(read_from(public, "/old").await.unwrap(), "the page");
+        assert_eq!(*asked.lock().unwrap(), ["/old", "/new"]);
+        let error = read_from(public, "/loop").await.unwrap_err();
+        assert!(error.contains("too many redirects"), "{error}");
     }
 }

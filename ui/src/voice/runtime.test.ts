@@ -72,6 +72,15 @@ describe('voice runtime', () => {
     expect(approvalDecision("yes but don't do that")).toBe('deny')
     expect(approvalDecision('Nej')).toBe('deny')
     expect(approvalDecision('what does that command do exactly')).toBeNull()
+    // A yes word inside another sentence is not an answer.
+    for (const said of ['go back', 'go to the next tab', 'is that ok', 'okay open firefox']) {
+      expect(approvalDecision(said), said).toBeNull()
+    }
+    for (const said of ['yes please', 'go ahead', 'do it', 'ja tack', 'kör på', 'ok gör det']) {
+      expect(approvalDecision(said), said).toBe('approve')
+    }
+    expect(approvalDecision('no wait')).toBe('deny')
+
     expect(approvalDecision('')).toBeNull()
   })
 

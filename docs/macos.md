@@ -73,7 +73,13 @@ source below.
 
 - Screen capture for voice "look at the screen" uses `screencapture`; grant
   **Screen Recording** to Elucid in System Settings → Privacy & Security.
-- Microphone access is requested the first time voice mode records.
+- Microphone access is requested the first time voice mode records, and camera
+  access the first time the camera is turned on in voice mode. The app says why
+  in `apps/desktop/src-tauri/Info.plist`; without those texts macOS ends the app
+  instead of asking. Builds that are signed and notarized for distribution
+  outside the App Store also need the
+  `com.apple.security.device.audio-input` entitlement once the hardened runtime
+  is on.
 
 ## Data locations
 

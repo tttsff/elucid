@@ -30,6 +30,8 @@ struct Shared {
     /// What went to the speakers since somebody asked, silence included.
     played: Mutex<Vec<f32>>,
     stop: AtomicBool,
+    /// The speakers went away or the stream can no longer play.
+    lost: AtomicBool,
 }
 
 impl Shared {
@@ -63,6 +65,7 @@ impl Player {
             level: AtomicU32::new(0.0_f32.to_bits()),
             played: Mutex::new(Vec::new()),
             stop: AtomicBool::new(false),
+            lost: AtomicBool::new(false),
         });
         let worker = Arc::clone(&shared);
         let (ready_tx, ready_rx) = sync_channel::<Result<(), SpeechError>>(1);
@@ -112,8 +115,18 @@ impl Player {
         }
     }
 
+    /// Whether the speakers went away. Nothing more can be played then.
+    pub fn lost(&self) -> bool {
+        self.shared.lost.load(Ordering::SeqCst)
+    }
+
     /// Queue mono samples right after whatever is still playing.
     pub fn play(&self, samples: &[f32], sample_rate: u32) -> Result<(), SpeechError> {
+        if self.lost() {
+            return Err(SpeechError::Capture(
+                "the speakers are no longer available".to_owned(),
+            ));
+        }
         let samples = resample_mono(samples, sample_rate, self.sample_rate)?;
         self.shared.queue().extend(samples);
         Ok(())
@@ -181,6 +194,7 @@ where
     let channels = usize::from(config.channels.max(1));
     let rate = config.sample_rate.max(1) as f32;
     let mut gain = 1.0_f32;
+    let errors = Arc::clone(&shared);
     device
         .build_output_stream::<T, _, _>(
             config,
@@ -213,7 +227,21 @@ where
                     .level
                     .store(rms.max(before * fade).to_bits(), Ordering::Relaxed);
             },
-            |error| eprintln!("elucid: reply playback: {error}"),
+            {
+                move |error: cpal::Error| {
+                    eprintln!("elucid: reply playback: {error}");
+                    if !matches!(
+                        error.kind(),
+                        cpal::ErrorKind::Xrun
+                            | cpal::ErrorKind::RealtimeDenied
+                            | cpal::ErrorKind::DeviceChanged
+                    ) {
+                        // Nothing plays what is queued: the reply would never end.
+                        errors.queue().clear();
+                        errors.lost.store(true, Ordering::SeqCst);
+                    }
+                }
+            },
             None,
         )
         .map_err(|error| SpeechError::Capture(error.to_string()))
