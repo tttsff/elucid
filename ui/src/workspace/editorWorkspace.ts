@@ -183,6 +183,22 @@ export class EditorWorkspaceService {
     return true
   }
 
+  /** Follows a rename on disk. The handle and any unsaved text are kept. */
+  renameDocument(handleOrPath: string, nextPath: string): boolean {
+    const handle = this.handles.get(handleOrPath) ?? handleOrPath
+    const document = this.documents.get(handle)
+    const path = normalizeRelativePath(nextPath)
+    if (!document || !path || document.path === path) return false
+    if (this.handles.has(path)) this.closeDocument(path)
+    this.locks.lose(document.path)
+    this.emit('close', document)
+    this.handles.delete(document.path)
+    document.path = path
+    this.handles.set(path, handle)
+    this.emit('open', document)
+    return true
+  }
+
   getDocument(handleOrPath: string): WorkspaceDocument | undefined {
     const handle = this.handles.get(handleOrPath) ?? handleOrPath
     return this.documents.get(handle)
@@ -196,11 +212,16 @@ export class EditorWorkspaceService {
     return [...this.documents.values()]
   }
 
+  /**
+   * A write lock only keeps other writers away. The editor buffer stays
+   * editable while a save or a format holds it, so the text must still land
+   * here; otherwise a later save would write an older version of the file.
+   */
   updateContent(handleOrPath: string, content: string): WorkspaceDocument {
     const document = this.requireDocument(handleOrPath)
     if (
       document.readOnly ||
-      !this.locks.effectiveWritable(document.path, true) ||
+      this.applyHoldByPath.has(document.path) ||
       content === document.content
     ) {
       return document
@@ -414,7 +435,6 @@ export class EditorWorkspaceService {
         reason: 'save',
       })
       current.saving = true
-      const version = current.version
       const content = current.content
       this.emit()
       try {
@@ -425,8 +445,8 @@ export class EditorWorkspaceService {
           content,
           expectedHash: current.fileHash,
         })
-        if (!this.documents.has(current.handle) || current.version !== version) {
-          throw new Error('document changed or closed during save')
+        if (!this.documents.has(current.handle)) {
+          throw new Error('document closed during save')
         }
         if (this.locks.reason(current.path) === null) {
           throw new Error('document write lock was lost')

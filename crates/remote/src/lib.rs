@@ -96,7 +96,7 @@ impl SshTransport for SshClientTransport {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct RemotePairing {
     pins: BTreeMap<String, HostKeyPin>,
     revoked: BTreeSet<String>,
@@ -111,6 +111,11 @@ impl RemotePairing {
         if host.trim().is_empty() || host.chars().any(char::is_whitespace) {
             return Err(RemoteError::InvalidConfiguration(
                 "host must be a non-empty hostname without whitespace".into(),
+            ));
+        }
+        if host.starts_with('-') {
+            return Err(RemoteError::InvalidConfiguration(
+                "host must not start with '-'".into(),
             ));
         }
         if let Some(existing) = self.pins.get(host)

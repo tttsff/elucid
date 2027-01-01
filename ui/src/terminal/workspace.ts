@@ -119,6 +119,7 @@ export function useTerminalWorkspace({
   const queuesRef = useRef(new Map<string, TerminalEvent[]>())
   const queueBytesRef = useRef(new Map<string, number>())
   const listenersRef = useRef(new Map<string, TerminalEventListeners>())
+  const pendingInputRef = useRef(new Map<string, string>())
 
   const commitTabs = useCallback((next: TerminalTab[]) => {
     tabsRef.current = next
@@ -402,8 +403,25 @@ export function useTerminalWorkspace({
 
   const write = useCallback((id: string, data: string) => {
     const tab = tabsRef.current.find((candidate) => candidate.id === id)
-    if (!tab?.ptyId) return
-    void clientRef.current.write(tab.ptyId, data).catch(() => {})
+    const ptyId = tab?.ptyId
+    if (!ptyId) return
+    const waiting = pendingInputRef.current.get(ptyId)
+    if (waiting !== undefined) {
+      pendingInputRef.current.set(ptyId, waiting + data)
+      return
+    }
+    // One write at a time: concurrent commands can reach the shell in any
+    // order, which would scramble fast typing and pasted text.
+    const send = async (first: string) => {
+      let next = first
+      while (next) {
+        pendingInputRef.current.set(ptyId, '')
+        await clientRef.current.write(ptyId, next).catch(() => {})
+        next = pendingInputRef.current.get(ptyId) ?? ''
+      }
+      pendingInputRef.current.delete(ptyId)
+    }
+    void send(data)
   }, [])
 
   const resize = useCallback((id: string, cols: number, rows: number) => {

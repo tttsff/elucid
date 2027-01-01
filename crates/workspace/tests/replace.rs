@@ -75,3 +75,26 @@ fn apply_and_undo_are_hash_guarded() {
         Err(ReplaceError::Conflict)
     ));
 }
+
+#[test]
+fn case_insensitive_matches_use_original_offsets_when_lowercasing_changes_length() {
+    // 'İ' lowercases to two chars and 'ẞ' to one char of a different width.
+    let document = "İstanbul ẞeta straße";
+    assert_eq!(
+        literal_matches(document, &query("ßeta", false, false)),
+        vec![(10, 16)]
+    );
+    assert_eq!(&document[10..16], "ẞeta");
+    assert_eq!(
+        literal_matches(document, &query("STRASSE", false, false)),
+        Vec::<(usize, usize)>::new()
+    );
+    assert_eq!(
+        literal_matches(document, &query("i\u{307}stanbul", false, false)),
+        vec![(0, 9)]
+    );
+    assert_eq!(
+        literal_matches("İstanbul", &query("STANBUL", false, false)),
+        vec![(2, 9)]
+    );
+}

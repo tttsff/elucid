@@ -3,6 +3,7 @@ import { Command, CornerDownLeft, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useDialogFocusReturn } from '../focusReturn'
 import type { Keymap } from '../keymap'
+import { isImeKey } from '../imeComposition'
 
 export type AppCommand = {
   id: string
@@ -68,6 +69,7 @@ export function CommandPalette({
                 setActiveIndex(0)
               }}
               onKeyDown={(event) => {
+                if (isImeKey(event)) return
                 if (event.key === 'ArrowDown') {
                   event.preventDefault()
                   setActiveIndex((current) => Math.min(current + 1, filtered.length - 1))

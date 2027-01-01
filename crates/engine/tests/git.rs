@@ -106,3 +106,28 @@ async fn staging_and_committing_need_their_own_grant() {
     engine.git_trust_grant(preview).unwrap();
     assert!(!engine.git_write_state().await.unwrap().allowed);
 }
+
+async fn gutter_cache_keeps_files_with_the_same_content_apart() {
+    let data = tempdir().unwrap();
+    let project = tempdir().unwrap();
+    repository(project.path());
+    std::fs::write(project.path().join("src/b.txt"), "zero\n").unwrap();
+    git(project.path(), &["add", "src/b.txt"]);
+    git(project.path(), &["commit", "-m", "second"]);
+    std::fs::write(project.path().join("src/a.txt"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(project.path().join("src/b.txt"), "one\ntwo\nthree\n").unwrap();
+    let engine = Engine::new(data.path()).unwrap();
+    engine.open_project(project.path()).await.unwrap();
+    let preview = engine.git_trust_preview().await.unwrap();
+    engine.git_trust_grant(preview).unwrap();
+    let hash = engine.read_file("src/a.txt").await.unwrap().file_hash;
+    assert_eq!(engine.read_file("src/b.txt").await.unwrap().file_hash, hash);
+    let first = engine.git_gutter("src/a.txt", 1, &hash).await.unwrap();
+    let second = engine.git_gutter("src/b.txt", 1, &hash).await.unwrap();
+    assert!(first.output.stdout.contains("+three"));
+    assert!(
+        second.output.stdout.contains("-zero"),
+        "second file got the cached gutter of the first: {:?}",
+        second.output.stdout
+    );
+}

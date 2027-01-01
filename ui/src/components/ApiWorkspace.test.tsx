@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -238,6 +238,83 @@ describe('ApiWorkspace', () => {
     expect(await screen.findByText('200 OK')).toBeInTheDocument()
     expect(await screen.findByText(/"ok": true/)).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'Destination approval' })).not.toBeInTheDocument()
+  })
+
+  it('keeps edits made while the workspace is being saved', async () => {
+    mockedGetWorkspace.mockResolvedValue(
+      workspaceView({ ...emptyWorkspace(), collections: [collection([request()])] }),
+    )
+    let finish: (() => void) | undefined
+    mockedSaveWorkspace.mockImplementationOnce(
+      (input) =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve(workspaceView(input.workspace, { fileHash: 'hash-1', exists: true }))
+        }),
+    )
+    const user = userEvent.setup()
+    const { onDirtyChange } = renderWorkspace()
+    await user.click(await screen.findByRole('button', { name: /GET\s*Ping/ }))
+    const name = screen.getByLabelText('Request name')
+    await user.type(name, '1')
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }))
+    await user.type(name, '2')
+    await act(async () => finish?.())
+    expect(name).toHaveValue('Ping12')
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  })
+
+  it('does not show a late response under another request', async () => {
+    mockedGetWorkspace.mockResolvedValue(
+      workspaceView({
+        ...emptyWorkspace(),
+        collections: [
+          collection([request(), request({ id: 'request-2', name: 'Other' })]),
+        ],
+      }),
+    )
+    let fail: ((reason: Error) => void) | undefined
+    mockedPrepare.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => {
+        fail = reject
+      }),
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(await screen.findByRole('button', { name: /GET\s*Ping/ }))
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await user.click(screen.getByRole('button', { name: /GET\s*Other/ }))
+    await act(async () => fail?.(new Error('connection refused for Ping')))
+    expect(screen.queryByText(/connection refused for Ping/)).not.toBeInTheDocument()
+  })
+
+  it('keeps a specification path edited while another one loads', async () => {
+    let finish: ((spec: ApiSpecView) => void) | undefined
+    mockedGetSpec.mockImplementationOnce(
+      () => new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await screen.findByText('No requests yet.')
+    await user.click(screen.getByRole('button', { name: 'OpenAPI docs' }))
+    const path = screen.getByLabelText('Specification path')
+    await user.type(path, 'a.yaml')
+    await user.click(screen.getByRole('button', { name: 'Load docs' }))
+    await user.clear(path)
+    await user.type(path, 'b.yaml')
+    await act(async () =>
+      finish?.({
+        path: 'a.yaml',
+        title: 'A',
+        specVersion: '3.1.0',
+        kind: 'openapi',
+        operationCount: 0,
+        spec: { openapi: '3.1.0' },
+      }),
+    )
+    expect(path).toHaveValue('b.yaml')
   })
 
   it('loads OpenAPI docs and merges imported operations and variables', async () => {

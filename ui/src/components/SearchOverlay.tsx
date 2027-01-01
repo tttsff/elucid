@@ -42,6 +42,7 @@ import type {
   SearchStatus,
 } from '../types'
 import { ReplaceReview } from './ReplaceReview'
+import { isImeKey } from '../imeComposition'
 
 export type SearchOverlayProps = {
   open: boolean
@@ -341,7 +342,7 @@ export function SearchOverlay({
   }
 
   function handleQueryKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (results.length === 0) return
+    if (results.length === 0 || isImeKey(event)) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       setActiveIndex((current) =>
@@ -451,6 +452,7 @@ export function SearchOverlay({
   }
 
   function handleReplaceKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (isImeKey(event)) return
     if (event.key === 'Enter') {
       event.preventDefault()
       void prepareReplace()

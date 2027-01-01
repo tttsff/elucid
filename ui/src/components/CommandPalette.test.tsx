@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { CommandPalette } from './CommandPalette'
@@ -50,6 +50,24 @@ describe('CommandPalette', () => {
     expect(screen.queryByText('Search the project')).not.toBeInTheDocument()
     await user.keyboard('{Enter}')
     expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves Enter and arrows to an input method that is composing', () => {
+    const run = vi.fn()
+    render(
+      <CommandPalette
+        open
+        onOpenChange={vi.fn()}
+        commands={commands(run)}
+        keymap={keymap}
+      />,
+    )
+    const input = screen.getByLabelText('Command search')
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 })
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'Enter' })
     expect(run).toHaveBeenCalledTimes(1)
   })
 

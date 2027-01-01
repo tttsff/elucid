@@ -32,3 +32,10 @@ fn pairing_requires_a_pinned_host_key_and_can_be_revoked() {
             .is_err()
     );
 }
+
+#[test]
+fn pairing_refuses_a_host_that_ssh_would_read_as_an_option() {
+    let mut pairing = RemotePairing::new();
+    let pin = HostKeyPin::new("ssh-ed25519", "expected-key").unwrap();
+    assert!(pairing.pin_host("-oProxyCommand=calc.exe", pin).is_err());
+}

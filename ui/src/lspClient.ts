@@ -539,8 +539,14 @@ export class EditorLspClient {
     return updated
   }
 
-  async formatDocument(serverId: string, path: string): Promise<string> {
+  /** `currentText` is the editor's text; edits for older text are refused. */
+  async formatDocument(
+    serverId: string,
+    path: string,
+    currentText?: () => string | undefined,
+  ): Promise<string> {
     const uri = pathToUri(this.root, path)
+    const before = this.documents.get(serverId)?.get(path)?.text
     const edits = await this.requestLsp<LspTextEdit[]>(
       serverId,
       'textDocument/formatting',
@@ -549,6 +555,13 @@ export class EditorLspClient {
         options: { tabSize: 2, insertSpaces: true },
       },
     )
+    if (
+      before !== undefined &&
+      (this.documents.get(serverId)?.get(path)?.text !== before ||
+        (currentText && currentText() !== before))
+    ) {
+      throw new Error('The file changed while it was being formatted. Format it again.')
+    }
     return this.applyTextEdits(serverId, path, edits ?? [])
   }
 

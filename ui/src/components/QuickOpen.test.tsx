@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getIndexReport } from '../api'
@@ -59,6 +59,14 @@ describe('QuickOpen', () => {
 
     expect(onOpenFile).toHaveBeenCalledWith('src/lib/util.ts', 'typescript')
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not open a file when Enter confirms an input method', async () => {
+    const { onOpenFile } = renderQuickOpen()
+    await screen.findByText('README.md')
+    const input = screen.getByLabelText('File search')
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    expect(onOpenFile).not.toHaveBeenCalled()
   })
 
   it('reports an empty query and handles no matches', async () => {

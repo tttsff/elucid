@@ -80,6 +80,28 @@ function ArgsInput({
   )
 }
 
+// Uncontrolled for the same reason as ArgsInput: a line without `=` has no
+// value to keep yet, so a controlled field would erase it while it is typed.
+function EnvInput({
+  id,
+  env,
+  onChange,
+}: {
+  id: string
+  env: Record<string, string>
+  onChange: (env: Record<string, string>) => void
+}) {
+  return (
+    <textarea
+      id={id}
+      className="plan-textarea"
+      defaultValue={envToText(env)}
+      onChange={(event) => onChange(textToEnv(event.target.value))}
+      rows={2}
+    />
+  )
+}
+
 function commandText(node: RunNode): string {
   return formatArgs([node.command.program, ...node.command.args])
 }
@@ -345,16 +367,15 @@ export function RunPlanEditor({
                       <label className="form-label" htmlFor={`node-env-${node.id}`}>
                         Environment (KEY=VALUE per line)
                       </label>
-                      <textarea
+                      <EnvInput
+                        key={`node-env-${node.id}-${draft.updatedAtMs}`}
                         id={`node-env-${node.id}`}
-                        className="plan-textarea"
-                        value={envToText(node.env)}
-                        onChange={(event) =>
+                        env={node.env}
+                        onChange={(nextEnv) =>
                           updateNode(index, (current) => {
-                            current.env = textToEnv(event.target.value)
+                            current.env = nextEnv
                           })
                         }
-                        rows={2}
                       />
                       <div className="plan-ports">
                         <span className="form-label">Ports</span>

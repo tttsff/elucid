@@ -861,6 +861,7 @@ export function EditorPane({
   }, [uiState, projectRoot])
 
   const writeLocksRef = useRef(workspaceService.locks)
+  const savingPathsRef = useRef(new Set<string>())
   const lspController = useMemo(
     () => new LspWorkspaceController(workspaceService, editorLspClient),
     [workspaceService],
@@ -1044,6 +1045,20 @@ export function EditorPane({
             markTestsStale(watchedTab.path)
           }
           const normalized = toLf(source.content)
+          const document = workspaceService.getDocument(watchedTab.path)
+          if (
+            document &&
+            !document.dirty &&
+            !document.saving &&
+            document.fileHash === watchedTab.fileHash &&
+            document.fileHash !== source.fileHash
+          ) {
+            await workspaceService.setSavedContent(watchedTab.path, {
+              content: normalized,
+              fileHash: source.fileHash,
+              lineEnding: detectLineEnding(source.content),
+            })
+          }
           setTabs((previous) =>
             previous.map((tab) => {
               if (
@@ -1084,7 +1099,7 @@ export function EditorPane({
     return () => {
       cancelled = true
     }
-  }, [projectRoot, fileRevision, indexRevision])
+  }, [projectRoot, fileRevision, indexRevision, workspaceService])
 
   useEffect(() => {
     if (!active || !projectRoot) return
@@ -1173,8 +1188,8 @@ export function EditorPane({
   openFileRef.current = openFile
   const updateContentRef = useRef(updateContent)
   updateContentRef.current = updateContent
-  const saveActiveTabRef = useRef(saveActiveTab)
-  saveActiveTabRef.current = saveActiveTab
+  const saveTabRef = useRef(saveTab)
+  saveTabRef.current = saveTab
 
   // lspRevision invalidates cached lookups from the external LSP store.
   const activeCompletion = useMemo(
@@ -1272,19 +1287,29 @@ export function EditorPane({
         : [],
     [activeTab, lspRevision],
   )
+  // A failed auto-save is not retried for the same text: a conflict stays a
+  // conflict until the user edits, saves or reloads.
+  const failedAutoSavesRef = useRef(new Map<string, string>())
   useEffect(() => {
-    if (
-      !editorSettings.autoSave ||
-      !activeTab ||
-      activeTab.loading ||
-      activeTab.saving ||
-      activeTab.content === activeTab.savedContent
-    ) {
-      return
-    }
-    const timer = setTimeout(() => void saveActiveTabRef.current(), 750)
+    if (!editorSettings.autoSave) return
+    const due = tabs.filter(
+      (tab) =>
+        !tab.loading &&
+        !tab.saving &&
+        tab.content !== tab.savedContent &&
+        failedAutoSavesRef.current.get(tab.path) !== tab.content,
+    )
+    if (due.length === 0) return
+    const timer = setTimeout(() => {
+      for (const tab of due) {
+        void saveTabRef.current(tab).then((saved) => {
+          if (saved) failedAutoSavesRef.current.delete(tab.path)
+          else failedAutoSavesRef.current.set(tab.path, tab.content)
+        })
+      }
+    }, 750)
     return () => clearTimeout(timer)
-  }, [activeTab, editorSettings.autoSave])
+  }, [tabs, editorSettings.autoSave])
 
   const activeTabPath = activeTab?.path ?? null
   useEffect(
@@ -1549,16 +1574,23 @@ export function EditorPane({
     }
   }
 
-  async function formatActiveTab(): Promise<string | undefined> {
-    if (!activeTab) return undefined
+  async function formatActiveTab(): Promise<void> {
+    if (activeTab) await formatTab(activeTab.path)
+  }
+
+  async function formatTab(path: string): Promise<string | undefined> {
     const serverId = editorLspClient.readyServers()[0]
     if (!serverId) return undefined
     setFileActionError(null)
     let lock: DocumentLock | undefined
     try {
-      lock = writeLocksRef.current.acquire(activeTab.path, 'format')
-      const text = await editorLspClient.formatDocument(serverId, activeTab.path)
-      updateContent(activeTab.path, text)
+      lock = writeLocksRef.current.acquire(path, 'format')
+      const text = await editorLspClient.formatDocument(
+        serverId,
+        path,
+        () => workspaceService.getDocument(path)?.content,
+      )
+      updateContent(path, text)
       return text
     } catch (error) {
       setFileActionError(errorMessage(error))
@@ -1591,25 +1623,41 @@ export function EditorPane({
   }
 
   async function saveActiveTab() {
-    if (!activeTab || activeTab.loading || activeTab.saving) return
-    if (activeTab.content === activeTab.savedContent) return
+    if (activeTab) await saveTab(activeTab)
+  }
+
+  /** Resolves to false when the text could not be written. */
+  async function saveTab(target: EditorTab): Promise<boolean> {
+    if (target.loading || target.saving || savingPathsRef.current.has(target.path)) {
+      return true
+    }
+    if (target.content === target.savedContent) return true
+    savingPathsRef.current.add(target.path)
+    try {
+      return await writeTab(target)
+    } finally {
+      savingPathsRef.current.delete(target.path)
+    }
+  }
+
+  async function writeTab(target: EditorTab): Promise<boolean> {
     if (editorSettings.formatOnSave) {
-      await formatActiveTab()
+      await formatTab(target.path)
     }
     setTabs((previous) =>
       previous.map((tab) =>
-        tab.path === activeTab.path
+        tab.path === target.path
           ? { ...tab, saving: true, saveError: null }
           : tab,
       ),
     )
     try {
       const saved = await workspaceService.saveDocument(
-        activeTab.path,
+        target.path,
         async ({ content: serviceContent, expectedHash }) => {
           const result = await writeFile({
-            path: activeTab.path,
-            content: fromLf(serviceContent, activeTab.lineEnding),
+            path: target.path,
+            content: fromLf(serviceContent, target.lineEnding),
             expectedHash,
             create: false,
           })
@@ -1618,7 +1666,7 @@ export function EditorPane({
       )
       setTabs((previous) =>
         previous.map((tab) =>
-          tab.path === activeTab.path
+          tab.path === target.path
             ? {
                 ...tab,
                 savedContent: saved.content,
@@ -1629,15 +1677,17 @@ export function EditorPane({
             : tab,
         ),
       )
-      markTestsStale(activeTab.path)
+      markTestsStale(target.path)
+      return true
     } catch (error: unknown) {
       setTabs((previous) =>
         previous.map((tab) =>
-          tab.path === activeTab.path
+          tab.path === target.path
             ? { ...tab, saving: false, saveError: errorMessage(error) }
             : tab,
         ),
       )
+      return false
     }
   }
 
@@ -1796,6 +1846,11 @@ export function EditorPane({
     setFileActionError(null)
     try {
       await deleteFolder(folder)
+      for (const document of workspaceService.getOpenTextDocuments()) {
+        if (isWithinFolder(document.path, folder)) {
+          workspaceService.closeDocument(document.handle)
+        }
+      }
       setTabs((previous) =>
         previous.filter((tab) => !isWithinFolder(tab.path, folder)),
       )
@@ -1859,6 +1914,12 @@ export function EditorPane({
       } else if (fileDialog.mode === 'rename-folder') {
         const from = fileDialog.path
         const saved = await renameFolder(from, nextPath)
+        for (const document of workspaceService.getOpenTextDocuments()) {
+          workspaceService.renameDocument(
+            document.handle,
+            replaceFolderPrefix(document.path, from, saved.path),
+          )
+        }
         setTabs((previous) =>
           previous.map((tab) => {
             const path = replaceFolderPrefix(tab.path, from, saved.path)
@@ -1913,6 +1974,7 @@ export function EditorPane({
           nextPath,
           target.fileHash,
         )
+        workspaceService.renameDocument(target.path, saved.path)
         setTabs((previous) =>
           previous.map((tab) =>
             tab.path === target.path
@@ -1959,6 +2021,7 @@ export function EditorPane({
     setFileActionError(null)
     try {
       await deleteFile(target.path, target.fileHash)
+      workspaceService.closeDocument(target.path)
       // Other tabs may have been opened while the delete was in flight, so
       // close only the target with functional updates instead of applying a
       // tabs snapshot captured before the await.

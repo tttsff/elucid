@@ -217,6 +217,7 @@ async fn proxy_fallback(State(state): State<PreviewState>, request: Request) -> 
         .is_some_and(|value| !value.eq_ignore_ascii_case("identity"));
     let injectable = is_html && method != Method::HEAD && !encoded;
 
+    let mut streamed = None;
     let outgoing_body = if injectable {
         let body = match upstream.bytes().await {
             Ok(body) => body,
@@ -235,22 +236,14 @@ async fn proxy_fallback(State(state): State<PreviewState>, request: Request) -> 
         set_injection(&state, outcome);
         injected
     } else {
-        let body = match upstream.bytes().await {
-            Ok(body) => body,
-            Err(_) => {
-                if document_request {
-                    set_injection(&state, RecorderInjection::Failed);
-                }
-                return bad_gateway();
-            }
-        };
         if !is_html && document_request {
             set_injection(&state, RecorderInjection::NonHtml);
         } else if is_html && encoded && document_request {
             // We could not inject into a compressed body; keep it decodable by the browser.
             set_injection(&state, RecorderInjection::Failed);
         }
-        body.to_vec()
+        streamed = Some(upstream);
+        Vec::new()
     };
 
     // A 304 for an HTML document updates the cached header set without
@@ -291,7 +284,11 @@ async fn proxy_fallback(State(state): State<PreviewState>, request: Request) -> 
         outgoing_headers.insert(header::CONTENT_LENGTH, content_length);
     }
 
-    let mut outgoing = Response::new(Body::from(outgoing_body));
+    let body = match streamed {
+        Some(upstream) => Body::from_stream(upstream.bytes_stream()),
+        None => Body::from(outgoing_body),
+    };
+    let mut outgoing = Response::new(body);
     *outgoing.status_mut() = status;
     *outgoing.headers_mut() = outgoing_headers;
     outgoing

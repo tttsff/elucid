@@ -54,6 +54,7 @@ import { ApiHistoryPanel } from './ApiHistoryPanel'
 import { ApiImportPanel } from './ApiImportPanel'
 import { Button } from './ui/button'
 import { confirmAction } from '../confirm'
+import { isImeKey } from '../imeComposition'
 
 const OpenApiDocs = lazy(() => import('./OpenApiDocs'))
 
@@ -237,6 +238,12 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
   const runStopRef = useRef(false)
   const runApprovalRef = useRef<((trusted: boolean) => void) | null>(null)
   const loadedRef = useRef(false)
+  const workspaceRef = useRef(workspace)
+  workspaceRef.current = workspace
+  const selectedRequestIdRef = useRef(selectedRequestId)
+  selectedRequestIdRef.current = selectedRequestId
+  const specPathRef = useRef(specPath)
+  specPathRef.current = specPath
 
   useEffect(() => {
     if (!active || loadedRef.current) return
@@ -559,11 +566,12 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
     setNotice(null)
     try {
       const next = await saveApiWorkspace({ workspace, expectedHash: fileHash })
-      setWorkspace(next.workspace)
+      const editedSince = workspaceRef.current !== workspace
+      if (!editedSince) setWorkspace(next.workspace)
       setFileHash(next.fileHash)
       setExists(next.exists)
       setSecretStatuses(secretMap(next.secrets))
-      setDirty(false)
+      setDirty(editedSince)
       setNotice('API workspace saved.')
     } catch (reason) {
       setError(errorMessage(reason, 'The API workspace could not be saved.'))
@@ -604,6 +612,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
       setError('Enter a request URL before sending.')
       return
     }
+    const stillSelected = () => selectedRequestIdRef.current === selectedRequest.id
     setSending(true)
     setError(null)
     setNotice(null)
@@ -618,6 +627,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
         variables: workspace.variables,
         title: selectedRequest.name,
       })
+      if (!stillSelected()) return
       setPreparedWarnings(next.warnings)
       if (next.requiresApproval) {
         setPrepared(next)
@@ -625,7 +635,9 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
       }
       await showRunResult(next.preparedId, selectedRequest)
     } catch (reason) {
-      setError(errorMessage(reason, 'The request could not be sent.'))
+      if (stillSelected()) {
+        setError(errorMessage(reason, 'The request could not be sent.'))
+      }
     } finally {
       setSending(false)
     }
@@ -633,9 +645,11 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
 
   /** Send an approved request; requests with checks also get their results. */
   async function showRunResult(preparedId: string, request: ApiSavedRequest) {
+    const stillSelected = () => selectedRequestIdRef.current === request.id
     const checks = request.checks ?? []
     if (checks.length === 0 || !workspace) {
-      setResponse(await executeApiPrepared(preparedId))
+      const result = await executeApiPrepared(preparedId)
+      if (stillSelected()) setResponse(result)
       return
     }
     const result = await runApiPrepared({
@@ -643,13 +657,17 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
       checks,
       variables: workspace.variables,
     })
-    setResponse(result.response)
-    setCheckResults(result.checks)
+    if (stillSelected()) {
+      setResponse(result.response)
+      setCheckResults(result.checks)
+    }
   }
 
   async function approveAndSend() {
     if (!prepared || sending || !selectedRequest) return
     const id = prepared.preparedId
+    const requestId = selectedRequestId
+    const stillSelected = () => selectedRequestIdRef.current === requestId
     setSending(true)
     setError(null)
     setNotice(null)
@@ -659,9 +677,11 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
       await approveApiPrepared(id)
       await showRunResult(id, selectedRequest)
     } catch (reason) {
-      setError(errorMessage(reason, 'The request could not be sent.'))
+      if (stillSelected()) {
+        setError(errorMessage(reason, 'The request could not be sent.'))
+      }
     } finally {
-      setPrepared(null)
+      setPrepared((current) => (current?.preparedId === id ? null : current))
       setSending(false)
     }
   }
@@ -697,6 +717,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
     setNotice(null)
     try {
       const next = await getApiSpecView(path)
+      if (specPathRef.current.trim() !== path) return
       setSpecView(next)
       setSpecPath(path)
       setImportReport(null)
@@ -716,7 +737,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
       const result = await importOpenApi(specView.path)
       setImportReport(result.report)
       if (result.requests.length > 0) {
-        const merged = mergeImport(workspace, result)
+        const merged = mergeImport(workspaceRef.current ?? workspace, result)
         setWorkspace(merged.workspace)
         setSelectedRequestId(result.requests[0]?.id ?? null)
         setResponse(null)
@@ -1149,7 +1170,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
                               }))
                             }
                             onKeyDown={(event) => {
-                              if (event.key === 'Enter') {
+                              if (event.key === 'Enter' && !isImeKey(event)) {
                                 event.preventDefault()
                                 void setSecretValue(variable.name)
                               }
@@ -1306,7 +1327,7 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
                         }))
                       }
                       onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
+                        if (event.key === 'Enter' && !isImeKey(event)) {
                           event.preventDefault()
                           void sendRequest()
                         }

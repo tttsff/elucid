@@ -23,6 +23,8 @@ import {
   writeFile,
 } from '../api'
 import { indexReportFixture } from '../test/fixtures'
+import { loadEditorSettings, saveEditorSettings } from '../editorSettings'
+import { editorLspClient } from '../lspClient'
 import type { TestClient } from '../testing/testClient'
 import type {
   TestCatalog,
@@ -1297,6 +1299,129 @@ describe('EditorPane', () => {
     expect(editor).toHaveValue('local change')
   })
 
+  it('saves text typed while an earlier save was still writing', async () => {
+    let finishFirst: (() => void) | undefined
+    mockWriteFile.mockImplementationOnce(
+      (request) =>
+        new Promise((resolve) => {
+          finishFirst = () =>
+            resolve({ path: request.path, fileHash: 'hash-first-save' })
+        }),
+    )
+    renderEditor()
+    const user = await openFile()
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    fireEvent.change(editor, { target: { value: 'first' } })
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(finishFirst).toBeDefined())
+    fireEvent.change(editor, { target: { value: 'first and second' } })
+    await act(async () => finishFirst?.())
+
+    const save = screen.getByRole('button', { name: 'Save' })
+    await waitFor(() => expect(save).toBeEnabled())
+    await user.click(save)
+    await waitFor(() => expect(mockWriteFile).toHaveBeenCalledTimes(2))
+    expect(mockWriteFile).toHaveBeenLastCalledWith({
+      path: 'src/app.ts',
+      content: 'first and second',
+      expectedHash: 'hash-first-save',
+      create: false,
+    })
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+  })
+
+  it('saves with the new hash after a clean tab was reloaded from disk', async () => {
+    const { rerender } = renderEditor()
+    const user = await openFile()
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    mockReadFile.mockImplementation(async (path) => ({
+      path,
+      content: 'changed outside',
+      fileHash: 'hash-outside',
+    }))
+    rerender(
+      <EditorPane projectRoot="/repo" indexRevision={2} theme="dark" active />,
+    )
+    await waitFor(() => expect(editor).toHaveValue('changed outside'))
+    fireEvent.change(editor, { target: { value: 'changed outside, then here' } })
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(mockWriteFile).toHaveBeenCalledWith({
+        path: 'src/app.ts',
+        content: 'changed outside, then here',
+        expectedHash: 'hash-outside',
+        create: false,
+      }),
+    )
+  })
+
+  it('writes the formatted text when format on save is enabled', async () => {
+    saveEditorSettings({ ...loadEditorSettings(), formatOnSave: true })
+    const ready = vi
+      .spyOn(editorLspClient, 'readyServers')
+      .mockReturnValue(['typescript'])
+    const format = vi
+      .spyOn(editorLspClient, 'formatDocument')
+      .mockResolvedValue('formatted')
+    try {
+      renderEditor()
+      const user = await openFile()
+      const editor = await screen.findByRole('textbox', {
+        name: 'Editing src/app.ts',
+      })
+      fireEvent.change(editor, { target: { value: 'un formatted' } })
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() =>
+        expect(mockWriteFile).toHaveBeenCalledWith(
+          expect.objectContaining({ content: 'formatted' }),
+        ),
+      )
+      expect(editor).toHaveValue('formatted')
+      expect(await screen.findByText('Saved')).toBeInTheDocument()
+    } finally {
+      format.mockRestore()
+      ready.mockRestore()
+    }
+  })
+
+  it('auto-saves an edited tab after switching to another one', async () => {
+    saveEditorSettings({ ...loadEditorSettings(), autoSave: true })
+    renderEditor()
+    const user = await openFile()
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    fireEvent.change(editor, { target: { value: 'edited' } })
+    await user.click(await screen.findByRole('button', { name: 'README.md' }))
+    await waitFor(
+      () =>
+        expect(mockWriteFile).toHaveBeenCalledWith(
+          expect.objectContaining({ path: 'src/app.ts', content: 'edited' }),
+        ),
+      { timeout: 3000 },
+    )
+  })
+
+  it('does not retry a failed auto-save until the text changes', async () => {
+    saveEditorSettings({ ...loadEditorSettings(), autoSave: true })
+    mockWriteFile.mockRejectedValue(new Error('the file changed since it was opened'))
+    renderEditor()
+    await openFile()
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    fireEvent.change(editor, { target: { value: 'edited' } })
+    await waitFor(() => expect(mockWriteFile).toHaveBeenCalledTimes(1), {
+      timeout: 3000,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 1700))
+    expect(mockWriteFile).toHaveBeenCalledTimes(1)
+  })
+
   it('asks before closing a dirty tab and can discard or keep editing', async () => {
     renderEditor()
     const user = await openFile()
@@ -1496,6 +1621,60 @@ describe('EditorPane', () => {
     expect(
       within(tabs).getByRole('button', { name: 'src/renamed.ts' }),
     ).toBeInTheDocument()
+  })
+
+  it('keeps a renamed file editable and saves it under the new name', async () => {
+    renderEditor()
+    const user = await openFile()
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+    await user.click(screen.getByRole('button', { name: 'Rename current file' }))
+    const input = await screen.findByRole('textbox', {
+      name: 'Rename src/app.ts',
+    })
+    await user.clear(input)
+    await user.type(input, 'src/renamed.ts')
+    await user.click(screen.getByRole('button', { name: 'Rename' }))
+    const editor = await screen.findByRole('textbox', {
+      name: 'Editing src/renamed.ts',
+    })
+    fireEvent.change(editor, { target: { value: 'edited after rename' } })
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(mockWriteFile).toHaveBeenCalledWith({
+        path: 'src/renamed.ts',
+        content: 'edited after rename',
+        expectedHash: 'hash-src/app.ts',
+        create: false,
+      }),
+    )
+  })
+
+  it('keeps unsaved text when the folder of an open file is renamed', async () => {
+    renderEditor()
+    const user = await openFile()
+    const before = await screen.findByRole('textbox', {
+      name: 'Editing src/app.ts',
+    })
+    fireEvent.change(before, { target: { value: 'unsaved' } })
+    await user.click(
+      await screen.findByRole('button', { name: 'Rename folder src' }),
+    )
+    const input = await screen.findByRole('textbox', {
+      name: 'Rename folder src',
+    })
+    await user.clear(input)
+    await user.type(input, 'source')
+    await user.click(screen.getByRole('button', { name: 'Rename' }))
+    const after = await screen.findByRole('textbox', {
+      name: 'Editing source/app.ts',
+    })
+    expect(after).toHaveValue('unsaved')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(mockWriteFile).toHaveBeenCalledWith(
+        expect.objectContaining({ path: 'source/app.ts', content: 'unsaved' }),
+      ),
+    )
   })
 
   it('deletes the active saved file after confirmation', async () => {
