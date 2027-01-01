@@ -783,6 +783,7 @@ impl Engine {
         Ok(enabled)
     }
 
+    #[cfg(unix)]
     pub fn set_daemon_client(&self, client: Option<DaemonClient>) {
         if let Ok(mut daemon) = self.inner.daemon.lock() {
             *daemon = client;
