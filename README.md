@@ -186,6 +186,9 @@ you want.
   beside the exact source lines, **Pin** important actions, filter by text, **Errors** or **Pinned**, and **Create test**
   to draft a browser or API test from the recording. A warning appears when the same query runs
   many times in one Story, and **Compare** shows what changed between two runs.
+  **Other agents** can let Claude Code, Cursor, or another local agent read the same
+  masked Stories. That access is off until the project turns it on, stays on this
+  computer, and requires the project key.
 - **Search & structure.** Hybrid semantic search with EmbeddingGemma 2 (optional), BM25,
   literal and regex search, literal find-and-replace with review/undo, Quick Open and LSP.
 - **Editor, Agent, Git & tests.** CodeMirror editor with safe saves, 1-click **Copy ref** (`path:line`), Agent reply **Copy** and Markdown session export, Markdown preview, Git Changes with gutter marks,
@@ -263,6 +266,9 @@ elucid --voice             # jump straight into the floating voice bar (great fo
 elucid /path/to/project    # open a project directly
 elucid update              # update to the latest release
 elucid --version           # print version
+elucid stories list --project /path/to/project
+                           # read masked Stories for another agent, when access is on
+                           # set ELUCID_STORY_KEY to the project key shown in Elucid
 elucid uninstall           # remove Elucid
 ```
 

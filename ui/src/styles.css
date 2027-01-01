@@ -9481,6 +9481,32 @@
   padding-bottom: 0;
 }
 
+.story-export-button {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.story-export-dialog textarea,
+.story-export-dialog input[readonly] {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.story-export-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
 .pane-header-button {
   flex: 0 0 auto;
   width: 26px;

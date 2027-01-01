@@ -2523,6 +2523,7 @@ export default function App() {
                 onCollapse={() => collapsePane('story')}
                 collapseDisabled={openPaneCount <= 1}
                 hidden={collapsedPanes.story}
+                projectOpen={summary !== null}
                 projectRoot={projectRoot}
               />
               {collapsedPanes.story ? (

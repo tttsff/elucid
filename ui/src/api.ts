@@ -312,6 +312,29 @@ export function setPythonTracing(enabled: boolean): Promise<boolean> {
   return invoke<boolean>('set_python_tracing_enabled', { enabled })
 }
 
+export type StoryExportStatus = {
+  enabled: boolean
+  listening: boolean
+  url: string | null
+  key: string | null
+  keyPersisted: boolean
+  projectRoot: string | null
+  dataDir: string
+  config: string | null
+}
+
+export function getStoryExport(): Promise<StoryExportStatus> {
+  return invoke<StoryExportStatus>('story_export_status')
+}
+
+export function setStoryExport(enabled: boolean): Promise<StoryExportStatus> {
+  return invoke<StoryExportStatus>('set_story_export_enabled', { enabled })
+}
+
+export function rotateStoryExportKey(): Promise<StoryExportStatus> {
+  return invoke<StoryExportStatus>('rotate_story_export_key')
+}
+
 export function readPayload(hash: string): Promise<Payload | null> {
   return invoke<Payload | null>('read_payload', { hash })
 }

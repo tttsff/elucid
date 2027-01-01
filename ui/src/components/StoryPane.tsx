@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { readPayload } from '../api'
 import { PaneCollapseButton } from './PaneChrome'
 import { StoryCompare } from './StoryCompare'
+import { StoryExportDialog } from './StoryExportDialog'
 import { StoryQueryWarnings } from './StoryQueryWarnings'
 import { formatDuration, stageLabel, stepKindLabel } from './storyLabels'
 import type {
@@ -87,6 +88,7 @@ export function StoryPane({
 }: StoryPaneProps) {
   const [actionFilter, setActionFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'error' | 'pinned'>('all')
+  const [exportOpen, setExportOpen] = useState(false)
   const filteredActions = useMemo(() => {
     const q = actionFilter.trim().toLowerCase()
     return actions.filter((action) => {
@@ -177,6 +179,15 @@ export function StoryPane({
           <span className="pane-count">
             {actions.length} {actions.length === 1 ? 'action' : 'actions'}
           </span>
+          {projectOpen ? (
+            <button
+              type="button"
+              className="story-export-button"
+              onClick={() => setExportOpen(true)}
+            >
+              Other agents
+            </button>
+          ) : null}
           {onCollapse ? (
             <PaneCollapseButton
               label="Observed Story"
@@ -678,6 +689,7 @@ export function StoryPane({
           </>
         )}
       </div>
+      <StoryExportDialog open={exportOpen} onOpenChange={setExportOpen} />
     </section>
   )
 }
