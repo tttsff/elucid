@@ -2441,16 +2441,13 @@ mod tests {
         use std::os::unix::ffi::OsStringExt;
 
         let dir = tempdir().unwrap();
-        fs::write(
-            dir.path().join(OsString::from_vec(b"bad\xFF.txt".to_vec())),
-            b"first\n",
-        )
-        .unwrap();
-        fs::write(
-            dir.path().join(OsString::from_vec(b"bad\xFE.txt".to_vec())),
-            b"second\n",
-        )
-        .unwrap();
+        let first = dir.path().join(OsString::from_vec(b"bad\xFF.txt".to_vec()));
+        if fs::write(&first, b"first\n").is_err() {
+            // macOS APFS refuses non-UTF-8 file names.
+            return;
+        }
+        let second = dir.path().join(OsString::from_vec(b"bad\xFE.txt".to_vec()));
+        fs::write(&second, b"second\n").unwrap();
 
         let files = scan_project(dir.path(), &ScanPolicy::default()).unwrap();
         let errors: Vec<_> = files

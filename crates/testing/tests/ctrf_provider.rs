@@ -1063,7 +1063,10 @@ fn non_utf8_project_root_preserves_cwd_report_and_argv() {
     let project_root = base
         .root()
         .join(OsString::from_vec(b"project-\xff".to_vec()));
-    fs::create_dir_all(project_root.join(".engine")).expect("project dirs");
+    if fs::create_dir_all(project_root.join(".engine")).is_err() {
+        // macOS APFS refuses non-UTF-8 directory names.
+        return;
+    }
     fs::write(
         project_root.join(".engine/tests.json"),
         one_command_config(".", ".engine/test-reports/browser.json", None),

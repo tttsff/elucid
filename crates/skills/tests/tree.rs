@@ -635,13 +635,16 @@ fn scan_rejects_special_files_and_non_utf8_or_unsafe_names() {
     let temp = tempdir().expect("tempdir");
     let skill = create_skill(temp.path());
     let bad_name = std::ffi::OsString::from_vec(vec![b'b', 0xff]);
-    fs::write(skill.join(bad_name), b"x").expect("write non-utf8 name");
-    assert_eq!(
-        scan_skill_tree(&skill, &ScanOptions::default())
-            .expect_err("non-utf8 name")
-            .kind,
-        TreeErrorKind::NonUtf8Path
-    );
+    if fs::write(skill.join(bad_name), b"x").is_ok() {
+        // macOS APFS refuses non-UTF-8 file names, so this part only runs
+        // where the filesystem accepts them.
+        assert_eq!(
+            scan_skill_tree(&skill, &ScanOptions::default())
+                .expect_err("non-utf8 name")
+                .kind,
+            TreeErrorKind::NonUtf8Path
+        );
+    }
 
     for name in ["a:b", "a\nb"] {
         let temp = tempdir().expect("tempdir");
@@ -664,6 +667,10 @@ fn scan_rejects_non_utf8_base_paths() {
     let base = temp
         .path()
         .join(std::ffi::OsString::from_vec(vec![b'd', 0xff]));
+    if fs::create_dir_all(&base).is_err() {
+        // macOS APFS refuses non-UTF-8 directory names.
+        return;
+    }
     write_file(&base.join("SKILL.md"), SKILL_MD);
     assert_eq!(
         scan_skill_tree(&base, &ScanOptions::default())
