@@ -3538,6 +3538,30 @@ pub fn ai_cancel(engine: State<'_, Engine>) {
 }
 
 #[tauri::command]
+pub async fn code_completion_status(
+    engine: State<'_, Engine>,
+) -> Result<engine::CodeCompletionStatus, String> {
+    Ok(engine.code_completion_status().await)
+}
+
+#[tauri::command]
+pub async fn code_complete(
+    engine: State<'_, Engine>,
+    request_id: u64,
+    request: engine::CodeCompletionRequest,
+) -> Result<engine::CodeCompletionView, String> {
+    engine
+        .code_complete(request_id, request)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn code_completion_cancel(engine: State<'_, Engine>) {
+    engine.code_completion_cancel();
+}
+
+#[tauri::command]
 pub fn ai_history(engine: State<'_, Engine>) -> Result<Vec<engine::AiAnswerView>, String> {
     engine.ai_history().map_err(|error| error.to_string())
 }

@@ -19,6 +19,11 @@ import type { GitGutterMark } from '../editor/gitGutterDiff'
 import type { LspDiagnostic } from '../lspClient'
 import { toCodeMirrorDiagnostics } from '../lspDiagnostics'
 import type { Theme } from '../theme'
+import type { InlineSuggestion } from '../editor/inlineCompletion'
+import {
+  inlineCompletionExtension,
+  setInlineSuggestion,
+} from '../editor/inlineCompletionExtension'
 import {
   captureTestMarkerFocus,
   computeRevealSelection,
@@ -68,6 +73,10 @@ export type CodeEditorProps = {
     positions: Array<{ line: number; character: number }>,
   ) => void
   extraExtensions?: Extension
+  /** Show inline suggestions from a local model (ghost text, Tab accepts). */
+  inlineCompletion?: boolean
+  inlineSuggestion?: InlineSuggestion | null
+  onInlineEdit?: (edit: { doc: string; head: number }) => void
 }
 
 const EMPTY_TEST_DECORATIONS: TestEditorDecoration[] = []
@@ -530,6 +539,9 @@ export function CodeEditor({
   onReferencesRequest,
   onMultiCursorCompletionRequest,
   extraExtensions,
+  inlineCompletion = false,
+  inlineSuggestion = null,
+  onInlineEdit,
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -547,6 +559,8 @@ export function CodeEditor({
   const testDecorationsCompartment = useMemo(() => new Compartment(), [])
   const gitGutterCompartment = useMemo(() => new Compartment(), [])
   const lintCompartment = useMemo(() => new Compartment(), [])
+  const inlineCompartment = useMemo(() => new Compartment(), [])
+  const onInlineEditRef = useRef(onInlineEdit)
   const diagnosticsRef = useRef(diagnostics)
   const onCompletionRequestRef = useRef(onCompletionRequest)
   const onDefinitionRequestRef = useRef(onDefinitionRequest)
@@ -583,6 +597,10 @@ export function CodeEditor({
   useEffect(() => {
     diagnosticsRef.current = diagnostics
   }, [diagnostics])
+
+  useEffect(() => {
+    onInlineEditRef.current = onInlineEdit
+  }, [onInlineEdit])
 
   useEffect(() => {
     onChangeRef.current = onChange
@@ -625,6 +643,7 @@ export function CodeEditor({
         languageCompartment.of([]),
         testDecorationsCompartment.of([]),
         gitGutterCompartment.of(createGitGutterExtension(gitGutter)),
+        inlineCompartment.of([]),
         lintCompartment.of(
           linter(
             (view) =>
@@ -639,6 +658,18 @@ export function CodeEditor({
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             onChangeRef.current(update.state.doc.toString())
+            const typed = update.transactions.some(
+              (transaction) =>
+                transaction.isUserEvent('input') &&
+                !transaction.isUserEvent('input.complete'),
+            )
+            const selection = update.state.selection
+            if (typed && selection.ranges.length === 1) {
+              onInlineEditRef.current?.({
+                doc: update.state.doc.toString(),
+                head: selection.main.head,
+              })
+            }
           }
           if (update.selectionSet || update.docChanged) {
             const line = update.state.doc.lineAt(
@@ -760,6 +791,22 @@ export function CodeEditor({
     })
     forceLinting(view)
   }, [diagnostics, lintCompartment])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: inlineCompartment.reconfigure(
+        inlineCompletion ? inlineCompletionExtension() : [],
+      ),
+    })
+  }, [inlineCompletion, inlineCompartment])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || !inlineCompletion) return
+    view.dispatch({ effects: setInlineSuggestion.of(inlineSuggestion) })
+  }, [inlineSuggestion, inlineCompletion])
 
   useEffect(() => {
     const view = viewRef.current

@@ -66,6 +66,7 @@ import { editorLspClient } from '../lspClient'
 import { ProblemsPanel, type ProblemItem } from './ProblemsPanel'
 import { SymbolQuickOpen } from './SymbolQuickOpen'
 import { EditorSettingsDialog } from './EditorSettingsDialog'
+import { useInlineCompletion } from '../editor/useInlineCompletion'
 import { GoToLineDialog } from './GoToLineDialog'
 import { isMarkdownPath } from './markdownPaths'
 import { confirmAction } from '../confirm'
@@ -1312,6 +1313,36 @@ export function EditorPane({
   }, [tabs, editorSettings.autoSave])
 
   const activeTabPath = activeTab?.path ?? null
+
+  const inlineCompletion = useInlineCompletion({
+    enabled: editorSettings.inlineCompletion,
+    lspCompletionOpen: Boolean(activeCompletion?.items.length),
+  })
+  const inlineEditRef = useRef(inlineCompletion.onEdit)
+  inlineEditRef.current = inlineCompletion.onEdit
+  const activeInlinePath = activeTab?.path ?? null
+  const activeTabLanguage = activeTab?.language ?? null
+  const handleInlineEdit = useCallback(
+    (edit: { doc: string; head: number }) => {
+      if (!activeInlinePath) return
+      inlineEditRef.current({
+        path: activeInlinePath,
+        language: activeTabLanguage,
+        ...edit,
+      })
+    },
+    [activeInlinePath, activeTabLanguage],
+  )
+  const dismissInlineSuggestion = inlineCompletion.dismiss
+  useEffect(() => {
+    dismissInlineSuggestion()
+  }, [activeInlinePath, activeCompletion, dismissInlineSuggestion])
+  const activeInlineSuggestion =
+    inlineCompletion.suggestion &&
+    inlineCompletion.suggestion.path === activeInlinePath &&
+    inlineCompletion.suggestion.doc === activeTab?.content
+      ? inlineCompletion.suggestion
+      : null
   useEffect(
     () =>
       writeLocksRef.current.subscribe(() => {
@@ -3585,6 +3616,21 @@ export function EditorPane({
                 </button>
               </div>
             ) : null}
+            {inlineCompletion.notice ? (
+              <div className="editor-inline-suggestion-notice" role="status">
+                <CircleAlert size={14} aria-hidden="true" />
+                <span>{inlineCompletion.notice}</span>
+                <button
+                  type="button"
+                  className="editor-icon-button"
+                  aria-label="Dismiss inline suggestion message"
+                  title="Dismiss"
+                  onClick={inlineCompletion.dismissNotice}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
             <div className="editor-surface">
               {activeTab.loading ? (
                 <div className="empty-state editor-empty" role="status">
@@ -3649,6 +3695,9 @@ export function EditorPane({
                     gitGutter={gitGutterMarks}
                     diagnostics={activeLspDiagnostics}
                     onCompletionRequest={requestCompletion}
+                    inlineCompletion={editorSettings.inlineCompletion}
+                    inlineSuggestion={activeInlineSuggestion}
+                    onInlineEdit={handleInlineEdit}
                     onMultiCursorCompletionRequest={requestMultiCursorCompletion}
                     onDefinitionRequest={(position) =>
                       void requestNavigation('textDocument/definition', position)

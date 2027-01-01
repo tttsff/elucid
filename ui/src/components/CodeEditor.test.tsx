@@ -1078,3 +1078,135 @@ describe('CodeEditor test decorations', () => {
     ).toBeInTheDocument()
   })
 })
+
+describe('CodeEditor inline suggestions', () => {
+  function typeInto(view: EditorView, text: string) {
+    const head = view.state.selection.main.head
+    view.dispatch({
+      changes: { from: head, insert: text },
+      selection: { anchor: head + text.length },
+      userEvent: 'input.type',
+    })
+  }
+
+  it('shows ghost text, accepts it with Tab and leaves other keys alone', async () => {
+    const onChange = vi.fn()
+    const doc = 'const total = '
+    const { container, rerender } = render(
+      <CodeEditor
+        value={doc}
+        language="typescript"
+        path="src/app.ts"
+        theme="dark"
+        ariaLabel="Editing src/app.ts"
+        onChange={onChange}
+        inlineCompletion
+        inlineSuggestion={{ from: doc.length, text: 'price * count', doc }}
+      />,
+    )
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+    await waitFor(() =>
+      expect(
+        container.querySelector('.cm-inline-suggestion')?.textContent,
+      ).toContain('price * count'),
+    )
+    const view = viewFor(container)
+    act(() => {
+      view.dispatch({ selection: { anchor: doc.length } })
+      view.focus()
+    })
+    fireEvent.keyDown(view.contentDOM, { key: 'Tab', keyCode: 9 })
+    await waitFor(() =>
+      expect(onChange.mock.calls.at(-1)?.[0]).toBe('const total = price * count'),
+    )
+    expect(container.querySelector('.cm-inline-suggestion')).toBeNull()
+
+    // Typing something else dismisses the suggestion without inserting it.
+    rerender(
+      <CodeEditor
+        value="const total = price * count"
+        language="typescript"
+        path="src/app.ts"
+        theme="dark"
+        ariaLabel="Editing src/app.ts"
+        onChange={onChange}
+        inlineCompletion
+        inlineSuggestion={{
+          from: 'const total = price * count'.length,
+          text: ' + tax',
+          doc: 'const total = price * count',
+        }}
+      />,
+    )
+    await waitFor(() =>
+      expect(container.querySelector('.cm-inline-suggestion')).not.toBeNull(),
+    )
+    act(() => typeInto(viewFor(container), ';'))
+    await waitFor(() =>
+      expect(container.querySelector('.cm-inline-suggestion')).toBeNull(),
+    )
+    expect(onChange.mock.calls.at(-1)?.[0]).toBe('const total = price * count;')
+  })
+
+  it('keeps the rest of the suggestion while the typed characters match it', async () => {
+    const doc = 'let a = '
+    const { container } = render(
+      <CodeEditor
+        value={doc}
+        language="typescript"
+        path="src/app.ts"
+        theme="dark"
+        ariaLabel="Editing src/app.ts"
+        onChange={() => undefined}
+        inlineCompletion
+        inlineSuggestion={{ from: doc.length, text: 'total', doc }}
+      />,
+    )
+    await waitFor(() =>
+      expect(container.querySelector('.cm-inline-suggestion')).not.toBeNull(),
+    )
+    act(() => {
+      viewFor(container).dispatch({ selection: { anchor: doc.length } })
+      typeInto(viewFor(container), 'to')
+    })
+    await waitFor(() =>
+      expect(
+        container.querySelector('.cm-inline-suggestion')?.textContent,
+      ).toContain('tal'),
+    )
+  })
+
+  it('reports typed edits for suggestions and ignores programmatic changes', async () => {
+    const onInlineEdit = vi.fn()
+    render(
+      <CodeEditor
+        value="let a ="
+        language="typescript"
+        path="src/app.ts"
+        theme="dark"
+        ariaLabel="Editing src/app.ts"
+        onChange={() => undefined}
+        inlineCompletion
+        onInlineEdit={onInlineEdit}
+      />,
+    )
+    await screen.findByRole('textbox', { name: 'Editing src/app.ts' })
+    const view = viewFor(document.body)
+    act(() => {
+      view.dispatch({ selection: { anchor: 7 } })
+      typeInto(view, 'x')
+    })
+    await waitFor(() => expect(onInlineEdit).toHaveBeenCalled())
+    expect(onInlineEdit.mock.calls.at(-1)?.[0]).toEqual({ doc: 'let a =x', head: 8 })
+    onInlineEdit.mockClear()
+    // Accepting a suggestion is not a new edit to ask about.
+    act(() => {
+      view.dispatch({
+        changes: { from: 8, insert: 'y' },
+        selection: { anchor: 9 },
+        userEvent: 'input.complete',
+      })
+    })
+    expect(onInlineEdit).not.toHaveBeenCalled()
+  })
+})

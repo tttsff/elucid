@@ -47,6 +47,20 @@ export function EditorSettingsDialog({
             <label>
               <input
                 type="checkbox"
+                checked={settings.inlineCompletion}
+                onChange={() => toggle('inlineCompletion')}
+              />
+              Inline code suggestions from a local model (Tab accepts)
+            </label>
+            <p className="editor-settings-note">
+              Suggestions use a local model server such as Ollama, llama.cpp or
+              LM Studio added in Models &amp; AI. Code is only sent to a server
+              on this computer, and never from files that may hold secrets,
+              such as .env.
+            </p>
+            <label>
+              <input
+                type="checkbox"
                 checked={settings.formatOnSave}
                 onChange={() => toggle('formatOnSave')}
               />

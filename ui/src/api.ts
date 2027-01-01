@@ -1001,6 +1001,44 @@ export async function explainWithAi(
   await invoke<void>('ai_explain', { request, channel })
 }
 
+export type CodeCompletionStatus = {
+  available: boolean
+  providerId: string | null
+  providerName: string | null
+  model: string | null
+  message: string | null
+}
+
+export type CodeCompletionRequest = {
+  path: string
+  prefix: string
+  suffix: string
+  language: string | null
+}
+
+export type CodeCompletionView = {
+  requestId: number
+  text: string
+  model: string | null
+  cancelled: boolean
+  unavailable: string | null
+}
+
+export function getCodeCompletionStatus(): Promise<CodeCompletionStatus> {
+  return invoke<CodeCompletionStatus>('code_completion_status')
+}
+
+export function codeComplete(
+  requestId: number,
+  request: CodeCompletionRequest,
+): Promise<CodeCompletionView> {
+  return invoke<CodeCompletionView>('code_complete', { requestId, request })
+}
+
+export function cancelCodeCompletion(): Promise<void> {
+  return invoke<void>('code_completion_cancel')
+}
+
 export function getRetentionPolicy(): Promise<RetentionPolicy> {
   return invoke<RetentionPolicy>('retention_policy')
 }
