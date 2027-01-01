@@ -268,7 +268,7 @@ fn common_args(project_root: &Path, empty_config: &Path) -> Result<Vec<String>, 
     ])
 }
 
-fn validate_relative(path: &str) -> Result<(), GitError> {
+pub(crate) fn validate_relative(path: &str) -> Result<(), GitError> {
     if path.is_empty()
         || path.starts_with('/')
         || path.starts_with('\\')
@@ -294,7 +294,10 @@ fn ensure_success(output: &GitCommandOutput) -> Result<(), GitError> {
     }
 }
 
-fn read_capped(reader: &mut impl Read, limit: usize) -> std::io::Result<(Vec<u8>, bool)> {
+pub(crate) fn read_capped(
+    reader: &mut impl Read,
+    limit: usize,
+) -> std::io::Result<(Vec<u8>, bool)> {
     let mut bytes = Vec::new();
     let mut buffer = [0_u8; 8192];
     let mut truncated = false;
@@ -315,7 +318,7 @@ fn read_capped(reader: &mut impl Read, limit: usize) -> std::io::Result<(Vec<u8>
 }
 
 #[cfg(unix)]
-fn kill_child(child: &mut std::process::Child) -> std::io::Result<()> {
+pub(crate) fn kill_child(child: &mut std::process::Child) -> std::io::Result<()> {
     let _ = nix::sys::signal::killpg(
         nix::unistd::Pid::from_raw(child.id() as i32),
         nix::sys::signal::Signal::SIGKILL,
@@ -324,6 +327,6 @@ fn kill_child(child: &mut std::process::Child) -> std::io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn kill_child(child: &mut std::process::Child) -> std::io::Result<()> {
+pub(crate) fn kill_child(child: &mut std::process::Child) -> std::io::Result<()> {
     child.kill()
 }
