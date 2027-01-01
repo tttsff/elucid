@@ -6,6 +6,9 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Inline code suggestions from a local model (off by default):** turn on *Inline code suggestions from a local model* in Editor settings. After a short pause in typing, a suggestion from a local Ollama, llama.cpp or other OpenAI-compatible server on this computer appears as ghost text; Tab accepts it, typing on keeps or dismisses it, and Escape hides it. Code is never sent to a remote provider or from files that may hold secrets (such as `.env` or key files), and the editor explains when no suitable local model is available.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

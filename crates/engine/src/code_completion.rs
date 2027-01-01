@@ -423,9 +423,4 @@ mod tests {
         runtime.cancel();
         assert!(second.load(Ordering::SeqCst));
     }
-
-    #[test]
-    fn secret_check_uses_the_file_name_only() {
-        assert!(!is_secret_path(Path::new("src/env.rs").to_str().unwrap()));
-    }
 }

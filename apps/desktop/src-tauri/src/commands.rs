@@ -3353,8 +3353,10 @@ pub fn ai_cancel(engine: State<'_, Engine>) {
 }
 
 #[tauri::command]
-pub async fn code_completion_status(engine: State<'_, Engine>) -> engine::CodeCompletionStatus {
-    engine.code_completion_status().await
+pub async fn code_completion_status(
+    engine: State<'_, Engine>,
+) -> Result<engine::CodeCompletionStatus, String> {
+    Ok(engine.code_completion_status().await)
 }
 
 #[tauri::command]
