@@ -160,12 +160,15 @@ async fn generated_story_tests_pass_on_the_sample_app_and_fail_when_it_breaks() 
                     .flatten()
                     .is_some_and(|story| {
                         story.steps.iter().any(|story_step| {
-                            story_step
-                                .step
-                                .attributes
+                            let step = &story_step.step;
+                            step.attributes
                                 .get("http.request.method")
                                 .and_then(|value| value.as_str())
                                 == Some("POST")
+                                && step
+                                    .values
+                                    .iter()
+                                    .any(|value| value.label.as_deref() == Some("request body"))
                         })
                     })
         }) {
