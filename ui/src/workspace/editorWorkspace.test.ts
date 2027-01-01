@@ -71,6 +71,40 @@ describe('EditorWorkspaceService', () => {
     expect(service.locks.reason(document.path)).toBeNull()
   })
 
+  it('keeps text entered during a save as unsaved with the new hash', async () => {
+    const service = new EditorWorkspaceService()
+    const document = service.openDocument({ path: 'src/a.ts' })
+    await service.setSavedContent(document.handle, { content: 'a', fileHash: 'old' })
+    service.updateContent(document.handle, 'ab')
+    await service.saveDocument(document.handle, async () => {
+      service.updateContent(document.handle, 'abc')
+      return { fileHash: 'new' }
+    })
+    expect(service.getDocument(document.handle)).toMatchObject({
+      content: 'abc',
+      savedContent: 'ab',
+      fileHash: 'new',
+      dirty: true,
+    })
+  })
+
+  it('keeps the handle and unsaved text across a rename', async () => {
+    const service = new EditorWorkspaceService()
+    const document = service.openDocument({ path: 'src/a.ts' })
+    await service.setSavedContent(document.handle, { content: 'a', fileHash: 'hash' })
+    service.updateContent(document.handle, 'ab')
+    const events: string[] = []
+    service.subscribe((event) => events.push(`${event.type}:${event.document.path}`))
+    expect(service.renameDocument('src/a.ts', 'src/b.ts')).toBe(true)
+    expect(events).toEqual(['close:src/a.ts', 'open:src/b.ts'])
+    expect(service.getDocument('src/a.ts')).toBeUndefined()
+    expect(service.getDocument('src/b.ts')).toMatchObject({
+      handle: document.handle,
+      content: 'ab',
+      dirty: true,
+    })
+  })
+
   it('aborts a save when the document closes during the write', async () => {
     const service = new EditorWorkspaceService()
     const document = service.openDocument({ path: 'src/a.ts' })

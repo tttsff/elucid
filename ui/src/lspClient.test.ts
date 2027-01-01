@@ -239,6 +239,33 @@ describe('EditorLspClient', () => {
     })
     await expect(pending).resolves.toBe('a b')
   })
+
+  it('refuses formatting edits for text that has changed since', async () => {
+    let deliver: ((event: EditorLspEventEnvelope) => void) | undefined
+    mockedSubscribe.mockImplementation(async (callback) => {
+      deliver = callback
+    })
+    const client = new EditorLspClient()
+    client.setProjectRoot('/repo')
+    await client.connect()
+    deliver?.({
+      serverId: 'typescript',
+      event: { ready: { serverInfo: null, capabilities: {} } },
+    })
+    await client.openDocument('typescript', 'a.ts', 'ts', 'a  b')
+    let editorText = 'a  b'
+    const pending = client.formatDocument('typescript', 'a.ts', () => editorText)
+    const command = mockedSend.mock.calls.at(-1)?.[1]
+    const requestId = (
+      command as { request?: { requestId?: number } } | undefined
+    )?.request?.requestId
+    editorText = 'a  bc'
+    deliver?.({
+      serverId: 'typescript',
+      event: { response: { requestId, result: [] } },
+    })
+    await expect(pending).rejects.toThrow(/changed while it was being formatted/)
+  })
 })
 
 describe('LSP diagnostics validation', () => {
