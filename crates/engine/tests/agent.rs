@@ -3195,7 +3195,7 @@ async fn agent_context_preview_validates_without_writing_or_calling_the_provider
 #[tokio::test(flavor = "multi_thread")]
 async fn agent_context_preview_reports_budget_drops_without_writes() {
     let (_root, engine, _stub, session_id) =
-        setup_with_context(AgentMode::Ask, Vec::new(), 3_000, |_, _| {}).await;
+        setup_with_context(AgentMode::Ask, Vec::new(), 3_500, |_, _| {}).await;
     let item = context_item("budget", &"x".repeat(20_000), "retained");
     let preview = engine
         .agent_preview_context(&session_id, None, vec![item])
