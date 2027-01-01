@@ -4,7 +4,7 @@ import type { ContextExtensionProps } from '../agent/contextExtensions'
 export function AgentAttachmentChips(props: ContextExtensionProps) {
   return (
     <div className="agent-attachment-chips" aria-label="Attached context">
-      {props.items.map((item) => {
+      {props.items.filter((item) => item.source === 'attachments').map((item) => {
         const chip = attachmentChip(item)
         return (
           <span key={item.contextId} className="agent-attachment-chip">

@@ -32,7 +32,7 @@ use engine::{
     VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus,
     WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
 };
-use engine_domain::{Action, ActionId, Story};
+use engine_domain::{Action, ActionId, SpanId, Story};
 use engine_noca::{NocaApproval, NocaAuditEntry, NocaTarget, NocaTargetProvider, NocaTask};
 use engine_plugin::{PluginCapability, PluginManifest, PluginRegistration};
 use engine_workspace::snapshot::{SnapshotId, WorkspaceSnapshotSummary, WorkspaceSnapshotV1};
@@ -3317,6 +3317,23 @@ pub async fn resolve_attachments(
 ) -> Result<Vec<AgentContextItem>, String> {
     engine
         .resolve_attachments(&session_id, requests)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_story_context(
+    engine: State<'_, Engine>,
+    action_id: String,
+    step_id: Option<String>,
+) -> Result<AgentContextItem, String> {
+    let action_id = ActionId::parse(&action_id).map_err(|error| error.to_string())?;
+    let step_id = step_id
+        .map(|id| SpanId::parse(&id))
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    engine
+        .agent_story_context(&action_id, step_id.as_ref())
         .await
         .map_err(|error| error.to_string())
 }

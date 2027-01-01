@@ -199,6 +199,7 @@ pub fn run() -> tauri::Result<()> {
             commands::pick_memory_export_destination,
             commands::agent_send,
             commands::resolve_attachments,
+            commands::agent_story_context,
             commands::preview_attachments,
             commands::agent_preview_context,
             commands::agent_approve,

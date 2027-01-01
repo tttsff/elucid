@@ -15067,6 +15067,11 @@ input[type="radio"] {
   outline-offset: 1px;
 }
 
+.agent-story-preview {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
 .agent-composer-input {
   grid-area: input;
   width: 100%;

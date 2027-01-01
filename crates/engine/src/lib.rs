@@ -4,6 +4,7 @@ mod agent_context;
 mod agent_memory;
 mod agent_sandbox;
 mod agent_skills;
+mod agent_story;
 mod agent_usage;
 mod agent_voice;
 mod ai;

@@ -202,6 +202,7 @@ import type {
   Story,
   TerminalCommand,
   TerminalResult,
+  StoryTarget,
 } from './types'
 import { confirmAction } from './confirm'
 import { pollDelay, unlessSame } from './polling'
@@ -345,6 +346,7 @@ export default function App() {
     sessionId: string
     projectRoot: string | null
   } | null>(null)
+  const [agentStoryTarget, setAgentStoryTarget] = useState<StoryTarget | null>(null)
   const [designOpen, setDesignOpen] = useState(false)
   const [keymapOpen, setKeymapOpen] = useState(false)
   const [keymap, setKeymap] = useState<Keymap>(() => loadKeymap())
@@ -1000,6 +1002,12 @@ export default function App() {
     if (collapsedPanes.code) expandPane('code')
   }
 
+  function sendStoryToAgent(target: StoryTarget) {
+    setAgentStoryTarget(target)
+    setCodeTab('agent')
+    if (collapsedPanes.code) expandPane('code')
+  }
+
   async function handleChooseProjectFolder() {
     if (operationRef.current || session) return
     setCommandError(null)
@@ -1616,6 +1624,17 @@ export default function App() {
         }
       },
       disabled: selectedActionId === null || selectedStepId === null,
+    },
+    {
+      id: 'agent.send.story',
+      label: 'Send the selected Story to the agent',
+      shortcut: keymap['agent.send.story'] ?? '',
+      run: () => {
+        if (selectedActionId) {
+          sendStoryToAgent({ kind: 'action', actionId: selectedActionId })
+        }
+      },
+      disabled: selectedActionId === null,
     },
     {
       id: 'help.open',
@@ -2500,6 +2519,7 @@ export default function App() {
                   setAiOpen(true)
                 }}
                 onCreateTest={(actionId) => setStoryTestActionId(actionId)}
+                onSendToAgent={sendStoryToAgent}
                 onCollapse={() => collapsePane('story')}
                 collapseDisabled={openPaneCount <= 1}
                 hidden={collapsedPanes.story}
@@ -2590,6 +2610,8 @@ export default function App() {
                           : undefined
                       }
                       onInitialSessionHandled={() => setPendingOpenSession(null)}
+                      storyTarget={agentStoryTarget}
+                      onStoryTargetHandled={() => setAgentStoryTarget(null)}
                       onOpenAiSettings={() => {
                         setAiTarget(null)
                         setAiOpen(true)

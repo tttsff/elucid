@@ -3,6 +3,7 @@ import axe from 'axe-core'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  agentStoryContext,
   allowAgentCommandForSession,
   approveAgentTool,
   cancelAgent,
@@ -26,10 +27,12 @@ import {
 } from '../api'
 import type {
   AgentApprovalDetails,
+  AgentContextItem,
   AgentDiscoverTestsDetails,
   AgentFileChangeView,
   AgentMessageView,
   AgentMode,
+
   AgentRunTestsDetails,
   AgentSessionView,
   AgentStreamEvent,
@@ -38,9 +41,10 @@ import type {
   SkillsOverview,
   VoiceStatus,
 } from '../types'
-import { AgentPanel } from './AgentPanel'
+import { AgentPanel, type AgentPanelProps } from './AgentPanel'
 
 vi.mock('../api', () => ({
+  agentStoryContext: vi.fn(),
   allowAgentCommandForSession: vi.fn(),
   getAgentSandboxStatus: vi.fn().mockResolvedValue({
     backend: 'bubblewrap',
@@ -112,6 +116,7 @@ vi.mock('../api', () => ({
   speakText: vi.fn(),
 }))
 
+const mockAgentStoryContext = vi.mocked(agentStoryContext)
 const mockAllowAgentCommandForSession = vi.mocked(allowAgentCommandForSession)
 const mockGetAgentSandboxStatus = vi.mocked(getAgentSandboxStatus)
 const mockGetAgentSessionCommandRules = vi.mocked(getAgentSessionCommandRules)
@@ -367,14 +372,20 @@ function installBackend(initialSessions: AgentSessionView[] = []) {
   })
 }
 
-function renderPanel(onWorkspaceFilesChanged?: () => void) {
+function renderPanel(
+  onWorkspaceFilesChanged?: (() => void) | Partial<AgentPanelProps>,
+) {
+  const extra =
+    typeof onWorkspaceFilesChanged === 'function'
+      ? { onWorkspaceFilesChanged }
+      : (onWorkspaceFilesChanged ?? {})
   return render(
     <AgentPanel
       projectRoot="/repo"
       active
       providerRevision={0}
       onOpenAiSettings={() => undefined}
-      onWorkspaceFilesChanged={onWorkspaceFilesChanged}
+      {...extra}
     />,
   )
 }
@@ -824,6 +835,117 @@ describe('AgentPanel', () => {
         expect.any(Function),
       ),
     )
+  })
+
+  describe('Story context', () => {
+    const storyItem: AgentContextItem = {
+      contextId: 'story-1-2',
+      source: 'story',
+      label: 'GET /api/orders',
+      descriptor: { actionId: 'action-1', stepId: 'step-1', errors: 1 },
+      providerText: 'Story action-1\n| error: no such column',
+      providerDigest: 'digest',
+      retainedText: 'Story action-1\n| error: no such column',
+      retainedDigest: 'digest',
+      truncated: false,
+      omitted: false,
+    }
+    const target = {
+      kind: 'step',
+      actionId: 'action-1',
+      stepId: 'step-1',
+    } as const
+
+    it('previews the exact text and sends nothing until the user does', async () => {
+      const user = userEvent.setup()
+      installBackend([session()])
+      mockAgentStoryContext.mockResolvedValue(storyItem)
+      const onStoryTargetHandled = vi.fn()
+      renderPanel({ storyTarget: target, onStoryTargetHandled })
+
+      expect(
+        await screen.findByText('Story step: GET /api/orders'),
+      ).toBeInTheDocument()
+      expect(mockAgentStoryContext).toHaveBeenCalledTimes(1)
+      expect(mockAgentStoryContext).toHaveBeenCalledWith('action-1', 'step-1')
+      expect(onStoryTargetHandled).toHaveBeenCalledTimes(1)
+      expect(mockSendAgentMessage).not.toHaveBeenCalled()
+      await user.click(screen.getByText('Show what is sent'))
+      expect(screen.getByText(/\| error: no such column/)).toBeVisible()
+
+      const textarea = screen.getByRole('textbox', {
+        name: 'Agent message',
+      })
+      expect(textarea).toHaveValue('Find out why this failed and suggest a fix.')
+      await user.click(screen.getByRole('button', { name: 'Send message' }))
+      await waitFor(() =>
+        expect(mockSendAgentMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ contextItems: [storyItem] }),
+          expect.any(Function),
+        ),
+      )
+      expect(
+        screen.queryByText('Story step: GET /api/orders'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('creates a session when there is none and lets the user remove the Story', async () => {
+      const user = userEvent.setup()
+      installBackend([])
+      mockAgentStoryContext.mockResolvedValue(storyItem)
+      renderPanel({ storyTarget: target })
+
+      await user.click(
+        await screen.findByRole('button', {
+          name: 'Remove Story step: GET /api/orders',
+        }),
+      )
+      expect(mockCreateAgentSession).toHaveBeenCalledTimes(1)
+      expect(
+        screen.queryByText('Story step: GET /api/orders'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('shows an error when the Story cannot be prepared', async () => {
+      installBackend([session()])
+      mockAgentStoryContext.mockRejectedValue('the Story is gone')
+      renderPanel({ storyTarget: target })
+      expect(await screen.findByText('the Story is gone')).toBeInTheDocument()
+    })
+
+    it('keeps sent Stories visible and names the remote recipient of tool reads', async () => {
+      installBackend([session()])
+      addMessage('session-1', 'context', 'Story action-1', {
+        contextKind: 'attachment',
+        source: 'story',
+        label: 'GET /api/orders',
+        budgetStatus: 'accepted',
+      })
+      addMessage('session-1', 'assistant', 'Checking.', {
+        toolCall: {
+          id: 'call-1',
+          name: 'read_run_logs',
+          arguments: {},
+          summary: 'Read run logs',
+        },
+      })
+      addMessage('session-1', 'tool', 'Run logs, oldest to newest.', {
+        toolCallId: 'call-1',
+        toolName: 'read_run_logs',
+        status: 'ok',
+        summary: 'Read 4 run log lines',
+        sentTo: { provider: 'Remote model', remote: true },
+      })
+      renderPanel()
+      expect(
+        await screen.findByText(
+          'Story sent with your message: GET /api/orders',
+        ),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText('Masked text sent to the remote provider Remote model'),
+      ).toBeInTheDocument()
+    })
   })
 
   it('switches mode through the engine command and disables the controls while running', async () => {

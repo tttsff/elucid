@@ -881,9 +881,12 @@ export type AiKeyStatus = {
   persisted: boolean
 }
 
-export type AiTarget =
+export type StoryTarget =
   | { kind: 'action'; actionId: string }
   | { kind: 'step'; actionId: string; stepId: string }
+
+export type AiTarget =
+  | StoryTarget
   | {
       kind: 'file'
       path: string

@@ -14,6 +14,7 @@ import type {
   Payload,
   StepKind,
   Story,
+  StoryTarget,
 } from '../types'
 
 export type StoryPaneProps = {
@@ -26,6 +27,7 @@ export type StoryPaneProps = {
   onSelectStep: (stepId: string) => void
   onExplain?: (target: AiTarget) => void
   onCreateTest?: (actionId: string) => void
+  onSendToAgent?: (target: StoryTarget) => void
   pinnedActionIds?: ReadonlySet<string>
   onTogglePin?: (actionId: string, pinned: boolean) => void
   projectOpen?: boolean
@@ -73,6 +75,7 @@ export function StoryPane({
   onSelectStep,
   onExplain,
   onCreateTest,
+  onSendToAgent,
   pinnedActionIds,
   onTogglePin,
   projectOpen = true,
@@ -374,6 +377,21 @@ export function StoryPane({
                       Create test
                     </button>
                   ) : null}
+                  {selectedAction && onSendToAgent ? (
+                    <button
+                      type="button"
+                      className="ai-inline-button"
+                      onClick={() =>
+                        onSendToAgent({
+                          kind: 'action',
+                          actionId: selectedAction.id,
+                        })
+                      }
+                      title="Add this Story to your next agent message"
+                    >
+                      Send to agent
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
@@ -484,6 +502,22 @@ export function StoryPane({
                         title="Explain this step with AI"
                       >
                         Explain step
+                      </button>
+                    ) : null}
+                    {selectedActionId && onSendToAgent ? (
+                      <button
+                        type="button"
+                        className="ai-inline-button"
+                        onClick={() =>
+                          onSendToAgent({
+                            kind: 'step',
+                            actionId: selectedActionId,
+                            stepId: selectedStep.id,
+                          })
+                        }
+                        title="Add this step to your next agent message"
+                      >
+                        Send step to agent
                       </button>
                     ) : null}
                   </div>

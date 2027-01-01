@@ -19,7 +19,10 @@ pub use browser_event::{
 };
 pub use normalize::normalize_otlp_trace;
 pub use project_handle::ProjectFilesHandle;
-pub use redact::{redact_action, redact_content, redact_step_evidence, redact_text, redact_value};
+pub use redact::{
+    mask_sql_literals, redact_action, redact_content, redact_step_evidence, redact_text,
+    redact_value,
+};
 pub use sourcemaps::{ReqwestFetcher, ScriptFetcher, SourceMapResolver};
 pub use story::build_story;
 pub use story_check::{
