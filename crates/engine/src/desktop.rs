@@ -1259,6 +1259,7 @@ fn read_entries(folder: &Path, seen: &mut HashSet<String>, apps: &mut Vec<Deskto
     }
 }
 
+#[cfg(any(test, not(any(target_os = "macos", target_os = "windows"))))]
 fn parse_entry(id: &str, text: &str) -> Option<DesktopApp> {
     let mut name = None;
     let mut names = Vec::new();
