@@ -261,7 +261,7 @@ impl AiRuntime {
         self.cancel.store(true, Ordering::SeqCst);
     }
 
-    fn records(&self) -> Result<Vec<AiProviderRecord>, EngineError> {
+    pub(crate) fn records(&self) -> Result<Vec<AiProviderRecord>, EngineError> {
         Ok(self.store.ai_providers()?)
     }
 

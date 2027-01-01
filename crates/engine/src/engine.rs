@@ -196,6 +196,7 @@ pub(crate) struct EngineInner {
     index: Arc<StdMutex<IndexRuntime>>,
     search: Arc<SearchRuntime>,
     ai: Arc<AiRuntime>,
+    pub(crate) code_completion: Arc<crate::code_completion::CodeCompletionRuntime>,
     terminals: TerminalManager,
     #[cfg(unix)]
     daemon: StdMutex<Option<DaemonClient>>,
@@ -627,6 +628,7 @@ impl Engine {
                 index: Arc::new(StdMutex::new(IndexRuntime::new())),
                 search,
                 ai,
+                code_completion: Arc::new(crate::code_completion::CodeCompletionRuntime::default()),
                 terminals: TerminalManager::default(),
                 #[cfg(unix)]
                 daemon: StdMutex::new(None),

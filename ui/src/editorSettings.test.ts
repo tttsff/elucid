@@ -11,7 +11,12 @@ describe('editor settings', () => {
 
   it('persists and resets editor settings', () => {
     expect(loadEditorSettings()).toEqual(DEFAULT_EDITOR_SETTINGS)
-    const settings = { completion: false, formatOnSave: true, autoSave: true }
+    const settings = {
+      completion: false,
+      inlineCompletion: true,
+      formatOnSave: true,
+      autoSave: true,
+    }
     saveEditorSettings(settings)
     expect(loadEditorSettings()).toEqual(settings)
     expect(resetEditorSettings()).toEqual(DEFAULT_EDITOR_SETTINGS)

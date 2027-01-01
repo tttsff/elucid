@@ -170,7 +170,7 @@ pub fn clean_completion(raw: &str, context: &CompletionContext) -> String {
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or("");
-    if suffix_line.len() >= 3
+    if !suffix_line.is_empty()
         && let Some(index) = text[1..].find(suffix_line)
     {
         text.truncate(index + 1);

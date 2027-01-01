@@ -7,6 +7,7 @@ mod ai;
 mod api;
 mod attachments;
 mod background;
+mod code_completion;
 mod computer;
 #[cfg(unix)]
 mod daemon;
@@ -70,6 +71,9 @@ pub use attachments::{
     AgentAttachmentRequest, AttachmentKind, AttachmentLimits, AttachmentRange, ResolvedAttachment,
 };
 pub use background::BackgroundRead;
+pub use code_completion::{
+    CodeCompletionRequest, CodeCompletionStatus, CodeCompletionView, is_secret_path,
+};
 pub use computer::{CameraCapture, CameraDevice, CameraLiveEvent, ComputerCapabilities};
 pub use daemon::{DaemonClient, DaemonRequest, DaemonResponse, DaemonSubscription, SessionDaemon};
 pub use desktop::VoiceControl;
