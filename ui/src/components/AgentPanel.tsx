@@ -62,6 +62,7 @@ import type {
   AgentSessionView,
   AgentStreamEvent,
   AgentTestScopeDetails,
+  AgentUsage,
   AiProvider,
   VoiceCaptureInfo,
   VoiceStatus,
@@ -78,6 +79,7 @@ import { WebAccessDialog } from './WebAccessDialog'
 import { McpServersDialog } from './McpServersDialog'
 import { SkillPicker } from './SkillPicker'
 import { AgentTurnEvidence } from './AgentTurnEvidence'
+import { AgentUsageMeter } from './AgentUsageMeter'
 import { NocaPanel } from './NocaPanel'
 import { contextExtensions } from '../agent/contextExtensions'
 
@@ -940,6 +942,7 @@ export function AgentPanel({
   const [session, setSession] = useState<AgentSessionView | null>(null)
   const [messages, setMessages] = useState<AgentMessageView[]>([])
   const [fileChanges, setFileChanges] = useState<AgentFileChangeView[]>([])
+  const [usage, setUsage] = useState<AgentUsage | null>(null)
   const [mode, setMode] = useState<AgentMode>('build')
   const [providers, setProviders] = useState<AiProvider[]>([])
   const [providersLoaded, setProvidersLoaded] = useState(false)
@@ -1203,6 +1206,7 @@ export function AgentPanel({
         setSession(detail.session)
         setMessages(detail.messages)
         setFileChanges(detail.fileChanges)
+        setUsage(detail.usage ?? null)
         if (modeRequestRef.current === modeRequest) setMode(detail.session.mode)
         setLoadedDetailId(selectedId)
         setDeleteConfirm(false)
@@ -1546,6 +1550,8 @@ export function AgentPanel({
             }
           } else if (event.type === 'approval_requested') {
             setPendingApproval(event)
+          } else if (event.type === 'usage') {
+            setUsage(event.usage)
           } else if (event.type === 'done') {
             completed = true
           } else if (event.type === 'cancelled') {
@@ -2575,6 +2581,9 @@ export function AgentPanel({
             )}
           </div>
         </div>
+        <AgentUsageMeter
+          usage={usage && usage.sessionId === selectedId ? usage : null}
+        />
         {voiceStarting ? (
           <p className="agent-voice-status" role="status">
             <LoaderCircle className="spin" size={12} aria-hidden="true" />

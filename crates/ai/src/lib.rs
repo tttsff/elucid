@@ -10,6 +10,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use thiserror::Error;
 
+mod usage;
+pub use usage::TokenUsage;
+use usage::UsageTracker;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderKind {
@@ -271,6 +275,7 @@ fn openai_request(
     request: &ChatRequest,
     api_key: Option<&str>,
     stream: bool,
+    include_usage: bool,
 ) -> Result<reqwest::RequestBuilder, AiError> {
     let last_user_index = request
         .messages
@@ -303,14 +308,18 @@ fn openai_request(
             }
         })
         .collect::<Vec<_>>();
+    let mut body = serde_json::json!({
+        "model": profile.model,
+        "messages": messages,
+        "max_tokens": request.max_tokens,
+        "stream": stream,
+    });
+    if include_usage {
+        body["stream_options"] = serde_json::json!({ "include_usage": true });
+    }
     let mut builder = client(profile)?
         .post(join_url(&profile.base_url, "chat/completions"))
-        .json(&serde_json::json!({
-            "model": profile.model,
-            "messages": messages,
-            "max_tokens": request.max_tokens,
-            "stream": stream,
-        }));
+        .json(&body);
     if let Some(key) = api_key.filter(|key| !key.is_empty()) {
         builder = builder.bearer_auth(key);
     }
@@ -495,20 +504,82 @@ pub async fn stream_chat<F>(
     api_key: Option<&str>,
     request: &ChatRequest,
     cancel: Arc<AtomicBool>,
+    on_delta: F,
+) -> Result<ChatAnswer, AiError>
+where
+    F: FnMut(&str) -> bool + Send,
+{
+    stream_chat_inner(profile, api_key, request, cancel, None, on_delta).await
+}
+
+/// Like [`stream_chat`], but also asks for token counts. `usage` receives what
+/// the provider reported, also when the request fails or is cancelled.
+pub async fn stream_chat_metered<F>(
+    profile: &ProviderProfile,
+    api_key: Option<&str>,
+    request: &ChatRequest,
+    cancel: Arc<AtomicBool>,
+    usage: &mut TokenUsage,
+    on_delta: F,
+) -> Result<ChatAnswer, AiError>
+where
+    F: FnMut(&str) -> bool + Send,
+{
+    stream_chat_inner(profile, api_key, request, cancel, Some(usage), on_delta).await
+}
+
+async fn send_openai(
+    profile: &ProviderProfile,
+    request: &ChatRequest,
+    api_key: Option<&str>,
+    metered: bool,
+) -> Result<reqwest::Response, AiError> {
+    let include_usage = metered && usage::accepts_stream_usage(&profile.base_url);
+    let response = openai_request(profile, request, api_key, true, include_usage)?
+        .send()
+        .await
+        .map_err(transport_error)?;
+    if !include_usage || !matches!(response.status().as_u16(), 400 | 422) {
+        return Ok(response);
+    }
+    let status = response.status();
+    let error = classify_status(status, &response.text().await.unwrap_or_default());
+    if error == AiError::ContextTooLong {
+        return Err(error);
+    }
+    // Strict servers do not always name the field they reject, so retry without
+    // it once. A request that is wrong for another reason fails the same way.
+    let retry = openai_request(profile, request, api_key, true, false)?
+        .send()
+        .await
+        .map_err(transport_error)?;
+    if retry.status().is_success() {
+        usage::remember_stream_usage_rejected(&profile.base_url);
+    }
+    Ok(retry)
+}
+
+async fn stream_chat_inner<F>(
+    profile: &ProviderProfile,
+    api_key: Option<&str>,
+    request: &ChatRequest,
+    cancel: Arc<AtomicBool>,
+    usage: Option<&mut TokenUsage>,
     mut on_delta: F,
 ) -> Result<ChatAnswer, AiError>
 where
     F: FnMut(&str) -> bool + Send,
 {
+    let metered = usage.is_some();
+    let mut ignored = TokenUsage::default();
+    let usage = usage.unwrap_or(&mut ignored);
+    let mut tracker = UsageTracker::new(profile.kind);
     profile.validate()?;
     if request.messages.is_empty() {
         return Err(AiError::Malformed("no messages".to_owned()));
     }
     let response = match profile.kind {
-        ProviderKind::OpenAiCompatible => openai_request(profile, request, api_key, true)?
-            .send()
-            .await
-            .map_err(transport_error)?,
+        ProviderKind::OpenAiCompatible => send_openai(profile, request, api_key, metered).await?,
         ProviderKind::Anthropic => anthropic_request(profile, request, api_key, true)?
             .send()
             .await
@@ -533,6 +604,8 @@ where
         let body = response.text().await.map_err(transport_error)?;
         let value: serde_json::Value =
             serde_json::from_str(&body).map_err(|error| AiError::Malformed(error.to_string()))?;
+        tracker.observe(&value);
+        *usage = tracker.finish();
         let text = parse_full(profile.kind, &value)
             .ok_or_else(|| AiError::Malformed(body.chars().take(200).collect()))?;
         if cancel.load(Ordering::Relaxed) || !on_delta(&text) {
@@ -578,6 +651,8 @@ where
                 finished = true;
                 break;
             }
+            tracker.observe_data(data);
+            usage.input_tokens = tracker.input_tokens();
             // Anthropic can emit content_block_stop without text; ignore it.
             if let Some(delta) = parse_sse_chunk(profile.kind, data) {
                 if delta.is_empty() {
@@ -593,6 +668,10 @@ where
             break;
         }
     }
+    if let Some(data) = String::from_utf8_lossy(&raw).strip_prefix("data:") {
+        tracker.observe_data(data.trim());
+    }
+    *usage = tracker.finish();
     if cancel.load(Ordering::Relaxed) {
         return Err(AiError::Cancelled);
     }

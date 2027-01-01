@@ -1,0 +1,100 @@
+.agent-usage {
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+}
+
+.agent-usage-note {
+  margin: 0;
+}
+
+.agent-usage summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.agent-usage summary::-webkit-details-marker {
+  display: none;
+}
+
+.agent-usage summary::after {
+  content: "Details";
+  margin-left: auto;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.agent-usage[open] summary::after {
+  content: "Hide details";
+}
+
+.agent-usage summary:hover::after {
+  color: var(--ink-primary);
+}
+
+.agent-usage summary:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 1px;
+}
+
+.agent-usage-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-usage-value {
+  color: var(--ink-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-usage-meter {
+  width: 64px;
+  height: 5px;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--secondary);
+}
+
+.agent-usage-meter span {
+  display: block;
+  height: 100%;
+  background: var(--signal);
+}
+
+.agent-usage-meter.is-warning span {
+  background: var(--ink-warning);
+}
+
+.agent-usage-details {
+  max-height: 180px;
+  margin-top: 6px;
+  padding: 7px 8px;
+  overflow-y: auto;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--code-bg);
+}
+
+.agent-usage-details dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 0;
+}
+
+.agent-usage-details dd {
+  margin: 0;
+  color: var(--ink-body);
+  overflow-wrap: anywhere;
+}
+
+.agent-usage-details p {
+  margin: 6px 0 0;
+}

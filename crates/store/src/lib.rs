@@ -20,6 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 mod agent_memory;
+mod agent_usage;
 mod run;
 mod search;
 mod session_search;
@@ -38,6 +39,7 @@ pub use agent_memory::{
     MemoryProposalRecord, MemoryScope, MemoryScopeUsage, MemoryTarget, MemoryTargetClearReport,
     memory_content_hash, profile_content_hash,
 };
+pub use agent_usage::{AgentUsageRecord, AgentUsageSummary};
 pub use run::RunSessionRecord;
 pub use search::{LexicalHit, SearchCoverage};
 pub use session_search::{
@@ -65,10 +67,11 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (12, include_str!("migrations/0012_agent.sql")),
     (13, include_str!("migrations/0013_agent_skills_memory.sql")),
     (14, include_str!("migrations/0014_lsp_project.sql")),
+    (15, include_str!("migrations/0015_agent_usage.sql")),
 ];
 
 /// Highest schema migration known to this build.
-pub const SCHEMA_VERSION: i64 = 14;
+pub const SCHEMA_VERSION: i64 = 15;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LspProjectServerSetting {
@@ -2631,7 +2634,7 @@ mod tests {
         );
         drop(store);
         let store = Store::open(&data).unwrap();
-        assert_eq!(SCHEMA_VERSION, 14);
+        assert_eq!(SCHEMA_VERSION, 15);
         assert!(
             store
                 .lsp_project_trust(&root, "typescript")

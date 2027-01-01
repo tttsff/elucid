@@ -1028,6 +1028,27 @@ export type AgentSessionDetail = {
   session: AgentSessionView
   messages: AgentMessageView[]
   fileChanges: AgentFileChangeView[]
+  usage?: AgentUsage
+}
+
+/** Token use in one agent session. Estimates are never part of `reported*`. */
+export type AgentUsage = {
+  sessionId: string
+  requests: number
+  reportedInputTokens: number
+  reportedOutputTokens: number
+  estimatedInputTokens: number
+  estimatedOutputTokens: number
+  /** Requests where part of the usage is unknown and not in the sums. */
+  incompleteRequests: number
+  /** Replies from before Elucid recorded usage; not in the sums. */
+  unrecordedReplies: number
+  latest: {
+    model: string
+    contextTokens: number
+    inputTokens: number | null
+    estimated: boolean
+  } | null
 }
 
 export type AttachmentKind = 'file' | 'selection' | 'symbol' | 'directory'
@@ -1372,6 +1393,7 @@ export type AgentStreamEvent =
       details: AgentApprovalDetails
       diff: string | null
     }
+  | { type: 'usage'; usage: AgentUsage }
   | { type: 'done'; sessionId: string }
   | { type: 'cancelled'; sessionId: string }
   | { type: 'error'; code: string; message: string }
