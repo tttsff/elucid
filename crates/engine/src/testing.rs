@@ -3381,7 +3381,7 @@ impl TestService {
                 if let Some(entry) = state.runs.get_mut(&run_id) {
                     entry.evidence_error = evidence_error.clone();
                 }
-                if let Some(watch_id) = job.watch_id.as_ref() {
+                let watch_event = if let Some(watch_id) = job.watch_id.as_ref() {
                     if let Some(watch) = state.watches.get_mut(watch_id) {
                         watch.active_run_id = None;
                         watch.info.active_run_id = None;
@@ -3402,7 +3402,30 @@ impl TestService {
                     }
                 } else {
                     None
+                };
+                // Release the active slot and evict old finished records before
+                // the Finished event is delivered, so observers reacting to it
+                // always see the settled recent-runs list.
+                let reservation_paths = state
+                    .runs
+                    .get(&run_id)
+                    .map(|entry| entry.reservation_paths.clone())
+                    .unwrap_or_default();
+                state.active_runs.remove(&run_id);
+                Self::release_reservations(&mut state, &run_id, &reservation_paths);
+                let active_ids: BTreeSet<TestRunId> = state.active_runs.iter().cloned().collect();
+                let mut finished: Vec<(u64, TestRunId)> = state
+                    .runs
+                    .values()
+                    .filter(|entry| entry.finished && !active_ids.contains(&entry.info.run_id))
+                    .map(|entry| (entry.info.start_sequence, entry.info.run_id.clone()))
+                    .collect();
+                finished.sort_by_key(|(sequence, _)| *sequence);
+                while finished.len() > RECENT_RUN_LIMIT {
+                    let (_, oldest) = finished.remove(0);
+                    state.runs.remove(&oldest);
                 }
+                watch_event
             };
             job.channel.emit_run_locked(
                 &run_id,
@@ -3420,25 +3443,6 @@ impl TestService {
         };
         let schedule = {
             let mut state = self.lock_state();
-            state.active_runs.remove(&run_id);
-            let reservation_paths = state
-                .runs
-                .get(&run_id)
-                .map(|entry| entry.reservation_paths.clone())
-                .unwrap_or_default();
-            Self::release_reservations(&mut state, &run_id, &reservation_paths);
-            let active_ids: BTreeSet<TestRunId> = state.active_runs.iter().cloned().collect();
-            let mut finished: Vec<(u64, TestRunId)> = state
-                .runs
-                .values()
-                .filter(|entry| entry.finished && !active_ids.contains(&entry.info.run_id))
-                .map(|entry| (entry.info.start_sequence, entry.info.run_id.clone()))
-                .collect();
-            finished.sort_by_key(|(sequence, _)| *sequence);
-            while finished.len() > RECENT_RUN_LIMIT {
-                let (_, oldest) = finished.remove(0);
-                state.runs.remove(&oldest);
-            }
             let schedule = if let Some(watch_id) = job.watch_id.as_ref() {
                 if let Some(watch) = state.watches.get_mut(watch_id) {
                     if !watch.stopping
