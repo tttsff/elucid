@@ -139,6 +139,8 @@ pub enum EngineError {
     InvalidRetention(String),
     #[error("web access: {0}")]
     Web(String),
+    #[error("MCP: {0}")]
+    Mcp(String),
     #[error("voice: {0}")]
     Voice(String),
     #[error("{0}")]
