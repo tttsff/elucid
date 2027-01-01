@@ -2,6 +2,7 @@ mod agent;
 mod agent_context;
 mod agent_memory;
 mod agent_skills;
+mod agent_story;
 mod agent_voice;
 mod ai;
 mod api;
