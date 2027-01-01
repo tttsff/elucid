@@ -16993,3 +16993,7 @@ input[type="radio"] {
   min-height: 96px;
   margin-top: 0;
 }
+
+.api-import-panel .api-import-report {
+  max-height: none;
+}

@@ -720,7 +720,7 @@ mod tests {
             );
         }
         let templated = check(Status, "", Equals, "{{expectedStatus}}");
-        assert!(validate_checks(&[templated.clone()]).is_ok());
+        assert!(validate_checks(std::slice::from_ref(&templated)).is_ok());
         assert!(validate_checks(&[templated.clone(), templated]).is_err());
     }
 }

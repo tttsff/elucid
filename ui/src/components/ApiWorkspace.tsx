@@ -757,10 +757,25 @@ export function ApiWorkspace({ active, theme, onDirtyChange }: ApiWorkspaceProps
     setPreparedWarnings([])
     setDirty(true)
     const secrets = imported.report.secrets.length
+    if (secrets > 0) {
+      // The engine stored these before returning; saving refreshes whether
+      // the OS keychain kept them.
+      setSecretStatuses((current) => {
+        const next = { ...current }
+        for (const name of imported.report.secrets) {
+          next[name] = { name, present: true, persisted: current[name]?.persisted ?? false }
+        }
+        return next
+      })
+    }
     setNotice(
       `Imported ${imported.requests.length} request${imported.requests.length === 1 ? '' : 's'} from ${source}${
         secrets > 0 ? `; ${secrets} secret${secrets === 1 ? '' : 's'} moved to the keychain` : ''
-      }. Save the workspace to keep them.`,
+      }. Save the workspace to keep them.${
+        imported.report.warnings.some((warning) => warning.includes('scripts'))
+          ? ' Postman scripts were skipped; see the Import tab.'
+          : ''
+      }`,
     )
   }
 

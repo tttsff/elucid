@@ -241,15 +241,13 @@ fn protect_header(name: &str, value: &str, table: &mut VariableTable) -> String 
         return value.to_owned();
     }
     let hint = format!("{name}_secret");
-    if name.eq_ignore_ascii_case("authorization")
-        || name.eq_ignore_ascii_case("proxy-authorization")
+    if (name.eq_ignore_ascii_case("authorization")
+        || name.eq_ignore_ascii_case("proxy-authorization"))
+        && let Some((scheme, credential)) = value.trim().split_once(' ')
+        && !credential.trim().is_empty()
     {
-        if let Some((scheme, credential)) = value.trim().split_once(' ')
-            && !credential.trim().is_empty()
-        {
-            let placeholder = table.hide(&hint, credential.trim());
-            return format!("{scheme} {placeholder}");
-        }
+        let placeholder = table.hide(&hint, credential.trim());
+        return format!("{scheme} {placeholder}");
     }
     table.hide(&hint, value.trim())
 }
@@ -990,20 +988,11 @@ pub fn import_curl(
             });
         }
     }
-    let body_text = if data.is_empty() {
+    let mut body = if data.is_empty() {
         None
-    } else if url_encode_data {
-        Some(data.join("&"))
     } else {
         Some(data.join("&"))
     };
-    let mut body = body_text;
-    if let Some(text) = body.as_mut()
-        && url_encode_data
-    {
-        // Already encoded pair by pair above.
-        let _ = text;
-    }
     if get {
         if let Some(text) = body.take() {
             let encoded = if url_encode_data {

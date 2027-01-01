@@ -188,8 +188,9 @@ you want.
   literal and regex search, literal find-and-replace with review/undo, Quick Open and LSP.
 - **Editor, Agent, Git & tests.** CodeMirror editor with safe saves, 1-click **Copy ref** (`path:line`), Agent reply **Copy** and Markdown session export, Markdown preview, read-only
   Git Changes & gutter marks (opt-in trust), Test Explorer (Vitest/JUnit) and log viewer.
-- **API workspace.** Build HTTP requests with variables and keychain secrets, import OpenAPI
-  specs, browse docs and history with explicit per-origin consent.
+- **API workspace.** Build HTTP requests with variables, keychain secrets and response checks,
+  run a whole collection, import OpenAPI, cURL and Postman, and browse docs and history
+  with explicit per-origin consent.
 - **Multi-tab terminal.** Restorable searchable history (local, 7-day expiry, opt-in) with
   safe links and command status.
 - **Plugins & remote hosts.** Capability-scoped daemon plugins (`plugin.json`) and SSH

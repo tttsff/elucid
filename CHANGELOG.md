@@ -6,6 +6,9 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **API checks, collection runs and imports.** Saved requests can expect a status, header, body field or response time. Run a whole collection and see which requests passed. Import a cURL command or a Postman collection (v2.0/v2.1); Postman scripts are never run and credentials move to the OS keychain.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
