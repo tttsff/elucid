@@ -638,14 +638,19 @@ fn save_remote_pairing(context: &DaemonContext) {
 }
 
 fn write_private_file(path: &Path, contents: &[u8]) -> Result<(), EngineError> {
+    // Write to a sibling temporary file and rename it into place so a client
+    // reading the token never sees a truncated value.
+    let temp = path.with_extension("tmp");
+    let _ = fs::remove_file(&temp);
     let mut file = OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
-        .open(path)?;
+        .create_new(true)
+        .open(&temp)?;
     file.set_permissions(fs::Permissions::from_mode(0o600))?;
     file.write_all(contents)?;
     file.flush()?;
+    drop(file);
+    fs::rename(&temp, path)?;
     Ok(())
 }
 
@@ -828,6 +833,9 @@ fn bounded_plugin_output(bytes: &[u8]) -> String {
 }
 
 fn handle_connection(mut stream: UnixStream, expected_token: &str, context: &DaemonContext) {
+    // On macOS and the BSDs, accept() inherits O_NONBLOCK from our non-blocking
+    // listener; put the accepted socket back into blocking mode before reading.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
     if !peer_is_owner(&stream) {

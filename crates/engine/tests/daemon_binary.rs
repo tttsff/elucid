@@ -23,7 +23,7 @@ fn standalone_daemon_serves_an_authenticated_ping() {
     let token = loop {
         if socket.exists()
             && let Ok(token) = fs::read_to_string(&token_path)
-            && !token.trim().is_empty()
+            && token.trim().len() == 32
         {
             break token;
         }
