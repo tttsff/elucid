@@ -6,6 +6,9 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **The agent can read Stories and run logs:** read-only tools `list_stories`, `read_story` and `read_run_logs` work in Ask, Plan and Build mode. Secrets, personal data and SQL literals are masked, captured values are withheld, and recorded text is framed as untrusted data. The Story pane offers **Send to agent** and **Send step to agent**, which add a masked preview to the next agent message; nothing is sent until you send the message, and the chat keeps the text that was sent and names the provider that received each read.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
