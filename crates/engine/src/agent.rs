@@ -625,7 +625,9 @@ impl Engine {
             ));
         }
         let (session, _) = self.agent_project_session(session_id).await?;
-        Ok(self.agent_store().delete_agent_session(&session.id)?)
+        let deleted = self.agent_store().delete_agent_session(&session.id)?;
+        self.inner.command_rules.clear_session(&session.id);
+        Ok(deleted)
     }
 }
 
@@ -1645,7 +1647,7 @@ pub(crate) fn optional_usize_argument(
     }
 }
 
-fn resolve_agent_program(cwd: &Path, program: &str) -> PathBuf {
+pub(crate) fn resolve_agent_program(cwd: &Path, program: &str) -> PathBuf {
     let supplied = Path::new(program);
     let candidate = if supplied.is_absolute() {
         supplied.to_path_buf()
@@ -2540,19 +2542,70 @@ impl Engine {
             .unwrap_or_default()
             .into_iter()
             .find(|root| resolved_program.starts_with(root));
-        let details = json!({
+        let cwd_text = context.project_root.to_string_lossy().into_owned();
+        let rule_block = crate::agent_command_rules::rule_block(
+            program,
+            &args,
+            resolved_program
+                .is_file()
+                .then_some(resolved_program.as_path()),
+        );
+        let sandbox = crate::agent_sandbox::sandbox_status();
+        let rules_active = crate::agent_sandbox::rules_can_skip_approval();
+        // A session rule skips the question only for the exact same call, an
+        // eligible command, and a platform where rules may apply.
+        let matched_rule = if rule_block.is_none() && rules_active && skill_root.is_none() {
+            self.inner
+                .command_rules
+                .matching(context.session_id, program, &args, &cwd_text)
+        } else {
+            None
+        };
+        let mut details = json!({
             "kind": "runCommand",
             "program": program,
             "resolvedProgram": resolved_program.to_string_lossy().into_owned(),
             "skillRoot": skill_root.is_some(),
             "skillRootPath": skill_root.as_ref().map(|root| root.to_string_lossy().into_owned()),
             "args": args,
-            "cwd": context.project_root.to_string_lossy().into_owned(),
+            "cwd": cwd_text,
+            "sessionRule": {
+                "eligible": rule_block.is_none() && rules_active && skill_root.is_none(),
+                "blockedReason": if skill_root.is_some() {
+                    Some("commands inside a skill directory always ask".to_owned())
+                } else if !rules_active {
+                    Some(sandbox.detail.clone())
+                } else {
+                    rule_block.as_ref().map(|block| block.reason.clone())
+                },
+                "sandbox": sandbox,
+            },
         });
-        match self
-            .agent_request_approval(context, call_id, "run_command", &summary, details, None)
-            .await
-        {
+        let sandboxed_by_rule = matched_rule.is_some();
+        if let Some(rule) = &matched_rule {
+            details["sessionRule"]["allowedByRule"] = json!(rule.id);
+        }
+        let approval = if sandboxed_by_rule {
+            ApprovalOutcome::Approved
+        } else {
+            if details["sessionRule"]["eligible"] == json!(true) {
+                self.inner.command_rules.offer(
+                    call_id,
+                    crate::agent_command_rules::PendingRuleOffer {
+                        session_id: context.session_id.to_owned(),
+                        program: program.to_owned(),
+                        args: args.clone(),
+                        cwd: cwd_text.clone(),
+                    },
+                );
+            }
+            let outcome = self
+                .agent_request_approval(context, call_id, "run_command", &summary, details, None)
+                .await;
+            self.inner.command_rules.withdraw_offer(call_id);
+            outcome
+        };
+        match approval {
             ApprovalOutcome::Approved => {}
             ApprovalOutcome::Denied => {
                 return ToolOutcome {
@@ -2583,9 +2636,31 @@ impl Engine {
         let session_id = SessionId::generate();
         let data_dir = self.retention_data_dir();
         let cancel = context.runtime.cancel_flag();
-        let program_for_process = program.to_owned();
-        let args_for_process = args.clone();
+        let mut program_for_process = program.to_owned();
+        let mut args_for_process = args.clone();
         let cwd = context.project_root.to_path_buf();
+        let mut sandbox_temp: Option<std::path::PathBuf> = None;
+        // Commands allowed by a session rule run sandboxed wherever a sandbox
+        // exists. A sandbox failure stops the command instead of running it
+        // without limits.
+        if sandboxed_by_rule {
+            match crate::agent_sandbox::sandbox_command(&cwd, program, &args) {
+                Ok(Some(sandboxed)) => {
+                    program_for_process = sandboxed.program;
+                    args_for_process = sandboxed.args;
+                    sandbox_temp = Some(sandboxed.temp_dir);
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    return tool_error(
+                        format!("{summary} not run"),
+                        format!(
+                            "The session rule needs the sandbox, but it could not start: {error}. The command was not run."
+                        ),
+                    );
+                }
+            }
+        }
         let outcome = tokio::task::spawn_blocking(move || {
             let spec = ProcessSpec {
                 program: program_for_process,
@@ -2646,6 +2721,9 @@ impl Engine {
             }
         })
         .await;
+        if let Some(temp) = sandbox_temp {
+            let _ = std::fs::remove_dir_all(temp);
+        }
         let outcome = match outcome {
             Ok(outcome) => outcome,
             Err(error) => return tool_error(format!("{summary} failed"), error.to_string()),
@@ -2716,6 +2794,8 @@ impl Engine {
                 "exitCode": outcome.exit_code,
                 "timedOut": outcome.timed_out,
                 "cancelled": outcome.cancelled,
+                "allowedBySessionRule": sandboxed_by_rule,
+                "sandboxed": sandboxed_by_rule && crate::agent_sandbox::sandbox_status().available,
             }),
         }
     }

@@ -215,6 +215,7 @@ pub(crate) struct EngineInner {
     memory_tokens: Arc<crate::memory_import::MemoryTokenRegistry>,
     path_selection: Arc<crate::selection::PathSelectionService>,
     pub(crate) workspace: Arc<WorkspaceService>,
+    pub(crate) command_rules: crate::agent_command_rules::SharedRuleBook,
     pub(crate) attachments: Arc<AttachmentCache>,
     pub(crate) media: Arc<MediaRegistry>,
     pub(crate) git: Arc<EngineGitService>,
@@ -658,6 +659,7 @@ impl Engine {
                     WorkspaceService::new(data_dir)
                         .map_err(|error| EngineError::Workspace(error.to_string()))?,
                 ),
+                command_rules: Arc::new(crate::agent_command_rules::SessionRuleBook::default()),
                 workspace_generation: AtomicU64::new(0),
                 bundled_skills_root: StdMutex::new(None),
                 skills_home: StdMutex::new(crate::skills::home_dir()),
