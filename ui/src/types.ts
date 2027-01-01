@@ -1136,6 +1136,34 @@ export type GitTrustRecord = GitTrustPreview & {
   grantedAtMs: number
 }
 
+export type GitIdentity = {
+  name: string | null
+  email: string | null
+}
+
+export type GitStagedEntry = {
+  path: string
+  originalPath: string | null
+  status: string
+}
+
+export type GitWriteState = {
+  allowed: boolean
+  token: string
+  branch: string | null
+  staged: GitStagedEntry[]
+  conflicts: number
+  operation: string | null
+  identity: GitIdentity
+  skippedHooks: string[]
+  signingSkipped: boolean
+}
+
+export type GitCommitResult = {
+  oid: string
+  branch: string | null
+}
+
 export type GitGutterView = {
   path: string
   documentVersion: number
