@@ -44,47 +44,28 @@ pub trait ElucidRuntime: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct ElucidComputerRuntime {
     binary: PathBuf,
-    fallback_binary: Option<PathBuf>,
 }
 
 impl ElucidComputerRuntime {
     pub fn new(binary: impl Into<PathBuf>) -> Self {
         Self {
             binary: binary.into(),
-            fallback_binary: None,
         }
     }
 
     pub fn from_env() -> Self {
-        if let Some(path) = std::env::var_os("ELUCID_COMPUTER_USE_BIN") {
-            return Self::new(path);
-        }
-        // Keep the previous optional-runtime env var so existing setups still start.
-        if let Some(path) = std::env::var_os("TERPPILOT_BIN") {
-            return Self::new(path);
-        }
-        Self {
-            binary: PathBuf::from("elucid-computer-use"),
-            // Existing installs may still have the previous binary on PATH.
-            fallback_binary: Some(PathBuf::from("terppilot")),
-        }
+        Self::new(
+            std::env::var_os("ELUCID_COMPUTER_USE_BIN")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("elucid-computer-use")),
+        )
     }
 
     fn run(&self, payload: &str) -> Result<std::process::Output, ElucidError> {
-        match Command::new(&self.binary).arg(payload).output() {
-            Ok(output) => Ok(output),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                if let Some(fallback) = &self.fallback_binary {
-                    Command::new(fallback)
-                        .arg(payload)
-                        .output()
-                        .map_err(|fallback_error| ElucidError::Runtime(fallback_error.to_string()))
-                } else {
-                    Err(ElucidError::Runtime(error.to_string()))
-                }
-            }
-            Err(error) => Err(ElucidError::Runtime(error.to_string())),
-        }
+        Command::new(&self.binary)
+            .arg(payload)
+            .output()
+            .map_err(|error| ElucidError::Runtime(error.to_string()))
     }
 }
 
