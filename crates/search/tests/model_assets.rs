@@ -66,6 +66,9 @@ impl TestServer {
             while !shutdown_thread.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((stream, _)) => {
+                        // macOS and the BSDs inherit O_NONBLOCK from the
+                        // non-blocking listener; read the request blocking.
+                        let _ = stream.set_nonblocking(false);
                         handle_request(stream, &files, &mode_thread, &requests_thread);
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
