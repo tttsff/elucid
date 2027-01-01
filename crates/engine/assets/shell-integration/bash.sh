@@ -34,6 +34,8 @@ __engine_si_cwd() {
 
 __engine_si_prompt() {
   local __engine_si_status=$?
+  # Disarm the old-bash DEBUG fallback while the prompt hooks run.
+  __engine_si_armed=0
   __engine_si_osc "133;D;$__engine_si_status"
   __engine_si_cwd
   __engine_si_osc '133;A'
@@ -48,5 +50,24 @@ else
 fi
 
 # PS0 runs after the prompt and right before the command executes, so it
-# closes the prompt (B) and marks the command start (C).
-PS0=$'\033]133;B\007\033]133;C\007'
+# closes the prompt (B) and marks the command start (C). Bash older than 4.4
+# (including macOS /bin/bash 3.2) has no PS0, so use a DEBUG trap instead.
+if [[ ${BASH_VERSINFO[0]:-0} -gt 4 || ( ${BASH_VERSINFO[0]:-0} -eq 4 && ${BASH_VERSINFO[1]:-0} -ge 4 ) ]]; then
+  PS0=$'\033]133;B\007\033]133;C\007'
+else
+  __engine_si_armed=0
+  __engine_si_arm() {
+    __engine_si_armed=1
+  }
+  __engine_si_debug() {
+    [[ $__engine_si_armed == 1 ]] || return 0
+    case $BASH_COMMAND in
+      __engine_si_*) return 0 ;;
+    esac
+    __engine_si_armed=0
+    __engine_si_osc '133;B'
+    __engine_si_osc '133;C'
+  }
+  trap '__engine_si_debug' DEBUG
+  PROMPT_COMMAND="${PROMPT_COMMAND};__engine_si_arm"
+fi
