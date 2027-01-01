@@ -6,6 +6,9 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Story checks:** a warning when the same masked database query runs five or more times in one Story, with a link to the source line and Hide/Show per project; **Compare** two Stories side by side for new errors, missing steps, query counts and timing (a time change is marked only when it is at least 100 ms and 50%). Everything stays on this computer.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

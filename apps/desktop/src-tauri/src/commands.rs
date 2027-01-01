@@ -1099,6 +1099,7 @@ pub async fn repeated_queries(
     let action_id = ActionId::parse(&action_id).map_err(|error| error.to_string())?;
     engine
         .repeated_queries(&action_id)
+        .await
         .map_err(|error| error.to_string())
 }
 

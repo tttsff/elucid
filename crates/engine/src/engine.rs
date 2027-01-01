@@ -2642,12 +2642,13 @@ impl Engine {
     }
 
     /// Queries that ran many times in one Story. Empty for an unknown action.
-    pub fn repeated_queries(
+    pub async fn repeated_queries(
         &self,
         action_id: &ActionId,
     ) -> Result<Vec<RepeatedQuery>, EngineError> {
         Ok(self
-            .story(action_id)?
+            .story_with_source_fallback(action_id)
+            .await?
             .as_ref()
             .map(engine_evidence::repeated_queries)
             .unwrap_or_default())

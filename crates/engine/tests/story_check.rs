@@ -65,8 +65,8 @@ async fn stored_stories_can_be_checked_and_compared_without_changing_them() {
     let after = record(&store, 2, 6);
     let original = engine.story(&after).unwrap();
 
-    assert!(engine.repeated_queries(&before).unwrap().is_empty());
-    let repeated = engine.repeated_queries(&after).unwrap();
+    assert!(engine.repeated_queries(&before).await.unwrap().is_empty());
+    let repeated = engine.repeated_queries(&after).await.unwrap();
     assert_eq!(repeated.len(), 1);
     assert_eq!(repeated[0].count, 6);
 
@@ -82,7 +82,7 @@ async fn stored_stories_can_be_checked_and_compared_without_changing_them() {
     assert_eq!(engine.story(&after).unwrap(), original);
 
     let unknown = ActionId::generate();
-    assert!(engine.repeated_queries(&unknown).unwrap().is_empty());
+    assert!(engine.repeated_queries(&unknown).await.unwrap().is_empty());
     assert!(
         engine
             .compare_stories(&before, &unknown)
