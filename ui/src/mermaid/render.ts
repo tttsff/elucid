@@ -38,7 +38,7 @@ function config(palette: MermaidPalette): InitializeConfig {
     secure: LOCKED_KEYS,
     // The SVG is shown as an image, which cannot see the page's CSS variables.
     output: { cssVariables: false },
-    theme: 'base',
+    theme: palette.dark ? 'dark' : 'default',
     themeVariables: {
       darkMode: palette.dark,
       fontFamily: FONT_FAMILY,
@@ -46,6 +46,8 @@ function config(palette: MermaidPalette): InitializeConfig {
       primaryColor: palette.node,
       primaryBorderColor: palette.nodeBorder,
       primaryTextColor: palette.text,
+      mainBkg: palette.node,
+      nodeBorder: palette.nodeBorder,
       lineColor: palette.line,
       textColor: palette.text,
       tertiaryColor: palette.group,
@@ -79,13 +81,13 @@ export async function renderDiagram(
   try {
     mermaid.initialize(config(palette))
     const { svg, width, height, diagramType } = await mermaid.render('diagram', source)
-    const title = /<title[^>]*>([^<]+)<\/title>/.exec(svg)?.[1]
+    const title = /^<svg[^>]*><title[^>]*>([^<]+)<\/title>/.exec(svg)?.[1]
     return {
       ok: true,
       svg,
       width,
       height,
-      label: title ? unescapeXml(title) : `Mermaid diagram (${diagramType})`,
+      label: title ? unescapeXml(title) : `Mermaid diagram (${diagramType.replace(/-v\d+$/, '')})`,
     }
   } catch (error) {
     return { ok: false, message: errorMessage(error) }
