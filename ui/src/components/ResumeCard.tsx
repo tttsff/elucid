@@ -82,22 +82,45 @@ export function ResumeCard({
   if (!preferences?.rememberWorkspace || candidates.length === 0) return null
   return (
     <section className="resume-card" aria-label="Resume workspace">
-      <h2>Resume workspace</h2>
-      <p>Open a saved workspace explicitly. Nothing starts automatically.</p>
-      <ul>
+      <div className="resume-card-head">
+        <div>
+          <h2 className="pane-kicker">Resume workspace</h2>
+          <p className="models-launch-copy">
+            Open a saved workspace explicitly. Nothing starts automatically.
+          </p>
+        </div>
+        <label className="resume-card-remember">
+          <input
+            type="checkbox"
+            checked={preferences.rememberWorkspace}
+            disabled={busy}
+            onChange={(event) => void toggleRemember(event.target.checked)}
+          />
+          Remember workspace
+        </label>
+      </div>
+      <ul className="resume-card-list">
         {candidates.map((candidate) => (
           <li key={candidate.id}>
-            <span>{candidate.projectRoot}</span>
-            <span>
+            <span className="resume-card-path" title={candidate.projectRoot}>
+              {candidate.projectRoot}
+            </span>
+            <span className="resume-card-meta">
               {candidate.tabCount} tab{candidate.tabCount === 1 ? '' : 's'}
               {candidate.hasHistory ? ' · saved terminal history' : ''}
             </span>
-            <button type="button" disabled={busy} onClick={() => void resume(candidate)}>
+            <button
+              type="button"
+              className="ai-small-button"
+              disabled={busy}
+              onClick={() => void resume(candidate)}
+            >
               Resume
             </button>
             <button
               ref={forgetFocus}
               type="button"
+              className="ai-small-button is-quiet"
               disabled={busy}
               onClick={() => void forget(candidate)}
             >
@@ -106,16 +129,11 @@ export function ResumeCard({
           </li>
         ))}
       </ul>
-      <label>
-        <input
-          type="checkbox"
-          checked={preferences.rememberWorkspace}
-          disabled={busy}
-          onChange={(event) => void toggleRemember(event.target.checked)}
-        />
-        Remember workspace
-      </label>
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      ) : null}
     </section>
   )
 }

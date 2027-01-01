@@ -494,9 +494,8 @@ export function SearchOverlay({
                   : 'Open a project to search the index.'}
               </Dialog.Description>
             </div>
-            <Dialog.Close className="index-dialog-close">
-              <X size={15} aria-hidden="true" />
-              Close
+            <Dialog.Close className="palette-close" aria-label="Close" title="Close">
+              <X size={14} aria-hidden="true" />
             </Dialog.Close>
           </header>
 

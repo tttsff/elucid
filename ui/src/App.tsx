@@ -2463,8 +2463,8 @@ export default function App() {
                 onOpen={(path) => void openProjectAt(path)}
                 disabled={busy !== null || session !== null}
               />
+              <ResumeCard onResume={handleResumeWorkspace} />
             </div>
-            <ResumeCard onResume={handleResumeWorkspace} />
           </>
         ) : (
           <>

@@ -624,7 +624,7 @@ export function VoiceSetup({
           <p className="section-kicker">Shortcuts</p>
           <h2 className="section-title">Voice routines</h2>
         </div>
-        <p className="voice-setup-copy">
+        <p className="voice-setup-hint">
           Say “when I say good morning, open Firefox and open YouTube” to save a zero-latency
           shortcut, or add one below.
         </p>
@@ -673,14 +673,16 @@ export function VoiceSetup({
           </p>
         ) : null}
         {routines.length > 0 ? (
-          <ul className="voice-schedule-list">
+          <ul className="voice-schedules">
             {routines.map((routine) => (
               <li key={routine.id}>
                 <span>
                   <strong>“{routine.trigger}”</strong> → {routine.steps.join(' · ')}
                 </span>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => {
                     void removeRoutine(routine.id)
                       .then(() =>
@@ -690,7 +692,7 @@ export function VoiceSetup({
                   }}
                 >
                   Remove
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

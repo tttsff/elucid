@@ -71,6 +71,7 @@ import { SpeakButton } from './SpeakButton'
 import { VoiceSettingsDialog } from './VoiceSettingsDialog'
 import { WebAccessDialog } from './WebAccessDialog'
 import { SkillPicker } from './SkillPicker'
+import { AgentReply } from './AgentReply'
 import { AgentTurnEvidence } from './AgentTurnEvidence'
 import { NocaPanel } from './NocaPanel'
 import { contextExtensions } from '../agent/contextExtensions'
@@ -1996,7 +1997,7 @@ export function AgentPanel({
                   <div key={message.id} className="agent-step">
                     {message.content.trim() ? (
                       <MessageBubble role="assistant">
-                        {message.content}
+                        <AgentReply content={message.content} />
                       </MessageBubble>
                     ) : null}
                     {!call && message.content.trim() ? (

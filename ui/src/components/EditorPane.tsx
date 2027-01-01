@@ -25,9 +25,13 @@ import {
   PanelBottom,
   PencilLine,
   RefreshCw,
+  Replace,
   Save,
+  Settings2,
   SquareTerminal,
   Trash2,
+  WandSparkles,
+  Wrench,
   X,
 } from 'lucide-react'
 import {
@@ -704,7 +708,7 @@ function EditorTestActionsMenu({
         }}
       >
         <FlaskConical size={13} aria-hidden="true" />
-        Test actions
+        <span className="editor-action-label">Test actions</span>
       </Button>
       {open ? (
         <div
@@ -3318,9 +3322,11 @@ export function EditorPane({
                 type="button"
                 variant="ghost"
                 size="sm"
+                title="Editor settings"
                 onClick={() => setEditorSettingsOpen(true)}
               >
-                Editor settings
+                <Settings2 size={13} aria-hidden="true" />
+                <span className="editor-action-label">Editor settings</span>
               </Button>
               <Button
                 type="button"
@@ -3334,6 +3340,7 @@ export function EditorPane({
                   !activeDirty
                 }
                 aria-busy={activeTab.saving}
+                title="Save"
                 onClick={() => void saveActiveTab()}
               >
                 {activeTab.saving ? (
@@ -3345,43 +3352,49 @@ export function EditorPane({
                 ) : (
                   <Save size={13} aria-hidden="true" />
                 )}
-                Save
+                <span className="editor-action-label">Save</span>
               </Button>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 disabled={
                   activeTab.loading ||
                   editorLspClient.readyServers().length === 0
                 }
+                title="Rename symbol"
                 onClick={() => void renameActiveTab()}
               >
-                Rename symbol
+                <Replace size={13} aria-hidden="true" />
+                <span className="editor-action-label">Rename symbol</span>
               </Button>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 disabled={
                   activeTab.loading ||
                   editorLspClient.readyServers().length === 0
                 }
+                title="Format"
                 onClick={() => void formatActiveTab()}
               >
-                Format
+                <WandSparkles size={13} aria-hidden="true" />
+                <span className="editor-action-label">Format</span>
               </Button>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 disabled={
                   activeTab.loading ||
                   editorLspClient.readyServers().length === 0
                 }
+                title="Quick fix"
                 onClick={() => void quickFixActiveTab()}
               >
-                Quick fix
+                <Wrench size={13} aria-hidden="true" />
+                <span className="editor-action-label">Quick fix</span>
               </Button>
               <EditorTestActionsMenu
                 items={editorTestActionMenuItems}
