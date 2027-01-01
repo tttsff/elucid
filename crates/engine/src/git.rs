@@ -2,10 +2,13 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use engine_workspace::git::{GitCommandOutput, GitService};
 use engine_workspace::git_trust::{GitTrustPreview, GitTrustRecord, GitTrustStore};
+use engine_workspace::git_write::{
+    GitCommitResult, GitIdentity, GitUserHome, GitWriteError, GitWriteService, GitWriteState,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex as StdMutex;
+use std::sync::{Arc, Mutex as StdMutex};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,6 +24,7 @@ pub struct GitGutterView {
 pub struct EngineGitService {
     pub trust: GitTrustStore,
     pub service: GitService,
+    write: Arc<GitWriteService>,
     pub executable: PathBuf,
     pub empty_config: PathBuf,
     pub data_dir: PathBuf,
@@ -37,9 +41,16 @@ impl EngineGitService {
             executable.clone(),
             empty_config.clone(),
         );
+        let write = Arc::new(GitWriteService::new(
+            data_dir,
+            executable.clone(),
+            empty_config.clone(),
+            GitUserHome::from_env(),
+        ));
         Self {
             trust,
             service,
+            write,
             executable,
             empty_config: empty_config.clone(),
             data_dir: data_dir.to_path_buf(),
@@ -51,9 +62,15 @@ impl EngineGitService {
         self.executable = executable.clone();
         self.service = GitService::new(
             GitTrustStore::new(self.data_dir.clone()),
-            executable,
+            executable.clone(),
             self.empty_config.clone(),
         );
+        self.write = Arc::new(GitWriteService::new(
+            &self.data_dir,
+            executable,
+            self.empty_config.clone(),
+            GitUserHome::from_env(),
+        ));
     }
 }
 
@@ -78,6 +95,11 @@ impl Engine {
     pub async fn git_trust_revoke(&self) -> Result<bool, EngineError> {
         let (root, _) = self.workspace_active().await?;
         self.inner.git.gutter_cache.lock().unwrap().clear();
+        self.inner
+            .git
+            .write
+            .revoke(&root)
+            .map_err(|error| EngineError::Workspace(error.to_string()))?;
         self.inner
             .git
             .trust
@@ -166,5 +188,94 @@ impl Engine {
             suppressed: false,
             reason: None,
         })
+    }
+}
+
+/// Staging and committing. These methods are reachable only through the desktop
+/// commands behind the buttons in the Git view. Never expose them as an agent
+/// tool, a daemon request or a plugin call.
+impl Engine {
+    pub async fn git_write_state(&self) -> Result<GitWriteState, EngineError> {
+        self.git_write_task(|service, root| service.state(root))
+            .await
+    }
+
+    pub async fn git_write_grant(&self) -> Result<(), EngineError> {
+        self.git_write_task(|service, root| service.grant(root).map(drop))
+            .await
+    }
+
+    pub async fn git_stage(&self, token: String, paths: Vec<String>) -> Result<(), EngineError> {
+        self.git_write_task(move |service, root| service.stage(root, &token, &paths))
+            .await
+    }
+
+    pub async fn git_unstage(&self, token: String, paths: Vec<String>) -> Result<(), EngineError> {
+        self.git_write_task(move |service, root| service.unstage(root, &token, &paths))
+            .await
+    }
+
+    pub async fn git_apply_hunk(
+        &self,
+        token: String,
+        path: String,
+        hunk: String,
+        staged: bool,
+    ) -> Result<(), EngineError> {
+        self.git_write_task(move |service, root| {
+            service.apply_hunk(root, &token, &path, &hunk, staged)
+        })
+        .await
+    }
+
+    pub async fn git_commit(
+        &self,
+        token: String,
+        message: String,
+        identity: GitIdentity,
+    ) -> Result<GitCommitResult, EngineError> {
+        let result = self
+            .git_write_task(move |service, root| service.commit(root, &token, &message, &identity))
+            .await?;
+        // Gutter marks compare with HEAD, which just moved.
+        self.inner.git.gutter_cache.lock().unwrap().clear();
+        Ok(result)
+    }
+
+    async fn git_write_task<T: Send + 'static>(
+        &self,
+        task: impl FnOnce(&GitWriteService, &Path) -> Result<T, GitWriteError> + Send + 'static,
+    ) -> Result<T, EngineError> {
+        let (root, _) = self.workspace_active().await?;
+        let service = self.inner.git.write.clone();
+        tokio::task::spawn_blocking(move || task(&service, &root))
+            .await
+            .map_err(|error| EngineError::Workspace(error.to_string()))?
+            .map_err(|error| EngineError::Workspace(error.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_agent_and_daemon_cannot_reach_git_writes() {
+        for (file, source) in [
+            ("agent.rs", include_str!("agent.rs")),
+            ("agent_voice.rs", include_str!("agent_voice.rs")),
+            ("agent_skills.rs", include_str!("agent_skills.rs")),
+            ("voice_live.rs", include_str!("voice_live.rs")),
+            ("routines.rs", include_str!("routines.rs")),
+            ("daemon.rs", include_str!("daemon.rs")),
+        ] {
+            for method in [
+                "git_write_grant",
+                "git_stage",
+                "git_unstage",
+                "git_apply_hunk",
+                "git_commit",
+            ] {
+                assert!(!source.contains(method), "{file} mentions {method}");
+            }
+        }
     }
 }

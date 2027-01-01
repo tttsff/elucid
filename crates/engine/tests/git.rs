@@ -1,4 +1,4 @@
-use engine::Engine;
+use engine::{Engine, GitIdentity};
 use std::path::Path;
 use std::process::Command;
 use tempfile::tempdir;
@@ -60,4 +60,49 @@ async fn trust_status_diff_gutter_and_revoke() {
 
     assert!(engine.git_trust_revoke().await.unwrap());
     assert!(engine.git_status().await.is_err());
+}
+
+#[tokio::test]
+async fn staging_and_committing_need_their_own_grant() {
+    let data = tempdir().unwrap();
+    let project = tempdir().unwrap();
+    repository(project.path());
+    let engine = Engine::new(data.path()).unwrap();
+    engine.open_project(project.path()).await.unwrap();
+    assert!(engine.git_write_grant().await.is_err());
+
+    let preview = engine.git_trust_preview().await.unwrap();
+    engine.git_trust_grant(preview.clone()).unwrap();
+    assert!(!engine.git_write_state().await.unwrap().allowed);
+    engine.git_write_grant().await.unwrap();
+
+    std::fs::write(project.path().join("src/a.txt"), "one\nthree\n").unwrap();
+    let source = engine.read_file("src/a.txt").await.unwrap();
+    let gutter = engine
+        .git_gutter("src/a.txt", 1, &source.file_hash)
+        .await
+        .unwrap();
+    assert!(gutter.output.stdout.contains("+three"));
+    let token = engine.git_write_state().await.unwrap().token;
+    engine
+        .git_stage(token.clone(), vec!["src/a.txt".to_owned()])
+        .await
+        .unwrap();
+    let state = engine.git_write_state().await.unwrap();
+    assert_eq!(state.staged.len(), 1);
+    let commit =
+        |token: String| engine.git_commit(token, "three".to_owned(), GitIdentity::default());
+    assert!(commit(token).await.is_err());
+    let result = commit(state.token).await.unwrap();
+    assert_eq!(result.branch, state.branch);
+    let gutter = engine
+        .git_gutter("src/a.txt", 1, &source.file_hash)
+        .await
+        .unwrap();
+    assert!(gutter.output.stdout.is_empty());
+
+    // Revoking Git access also takes back the right to write.
+    engine.git_trust_revoke().await.unwrap();
+    engine.git_trust_grant(preview).unwrap();
+    assert!(!engine.git_write_state().await.unwrap().allowed);
 }

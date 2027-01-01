@@ -8,28 +8,28 @@ use engine::{
     ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiSecretStatus, ApiSpecView,
     ApiWorkspaceSaveInput, ApiWorkspaceView, BackgroundRead, Capabilities, DaemonClient,
     DaemonResponse, EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorSessionCommand,
-    EditorSessionEvent, Engine, FastVoiceStatus, FileWriteRequest, GitCommandOutput, GitGutterView,
-    GitTrustPreview, GitTrustRecord, IndexReport, IndexStatus, LanguageServerStatus,
-    LanguageServerUpdate, LocalDataStatus, LspTrustDecision, ManualStart, MediaOpenResult,
-    MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView,
-    MemoryExportResult, MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview,
-    MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch,
-    MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings,
-    MemorySettingsUpdate, OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus,
-    PatchFileRequest, PathSelectionToken, Payload, ProjectSummary, ReplacePrepareRequest,
-    RetentionPolicy, RunPlan, RunPlanView, SavedFile, Schedule, ScreenCapture, SearchRequest,
-    SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
-    SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
-    SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
-    SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
-    SkillsOverview, SourceContent, StructureOverview, SymbolContext, TerminalCommand,
-    TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult,
-    TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent,
-    TestWatchId, TestWatchInfo, TestWatchStopResult, TinyAsrStatus, UcmNode, VoiceAudio,
-    VoiceCaptureInfo, VoiceIdEnrollment, VoiceIdStatus, VoiceInputDevice, VoiceLiveEvent,
-    VoiceOutcome, VoicePhase, VoiceRecordingLevel, VoiceSettings, VoiceSpeakRequest, VoiceStatus,
-    VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope,
-    WorkspacePreferences, WorkspacePurgeReport,
+    EditorSessionEvent, Engine, FastVoiceStatus, FileWriteRequest, GitCommandOutput,
+    GitCommitResult, GitGutterView, GitIdentity, GitTrustPreview, GitTrustRecord, GitWriteState,
+    IndexReport, IndexStatus, LanguageServerStatus, LanguageServerUpdate, LocalDataStatus,
+    LspTrustDecision, ManualStart, MediaOpenResult, MemoryClear, MemoryClearReport,
+    MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
+    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
+    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
+    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
+    OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, PatchFileRequest, PathSelectionToken,
+    Payload, ProjectSummary, ReplacePrepareRequest, RetentionPolicy, RunPlan, RunPlanView,
+    SavedFile, Schedule, ScreenCapture, SearchRequest, SearchResponse, SearchStatus, SessionInfo,
+    SessionRead, SessionSearchResponse, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest,
+    SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination, SkillImportPreview,
+    SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry,
+    SkillUpdateRequest, SkillsOverview, SourceContent, StructureOverview, SymbolContext,
+    TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest, TerminalResult,
+    TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord, TestRunRequest,
+    TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult, TinyAsrStatus, UcmNode,
+    VoiceAudio, VoiceCaptureInfo, VoiceIdEnrollment, VoiceIdStatus, VoiceInputDevice,
+    VoiceLiveEvent, VoiceOutcome, VoicePhase, VoiceRecordingLevel, VoiceSettings,
+    VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent,
+    WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, Story};
 use engine_noca::{NocaApproval, NocaAuditEntry, NocaTarget, NocaTargetProvider, NocaTask};
@@ -1500,6 +1500,73 @@ pub async fn git_gutter(
 ) -> Result<GitGutterView, String> {
     engine
         .git_gutter(&path, document_version, &saved_hash)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn git_write_state(engine: State<'_, Engine>) -> Result<GitWriteState, String> {
+    engine
+        .git_write_state()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn git_write_grant(engine: State<'_, Engine>) -> Result<(), String> {
+    engine
+        .git_write_grant()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn git_stage(
+    engine: State<'_, Engine>,
+    token: String,
+    paths: Vec<String>,
+) -> Result<(), String> {
+    engine
+        .git_stage(token, paths)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn git_unstage(
+    engine: State<'_, Engine>,
+    token: String,
+    paths: Vec<String>,
+) -> Result<(), String> {
+    engine
+        .git_unstage(token, paths)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn git_apply_hunk(
+    engine: State<'_, Engine>,
+    token: String,
+    path: String,
+    hunk: String,
+    staged: bool,
+) -> Result<(), String> {
+    engine
+        .git_apply_hunk(token, path, hunk, staged)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn git_commit(
+    engine: State<'_, Engine>,
+    token: String,
+    message: String,
+    identity: GitIdentity,
+) -> Result<GitCommitResult, String> {
+    engine
+        .git_commit(token, message, identity)
         .await
         .map_err(|error| error.to_string())
 }
