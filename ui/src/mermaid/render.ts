@@ -61,8 +61,14 @@ function config(palette: MermaidPalette): InitializeConfig {
 }
 
 function unescapeXml(text: string): string {
-  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"' }
-  return text.replace(/&(amp|lt|gt|quot);/g, (_, name: string) => entities[name])
+  const entities: Record<string, string> = {
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    '#39': "'",
+  }
+  return text.replace(/&(amp|lt|gt|quot|#39);/g, (_, name: string) => entities[name])
 }
 
 function errorMessage(error: unknown): string {
@@ -81,7 +87,7 @@ export async function renderDiagram(
   try {
     mermaid.initialize(config(palette))
     const { svg, width, height, diagramType } = await mermaid.render('diagram', source)
-    const title = /^<svg[^>]*><title[^>]*>([^<]+)<\/title>/.exec(svg)?.[1]
+    const title = /<title[^>]*>([^<]*)<\/title>/.exec(svg)?.[1]
     return {
       ok: true,
       svg,
