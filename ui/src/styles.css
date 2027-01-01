@@ -16759,3 +16759,53 @@ input[type="radio"] {
 .topbar-action.is-live-cam {
   color: var(--signal);
 }
+
+/* Agent session command rules */
+.agent-command-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--panel);
+}
+
+.agent-rule-offer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.agent-rule-note {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  line-height: 1.45;
+}
+
+.agent-rules-list > summary {
+  color: var(--ink-body);
+  font-size: 0.6875rem;
+  cursor: pointer;
+}
+
+.agent-rules-list ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.agent-rule-row code {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+}

@@ -18,7 +18,9 @@ import type {
   AgentProfileRecord,
   AgentSendRequest,
   AgentSessionDetail,
+  AgentSandboxStatus,
   AgentSessionView,
+  SessionCommandRule,
   AgentStreamEvent,
   AiAnswer,
   AiExplainRequest,
@@ -1049,6 +1051,30 @@ export function approveAgentTool(
   decision: AgentApprovalDecision,
 ): Promise<void> {
   return invoke<void>('agent_approve', { callId, decision })
+}
+
+/** Approves the pending command and allows the exact same call for this session. */
+export function allowAgentCommandForSession(
+  callId: string,
+): Promise<SessionCommandRule> {
+  return invoke<SessionCommandRule>('agent_allow_command_for_session', { callId })
+}
+
+export function getAgentSessionCommandRules(
+  sessionId: string,
+): Promise<SessionCommandRule[]> {
+  return invoke<SessionCommandRule[]>('agent_session_command_rules', { sessionId })
+}
+
+export function revokeAgentSessionCommandRule(
+  sessionId: string,
+  ruleId: string,
+): Promise<boolean> {
+  return invoke<boolean>('agent_revoke_session_command_rule', { sessionId, ruleId })
+}
+
+export function getAgentSandboxStatus(): Promise<AgentSandboxStatus> {
+  return invoke<AgentSandboxStatus>('agent_sandbox_status')
 }
 
 export function cancelAgent(): Promise<void> {

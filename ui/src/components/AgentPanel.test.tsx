@@ -3,12 +3,15 @@ import axe from 'axe-core'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  allowAgentCommandForSession,
   approveAgentTool,
   cancelAgent,
   cancelVoiceRecording,
   createAgentSession,
   deleteAgentSession,
   getAgentSession,
+  getAgentSandboxStatus,
+  getAgentSessionCommandRules,
   getAgentSessions,
   getAiProviders,
   getVoiceStatus,
@@ -37,6 +40,14 @@ import type {
 import { AgentPanel } from './AgentPanel'
 
 vi.mock('../api', () => ({
+  allowAgentCommandForSession: vi.fn(),
+  getAgentSandboxStatus: vi.fn().mockResolvedValue({
+    backend: 'bubblewrap',
+    available: true,
+    detail: 'sandbox ready',
+  }),
+  getAgentSessionCommandRules: vi.fn().mockResolvedValue([]),
+  revokeAgentSessionCommandRule: vi.fn().mockResolvedValue(true),
   approveAgentTool: vi.fn(),
   cancelAgent: vi.fn(),
   createAgentSession: vi.fn(),
@@ -99,6 +110,9 @@ vi.mock('../api', () => ({
   speakText: vi.fn(),
 }))
 
+const mockAllowAgentCommandForSession = vi.mocked(allowAgentCommandForSession)
+const mockGetAgentSandboxStatus = vi.mocked(getAgentSandboxStatus)
+const mockGetAgentSessionCommandRules = vi.mocked(getAgentSessionCommandRules)
 const mockApproveAgentTool = vi.mocked(approveAgentTool)
 const mockCancelAgent = vi.mocked(cancelAgent)
 const mockCreateAgentSession = vi.mocked(createAgentSession)
@@ -506,6 +520,12 @@ beforeEach(() => {
   mockSkillsOverview.mockResolvedValue(emptySkillsOverview())
   mockGetVoiceStatus.mockResolvedValue(voiceStatus())
   mockCancelVoiceRecording.mockResolvedValue(undefined)
+  mockGetAgentSandboxStatus.mockResolvedValue({
+    backend: 'bubblewrap',
+    available: true,
+    detail: 'sandbox ready',
+  })
+  mockGetAgentSessionCommandRules.mockResolvedValue([])
   mockGetWebStatus.mockResolvedValue({
     enabled: false,
     searchEnabled: false,
@@ -2107,4 +2127,155 @@ describe('AgentPanel', () => {
     )
   })
 
+
+  it('allows an eligible command for the session and lists the rule', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    let resolveTurn: (() => void) | null = null
+    let emit: ((event: AgentStreamEvent) => void) | null = null
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      emit = onEvent
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'assistant', 'Running tests.', {
+          toolCall: {
+            id: 'call-rule',
+            name: 'run_command',
+            arguments: { program: 'cargo', args: ['test'] },
+            summary: 'Run cargo test',
+          },
+        }),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-rule',
+        tool: 'run_command',
+        summary: 'Run cargo test',
+        details: {
+          kind: 'runCommand',
+          program: 'cargo',
+          args: ['test'],
+          cwd: '/repo',
+          sessionRule: {
+            eligible: true,
+            blockedReason: null,
+            sandbox: { backend: 'bubblewrap', available: true, detail: 'ready' },
+          },
+        },
+        diff: null,
+      })
+      await new Promise<void>((resolve) => {
+        resolveTurn = resolve
+      })
+    })
+    mockAllowAgentCommandForSession.mockImplementation(async () => {
+      mockGetAgentSessionCommandRules.mockResolvedValue([
+        {
+          id: 'rule-1',
+          sessionId: 'session-1',
+          program: 'cargo',
+          args: ['test'],
+          cwd: '/repo',
+          createdAtMs: 1,
+        },
+      ])
+      return {
+        id: 'rule-1',
+        sessionId: 'session-1',
+        program: 'cargo',
+        args: ['test'],
+        cwd: '/repo',
+        createdAtMs: 1,
+      }
+    })
+    renderPanel()
+    const textarea = await waitForReady()
+    await user.type(textarea, 'Run the tests')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+
+    const allow = await screen.findByRole('button', {
+      name: 'Allow run_command in this session',
+    })
+    expect(screen.getByRole('button', { name: 'Approve run_command' })).toBeInTheDocument()
+    await user.click(allow)
+    await waitFor(() =>
+      expect(mockAllowAgentCommandForSession).toHaveBeenCalledWith('call-rule'),
+    )
+    expect(mockApproveAgentTool).not.toHaveBeenCalled()
+    expect(await screen.findByText('1 command rule in this session')).toBeInTheDocument()
+
+    await act(async () => {
+      if (!emit) throw new Error('missing event emitter')
+      emit({
+        type: 'message',
+        message: addMessage('session-1', 'tool', 'Exit code: 0', {
+          toolCallId: 'call-rule',
+          toolName: 'run_command',
+          status: 'ok',
+          summary: 'Run cargo test exited 0',
+        }),
+      })
+      emit({ type: 'done', sessionId: 'session-1' })
+      resolveTurn?.()
+    })
+  })
+
+  it('does not offer a session rule for a command that always asks', async () => {
+    const user = userEvent.setup()
+    installBackend([session()])
+    let resolveTurn: (() => void) | null = null
+    mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'user', request.prompt),
+      })
+      onEvent({
+        type: 'message',
+        message: addMessage(request.sessionId, 'assistant', 'Pushing.', {
+          toolCall: {
+            id: 'call-push',
+            name: 'run_command',
+            arguments: { program: 'git', args: ['push'] },
+            summary: 'Run git push',
+          },
+        }),
+      })
+      onEvent({
+        type: 'approval_requested',
+        callId: 'call-push',
+        tool: 'run_command',
+        summary: 'Run git push',
+        details: {
+          kind: 'runCommand',
+          program: 'git',
+          args: ['push'],
+          cwd: '/repo',
+          sessionRule: {
+            eligible: false,
+            blockedReason: 'git push always asks',
+            sandbox: { backend: 'bubblewrap', available: true, detail: 'ready' },
+          },
+        },
+        diff: null,
+      })
+      await new Promise<void>((resolve) => {
+        resolveTurn = resolve
+      })
+    })
+    renderPanel()
+    const textarea = await waitForReady()
+    await user.type(textarea, 'Push')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(await screen.findByText('Always asks: git push always asks')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Allow run_command in this session' }),
+    ).toBeNull()
+    await act(async () => {
+      resolveTurn?.()
+    })
+  })
 })

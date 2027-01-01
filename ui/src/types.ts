@@ -1247,6 +1247,7 @@ export type AgentApprovalDetails =
       resolvedProgram?: string
       skillRoot?: boolean
       skillRootPath?: string | null
+      sessionRule?: AgentSessionRuleOffer
     }
   | {
       kind: 'webAction'
@@ -1262,6 +1263,27 @@ export type AgentApprovalDetails =
   | { kind: 'launchApp'; program: string; resolvedProgram?: string; args: string[] }
   | AgentRunTestsDetails
   | AgentDiscoverTestsDetails
+
+export type AgentSandboxStatus = {
+  backend: string
+  available: boolean
+  detail: string
+}
+
+export type AgentSessionRuleOffer = {
+  eligible: boolean
+  blockedReason: string | null
+  sandbox: AgentSandboxStatus
+}
+
+export type SessionCommandRule = {
+  id: string
+  sessionId: string
+  program: string
+  args: string[]
+  cwd: string
+  createdAtMs: number
+}
 
 export type AgentStreamEvent =
   | { type: 'delta'; text: string }

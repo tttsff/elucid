@@ -1,6 +1,8 @@
 mod agent;
+mod agent_command_rules;
 mod agent_context;
 mod agent_memory;
+mod agent_sandbox;
 mod agent_skills;
 mod agent_voice;
 mod ai;
@@ -53,9 +55,11 @@ pub use agent::{
     AgentApprovalDecision, AgentFileChangeView, AgentMessageView, AgentMode, AgentSendRequest,
     AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView, AgentStreamEvent,
 };
+pub use agent_command_rules::{RuleBlock, SessionCommandRule, describe_command};
 pub use agent_context::{
     AgentContextItem, AgentContextPreview, AgentContextPreviewItem, AgentContextPreviewLimits,
 };
+pub use agent_sandbox::{SandboxStatus, sandbox_status};
 pub use ai::{
     AiAnswerView, AiExplainRequest, AiKeyStatus, AiPreview, AiPreviewRequest, AiProviderInput,
     AiProviderView, AiSource, AiStreamEvent, AiTarget, AiTurn,

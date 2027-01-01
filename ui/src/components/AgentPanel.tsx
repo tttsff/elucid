@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toolCallStatus } from '../agent/toolStatus'
+import { AgentCommandRules, SessionRuleApproval } from './AgentCommandRules'
 import {
   Bot,
   CircleAlert,
@@ -25,6 +26,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import {
+  allowAgentCommandForSession,
   approveAgentTool,
   cancelAgent,
   cancelVoiceRecording,
@@ -674,6 +676,7 @@ function ToolCard({
   approvalBusy,
   interrupted = false,
   onDecision,
+  onAllowForSession,
 }: {
   call: ToolCall
   result: ToolResult | undefined
@@ -681,6 +684,7 @@ function ToolCard({
   approvalBusy: boolean
   interrupted?: boolean
   onDecision: (decision: AgentApprovalDecision) => void
+  onAllowForSession?: () => void
 }) {
   const status =
     typeof result?.metadata.status === 'string'
@@ -746,6 +750,14 @@ function ToolCard({
               Approve
             </Button>
           </div>
+          {onAllowForSession ? (
+            <SessionRuleApproval
+              details={approval.details}
+              busy={approvalBusy}
+              toolName={call.name}
+              onAllowForSession={onAllowForSession}
+            />
+          ) : null}
         </div>
       ) : null}
       {result ? (
@@ -898,6 +910,7 @@ export function AgentPanel({
     null,
   )
   const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null)
+  const [rulesRevision, setRulesRevision] = useState(0)
   const [consentRemote, setConsentRemote] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -1517,6 +1530,24 @@ export function AgentPanel({
     }
   }
 
+  async function allowForSession() {
+    if (!pendingApproval || approvalBusyId === pendingApproval.callId) return
+    const callId = pendingApproval.callId
+    setApprovalBusyId(callId)
+    setError(null)
+    try {
+      await allowAgentCommandForSession(callId)
+      setPendingApproval((current) =>
+        current?.callId === callId ? null : current,
+      )
+      setRulesRevision((current) => current + 1)
+    } catch (reason: unknown) {
+      setError(errorMessage(reason))
+    } finally {
+      setApprovalBusyId((current) => (current === callId ? null : current))
+    }
+  }
+
   async function restoreChange(changeId: string) {
     if (running || restoreBusyId || restoreAllBusy) return
     setRestoreBusyId(changeId)
@@ -1928,6 +1959,13 @@ export function AgentPanel({
           {notice}
         </div>
       ) : null}
+      {session ? (
+        <AgentCommandRules
+          sessionId={session.id}
+          revision={rulesRevision}
+          onError={setError}
+        />
+      ) : null}
       {active && pendingApproval ? (
         <div className="visually-hidden" role="alert">
           Approval required: {pendingApproval.summary}
@@ -2047,6 +2085,7 @@ export function AgentPanel({
                         approvalBusy={approvalBusyId === call.id}
                         interrupted={!result && pendingApproval?.callId !== call.id && !running}
                         onDecision={(decision) => void decideApproval(decision)}
+                        onAllowForSession={() => void allowForSession()}
                       />
                     ) : null}
                     {call && evidenceByCallId.get(call.id) ? (
