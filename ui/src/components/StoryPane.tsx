@@ -3,13 +3,15 @@ import { FolderOpen, LoaderCircle, Minimize2,
 import { useEffect, useMemo, useState } from 'react'
 import { readPayload } from '../api'
 import { PaneCollapseButton } from './PaneChrome'
+import { StoryCompare } from './StoryCompare'
+import { StoryQueryWarnings } from './StoryQueryWarnings'
+import { formatDuration, stageLabel, stepKindLabel } from './storyLabels'
 import type {
   Action,
   ActionKind,
   ActionStatus,
   AiTarget,
   Payload,
-  Stage,
   StepKind,
   Story,
 } from '../types'
@@ -26,6 +28,7 @@ export type StoryPaneProps = {
   pinnedActionIds?: ReadonlySet<string>
   onTogglePin?: (actionId: string, pinned: boolean) => void
   projectOpen?: boolean
+  projectRoot?: string | null
   onFocusProject?: () => void
   onCollapse?: () => void
   collapseDisabled?: boolean
@@ -46,25 +49,6 @@ const actionStatusLabel: Record<ActionStatus, string> = {
   failed: 'Failed',
 }
 
-const stepKindLabel: Record<StepKind, string> = {
-  ui_event: 'UI event',
-  http_client: 'HTTP client',
-  http_server: 'HTTP server',
-  method: 'Method',
-  db_query: 'DB query',
-  process: 'Process',
-  web_socket: 'WebSocket',
-  navigation: 'Navigation',
-  console: 'Console',
-  cache: 'Cache',
-  queue_publish: 'Queue publish',
-  queue_consume: 'Queue consume',
-  cloud_call: 'Cloud call',
-  log: 'Log',
-  error: 'Error',
-  other: 'Other',
-}
-
 const BACKEND_STEP_KINDS: StepKind[] = [
   'http_server',
   'method',
@@ -78,27 +62,6 @@ const BACKEND_STEP_KINDS: StepKind[] = [
   'other',
 ]
 
-const stageLabel: Record<Stage, string> = {
-  ui: 'UI',
-  network: 'Network',
-  backend: 'Backend',
-  data: 'Data',
-  external: 'External',
-  cloud: 'Cloud',
-  process: 'Process',
-  unknown: 'Unknown',
-}
-
-function formatDuration(durationMs: number): string {
-  if (durationMs < 1000) return `${durationMs} ms`
-  if (durationMs < 60_000) {
-    return `${(durationMs / 1000).toFixed(durationMs % 1000 === 0 ? 0 : 1)} s`
-  }
-  const minutes = Math.floor(durationMs / 60_000)
-  const seconds = Math.round((durationMs % 60_000) / 1000)
-  return `${minutes}m ${seconds}s`
-}
-
 export function StoryPane({
   actions,
   selectedActionId,
@@ -111,6 +74,7 @@ export function StoryPane({
   pinnedActionIds,
   onTogglePin,
   projectOpen = true,
+  projectRoot = null,
   onFocusProject,
   onCollapse,
   collapseDisabled = false,
@@ -355,6 +319,16 @@ export function StoryPane({
                     : 'Steps'}
                 </span>
                 <div className="story-section-actions">
+                  {selectedAction && actions.length > 1 ? (
+                    <StoryCompare
+                      actions={actions}
+                      selectedAction={selectedAction}
+                      onOpenStep={(actionId, stepId) => {
+                        onSelectAction(actionId)
+                        onSelectStep(stepId)
+                      }}
+                    />
+                  ) : null}
                   {selectedAction && onTogglePin ? (
                     <button
                       type="button"
@@ -390,6 +364,15 @@ export function StoryPane({
                   ) : null}
                 </div>
               </div>
+
+              {selectedAction && story ? (
+                <StoryQueryWarnings
+                  key={projectRoot}
+                  story={story}
+                  projectRoot={projectRoot}
+                  onSelectStep={onSelectStep}
+                />
+              ) : null}
 
               {!selectedAction ? (
                 <div className="empty-state compact">

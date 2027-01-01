@@ -88,6 +88,7 @@ import type {
   ProjectSummary,
   PruneReport,
   RetentionPolicy,
+  RepeatedQuery,
   ReplacePlan,
   ReplaceOutcome,
   ReplacePrepareRequest,
@@ -139,6 +140,7 @@ import type {
   SkillsOverview,
   SourceContent,
   Story,
+  StoryComparison,
   StructureOverview,
   SymbolContext,
   UcmNode,
@@ -233,6 +235,17 @@ export function listActions(): Promise<Action[]> {
 
 export function getStory(actionId: string): Promise<Story | null> {
   return invoke<Story | null>('get_story', { actionId })
+}
+
+export function getRepeatedQueries(actionId: string): Promise<RepeatedQuery[]> {
+  return invoke<RepeatedQuery[]>('repeated_queries', { actionId })
+}
+
+export function compareStories(
+  beforeId: string,
+  afterId: string,
+): Promise<StoryComparison | null> {
+  return invoke<StoryComparison | null>('compare_stories', { beforeId, afterId })
 }
 
 export function readSource(path: string): Promise<SourceContent> {

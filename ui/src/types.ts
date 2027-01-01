@@ -159,6 +159,44 @@ export type Story = {
   steps: StoryStep[]
 }
 
+export type RepeatedQuery = {
+  id: string
+  statement: string
+  count: number
+  totalDurationMs: number
+  locations: { stepId: string; source: SourceRef | null; count: number }[]
+}
+
+export type TimingChange = 'unchanged' | 'slower' | 'faster'
+
+export type StepRuns = {
+  stepId: string
+  source: SourceRef | null
+  count: number
+  totalDurationMs: number
+  errors: string[]
+}
+
+export type ComparedStep = {
+  kind: StepKind
+  stage: Stage
+  title: string
+  before: StepRuns | null
+  after: StepRuns | null
+  timing: TimingChange
+  newErrors: string[]
+  goneErrors: string[]
+}
+
+export type StoryComparison = {
+  before: { action: Action; queries: number }
+  after: { action: Action; queries: number }
+  timing: TimingChange
+  rows: ComparedStep[]
+  timingMinDeltaMs: number
+  timingMinPercent: number
+}
+
 export type ManualStart = {
   program: string
   args: string[]

@@ -50,8 +50,9 @@ use engine_domain::{
     TraceId,
 };
 use engine_evidence::{
-    ActionAssembler, ProjectFilesHandle, ReqwestFetcher, ScriptFetcher, SourceMapResolver,
-    build_story, redact_action, redact_step_evidence, redact_text,
+    ActionAssembler, ProjectFilesHandle, RepeatedQuery, ReqwestFetcher, ScriptFetcher,
+    SourceMapResolver, StoryComparison, build_story, redact_action, redact_step_evidence,
+    redact_text,
 };
 use engine_gateway::{
     GatewayConfig, GatewayHandle, PreviewScript, RecorderInjection, start_gateway,
@@ -2751,6 +2752,32 @@ impl Engine {
             crate::source_fallback::enrich_story_sources(&mut story, &project, &self.inner.store);
         }
         Ok(Some(story))
+    }
+
+    /// Queries that ran many times in one Story. Empty for an unknown action.
+    pub async fn repeated_queries(
+        &self,
+        action_id: &ActionId,
+    ) -> Result<Vec<RepeatedQuery>, EngineError> {
+        Ok(self
+            .story_with_source_fallback(action_id)
+            .await?
+            .as_ref()
+            .map(engine_evidence::repeated_queries)
+            .unwrap_or_default())
+    }
+
+    /// Compare two Stories. `None` when either is no longer stored.
+    pub async fn compare_stories(
+        &self,
+        before: &ActionId,
+        after: &ActionId,
+    ) -> Result<Option<StoryComparison>, EngineError> {
+        let before = self.story_with_source_fallback(before).await?;
+        let after = self.story_with_source_fallback(after).await?;
+        Ok(before
+            .zip(after)
+            .map(|(before, after)| engine_evidence::compare_stories(&before, &after)))
     }
 
     pub async fn cancel_index(&self) -> Result<(), EngineError> {
