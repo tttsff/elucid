@@ -1177,7 +1177,6 @@ describe('CodeEditor inline suggestions', () => {
   })
 
   it('reports typed edits for suggestions and ignores programmatic changes', async () => {
-    const user = userEvent.setup()
     const onInlineEdit = vi.fn()
     render(
       <CodeEditor

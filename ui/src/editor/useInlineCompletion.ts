@@ -41,13 +41,19 @@ export function useInlineCompletion({ enabled, lspCompletionOpen }: Options) {
   const lspOpenRef = useRef(lspCompletionOpen)
   lspOpenRef.current = lspCompletionOpen
 
+  const inFlightRef = useRef(false)
   const cancelPending = useCallback(() => {
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current)
       timerRef.current = null
     }
     sequenceRef.current += 1
-    void cancelCodeCompletion().catch(() => undefined)
+    // Only tell the backend when a model request is actually running, so
+    // ordinary typing costs no extra round trip.
+    if (inFlightRef.current) {
+      inFlightRef.current = false
+      void cancelCodeCompletion().catch(() => undefined)
+    }
   }, [])
 
   const dismiss = useCallback(() => {
@@ -102,6 +108,7 @@ export function useInlineCompletion({ enabled, lspCompletionOpen }: Options) {
       timerRef.current = setTimeout(() => {
         timerRef.current = null
         const { prefix, suffix } = completionContext(edit.doc, edit.head)
+        inFlightRef.current = true
         codeComplete(sequence, {
           path: edit.path,
           prefix,
@@ -109,7 +116,9 @@ export function useInlineCompletion({ enabled, lspCompletionOpen }: Options) {
           language: edit.language,
         })
           .then((view) => {
-            if (sequence !== sequenceRef.current || view.cancelled) return
+            if (sequence !== sequenceRef.current) return
+            inFlightRef.current = false
+            if (view.cancelled) return
             if (view.unavailable) {
               setNotice(view.unavailable)
               return
@@ -123,7 +132,9 @@ export function useInlineCompletion({ enabled, lspCompletionOpen }: Options) {
               doc: edit.doc,
             })
           })
-          .catch(() => undefined)
+          .catch(() => {
+            if (sequence === sequenceRef.current) inFlightRef.current = false
+          })
       }, INLINE_COMPLETION_DELAY_MS)
     },
     [cancelPending, enabled],
