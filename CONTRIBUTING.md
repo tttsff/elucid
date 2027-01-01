@@ -28,6 +28,8 @@ Then:
 npm ci --prefix ui
 npm --prefix ui run build          # Tauri embeds ui/dist at compile time
 scripts/prepare-jvm-agent.sh       # bundled OpenTelemetry Java agent
+scripts/prepare-node-agent.sh      # bundled OpenTelemetry Node agent
+scripts/prepare-python-agent.sh    # bundled OpenTelemetry Python agent
 mvn -B -q -DskipTests -f agents/jvm/pom.xml package  # bundled JVM extension (JDK 21 + Maven)
 cargo build --release -p engine --bin engine-daemon  # release daemon bundled by the desktop shell
 cargo run --release -p elucid      # or: cargo run --release -p elucid -- /path/to/project

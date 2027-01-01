@@ -7,3 +7,6 @@ app-data/
 *.log
 .DS_Store
 __pycache__/
+agents/python/packages/
+fixtures/python-sql/.venv/
+fixtures/python-sql/orders.db

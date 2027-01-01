@@ -1,6 +1,6 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { X } from 'lucide-react'
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useDialogFocusReturn } from '../focusReturn'
@@ -8,6 +8,7 @@ import type { LaunchMode } from '../launch'
 import type { RunPlan, RunPlanView } from '../types'
 import { RunPlanEditor } from './RunPlanEditor'
 import { confirmAction } from '../confirm'
+import { getNodeTracing, getPythonTracing, setNodeTracing, setPythonTracing } from '../api'
 
 export type LaunchSettingsDialogProps = {
   open: boolean
@@ -24,6 +25,7 @@ export type LaunchSettingsDialogProps = {
   onProgramChange: (value: string) => void
   onArgsChange: (value: string) => void
   onPortChange: (value: string) => void
+  tracingProjectOpen?: boolean
 }
 
 const MODES: LaunchMode[] = ['plan', 'manual']
@@ -60,11 +62,55 @@ export function LaunchSettingsDialog({
   onProgramChange,
   onArgsChange,
   onPortChange,
+  tracingProjectOpen = false,
 }: LaunchSettingsDialogProps) {
   const { popupRef, finalFocus } = useDialogFocusReturn()
   const [planDirty, setPlanDirty] = useState(false)
   const [trackedOpen, setTrackedOpen] = useState(open)
   const tabRefs = useRef<Partial<Record<LaunchMode, HTMLButtonElement | null>>>({})
+  const [nodeTracing, setNodeTracingState] = useState<boolean | null>(null)
+  const [pythonTracing, setPythonTracingState] = useState<boolean | null>(null)
+  const [tracingError, setTracingError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open || !tracingProjectOpen) return
+    let cancelled = false
+    getNodeTracing()
+      .then((enabled) => {
+        if (!cancelled) setNodeTracingState(enabled)
+      })
+      .catch(() => {
+        if (!cancelled) setNodeTracingState(null)
+      })
+    getPythonTracing()
+      .then((enabled) => {
+        if (!cancelled) setPythonTracingState(enabled)
+      })
+      .catch(() => {
+        if (!cancelled) setPythonTracingState(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, tracingProjectOpen])
+
+  async function changeNodeTracing(enabled: boolean) {
+    setTracingError(null)
+    try {
+      setNodeTracingState(await setNodeTracing(enabled))
+    } catch (error) {
+      setTracingError(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  async function changePythonTracing(enabled: boolean) {
+    setTracingError(null)
+    try {
+      setPythonTracingState(await setPythonTracing(enabled))
+    } catch (error) {
+      setTracingError(error instanceof Error ? error.message : String(error))
+    }
+  }
 
   // Reset dirty tracking whenever the dialog opens or closes so a reopened
   // dialog never carries over the previous draft's state. Adjusting during
@@ -140,6 +186,42 @@ export function LaunchSettingsDialog({
           </header>
 
           <div className="data-scroll">
+            {tracingProjectOpen && nodeTracing !== null ? (
+              <div className="field launch-tracing-setting">
+                <label className="form-label" htmlFor="launch-node-tracing">
+                  <input
+                    id="launch-node-tracing"
+                    type="checkbox"
+                    checked={nodeTracing}
+                    onChange={(event) => void changeNodeTracing(event.target.checked)}
+                  />{' '}
+                  Automatic Node.js tracing
+                </label>
+                <p className="form-hint">
+                  Records backend and database steps for Node.js apps in this
+                  project without code changes. Applies from the next start.
+                </p>
+                {tracingError ? <p role="alert">{tracingError}</p> : null}
+              </div>
+            ) : null}
+            {tracingProjectOpen && pythonTracing !== null ? (
+              <div className="field launch-tracing-setting">
+                <label className="form-label" htmlFor="launch-python-tracing">
+                  <input
+                    id="launch-python-tracing"
+                    type="checkbox"
+                    checked={pythonTracing}
+                    onChange={(event) => void changePythonTracing(event.target.checked)}
+                  />{' '}
+                  Automatic Python tracing
+                </label>
+                <p className="form-hint">
+                  Records backend and database steps for Python apps in this
+                  project without code changes. Applies from the next start.
+                </p>
+              </div>
+            ) : null}
+
             <div
               className="code-tabs"
               role="tablist"
