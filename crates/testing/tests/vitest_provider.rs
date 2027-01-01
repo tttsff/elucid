@@ -1265,3 +1265,33 @@ fn coverage_summary_parses_istanbul_totals_as_basis_points() {
     assert_eq!(summary.branches_bps, Some(10_000 / 2));
     assert_eq!(summary.functions_bps, Some(10_000));
 }
+
+#[test]
+fn source_scan_reads_the_word_before_a_call_on_lines_with_non_ascii_text() {
+    let dir = std::env::temp_dir().join(format!("elucid-vitest-scan-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("unicode.test.ts"),
+        "// räksmörgås describe('bakverk', () => {\n  it('är god', () => {})\n})\n",
+    )
+    .unwrap();
+    let provider = VitestProvider::new();
+    let runner = ScriptedRunner {
+        stdout: "not json",
+        exit_code: Some(1),
+        commands: Mutex::new(Vec::new()),
+    };
+    let mut root = scripted_root();
+    root.cwd = dir.clone();
+    let catalog = provider.discover(&root, &runner);
+    let _ = std::fs::remove_dir_all(&dir);
+    let catalog = catalog.expect("fallback discovery succeeds");
+    assert!(
+        catalog
+            .items
+            .iter()
+            .any(|item| item.label == "bakverk > är god"),
+        "{catalog:?}"
+    );
+}

@@ -711,18 +711,14 @@ fn scan_test_file(
 }
 
 fn preceding_word(line: &str, index: usize) -> String {
-    let bytes: Vec<char> = line.chars().collect();
-    let end = index;
-    let mut start = index;
-    while start > 0 {
-        let ch = bytes[start - 1];
-        if ch.is_alphanumeric() || ch == '_' || ch == '$' {
-            start -= 1;
-        } else {
-            break;
-        }
-    }
-    bytes[start..end].iter().collect()
+    let before = &line[..index];
+    let start = before
+        .char_indices()
+        .rev()
+        .take_while(|(_, ch)| ch.is_alphanumeric() || *ch == '_' || *ch == '$')
+        .last()
+        .map_or(index, |(offset, _)| offset);
+    before[start..].to_owned()
 }
 
 /// Read a single quoted string argument (`'…'`, `"…`, `` `…` ``) following

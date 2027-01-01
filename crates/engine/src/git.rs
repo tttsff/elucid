@@ -129,7 +129,7 @@ impl Engine {
                 reason: Some("saved-file changes; save and Refresh Git".to_owned()),
             });
         }
-        let cache_key = format!("{}:{document_version}:{saved_hash}", root.display());
+        let cache_key = format!("{}:{path}:{document_version}:{saved_hash}", root.display());
         if let Some((_, _, output)) = self
             .inner
             .git

@@ -60,22 +60,57 @@ pub fn literal_matches(document: &str, query: &ReplaceQuery) -> Vec<(usize, usiz
     if query.query.is_empty() {
         return Vec::new();
     }
-    let (haystack, needle) = if query.case_sensitive {
-        (document.to_owned(), query.query.clone())
-    } else {
-        (document.to_lowercase(), query.query.to_lowercase())
-    };
     let mut matches = Vec::new();
     let mut start = 0;
-    while let Some(index) = haystack[start..].find(&needle) {
-        let index = start + index;
-        let end = index + needle.len();
-        if query.whole_word && !is_word_boundary(document, index, end) {
+    if query.case_sensitive {
+        while let Some(index) = document[start..].find(&query.query) {
+            let index = start + index;
+            let end = index + query.query.len();
             start = end;
+            if query.whole_word && !is_word_boundary(document, index, end) {
+                continue;
+            }
+            matches.push((index, end));
+        }
+        return matches;
+    }
+    // Lowercasing can change byte lengths ('İ' grows, 'ẞ' shrinks), so the
+    // search runs on chars and maps every hit back to original byte offsets.
+    let chars: Vec<(usize, String)> = document
+        .char_indices()
+        .map(|(offset, character)| (offset, character.to_lowercase().collect()))
+        .collect();
+    let needle: Vec<char> = query.query.to_lowercase().chars().collect();
+    let mut lowered: Vec<(char, usize)> = Vec::new();
+    for (index, (_, lower)) in chars.iter().enumerate() {
+        lowered.extend(lower.chars().map(|character| (character, index)));
+    }
+    let mut position = 0;
+    while position + needle.len() <= lowered.len() {
+        let hit = lowered[position..]
+            .iter()
+            .map(|(character, _)| *character)
+            .take(needle.len())
+            .eq(needle.iter().copied());
+        if !hit {
+            position += 1;
             continue;
         }
-        matches.push((index, end));
-        start = end;
+        let first = lowered[position].1;
+        let last = lowered[position + needle.len() - 1].1;
+        // A hit that starts or ends inside one char's lowercase form is not a match.
+        let aligned = (position == 0 || lowered[position - 1].1 != first)
+            && (position + needle.len() == lowered.len()
+                || lowered[position + needle.len()].1 != last);
+        let end = chars
+            .get(last + 1)
+            .map_or(document.len(), |(offset, _)| *offset);
+        let range = (chars[first].0, end);
+        position += needle.len();
+        if !aligned || (query.whole_word && !is_word_boundary(document, range.0, range.1)) {
+            continue;
+        }
+        matches.push(range);
     }
     matches
 }
