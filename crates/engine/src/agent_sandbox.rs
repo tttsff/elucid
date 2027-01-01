@@ -33,6 +33,7 @@ pub(crate) struct SandboxedCommand {
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
+#[cfg(target_os = "linux")]
 fn find_on_path(name: &str, fallbacks: &[&str]) -> Option<PathBuf> {
     if let Some(paths) = std::env::var_os("PATH") {
         for directory in std::env::split_paths(&paths) {
