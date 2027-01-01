@@ -1658,6 +1658,7 @@ export type UseTestWorkspaceOptions = {
     activeWatches: number
   }) => void
   onRunStarted?: (info: TestRunInfo, cause: TestRunCause) => void
+  onDebug?: (request: TestRunRequest) => void
 }
 
 type RerunTarget = {
@@ -1771,6 +1772,7 @@ export function useTestWorkspace({
   projectRoot,
   onActivityChange,
   onRunStarted,
+  onDebug,
 }: UseTestWorkspaceOptions): TestWorkspace {
   const [state, setState] = useState<TestWorkspaceState>(() =>
     createTestWorkspaceState(projectRoot),
@@ -1781,11 +1783,13 @@ export function useTestWorkspace({
   const clientRef = useRef(client)
   const onActivityRef = useRef(onActivityChange)
   const onRunStartedRef = useRef(onRunStarted)
+  const onDebugRef = useRef(onDebug)
   useEffect(() => {
     clientRef.current = client
     onActivityRef.current = onActivityChange
     onRunStartedRef.current = onRunStarted
-  }, [client, onActivityChange, onRunStarted])
+    onDebugRef.current = onDebug
+  }, [client, onActivityChange, onRunStarted, onDebug])
 
   const dispatch = useCallback((action: TestWorkspaceAction) => {
     if (!mountedRef.current) return
@@ -2223,9 +2227,18 @@ export function useTestWorkspace({
         return
       }
       if (profile.kind === 'debug') {
-        dispatch({
-          type: 'notice',
-          message: 'Debug is not available in this version.',
+        if (!onDebugRef.current) {
+          dispatch({
+            type: 'notice',
+            message: 'Debug is not available in this version.',
+          })
+          return
+        }
+        onDebugRef.current({
+          providerId: root.providerId,
+          rootId: root.id,
+          profileId: profile.id,
+          scope,
         })
         return
       }

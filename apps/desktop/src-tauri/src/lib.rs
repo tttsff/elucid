@@ -1,4 +1,5 @@
 mod commands;
+mod debug_commands;
 mod instance;
 mod url_guard;
 
@@ -276,6 +277,20 @@ pub fn run() -> tauri::Result<()> {
             commands::editor_lsp_set_trust,
             commands::editor_lsp_stop,
             commands::editor_lsp_subscribe,
+            debug_commands::debug_adapter,
+            debug_commands::debug_install_adapter,
+            debug_commands::debug_snapshot,
+            debug_commands::debug_output,
+            debug_commands::debug_start,
+            debug_commands::debug_set_breakpoints,
+            debug_commands::debug_continue,
+            debug_commands::debug_pause,
+            debug_commands::debug_step,
+            debug_commands::debug_stack,
+            debug_commands::debug_scopes,
+            debug_commands::debug_variables,
+            debug_commands::debug_stop,
+            debug_commands::debug_subscribe,
             commands::editor_lsp_diagnostics,
             commands::patch_file,
             commands::agent_decide_change_set,
@@ -600,6 +615,9 @@ fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: 
         }
         if let Err(error) = engine.shutdown_test_service().await {
             eprintln!("elucid: failed to stop the test service during shutdown: {error}");
+        }
+        if let Err(error) = engine.debug_stop().await {
+            eprintln!("elucid: failed to stop the debug session during shutdown: {error}");
         }
         if let Err(error) = engine.stop_session().await {
             eprintln!("elucid: failed to stop the active session during shutdown: {error}");

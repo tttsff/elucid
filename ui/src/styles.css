@@ -17806,3 +17806,118 @@ input[type="radio"] {
 .api-import-panel .api-import-report {
   max-height: none;
 }
+/* Debugger (bottom panel tab and editor gutter). */
+.debug-panel {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  overflow: auto;
+  background: var(--code-bg);
+  color: var(--ink-body);
+}
+.debug-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+}
+.debug-toolbar strong {
+  color: var(--ink-primary);
+  font-size: 0.74rem;
+  font-weight: 620;
+}
+.debug-toolbar button,
+.debug-install button,
+.debug-row button {
+  border: 1px solid var(--hairline);
+  background: var(--chrome-field);
+  color: var(--ink-primary);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font: inherit;
+}
+.debug-toolbar button:disabled {
+  opacity: 0.45;
+}
+.debug-note,
+.debug-error,
+.debug-install p {
+  margin: 0;
+  font-size: 0.75rem;
+}
+.debug-error {
+  color: var(--ink-danger);
+}
+.debug-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.debug-columns h4,
+.debug-panel h4,
+.debug-scope h5 {
+  margin: 0 0 4px;
+  color: var(--ink-primary);
+  font-size: 0.72rem;
+  font-weight: 620;
+}
+.debug-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.debug-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.debug-row.is-selected button {
+  color: var(--signal);
+}
+.debug-variable-value {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.debug-output {
+  margin: 0;
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ink-body);
+}
+.cm-debug-gutter {
+  width: 12px;
+}
+.cm-debug-breakpoint {
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 4px auto 0;
+  border-radius: 50%;
+  background: #e06c75;
+}
+.cm-debug-current {
+  display: block;
+  width: 0;
+  height: 0;
+  margin: 3px auto 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 7px solid var(--signal);
+}
+.cm-debug-current-line {
+  background: rgba(199, 245, 107, 0.08);
+}

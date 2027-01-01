@@ -16,6 +16,7 @@ mod daemon;
 #[cfg(not(unix))]
 #[path = "daemon_windows.rs"]
 mod daemon;
+mod debug;
 mod desktop;
 mod editor_lsp;
 mod engine;
@@ -80,6 +81,7 @@ pub use attachments::{
 pub use background::BackgroundRead;
 pub use computer::{CameraCapture, CameraDevice, CameraLiveEvent, ComputerCapabilities};
 pub use daemon::{DaemonClient, DaemonRequest, DaemonResponse, DaemonSubscription, SessionDaemon};
+pub use debug::{DebugLaunch, DebugServiceEvent, DebugSubscription};
 pub use desktop::VoiceControl;
 pub use editor_lsp::{
     EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorLspService, EditorLspSubscription,
@@ -91,6 +93,9 @@ pub use engine::{
     ProjectSummary, SavedFile, SavedFolder, SessionInfo, SourceContent,
 };
 pub use engine_adapter_api::{AdapterRegistry, AgentSummary, RuntimeCapability};
+pub use engine_debug::{
+    AdapterInfo, DebugBreakpoint, DebugFrame, DebugScope, DebugSnapshot, DebugStep, DebugVariable,
+};
 pub use engine_domain::Payload;
 pub use engine_evidence::{RepeatedQuery, StoryComparison};
 pub use engine_gateway::RecorderInjection;

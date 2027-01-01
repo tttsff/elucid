@@ -7,6 +7,7 @@ members = [
     "crates/ai",
     "crates/adapters",
     "crates/code",
+    "crates/debug",
     "crates/domain",
     "crates/engine",
     "crates/evidence",

@@ -5132,7 +5132,7 @@ fn validate_agent_test_target(
             "test profile '{profile_id}' is a watch profile; the agent cannot start watches. Use the Test Explorer watch action."
         )),
         TestProfileKind::Debug => Err(format!(
-            "test profile '{profile_id}' is a debug profile; debug test runs are not supported in phase 2B."
+            "test profile '{profile_id}' is a debug profile; the agent cannot start a debug session. Start it from the editor."
         )),
     }
 }
@@ -7361,10 +7361,7 @@ mod tests {
         );
         let error = validate_agent_test_target(&report, "vitest", "vitest", "debug")
             .expect_err("debug profile must fail");
-        assert!(
-            error.contains("debug test runs are not supported"),
-            "{error}"
-        );
+        assert!(error.contains("cannot start a debug session"), "{error}");
         let error = validate_agent_test_target(&report, "vitest", "vitest", "watch")
             .expect_err("watch profile must fail");
         assert!(error.contains("watch profile"), "{error}");

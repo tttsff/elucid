@@ -217,7 +217,9 @@ export function groupTestDecorationsByLine(
 export function testDecorationProfiles(
   decoration: TestEditorDecoration,
 ): TestProfile[] {
-  return decoration.profiles.filter((profile) => profile.kind !== 'debug')
+  return decoration.profiles.filter(
+    (profile) => profile.kind !== 'debug' || profile.supported,
+  )
 }
 
 export function defaultRunProfile(
