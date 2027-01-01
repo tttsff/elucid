@@ -131,7 +131,7 @@ jobs:
       - name: Test Rust workspace
         env:
           ELUCID_JS_DEBUG: ${{ github.workspace }}/target/js-debug/src/dapDebugServer.js
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
       - name: Check desktop crate
         run: cargo check -p elucid
@@ -297,7 +297,7 @@ jobs:
       - name: Test Rust workspace
         env:
           ELUCID_JS_DEBUG: ${{ github.workspace }}/target/js-debug/src/dapDebugServer.js
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
       - name: Check desktop crate
         run: cargo check -p elucid

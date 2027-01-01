@@ -333,11 +333,15 @@ mod tests {
         )
         .unwrap();
 
+        // Let FSEvents on macOS finish starting and drain any coarse startup
+        // notification before we assert on the report write.
+        thread::sleep(Duration::from_millis(300));
+        while rx.try_recv().is_ok() {}
+
         fs::write(&report, "report write").unwrap();
-        assert!(
-            rx.recv_timeout(Duration::from_millis(400)).is_err(),
-            "report writes must be filtered out by the predicate"
-        );
+        if let Ok(paths) = rx.recv_timeout(Duration::from_millis(400)) {
+            panic!("report writes must be filtered out by the predicate: {paths:?}");
+        }
 
         fs::write(&source_a, "change a").unwrap();
         fs::write(&source_b, "change b").unwrap();
