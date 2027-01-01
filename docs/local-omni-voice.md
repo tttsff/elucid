@@ -78,8 +78,13 @@ Everything that touches sound runs in the engine (`crates/engine/src/voice_live.
   checked again at the end; languages of the system locale and country are preferred.
 - **The end of a sentence**: 224 ms of silence after a complete plain command, about 290 ms
   when the end-of-turn head is sure, 320 to 450 ms by punctuation for languages without
-  that head, and over a second after a comma or a word like "and". Words that follow
-  within 2.5 s are joined to the question.
+  that head, and over a second after a comma, a word like "and", or a short opener that
+  still needs an object ("Open", "Can you", "Sök efter"). Words that follow within 2.5 s
+  are joined to the question. A finished question still ends quickly.
+- **Stop and change of mind**: "wait", "hold on", "vänta", "scratch that" and the older
+  stop words cancel the reply and the running turn. "After that" queues the next request.
+  "Actually" or "nej, jag menade" replaces the turn that is running. Stop still counts
+  when voice ID is on, even if the voice is not the enrolled one.
 - **Plain commands** are found by rules in `crates/engine/src/desktop.rs`. A short command
   that is not understood is listened to again with the names of installed apps and known
   sites in mind, and counts only when a command comes out.

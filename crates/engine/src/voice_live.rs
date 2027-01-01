@@ -431,6 +431,9 @@ fn is_mid_thought(text: &str) -> bool {
     if text.ends_with(['?', '!']) {
         return false;
     }
+    if awaits_more(text) {
+        return true;
+    }
     words(text).last().is_some_and(|word| {
         [
             "and", "or", "but", "then", "to", "the", "a", "an", "with", "for", "of", "in", "on",
@@ -440,6 +443,107 @@ fn is_mid_thought(text: &str) -> bool {
         ]
         .contains(&word.as_str())
     })
+}
+
+/// A short opener that is still waiting for its object: "Open", "Can you",
+/// "Sök efter". Finished questions and whole commands are left alone.
+fn awaits_more(text: &str) -> bool {
+    let said = words(text);
+    if said.is_empty() || said.len() > 4 {
+        return false;
+    }
+    if matches!(
+        said.first().map(String::as_str),
+        Some(
+            "what"
+                | "who"
+                | "where"
+                | "when"
+                | "why"
+                | "how"
+                | "which"
+                | "whose"
+                | "vad"
+                | "vem"
+                | "var"
+                | "när"
+                | "hur"
+                | "vilken"
+                | "vilket"
+                | "vilka"
+        )
+    ) {
+        return false;
+    }
+    let joined = said.join(" ");
+    const WHOLE: &[&str] = &[
+        "open",
+        "search",
+        "find",
+        "type",
+        "write",
+        "create",
+        "launch",
+        "click",
+        "switch",
+        "rename",
+        "install",
+        "download",
+        "show",
+        "tell",
+        "ask",
+        "call",
+        "öppna",
+        "sök",
+        "hitta",
+        "skriv",
+        "skapa",
+        "starta",
+        "klicka",
+        "byt",
+        "visa",
+        "säg",
+        "ring",
+        "please",
+        "snälla",
+        "can you",
+        "could you",
+        "would you",
+        "will you",
+        "kan du",
+        "skulle du",
+        "i want you to",
+        "jag vill att du",
+        "search for",
+        "look for",
+        "look up",
+        "sök efter",
+        "switch to",
+        "byt till",
+        "go to",
+        "gå till",
+        "rename to",
+        "click on",
+        "klicka på",
+    ];
+    if WHOLE.contains(&joined.as_str()) {
+        return true;
+    }
+    said.len() >= 2
+        && [
+            "search for",
+            "look for",
+            "look up",
+            "sök efter",
+            "switch to",
+            "byt till",
+            "go to",
+            "gå till",
+            "rename to",
+            "click on",
+            "klicka på",
+        ]
+        .contains(&format!("{} {}", said[said.len() - 2], said[said.len() - 1]).as_str())
 }
 
 /// How long it must be quiet before the sentence counts as finished.
@@ -547,15 +651,26 @@ fn beyond_reply(heard: &str, reply: &str) -> String {
         .join(" ")
 }
 
+/// Stop and cancel still count when voice ID is on, whoever said them.
+fn stops_for_anyone(desktop: &Desktop, text: &str) -> bool {
+    asks_for_quiet(text)
+        || desktop
+            .plan(text)
+            .steps
+            .iter()
+            .any(|step| matches!(step, Step::Control(VoiceControl::Stop)))
+}
+
 fn asks_for_quiet(text: &str) -> bool {
     let words = words(text);
     let core = [
         "stop", "stopp", "stoppa", "quiet", "tyst", "sluta", "enough", "cancel", "avbryt", "hush",
-        "shut",
+        "shut", "wait", "vänta", "hold", "hang", "scratch",
     ];
     let around = [
         "elucid", "ok", "okay", "okej", "please", "now", "talking", "speaking", "be", "it", "that",
-        "prata", "nu", "var", "hey", "hej", "up", "just", "snälla", "det",
+        "prata", "nu", "var", "hey", "hej", "up", "just", "snälla", "det", "on", "a", "second",
+        "moment", "minute", "lite", "ett", "tag", "this",
     ];
     (1..=5).contains(&words.len())
         && words.iter().any(|word| core.contains(&word.as_str()))
@@ -1301,7 +1416,9 @@ impl Listener {
             self.shared.emit(VoiceLiveEvent::Nothing);
             return Ok(());
         }
-        if let Some(verifier) = &self.verifier {
+        if let Some(verifier) = &self.verifier
+            && !stops_for_anyone(&self.desktop, &text)
+        {
             match verifier.matches(&self.store, &audio) {
                 Ok(true) => {}
                 Ok(false) => {
@@ -1900,6 +2017,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stop_still_counts_when_another_voice_is_speaking() {
+        let desktop = Desktop::default();
+        assert!(stops_for_anyone(&desktop, "Stop"));
+        assert!(stops_for_anyone(&desktop, "Hold on"));
+        assert!(stops_for_anyone(&desktop, "Vänta lite"));
+        assert!(stops_for_anyone(&desktop, "Scratch that"));
+        assert!(!stops_for_anyone(&desktop, "Open Firefox"));
+        assert!(!stops_for_anyone(&desktop, "Stop the music"));
+        assert!(!stops_for_anyone(&desktop, "Don't stop"));
+    }
+
+    #[test]
     fn a_finished_sentence_ends_sooner_than_a_pause_for_thought() {
         let idle = VoicePhase::Idle;
         let sure = pause_needed("What is the weather today?", Some(0.9), idle, false, true);
@@ -1908,6 +2037,12 @@ mod tests {
         assert!(command < sure && sure < unsure, "{command} {sure} {unsure}");
         assert!(pause_needed("Open Firefox and", Some(0.9), idle, false, true) >= 1_000);
         assert!(pause_needed("skriv ett mejl till", Some(0.9), idle, false, true) >= 1_000);
+        assert!(pause_needed("Open", Some(0.9), idle, false, true) >= 1_000);
+        assert!(pause_needed("Öppna", Some(0.9), idle, false, true) >= 1_000);
+        assert!(pause_needed("Can you", Some(0.9), idle, false, true) >= 1_000);
+        assert!(pause_needed("Search for", Some(0.9), idle, false, true) >= 1_000);
+        assert!(pause_needed("Sök efter", Some(0.9), idle, false, true) >= 1_000);
+        assert!(pause_needed("Open Firefox", Some(0.9), idle, false, true) < 400);
         // A question is finished even when its last word often starts more.
         for question in [
             "What are you waiting for?",

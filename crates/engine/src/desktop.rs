@@ -266,7 +266,7 @@ impl Desktop {
 
     /// Everything in `text` that needs no model, in the order it was said.
     pub(crate) fn plan(&self, text: &str) -> Plan {
-        plan_with(text, &self.apps())
+        plan_with(without_queue_lead(text), &self.apps())
     }
 
     /// The thing a sentence that is still going on starts with, once the words
@@ -284,10 +284,34 @@ impl Desktop {
     /// after the shortest pause.
     pub(crate) fn is_complete(&self, partial: &str) -> bool {
         matches!(
-            step(&clean(partial), &self.apps()),
+            step(&clean(without_queue_lead(partial)), &self.apps()),
             Some(step) if !matches!(step, Step::CloseWindow | Step::Control(VoiceControl::Exit))
         )
     }
+}
+
+/// Drop a leading "after that" so the command that follows can run on its own.
+/// The conversation still decides whether that command waits its turn.
+pub(crate) fn without_queue_lead(text: &str) -> &str {
+    let trimmed = text.trim();
+    let lower = trimmed.to_lowercase();
+    for lead in [
+        "after that",
+        "when you're done",
+        "when you are done",
+        "efter det",
+        "efteråt",
+        "när du är klar",
+    ] {
+        if let Some(rest) = lower.strip_prefix(lead) {
+            let skipped = trimmed.len() - rest.len();
+            let rest = trimmed[skipped..].trim_start_matches([' ', ',', ':', ';']);
+            if !rest.is_empty() {
+                return rest;
+            }
+        }
+    }
+    trimmed
 }
 
 fn plan_with(text: &str, apps: &[DesktopApp]) -> Plan {
@@ -449,11 +473,50 @@ fn step(text: &str, apps: &[DesktopApp]) -> Option<Step> {
     // A pause within a short command is written as a comma.
     let flat = text.replace([',', '.'], "");
     let fixed = match flat.as_str() {
-        "stop" | "stop it" | "stop that" | "stop talking" | "be quiet" | "quiet" | "shut up"
-        | "cancel" | "cancel that" | "never mind" | "nevermind" | "stopp" | "stoppa" | "sluta"
-        | "sluta prata" | "tyst" | "var tyst" | "avbryt" | "strunta i det" | "glöm det" => {
-            Step::Control(VoiceControl::Stop)
-        }
+        "stop"
+        | "stop it"
+        | "stop that"
+        | "stop talking"
+        | "be quiet"
+        | "quiet"
+        | "shut up"
+        | "cancel"
+        | "cancel that"
+        | "never mind"
+        | "nevermind"
+        | "stopp"
+        | "stoppa"
+        | "sluta"
+        | "sluta prata"
+        | "tyst"
+        | "var tyst"
+        | "avbryt"
+        | "strunta i det"
+        | "glöm det"
+        | "wait"
+        | "wait a second"
+        | "wait a moment"
+        | "wait a minute"
+        | "hold on"
+        | "hold on a second"
+        | "hold on a moment"
+        | "hang on"
+        | "scratch that"
+        | "scratch this"
+        | "forget that"
+        | "forget it"
+        | "stop the task"
+        | "cancel the task"
+        | "stop what you're doing"
+        | "stop what you are doing"
+        | "don't continue"
+        | "do not continue"
+        | "vänta"
+        | "vänta lite"
+        | "vänta ett tag"
+        | "håll kvar"
+        | "strunta i uppgiften"
+        | "avbryt uppgiften" => Step::Control(VoiceControl::Stop),
         "sleep" | "go to sleep" | "stop listening" | "pause listening" | "sov" | "sluta lyssna"
         | "pausa lyssningen" | "gå och lägg dig" => Step::Control(VoiceControl::Sleep),
         "exit voice mode"
@@ -2111,11 +2174,31 @@ mod tests {
             Some(Step::Workspace(Workspace::Number(3)))
         );
         assert_eq!(one("Stop."), Some(Step::Control(VoiceControl::Stop)));
+        assert_eq!(one("Hold on."), Some(Step::Control(VoiceControl::Stop)));
+        assert_eq!(one("Vänta lite"), Some(Step::Control(VoiceControl::Stop)));
+        assert_eq!(one("Scratch that"), Some(Step::Control(VoiceControl::Stop)));
+        assert_eq!(one("Stop the music"), Some(Step::Media(Media::Pause)));
+        assert_eq!(one("Don't stop"), None);
         assert_eq!(
             one("Sluta lyssna"),
             Some(Step::Control(VoiceControl::Sleep))
         );
         assert_eq!(one("Vad är klockan?"), Some(Step::Time));
+    }
+
+    #[test]
+    fn a_queued_lead_does_not_hide_the_command() {
+        assert_eq!(
+            without_queue_lead("After that, open Firefox"),
+            "open Firefox"
+        );
+        assert_eq!(
+            without_queue_lead("Efter det öppna Firefox"),
+            "öppna Firefox"
+        );
+        assert_eq!(without_queue_lead("Open Firefox"), "Open Firefox");
+        let desktop = Desktop::default();
+        assert!(desktop.is_complete("After that, stop"));
     }
 
     #[test]

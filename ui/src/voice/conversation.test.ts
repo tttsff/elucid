@@ -201,6 +201,32 @@ describe('Conversation', () => {
     expect(turns[1].request.prompt).toBe('And tell me a joke')
   })
 
+  it('queues what should happen after the current turn', async () => {
+    await open()
+    heard('Check the weather')
+    await settle()
+    turns[0].say({ type: 'delta', text: 'One moment. ' })
+    hear({ type: 'speaking', text: 'One moment.' })
+    hear({ type: 'quiet', interrupted: false })
+    heard('After that, tell me a joke', { phase: 'busy' })
+    await settle()
+    expect(turns).toHaveLength(1)
+    expect(cancelAgent).not.toHaveBeenCalled()
+    turns[0].end()
+    await settle()
+    expect(turns[1].request.prompt).toBe('tell me a joke')
+  })
+
+  it('changes course when the user corrects the running turn', async () => {
+    await open()
+    heard('Tell me about Uppsala')
+    await settle()
+    heard('Actually, tell me about Lund', { phase: 'busy' })
+    await settle()
+    expect(cancelAgent).toHaveBeenCalled()
+    expect(turns[1].request.prompt).toBe('Actually, tell me about Lund')
+  })
+
   it('asks before a tool acts and takes a spoken answer', async () => {
     const conversation = await open()
     heard('Öppna sl.se', { language: 'sv' })

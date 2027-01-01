@@ -148,6 +148,22 @@ const AROUND = [
 ]
 const PLAIN_YES = ['do it', 'go ahead', 'kör på', 'kor pa', 'gör det', 'gor det', 'ja visst', 'yes please']
 
+/** A request that should wait until the current one is finished. */
+export function withoutQueueLead(text: string): string {
+  const trimmed = text.trim()
+  const stripped = trimmed.replace(
+    /^(?:after that|when you(?:'re| are) done|efter det|efteråt|när du är klar)[,:]?\s+/i,
+    '',
+  )
+  return stripped.trim() || trimmed
+}
+
+/** The user is correcting the turn that is already running. */
+export function changesCourse(text: string): boolean {
+  const value = withoutQueueLead(text).toLowerCase()
+  return /^(?:actually|no,? i (?:meant|said)|instead|nej,? jag menade|faktiskt|istället)\b/.test(value)
+}
+
 /**
  * A spoken yes or no. Anything longer or unclear is neither: a yes word inside
  * another sentence ("go back", "is that ok") does not approve.

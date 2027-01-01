@@ -29,9 +29,11 @@ import {
   approvalQuestion,
   backgroundPrompt,
   backgroundRequest,
+  changesCourse,
   isScreenAction,
   refersToCamera,
   refersToScreen,
+  withoutQueueLead,
 } from './runtime'
 
 /** How long a turn that was stopped may take to end. */
@@ -550,17 +552,18 @@ export class Conversation {
       this.set({ status: this.resting() })
       return
     }
-    if (this.interrupted) {
+    const asked = withoutQueueLead(text)
+    if (this.interrupted || changesCourse(text)) {
       this.halt()
-      void this.ask(text)
+      void this.ask(asked, asked)
     } else if (this.answering && performance.now() - this.sentAt < CONTINUES_WITHIN_MS) {
       // The user had only paused: both halves are one question.
-      const whole = `${this.current} ${text}`
+      const whole = `${this.current} ${asked}`
       this.halt()
       this.set({ heard: whole })
       void this.ask(whole)
     } else {
-      this.queued = { prompt: text, shown: text }
+      this.queued = { prompt: asked, shown: asked }
       this.set({ heard: text, note: 'Next', status: this.resting() })
     }
   }
@@ -580,7 +583,8 @@ export class Conversation {
     const note = done.join(' ')
     this.set({ heard: text, note, error: failed, answer: '', answeredMs: null })
     if (rest) {
-      void this.ask(done.length > 0 ? `${rest}\n\n(Already done: ${note})` : rest, text)
+      const asked = withoutQueueLead(rest)
+      void this.ask(done.length > 0 ? `${asked}\n\n(Already done: ${note})` : asked, text)
     } else {
       if (note) this.recordTurn(text, note)
       this.set({ status: this.resting() })
