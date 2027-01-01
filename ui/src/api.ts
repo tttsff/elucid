@@ -55,9 +55,11 @@ import type {
   EvidenceUsage,
   FileWriteRequest,
   GitCommandOutput,
+  GitCommitResult,
   GitGutterView,
   GitTrustPreview,
   GitTrustRecord,
+  GitWriteState,
   IndexReport,
   IndexStatus,
   LanguageServerStatus,
@@ -475,6 +477,39 @@ export function gitGutter(
   savedHash: string,
 ): Promise<GitGutterView> {
   return invoke('git_gutter', { path, documentVersion, savedHash })
+}
+
+export function gitWriteState(): Promise<GitWriteState> {
+  return invoke('git_write_state')
+}
+
+export function gitWriteGrant(): Promise<void> {
+  return invoke('git_write_grant')
+}
+
+export function gitStage(token: string, paths: string[]): Promise<void> {
+  return invoke('git_stage', { token, paths })
+}
+
+export function gitUnstage(token: string, paths: string[]): Promise<void> {
+  return invoke('git_unstage', { token, paths })
+}
+
+export function gitApplyHunk(
+  token: string,
+  path: string,
+  hunk: string,
+  staged: boolean,
+): Promise<void> {
+  return invoke('git_apply_hunk', { token, path, hunk, staged })
+}
+
+export function gitCommit(
+  token: string,
+  message: string,
+  identity: { name: string | null; email: string | null },
+): Promise<GitCommitResult> {
+  return invoke('git_commit', { token, message, identity })
 }
 
 export function mediaOpen(path: string): Promise<MediaOpenResult> {

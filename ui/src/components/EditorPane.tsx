@@ -1109,6 +1109,8 @@ export function EditorPane({
     )
   }, [activeEditorPath, cursorLine, onActiveLocationChange])
 
+  // A commit moves HEAD, so the gutter marks must be read again.
+  const [gitCommitRevision, setGitCommitRevision] = useState(0)
   const cleanSavedHash =
     activeTab !== null && activeTab.content === activeTab.savedContent
       ? activeTab.fileHash
@@ -1138,7 +1140,7 @@ export function EditorPane({
     return () => {
       cancelled = true
     }
-  }, [activeTab?.path, cleanSavedHash, projectRoot, fileRevision])
+  }, [activeTab?.path, cleanSavedHash, projectRoot, fileRevision, gitCommitRevision])
 
   useEffect(() => {
     lspController.start()
@@ -3095,7 +3097,8 @@ export function EditorPane({
             <GitChangesView
               active={active && sidebarView === 'git'}
               activePath={activePath}
-              refreshKey={fileRevision}
+              refreshKey={fileRevision + gitCommitRevision}
+              onCommitted={() => setGitCommitRevision((value) => value + 1)}
             />
           ) : null}
         </div>

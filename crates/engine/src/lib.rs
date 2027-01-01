@@ -113,6 +113,7 @@ pub use engine_testing::{
 pub use engine_ucm::{ArchitectureGroup, RelatedNode, SymbolContext, UcmNode};
 pub use engine_workspace::git::GitCommandOutput;
 pub use engine_workspace::git_trust::{GitTrustPreview, GitTrustRecord};
+pub use engine_workspace::git_write::{GitCommitResult, GitIdentity, GitWriteState};
 pub use error::EngineError;
 pub use fast_voice::{FastVoiceState, FastVoiceStatus};
 pub use git::{EngineGitService, GitGutterView};

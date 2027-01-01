@@ -38,17 +38,36 @@ pub struct GitTrustRecord {
     pub granted_at_ms: i64,
 }
 
+const READ_ONLY_DIGEST: &str = "git-readonly-v1";
+const WRITE_DIGEST: &str = "git-write-v1";
+
 pub struct GitTrustStore {
     root: PathBuf,
+    directory: &'static str,
+    digest: &'static str,
 }
 
 impl GitTrustStore {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self {
+            root: root.into(),
+            directory: "git-trust",
+            digest: READ_ONLY_DIGEST,
+        }
+    }
+
+    /// Grants for staging and committing. They live apart from the read-only
+    /// grants so that an existing read-only grant never authorizes a write.
+    pub fn for_writes(root: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            directory: "git-write-trust",
+            digest: WRITE_DIGEST,
+        }
     }
 
     fn directory(&self) -> PathBuf {
-        self.root.join("git-trust")
+        self.root.join(self.directory)
     }
 
     fn record_path(&self, project_root: &Path) -> PathBuf {
@@ -71,7 +90,7 @@ impl GitTrustStore {
         Ok(GitTrustPreview {
             project_root: project_root.to_path_buf(),
             executable: executable.to_path_buf(),
-            argv_digest: argv_digest(),
+            argv_digest: self.argv_digest(),
         })
     }
 
@@ -117,14 +136,14 @@ impl GitTrustStore {
         validate_trust_paths(&record.project_root, &record.executable, &self.root)?;
         Ok(record.project_root == project_root
             && record.executable == executable
-            && record.argv_digest == argv_digest())
+            && record.argv_digest == self.argv_digest())
     }
-}
 
-fn argv_digest() -> String {
     // The fixed adapter argv is versioned here so a trust grant cannot silently
     // authorize a different command surface after an adapter change.
-    "git-readonly-v1".to_owned()
+    fn argv_digest(&self) -> String {
+        self.digest.to_owned()
+    }
 }
 
 fn validate_trust_paths(

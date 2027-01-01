@@ -66,6 +66,12 @@ import {
   gitStatus,
   gitDiff,
   gitGutter,
+  gitWriteState,
+  gitWriteGrant,
+  gitStage,
+  gitUnstage,
+  gitApplyHunk,
+  gitCommit,
   mediaRevoke,
   mediaRevokeProject,
   workspaceSnapshotLoad,
@@ -974,7 +980,13 @@ describe('skills API', () => {
     await gitStatus()
     await gitDiff('src/a.txt', false)
     await gitGutter('src/a.txt', 1, 'hash')
-    for (const name of ['git_trust_preview', 'git_trust_grant', 'git_trust_revoke', 'git_status', 'git_diff', 'git_gutter']) {
+    await gitWriteState()
+    await gitWriteGrant()
+    await gitStage('t', ['src/a.txt'])
+    await gitUnstage('t', ['src/a.txt'])
+    await gitApplyHunk('t', 'src/a.txt', '@@ -1 +1 @@\n', false)
+    await gitCommit('t', 'message', { name: null, email: null })
+    for (const name of ['git_trust_preview', 'git_trust_grant', 'git_trust_revoke', 'git_status', 'git_diff', 'git_gutter', 'git_write_state', 'git_write_grant', 'git_stage', 'git_unstage', 'git_apply_hunk', 'git_commit']) {
       expect(mockedInvoke.mock.calls.some(([command]) => command === name)).toBe(true)
     }
   })

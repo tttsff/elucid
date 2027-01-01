@@ -44,7 +44,7 @@ screen, shell, files, browser, windows and apps on **Linux (Wayland/Hyprland)**,
    instant routines, watches your screen in the background and answers out loud.
 2. **A visual, source-linked coding workspace.** Open a project, click in the embedded
    preview and watch the real action flow from **UI → Network → Backend → Data** right beside
-   the exact source lines, with hybrid code search, Git diff, API client, terminal and Test
+   the exact source lines, with hybrid code search, Git diff and commits, API client, terminal and Test
    Explorer built in.
 
 Zero telemetry. Local models optional and sha256-verified. Bring your own API key whenever
@@ -167,7 +167,7 @@ you want.
 | **Routines & watchers** | Zero-token custom routines + Wayland/macOS/Windows window, OCR and PID watchers |
 | **Local AI + BYOK** | MiniCPM-o 5.5 + TinyASR + Piper + WeSpeaker, or Anthropic / OpenAI / Gemini / OpenRouter / Ollama / LM Studio |
 | **Bilingual voice** | English and Swedish built in (plus 75 recognition languages) |
-| **Full coding workspace** | Live UI-to-DB Story tracing, hybrid code search, editor, Git diff, API client, terminal & tests |
+| **Full coding workspace** | Live UI-to-DB Story tracing, hybrid code search, editor, Git diff and commits, API client, terminal & tests |
 
 ---
 
@@ -188,8 +188,8 @@ you want.
   what changed between two runs.
 - **Search & structure.** Hybrid semantic search with EmbeddingGemma 2 (optional), BM25,
   literal and regex search, literal find-and-replace with review/undo, Quick Open and LSP.
-- **Editor, Agent, Git & tests.** CodeMirror editor with safe saves, 1-click **Copy ref** (`path:line`), Agent reply **Copy** and Markdown session export, Markdown preview, read-only
-  Git Changes & gutter marks (opt-in trust), Test Explorer (Vitest/JUnit) and log viewer.
+- **Editor, Agent, Git & tests.** CodeMirror editor with safe saves, 1-click **Copy ref** (`path:line`), Agent reply **Copy** and Markdown session export, Markdown preview, Git Changes with gutter marks,
+  staging and commits (opt-in per project), Test Explorer (Vitest/JUnit) and log viewer.
 - **API workspace.** Build HTTP requests with variables and keychain secrets, import OpenAPI
   specs, browse docs and history with explicit per-origin consent.
 - **Multi-tab terminal.** Restorable searchable history (local, 7-day expiry, opt-in) with
@@ -341,7 +341,7 @@ Use local models, hosted APIs, or both. API keys live exclusively in the OS keyc
   `kwallet`, `seahorse`, `Enpass`, `Proton Pass`, `Dashlane` and `LastPass` are excluded
   from OCR and screen watchers.
 - **Secrets & Git safety.** API keys live in the OS keychain, captured values are redacted
-  and opt-in, Git is read-only and opt-in per project, and remote hosts require pinned SSH
+  and opt-in, Git access is opt-in per project and read-only until you also allow staging and commits, which never run your Git hooks and are never available to the agent, and remote hosts require pinned SSH
   host keys.
 
 ---

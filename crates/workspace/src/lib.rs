@@ -6,6 +6,7 @@
 
 pub mod git;
 pub mod git_trust;
+pub mod git_write;
 pub mod media;
 pub mod patch;
 pub mod replace;
