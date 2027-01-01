@@ -304,7 +304,10 @@ export function ProfileActionsMenu({
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const menuId = useId()
   const visibleProfiles = useMemo(
-    () => profiles.filter((profile) => profile.kind !== 'debug'),
+    () =>
+      profiles.filter(
+        (profile) => profile.kind !== 'debug' || profile.supported,
+      ),
     [profiles],
   )
 
@@ -445,7 +448,7 @@ function profilesForNode(
 ): TestProfile[] {
   if (!node.rootId || node.kind === 'provider') return []
   return (profilesByRoot[node.rootId] ?? []).filter(
-    (profile) => profile.kind !== 'debug',
+    (profile) => profile.kind !== 'debug' || profile.supported,
   )
 }
 

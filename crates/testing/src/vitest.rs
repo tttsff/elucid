@@ -337,11 +337,8 @@ fn profiles(coverage_installed: bool) -> Vec<TestProfile> {
             id: "debug".to_owned(),
             label: "Debug".to_owned(),
             kind: TestProfileKind::Debug,
-            supported: false,
-            reason: Some(
-                "no debug adapter (DAP) is configured for the Vitest provider in phase 2B"
-                    .to_owned(),
-            ),
+            supported: true,
+            reason: None,
         },
     ]
 }

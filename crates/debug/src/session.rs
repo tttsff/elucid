@@ -642,11 +642,9 @@ fn handle_event(
         "exited" => {
             live.exit_code = body.get("exitCode").and_then(Value::as_i64);
         }
-        "terminated" => {
-            if connection == live.root || live.connections.len() <= 1 {
-                live.status = DebugStatus::Ended;
-                live.stop = None;
-            }
+        "terminated" if connection == live.root || live.connections.len() <= 1 => {
+            live.status = DebugStatus::Ended;
+            live.stop = None;
         }
         _ => {}
     }

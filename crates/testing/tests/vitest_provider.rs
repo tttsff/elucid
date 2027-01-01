@@ -158,7 +158,7 @@ fn roots_detect_nested_packages_and_exclude_generated_dirs() {
 }
 
 #[test]
-fn profiles_gate_coverage_by_installed_package_and_debug_by_reason() {
+fn profiles_gate_coverage_by_installed_package_and_offer_debug() {
     let provider = VitestProvider::new();
     let roots = provider.roots(&fixture("fake")).expect("roots");
     let root = &roots[0];
@@ -177,10 +177,9 @@ fn profiles_gate_coverage_by_installed_package_and_debug_by_reason() {
     assert!(coverage.reason.is_none());
 
     let debug = profile(root, "debug");
-    assert!(!debug.supported);
+    assert!(debug.supported);
     assert_eq!(debug.kind, TestProfileKind::Debug);
-    let reason = debug.reason.expect("debug reason");
-    assert!(reason.contains("debug") && reason.contains("adapter"));
+    assert!(debug.reason.is_none());
 
     // Without an installed coverage package, coverage is unsupported with a
     // visible reason (never silently substituted).

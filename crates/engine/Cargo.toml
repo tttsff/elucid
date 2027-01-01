@@ -22,6 +22,7 @@ engine-secrets = { path = "../secrets" }
 engine-skills = { path = "../skills" }
 engine-speech = { path = "../speech" }
 engine-store = { path = "../store" }
+engine-debug = { path = "../debug" }
 engine-testing = { path = "../testing" }
 engine-workspace = { path = "../workspace" }
 engine-ucm = { path = "../ucm" }

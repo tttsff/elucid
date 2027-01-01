@@ -4,6 +4,7 @@ use crate::api::ApiRuntime;
 use crate::attachments::AttachmentCache;
 #[cfg(unix)]
 use crate::daemon::DaemonClient;
+use crate::debug::DebugService;
 use crate::editor_lsp::EditorLspService;
 use crate::error::EngineError;
 use crate::git::EngineGitService;
@@ -192,6 +193,7 @@ pub(crate) struct EngineInner {
     pub(crate) data_dir: PathBuf,
     test_service: Arc<TestService>,
     editor_lsp: Arc<EditorLspService>,
+    debug: Arc<DebugService>,
     pub(crate) state: Mutex<EngineState>,
     index: Arc<StdMutex<IndexRuntime>>,
     search: Arc<SearchRuntime>,
@@ -365,6 +367,7 @@ impl Drop for EngineInner {
     fn drop(&mut self) {
         self.search.wake_idle();
         self.test_service.signal_shutdown();
+        let _ = self.debug.stop();
     }
 }
 
@@ -620,6 +623,7 @@ impl Engine {
                 data_dir: data_dir.to_path_buf(),
                 test_service,
                 editor_lsp: Arc::new(EditorLspService::new()),
+                debug: Arc::new(DebugService::new(data_dir.to_path_buf())),
                 state: Mutex::new(EngineState {
                     project: None,
                     session: None,
@@ -924,6 +928,7 @@ impl Engine {
         self.inner.workspace.switch_project(generation);
         state.project = Some(active);
         self.inner.editor_lsp.bind_project(root.clone());
+        let _ = self.inner.debug.stop();
         self.inner.terminals.close_all();
         self.inner.agent.cancel();
         drop(state);
@@ -4708,6 +4713,147 @@ impl Engine {
         let service = Arc::clone(&self.inner.test_service);
         tokio::task::spawn_blocking(move || service.shutdown()).await??;
         Ok(())
+    }
+}
+
+impl Engine {
+    pub fn debug_adapter(&self) -> engine_debug::AdapterInfo {
+        self.inner.debug.adapter()
+    }
+
+    pub async fn debug_install_adapter(&self) -> Result<engine_debug::AdapterInfo, EngineError> {
+        let debug = Arc::clone(&self.inner.debug);
+        tokio::task::spawn_blocking(move || debug.install())
+            .await?
+            .map_err(EngineError::Debug)
+    }
+
+    pub fn debug_subscribe(&self) -> crate::debug::DebugSubscription {
+        self.inner.debug.subscribe()
+    }
+
+    pub fn debug_snapshot(&self) -> Option<engine_debug::DebugSnapshot> {
+        self.inner.debug.snapshot()
+    }
+
+    pub fn debug_output(&self) -> Vec<String> {
+        self.inner.debug.output()
+    }
+
+    pub async fn debug_start(
+        &self,
+        launch: crate::debug::DebugLaunch,
+        breakpoints: Vec<engine_debug::DebugBreakpoint>,
+    ) -> Result<engine_debug::DebugSnapshot, EngineError> {
+        let root = {
+            let state = self.inner.state.lock().await;
+            state
+                .project
+                .as_ref()
+                .ok_or(EngineError::ProjectNotOpen)?
+                .files
+                .root
+                .clone()
+        };
+        let test_command = if let crate::debug::DebugLaunch::Test { request } = &launch {
+            let service = Arc::clone(&self.inner.test_service);
+            let request = request.clone();
+            let (command, label) =
+                tokio::task::spawn_blocking(move || service.plan_debug_command(&request))
+                    .await?
+                    .map_err(EngineError::from)?;
+            let program = PathBuf::from(command.program);
+            let args = command
+                .args
+                .into_iter()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            Some((program, args, command.cwd, label))
+        } else {
+            None
+        };
+        let debug = Arc::clone(&self.inner.debug);
+        tokio::task::spawn_blocking(move || debug.start(&root, launch, breakpoints, test_command))
+            .await?
+            .map_err(EngineError::Debug)
+    }
+
+    pub async fn debug_set_breakpoints(
+        &self,
+        breakpoints: Vec<engine_debug::DebugBreakpoint>,
+    ) -> Result<(), EngineError> {
+        let root = {
+            let state = self.inner.state.lock().await;
+            state
+                .project
+                .as_ref()
+                .ok_or(EngineError::ProjectNotOpen)?
+                .files
+                .root
+                .clone()
+        };
+        let debug = Arc::clone(&self.inner.debug);
+        tokio::task::spawn_blocking(move || debug.set_breakpoints(&root, breakpoints))
+            .await?
+            .map_err(EngineError::Debug)
+    }
+
+    pub async fn debug_continue(&self) -> Result<(), EngineError> {
+        let debug = Arc::clone(&self.inner.debug);
+        tokio::task::spawn_blocking(move || debug.continue_())
+            .await?
+            .map_err(EngineError::Debug)
+    }
+
+    pub async fn debug_pause(&self) -> Result<(), EngineError> {
+        let debug = Arc::clone(&self.inner.debug);
+        tokio::task::spawn_blocking(move || debug.pause())
+            .await?
+            .map_err(EngineError::Debug)
+    }
+
+    pub async fn debug_step(&self, step: engine_debug::DebugStep) -> Result<(), EngineError> {
+        let debug = Arc::clone(&self.inner.debug);
+        tokio::task::spawn_blocking(move || debug.step(step))
+            .await?
+            .map_err(EngineError::Debug)
+    }
+
+    pub async fn debug_stack(
+        &self,
+        thread_id: String,
+    ) -> Result<Vec<engine_debug::DebugFrame>, EngineError> {
+        let debug = Arc::clone(&self.inner.debug);
+        tokio::task::spawn_blocking(move || debug.stack(&thread_id))
+            .await?
+            .map_err(EngineError::Debug)
+    }
+
+    pub async fn debug_scopes(
+        &self,
+        frame_id: String,
+    ) -> Result<Vec<engine_debug::DebugScope>, EngineError> {
+        let debug = Arc::clone(&self.inner.debug);
+        tokio::task::spawn_blocking(move || debug.scopes(&frame_id))
+            .await?
+            .map_err(EngineError::Debug)
+    }
+
+    pub async fn debug_variables(
+        &self,
+        reference: String,
+    ) -> Result<Vec<engine_debug::DebugVariable>, EngineError> {
+        let debug = Arc::clone(&self.inner.debug);
+        tokio::task::spawn_blocking(move || debug.variables(&reference))
+            .await?
+            .map_err(EngineError::Debug)
+    }
+
+    pub async fn debug_stop(&self) -> Result<(), EngineError> {
+        let debug = Arc::clone(&self.inner.debug);
+        tokio::task::spawn_blocking(move || debug.stop())
+            .await?
+            .map_err(EngineError::Debug)
     }
 }
 

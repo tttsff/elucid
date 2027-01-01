@@ -120,6 +120,9 @@ import {
   testFileTargets,
   testItemsAtLine,
 } from './testDecorations'
+import { DebugPanel } from '../debug/DebugPanel'
+import { createDebugExtension } from '../debug/breakpointExtension'
+import { bindDebugProject, startDebug } from '../debug/store'
 
 const CodeEditor = lazy(() =>
   import('./CodeEditor').then((module) => ({ default: module.CodeEditor })),
@@ -137,7 +140,7 @@ export type EditorOpenRequest = {
   column?: number | null
 }
 
-const BOTTOM_PANEL_TAB_IDS = ['terminal', 'test-results', 'problems']
+const BOTTOM_PANEL_TAB_IDS = ['terminal', 'test-results', 'problems', 'debug']
 
 export const EDITOR_SIDEBAR_STORAGE_KEY = SIDEBAR_STORAGE_KEY_V2
 export const LEGACY_EDITOR_SIDEBAR_STORAGE_KEY = SIDEBAR_STORAGE_KEY_V1
@@ -908,9 +911,16 @@ export function EditorPane({
   const terminalPanelActive =
     terminalLayout.open && terminalLayout.activeTab === 'terminal'
   const resolvedTestClient = testClient ?? tauriTestClient
+  useEffect(() => {
+    void bindDebugProject(projectRoot ?? '')
+  }, [projectRoot])
   const testWorkspace = useTestWorkspace({
     client: resolvedTestClient,
     projectRoot: projectRoot ?? '',
+    onDebug: (request) => {
+      openPanelTab('debug')
+      void startDebug({ kind: 'test', request })
+    },
     onRunStarted: (info, cause) => {
       if (cause === 'user') {
         openPanelTab('test-results')
@@ -3574,6 +3584,7 @@ export function EditorPane({
                     reveal={activeReveal}
                     onOpenTest={openTestFailure}
                     onRevealHandled={clearRevealRequest}
+                    extraExtensions={createDebugExtension(activeTab.path)}
                   />
                   )}
                 </Suspense>
@@ -3732,6 +3743,19 @@ export function EditorPane({
               <ProblemsPanel
                 items={allProblemItems}
                 onReveal={revealProblem}
+              />
+            ),
+          },
+          {
+            id: 'debug',
+            label: 'Debug',
+            content: (
+              <DebugPanel
+                filePath={activeTab?.path ?? null}
+                unsaved={Boolean(
+                  activeTab && activeTab.content !== activeTab.savedContent,
+                )}
+                onOpenLocation={openLocation}
               />
             ),
           },

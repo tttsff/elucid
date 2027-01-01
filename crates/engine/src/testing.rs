@@ -2148,7 +2148,8 @@ impl TestService {
                 }
                 (RunSelection::Run, TestProfileKind::Debug) => {
                     return Err(TestServiceError::InvalidRequest(
-                        "debug test runs are not supported in phase 2B".to_owned(),
+                        "debug a test from the editor; a test run cannot use the debug profile"
+                            .to_owned(),
                     ));
                 }
                 (RunSelection::Watch, TestProfileKind::Watch) => {}
@@ -2196,6 +2197,92 @@ impl TestService {
             root_cwd: root.cwd.clone(),
             catalog,
         })
+    }
+
+    /// Plan the single command a debug session should run for a test. The
+    /// debug profile is accepted here and refused by `prepare_run`, so a
+    /// normal test run still cannot start it.
+    pub(crate) fn plan_debug_command(
+        &self,
+        request: &TestRunRequest,
+    ) -> Result<(TestCommand, String), TestServiceError> {
+        let (project_root, _) = self.ensure_ready()?;
+        let catalog = {
+            let state = self.lock_state();
+            state
+                .catalog
+                .as_ref()
+                .map(|report| report.catalog.clone())
+                .ok_or(TestServiceError::CatalogUnavailable)?
+        };
+        let (root, label) = {
+            let state = self.lock_state();
+            let root = state
+                .discovery_roots
+                .iter()
+                .find(|root| root.id == request.root_id)
+                .cloned()
+                .ok_or_else(|| {
+                    TestServiceError::InvalidRequest(format!(
+                        "unknown test root '{}'",
+                        request.root_id
+                    ))
+                })?;
+            if root.provider_id != request.provider_id {
+                return Err(TestServiceError::InvalidRequest(format!(
+                    "test root '{}' belongs to provider '{}', not '{}'",
+                    request.root_id, root.provider_id, request.provider_id
+                )));
+            }
+            let profile = root
+                .profiles
+                .iter()
+                .find(|profile| profile.id == request.profile_id)
+                .ok_or_else(|| {
+                    TestServiceError::InvalidRequest(format!(
+                        "test profile '{}' is not defined for root '{}'",
+                        request.profile_id, request.root_id
+                    ))
+                })?;
+            if profile.kind != TestProfileKind::Debug {
+                return Err(TestServiceError::InvalidRequest(
+                    "debugging a test requires the debug profile".to_owned(),
+                ));
+            }
+            if !profile.supported {
+                return Err(TestServiceError::InvalidRequest(format!(
+                    "test profile '{}' is unsupported: {}",
+                    profile.id,
+                    profile
+                        .reason
+                        .clone()
+                        .unwrap_or_else(|| "not supported".to_owned())
+                )));
+            }
+            let label = profile.label.clone();
+            (root, label)
+        };
+        validate_scope_items(&catalog, request)?;
+        let context = TestPlanContext {
+            run_id: "debug".to_owned(),
+            project_root,
+            report_dir: self.data_dir.join("test-reports").join("debug"),
+            catalog,
+        };
+        let plan = {
+            let registry = self
+                .registry
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            registry.plan(request, &context)?
+        };
+        if plan.commands.len() != 1 {
+            return Err(TestServiceError::InvalidRequest(
+                "debug one test at a time".to_owned(),
+            ));
+        }
+        let command = plan.commands.into_iter().next().expect("one command");
+        Ok((command, format!("{label} {}", root.label)))
     }
 
     fn stop_all_watches_blocking(&self) {

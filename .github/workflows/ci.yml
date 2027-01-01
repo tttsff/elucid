@@ -82,6 +82,9 @@ jobs:
       - name: Prepare OpenTelemetry Java agent
         run: scripts/prepare-jvm-agent.sh
 
+      - name: Prepare js-debug
+        run: scripts/prepare-js-debug.sh
+
       - name: Build and test Engine JVM extension
         run: |
           mvn -q -f agents/jvm/pom.xml package
@@ -113,6 +116,9 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test Rust workspace
+        env:
+          ELUCID_JS_DEBUG: ${{ github.workspace }}/target/js-debug/src/dapDebugServer.js
+          ENGINE_REQUIRE_ADAPTER_TESTS: "1"
         run: cargo test --workspace
 
       - name: Check desktop crate
@@ -213,6 +219,9 @@ jobs:
       - name: Prepare OpenTelemetry Java agent
         run: scripts/prepare-jvm-agent.sh
 
+      - name: Prepare js-debug
+        run: scripts/prepare-js-debug.sh
+
       - name: Build and test Engine JVM extension
         run: |
           mvn -q -f agents/jvm/pom.xml package
@@ -244,6 +253,9 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test Rust workspace
+        env:
+          ELUCID_JS_DEBUG: ${{ github.workspace }}/target/js-debug/src/dapDebugServer.js
+          ENGINE_REQUIRE_ADAPTER_TESTS: "1"
         run: cargo test --workspace
 
       - name: Check desktop crate

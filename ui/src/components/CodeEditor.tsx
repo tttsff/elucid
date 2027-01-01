@@ -67,6 +67,7 @@ export type CodeEditorProps = {
   onMultiCursorCompletionRequest?: (
     positions: Array<{ line: number; character: number }>,
   ) => void
+  extraExtensions?: Extension
 }
 
 const EMPTY_TEST_DECORATIONS: TestEditorDecoration[] = []
@@ -528,6 +529,7 @@ export function CodeEditor({
   onDefinitionRequest,
   onReferencesRequest,
   onMultiCursorCompletionRequest,
+  extraExtensions,
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -617,6 +619,7 @@ export function CodeEditor({
       doc: value,
       extensions: [
         basicSetup,
+        extraExtensions ?? [],
         editorTheme,
         syntaxHighlighting(highlightStyle),
         languageCompartment.of([]),

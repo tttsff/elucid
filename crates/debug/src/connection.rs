@@ -124,11 +124,8 @@ impl Connection {
 
 fn read_loop(id: u32, reader: impl Read, pending: Pending, incoming: Sender<Incoming>) {
     let mut reader = BufReader::new(reader);
-    loop {
-        match read_message(&mut reader) {
-            Ok(Some(message)) => dispatch(id, message, &pending, &incoming),
-            Ok(None) | Err(_) => break,
-        }
+    while let Ok(Some(message)) = read_message(&mut reader) {
+        dispatch(id, message, &pending, &incoming);
     }
     let waiting: Vec<_> = pending
         .lock()

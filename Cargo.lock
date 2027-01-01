@@ -1444,6 +1444,7 @@ dependencies = [
  "engine-adapters",
  "engine-ai",
  "engine-code",
+ "engine-debug",
  "engine-domain",
  "engine-evidence",
  "engine-gateway",
