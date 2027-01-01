@@ -163,7 +163,40 @@ pub fn local_now() -> LocalNow {
 
 const DAY_MS: i64 = 86_400_000;
 
-/// The next moment a schedule of this kind should run, strictly after `now`.
+/// The next moment a schedule of this kind should run by the clock on the wall,
+/// also when the clocks change in between.
+fn next_run(parsed: &ParsedSchedule, now: LocalNow) -> i64 {
+    next_run_by(parsed, now, local_now_from_epoch)
+}
+
+fn next_run_by(
+    parsed: &ParsedSchedule,
+    now: LocalNow,
+    local: impl Fn(i64) -> Option<LocalNow>,
+) -> i64 {
+    let next = next_after(parsed, now);
+    let (None, Some(hour)) = (parsed.delay_minutes, parsed.hour) else {
+        return next;
+    };
+    let target = i64::from(hour) * 60 + i64::from(parsed.minute.unwrap_or(0));
+    let Some(there) = local(next) else {
+        return next;
+    };
+    // The shorter way around midnight: 23:30 is half an hour before 00:00.
+    let off = (target - there.minutes_of_day() + 720).rem_euclid(1_440) - 720;
+    if off == 0 {
+        return next;
+    }
+    let moved = next + off * 60_000;
+    // A time the change skips does not exist that day: run just after it then.
+    if moved > now.epoch_ms && local(moved).is_some_and(|at| at.minutes_of_day() == target) {
+        moved
+    } else {
+        next
+    }
+}
+
+/// The next moment when every day has 24 hours, strictly after `now`.
 pub fn next_after(parsed: &ParsedSchedule, now: LocalNow) -> i64 {
     if let Some(minutes) = parsed.delay_minutes {
         return now.epoch_ms + i64::from(minutes) * 60_000;
@@ -194,7 +227,10 @@ pub fn next_after(parsed: &ParsedSchedule, now: LocalNow) -> i64 {
         }
         _ => {}
     }
-    now.epoch_ms + (base_days + extra_days) * DAY_MS + difference * 60_000
+    // From the start of this minute, so a clock time is met on the minute.
+    now.epoch_ms - now.epoch_ms.rem_euclid(60_000)
+        + (base_days + extra_days) * DAY_MS
+        + difference * 60_000
 }
 
 fn weekday_after(weekday: u8, days: i64) -> u8 {
@@ -281,9 +317,9 @@ fn number_word(word: &str) -> Option<u32> {
 
 fn parse_delay(raw: &str) -> Option<(u32, &str)> {
     let mut words = raw.split_whitespace();
-    let count = number_word(words.next()?)?;
+    let count = number_word(&words.next()?.to_lowercase())?;
     let unit = words.next()?;
-    let minutes = match unit.trim_end_matches(',') {
+    let minutes = match unit.trim_end_matches(',').to_lowercase().as_str() {
         "second" | "seconds" | "sec" | "secs" | "sekund" | "sekunder" | "sek" => return None,
         "minute" | "minutes" | "min" | "mins" | "minut" | "minuter" => count,
         "hour" | "hours" | "h" | "timme" | "timmar" | "tim" => count.checked_mul(60)?,
@@ -381,11 +417,8 @@ pub fn parse_schedule(text: &str) -> Option<ParsedSchedule> {
     if original.is_empty() {
         return None;
     }
-    let lower = original.to_lowercase();
-    // Work in the lowercased copy; the command keeps the user's casing.
-    let slice = |at: usize| original[at..].trim().to_owned();
     let (rest, repeat, weekday) = if let Some(rest) = strip_words(
-        &lower,
+        original,
         &[
             "every weekday",
             "every weekdays",
@@ -396,22 +429,16 @@ pub fn parse_schedule(text: &str) -> Option<ParsedSchedule> {
     ) {
         (rest, "weekdays".to_owned(), None)
     } else if let Some(rest) = strip_words(
-        &lower,
+        original,
         &["every day", "everyday", "varje dag", "var dag"],
         &["s", "en", "på"],
     ) {
         (rest, "daily".to_owned(), None)
-    } else if let Some((rest, word)) = strip_one_word(&lower, &["varje", "every"]) {
-        let day = weekday_number(word.trim_start_matches("på ").trim())?;
+    } else if let Some((rest, word)) = strip_one_word(original, &["varje", "every"]) {
+        let day = weekday_number(&word.to_lowercase())?;
         (rest.to_owned(), "weekly".to_owned(), Some(day))
     } else {
-        (lower.clone(), "once".to_owned(), None)
-    };
-    let rest_original = if rest == lower {
-        original.to_owned()
-    } else {
-        let start = lower.len() - rest.len();
-        slice(start)
+        (original.to_owned(), "once".to_owned(), None)
     };
     if repeat != "once" {
         // A clock time must follow: "at 9 ..." / "klockan 9, ..."
@@ -420,9 +447,7 @@ pub fn parse_schedule(text: &str) -> Option<ParsedSchedule> {
             &["at", "klockan", "kl.", "kl"],
             &["", "varje", "var", "every"],
         )?;
-        let after_start = rest_original.len() - after.len();
-        let after_original = &rest_original[after_start..];
-        let (hour, minute, command) = parse_clock_rest(after_original)?;
+        let (hour, minute, command) = parse_clock_rest(&after)?;
         let command = parse_reminder_tail(&command);
         if command.is_empty() {
             return None;
@@ -437,7 +462,7 @@ pub fn parse_schedule(text: &str) -> Option<ParsedSchedule> {
         });
     }
     // "remind me in 20 minutes to ..." / "påminn mig om 20 minuter att ..."
-    let mut body = rest_original.to_owned();
+    let mut body = rest;
     let mut has_reminder = false;
     if let Some(stripped) = strip_phrase(&body, &["remind me", "påminn mig", "påminna mig"]) {
         has_reminder = true;
@@ -468,11 +493,10 @@ pub fn parse_schedule(text: &str) -> Option<ParsedSchedule> {
         body = stripped;
     }
     if has_reminder {
-        let lowered = body.to_lowercase();
         for marker in [" in ", " om "] {
-            if let Some(pos) = lowered.rfind(marker) {
+            if let Some((pos, length)) = rfind_ignoring_case(&body, marker) {
                 let task = body[..pos].trim().trim_matches([',', ';', ':']).trim();
-                let time_part = body[pos + marker.len()..].trim();
+                let time_part = body[pos + length..].trim();
                 if !task.is_empty()
                     && let Some((minutes, tail)) = parse_delay(time_part)
                     && tail.trim().is_empty()
@@ -508,23 +532,37 @@ pub fn parse_schedule(text: &str) -> Option<ParsedSchedule> {
     None
 }
 
+/// How many bytes of `text` say `lead`, which is lowercase, when it starts so.
+/// A lowercased copy can have other lengths than the text ("ẞ", "İ"), so its
+/// positions say nothing about the original.
+pub(crate) fn length_ignoring_case(text: &str, lead: &str) -> Option<usize> {
+    let end = text
+        .char_indices()
+        .nth(lead.chars().count())
+        .map_or(text.len(), |(at, _)| at);
+    (text[..end].to_lowercase() == lead).then_some(end)
+}
+
+/// Where `wanted`, which is lowercase, is first said in `text`, and its length
+/// there.
+pub(crate) fn find_ignoring_case(text: &str, wanted: &str) -> Option<(usize, usize)> {
+    text.char_indices()
+        .find_map(|(at, _)| length_ignoring_case(&text[at..], wanted).map(|length| (at, length)))
+}
+
+fn rfind_ignoring_case(text: &str, wanted: &str) -> Option<(usize, usize)> {
+    text.char_indices()
+        .rev()
+        .find_map(|(at, _)| length_ignoring_case(&text[at..], wanted).map(|length| (at, length)))
+}
+
 /// Text after one of `leads` (case-insensitive, already lowercase) when a lead
 /// starts the text and ends at a word boundary.
 fn strip_phrase(text: &str, leads: &[&str]) -> Option<String> {
-    let bounds = text
-        .char_indices()
-        .map(|(at, _)| at)
-        .chain(std::iter::once(text.len()))
-        .collect::<Vec<_>>();
     for lead in leads {
-        let count = lead.chars().count();
-        if count >= bounds.len() {
+        let Some(end) = length_ignoring_case(text, lead) else {
             continue;
-        }
-        let end = bounds[count];
-        if text[..end].to_lowercase() != *lead {
-            continue;
-        }
+        };
         let after = &text[end..];
         if after.is_empty() || after.starts_with(|c: char| !c.is_alphanumeric()) {
             return Some(
@@ -544,7 +582,7 @@ fn strip_words(text: &str, leads: &[&str], _endings: &[&str]) -> Option<String> 
 
 fn strip_one_word<'a>(text: &'a str, leads: &[&str]) -> Option<(String, &'a str)> {
     for lead in leads {
-        if let Some(after) = text.strip_prefix(lead)
+        if let Some(after) = length_ignoring_case(text, lead).map(|end| &text[end..])
             && after.starts_with(|c: char| !c.is_alphanumeric())
         {
             let after = after.trim_start();
@@ -673,7 +711,7 @@ impl Engine {
             hour: parsed.hour,
             minute: parsed.minute,
             delay_minutes: parsed.delay_minutes,
-            next_at_ms: next_after(&parsed, now),
+            next_at_ms: next_run(&parsed, now),
             created_at_ms: now.epoch_ms,
         };
         let label = label_of(&parsed, language);
@@ -755,7 +793,7 @@ impl Engine {
             hour: parsed.hour,
             minute: parsed.minute,
             delay_minutes: parsed.delay_minutes,
-            next_at_ms: next_after(&parsed, now),
+            next_at_ms: next_run(&parsed, now),
             created_at_ms: now.epoch_ms,
         };
         let label = label_of(&parsed, lang);
@@ -836,7 +874,7 @@ impl Engine {
                     minute: schedule.minute,
                     delay_minutes: schedule.delay_minutes,
                 };
-                schedule.next_at_ms = next_after(&parsed, now);
+                schedule.next_at_ms = next_run(&parsed, now);
                 keep.push(schedule);
             }
         }
@@ -971,6 +1009,81 @@ mod tests {
         assert_eq!(next_after(&delay, now) - now.epoch_ms, 20 * 60_000);
     }
 
+    /// Local time in Sweden in 2026, which changes at 01:00 UTC on 29 March and
+    /// 25 October.
+    fn stockholm(epoch_ms: i64) -> Option<LocalNow> {
+        const SPRING: i64 = 1_774_746_000_000;
+        const AUTUMN: i64 = 1_792_890_000_000;
+        let summer = (SPRING..AUTUMN).contains(&epoch_ms);
+        let minutes = epoch_ms.div_euclid(60_000) + if summer { 120 } else { 60 };
+        let days = minutes.div_euclid(1_440);
+        let of_day = minutes.rem_euclid(1_440);
+        Some(LocalNow {
+            epoch_ms,
+            hour: u8::try_from(of_day / 60).unwrap(),
+            minute: u8::try_from(of_day % 60).unwrap(),
+            // 1 January 1970 was a Thursday.
+            weekday: u8::try_from((days + 3).rem_euclid(7) + 1).unwrap(),
+        })
+    }
+
+    #[test]
+    fn a_clock_time_stays_put_when_the_clocks_change() {
+        let at = |hour, minute, repeat: &str, weekday| ParsedSchedule {
+            command: "x".to_owned(),
+            repeat: repeat.to_owned(),
+            weekday,
+            hour: Some(hour),
+            minute: Some(minute),
+            delay_minutes: None,
+        };
+        let hour = 3_600_000;
+        // Saturday 28 March 09:00:07 and Saturday 24 October 09:00:07.
+        let spring = stockholm(1_774_684_807_000).unwrap();
+        let autumn = stockholm(1_792_825_207_000).unwrap();
+        for (now, daily, monday) in [(spring, 23, 47), (autumn, 25, 49)] {
+            assert_eq!((now.hour, now.minute, now.weekday), (9, 0, 6));
+            let start = now.epoch_ms - 7_000;
+            let next = next_run_by(&at(9, 0, "daily", None), now, stockholm);
+            assert_eq!((next - start) / hour, daily);
+            assert_eq!(stockholm(next).unwrap().hour, 9);
+            for repeat in [at(9, 0, "weekdays", None), at(9, 0, "weekly", Some(1))] {
+                let next = next_run_by(&repeat, now, stockholm);
+                assert_eq!((next - start) / hour, monday);
+                let there = stockholm(next).unwrap();
+                assert_eq!((there.hour, there.minute, there.weekday), (9, 0, 1));
+            }
+            // Just before and after midnight.
+            for (h, m) in [(23, 59), (0, 0), (0, 30)] {
+                let next = next_run_by(&at(h, m, "weekly", Some(7)), now, stockholm);
+                let there = stockholm(next).unwrap();
+                assert_eq!((there.hour, there.minute, there.weekday), (h, m, 7));
+            }
+        }
+        // 02:30 does not exist on 29 March: once, just after, and never in the past.
+        for now in [spring, stockholm(1_774_744_200_000).unwrap()] {
+            let next = next_run_by(&at(2, 30, "daily", None), now, stockholm);
+            let there = stockholm(next).unwrap();
+            assert!(next > now.epoch_ms);
+            assert_eq!((there.hour, there.minute, there.weekday), (3, 30, 7));
+        }
+        // 02:30 comes twice on 25 October, and runs once.
+        let first = next_run_by(&at(2, 30, "daily", None), autumn, stockholm);
+        let again = next_run_by(
+            &at(2, 30, "daily", None),
+            stockholm(first + 1_000).unwrap(),
+            stockholm,
+        );
+        assert_eq!(stockholm(again).unwrap().weekday, 1);
+        // A wait is a wait, whatever the clock says.
+        let mut wait = at(0, 0, "once", None);
+        (wait.hour, wait.minute, wait.delay_minutes) = (None, None, Some(60 * 24));
+        assert_eq!(
+            next_run_by(&wait, spring, stockholm) - spring.epoch_ms,
+            24 * hour
+        );
+    }
+
     #[test]
     fn a_schedule_is_stored_fires_once_and_repeats() {
         let root = tempfile::tempdir().unwrap();
@@ -1022,6 +1135,24 @@ mod tests {
         assert_eq!(parse_clock("12"), Some((12, 0)));
         assert_eq!(parse_clock("25"), None);
         assert_eq!(parse_clock("9:75"), None);
+    }
+
+    #[test]
+    fn letters_that_change_length_in_lowercase_keep_the_task_whole() {
+        for (said, task) in [
+            ("remind me to call ẞ in 50 minutes", "call ẞ"),
+            ("remind me to call ẞẞẞ å in 50 minutes", "call ẞẞẞ å"),
+            ("remind me to call İİİ in 50 minutes", "call İİİ"),
+            ("påminn mig att ringa ẞ OM 50 minuter", "ringa ẞ"),
+        ] {
+            let parsed = parse_schedule(said).unwrap_or_else(|| panic!("{said}"));
+            assert_eq!(parsed.command, task, "{said}");
+            assert_eq!(parsed.delay_minutes, Some(50), "{said}");
+        }
+        let parsed = parse_schedule("Every day at 9, call ẞ and İ").unwrap();
+        assert_eq!(parsed.command, "call ẞ and İ");
+        let parsed = parse_schedule("Can you remind me to ring İ in 5 minutes?").unwrap();
+        assert_eq!(parsed.command, "ring İ");
     }
 
     #[test]
