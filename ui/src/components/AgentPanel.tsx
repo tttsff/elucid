@@ -1350,7 +1350,7 @@ export function AgentPanel({
   }, [storyTarget, readyForStory, onStoryTargetHandled])
 
   async function startSession(): Promise<boolean> {
-    if (!projectRoot || creating || running) return false
+    if (!projectRoot || creating) return false
     setCreating(true)
     setError(null)
     setNotice(null)
