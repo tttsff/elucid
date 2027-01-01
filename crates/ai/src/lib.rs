@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use thiserror::Error;
 
+pub mod completion;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderKind {
@@ -170,7 +172,7 @@ impl AiError {
     }
 }
 
-fn client(profile: &ProviderProfile) -> Result<reqwest::Client, AiError> {
+pub(crate) fn client(profile: &ProviderProfile) -> Result<reqwest::Client, AiError> {
     reqwest::Client::builder()
         .timeout(Duration::from_millis(profile.timeout_ms))
         .build()
@@ -212,7 +214,7 @@ fn redact_error_text(text: &str) -> String {
     result
 }
 
-fn classify_status(status: reqwest::StatusCode, body: &str) -> AiError {
+pub(crate) fn classify_status(status: reqwest::StatusCode, body: &str) -> AiError {
     if let Some(error) = key_error(status) {
         return error;
     }
@@ -232,7 +234,7 @@ fn classify_status(status: reqwest::StatusCode, body: &str) -> AiError {
     }
 }
 
-fn transport_error(error: reqwest::Error) -> AiError {
+pub(crate) fn transport_error(error: reqwest::Error) -> AiError {
     let text = redact_error_text(&error.to_string());
     let lower = text.to_ascii_lowercase();
     if error.is_timeout() {
@@ -258,7 +260,7 @@ fn encode_path_segment(value: &str) -> String {
     encoded
 }
 
-fn join_url(base: &str, suffix: &str) -> String {
+pub(crate) fn join_url(base: &str, suffix: &str) -> String {
     format!(
         "{}/{}",
         base.trim_end_matches('/'),
