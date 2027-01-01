@@ -304,6 +304,8 @@ export function GitChangesView({
       setWriteError(friendlyGitError(errorMessage(cause)))
     } finally {
       await load()
+      // Staging changes the diffs, not only the file list.
+      setRevision((value) => value + 1)
       busyRef.current = false
       setBusy(false)
     }
@@ -320,6 +322,8 @@ export function GitChangesView({
       setWriteError(friendlyGitError(errorMessage(cause)))
     } finally {
       await load()
+      // Staging changes the diffs, not only the file list.
+      setRevision((value) => value + 1)
       busyRef.current = false
       setBusy(false)
     }

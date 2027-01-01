@@ -284,6 +284,14 @@ describe('GitChangesView', () => {
     await waitFor(() =>
       expect(mockGitDiff).toHaveBeenCalledWith('docs/new.md', true),
     )
+    // The staged diff is read again after the hunk was staged.
+    await waitFor(() =>
+      expect(
+        mockGitDiff.mock.calls.filter(
+          ([path, cached]) => path === 'web/src/App.tsx' && !cached,
+        ).length,
+      ).toBeGreaterThan(1),
+    )
     await user.click(screen.getByRole('button', { name: 'Unstage all' }))
     await waitFor(() =>
       expect(mockUnstage).toHaveBeenCalledWith('token-1', [

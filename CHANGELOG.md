@@ -6,6 +6,9 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Stage and commit in the Git view.** Turn on staging and commits per project, then stage or unstage whole files or single hunks, write a message and commit from the Git sidebar. Staged and unstaged changes are listed separately, conflicts and unfinished merges block committing, a missing Git name or email can be entered for one commit, and a commit is refused when the index or branch changed outside the view. Elucid runs only fixed Git commands for this, never pushes, never runs Git hooks (the view lists the hooks it skipped), does not sign commits, and the agent cannot stage or commit.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
