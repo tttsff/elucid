@@ -452,6 +452,30 @@ fn terminal_size(cols: Option<u16>, rows: Option<u16>) -> PtySize {
     }
 }
 
+#[cfg(windows)]
+fn default_shell() -> String {
+    // SHELL is rarely set on Windows, and no Unix shell exists there.
+    for candidate in ["pwsh.exe", "powershell.exe"] {
+        if let Ok(found) = which_on_path(candidate) {
+            return found;
+        }
+    }
+    std::env::var_os("COMSPEC")
+        .map(|shell| shell.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "cmd.exe".to_owned())
+}
+
+#[cfg(windows)]
+fn which_on_path(program: &str) -> Result<String, ()> {
+    let path = std::env::var_os("PATH").ok_or(())?;
+    std::env::split_paths(&path)
+        .map(|directory| directory.join(program))
+        .find(|candidate| candidate.is_file())
+        .map(|candidate| candidate.to_string_lossy().into_owned())
+        .ok_or(())
+}
+
+#[cfg(not(windows))]
 fn default_shell() -> String {
     if let Some(shell) = std::env::var_os("SHELL") {
         let shell = PathBuf::from(shell);

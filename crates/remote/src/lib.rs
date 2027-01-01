@@ -113,6 +113,11 @@ impl RemotePairing {
                 "host must be a non-empty hostname without whitespace".into(),
             ));
         }
+        if host.starts_with('-') {
+            return Err(RemoteError::InvalidConfiguration(
+                "host must not start with '-'".into(),
+            ));
+        }
         if let Some(existing) = self.pins.get(host)
             && existing != &pin
         {
