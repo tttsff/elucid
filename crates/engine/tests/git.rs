@@ -107,6 +107,7 @@ async fn staging_and_committing_need_their_own_grant() {
     assert!(!engine.git_write_state().await.unwrap().allowed);
 }
 
+#[tokio::test]
 async fn gutter_cache_keeps_files_with_the_same_content_apart() {
     let data = tempdir().unwrap();
     let project = tempdir().unwrap();
