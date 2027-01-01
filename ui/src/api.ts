@@ -167,6 +167,9 @@ import type {
   VoiceStatus,
   TinyAsrStatus,
   VoiceTranscript,
+  McpServerInput,
+  McpServerView,
+  McpTestResult,
   WebSettings,
   WebStatus,
 } from './types'
@@ -824,6 +827,33 @@ export function getWebStatus(): Promise<WebStatus> {
 
 export function setWebSettings(settings: WebSettings): Promise<WebStatus> {
   return invoke<WebStatus>('set_web_settings', { settings })
+}
+
+export function getMcpServers(): Promise<McpServerView[]> {
+  return invoke<McpServerView[]>('mcp_servers')
+}
+
+export function saveMcpServer(input: McpServerInput): Promise<McpServerView> {
+  return invoke<McpServerView>('mcp_save_server', { input })
+}
+
+export function removeMcpServer(id: string): Promise<McpServerView[]> {
+  return invoke<McpServerView[]>('mcp_remove_server', { id })
+}
+
+export function setMcpServerEnabled(
+  id: string,
+  enabled: boolean,
+): Promise<McpServerView> {
+  return invoke<McpServerView>('mcp_set_enabled', { id, enabled })
+}
+
+export function testMcpServer(id: string): Promise<McpTestResult> {
+  return invoke<McpTestResult>('mcp_test_server', { id })
+}
+
+export function approveMcpServer(id: string): Promise<McpServerView> {
+  return invoke<McpServerView>('mcp_approve_server', { id })
 }
 
 export function getAiProviders(): Promise<AiProvider[]> {

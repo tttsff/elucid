@@ -9,7 +9,7 @@ use crate::{McpError, visible};
 use http::HeaderValue;
 use rmcp::model::{
     CallToolRequestParams, ClientCapabilities, ClientConfig, ContentBlock, Implementation,
-    ResourceContents,
+    ProtocolVersion, ResourceContents,
 };
 use rmcp::service::{ClientCacheConfig, ClientInitializeError, RoleClient, RunningService};
 use rmcp::transport::StreamableHttpClientTransport;
@@ -64,10 +64,13 @@ impl Connection {
         transport.validate()?;
         // No roots, sampling or elicitation: a server cannot ask for files,
         // use the user's model or prompt the user.
+        // 2026-07-28 dropped the initialize handshake. Public servers still
+        // expect initialize, so ask for the newest version that uses it.
         let client = ClientConfig::new(
             ClientCapabilities::default(),
             Implementation::new("Elucid", env!("CARGO_PKG_VERSION")),
-        );
+        )
+        .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE);
         let (handshake, stderr) = match transport {
             Transport::Stdio { command, args } => {
                 let (process, stderr) = spawn(command, args, secrets)?;

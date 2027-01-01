@@ -9,6 +9,7 @@ import {
   FolderTree,
   Globe2,
   ListChecks,
+  Plug,
   LoaderCircle,
   Mic,
   Monitor,
@@ -35,6 +36,7 @@ import {
   getAgentSession,
   getAgentSessions,
   getAiProviders,
+  getMcpServers,
   getVoiceStatus,
   getWebStatus,
   sendAgentMessage,
@@ -63,6 +65,7 @@ import type {
   VoiceStatus,
   VoiceTranscript,
   WebStatus,
+  McpServerView,
   SkillsOverview,
 } from '../types'
 import { Button } from './ui/button'
@@ -70,6 +73,7 @@ import { stopActiveSpeech } from '../voice'
 import { SpeakButton } from './SpeakButton'
 import { VoiceSettingsDialog } from './VoiceSettingsDialog'
 import { WebAccessDialog } from './WebAccessDialog'
+import { McpServersDialog } from './McpServersDialog'
 import { SkillPicker } from './SkillPicker'
 import { AgentTurnEvidence } from './AgentTurnEvidence'
 import { NocaPanel } from './NocaPanel'
@@ -173,7 +177,7 @@ function toolLabel(name: string): string {
     case 'web_action':
       return 'Web page action'
     default:
-      return name
+      return name.startsWith('mcp:') ? 'MCP tool' : name
   }
 }
 
@@ -200,7 +204,11 @@ function toolIcon(name: string) {
     case 'web_action':
       return <Globe2 size={13} aria-hidden="true" />
     default:
-      return <Wrench size={13} aria-hidden="true" />
+      return name.startsWith('mcp:') ? (
+        <Plug size={13} aria-hidden="true" />
+      ) : (
+        <Wrench size={13} aria-hidden="true" />
+      )
   }
 }
 
@@ -340,6 +348,10 @@ type WebActionApprovalDetails = Extract<
   AgentApprovalDetails,
   { kind: 'webAction' }
 >
+type McpCallApprovalDetails = Extract<
+  AgentApprovalDetails,
+  { kind: 'mcpCall' }
+>
 
 function isWriteFileDetails(
   value: unknown,
@@ -363,6 +375,18 @@ function isRunCommandDetails(
     typeof value.program === 'string' &&
     isStringArray(value.args) &&
     typeof value.cwd === 'string'
+  )
+}
+
+function isMcpCallDetails(value: unknown): value is McpCallApprovalDetails {
+  return (
+    isRecord(value) &&
+    value.kind === 'mcpCall' &&
+    typeof value.serverName === 'string' &&
+    typeof value.tool === 'string' &&
+    typeof value.description === 'string' &&
+    typeof value.parameters === 'string' &&
+    typeof value.transport === 'string'
   )
 }
 
@@ -637,6 +661,19 @@ function ApprovalDetails({ details }: { details: AgentApprovalDetails }) {
       </div>
     )
   }
+  if (isMcpCallDetails(raw)) {
+    return (
+      <div className="agent-approval-summary">
+        <p>
+          Call <code>{raw.tool}</code> on <code>{raw.serverName}</code>
+        </p>
+        <p className="agent-web-approval-page">{raw.transport}</p>
+        <p>{raw.description || 'No description.'}</p>
+        <pre className="agent-command">{raw.parameters}</pre>
+        <pre className="agent-command">{jsonText(raw.arguments)}</pre>
+      </div>
+    )
+  }
   if (isRunTestsDetails(raw) || isDiscoverTestsDetails(raw)) {
     return <TestApprovalDetails details={raw} />
   }
@@ -797,6 +834,20 @@ function MessageBubble({
   )
 }
 
+function mcpServersLabel(
+  servers: McpServerView[] | null,
+  checked: boolean,
+): string {
+  if (!servers) {
+    return checked ? 'MCP servers: unavailable' : 'MCP servers: checking…'
+  }
+  if (servers.length === 0) return 'MCP servers: none'
+  const on = servers.filter((server) => server.enabled).length
+  return on === 0
+    ? `MCP servers: ${servers.length} saved · off`
+    : `MCP servers: ${on} on`
+}
+
 function webAccessLabel(status: WebStatus): string {
   if (!status.enabled) {
     return status.available ? 'Web access off · Obscura ready' : 'Web access off'
@@ -911,6 +962,9 @@ export function AgentPanel({
   const [webStatus, setWebStatus] = useState<WebStatus | null>(null)
   const [webStatusChecked, setWebStatusChecked] = useState(false)
   const [webDialogOpen, setWebDialogOpen] = useState(false)
+  const [mcpServers, setMcpServers] = useState<McpServerView[] | null>(null)
+  const [mcpServersChecked, setMcpServersChecked] = useState(false)
+  const [mcpDialogOpen, setMcpDialogOpen] = useState(false)
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null)
   const [voiceStatusChecked, setVoiceStatusChecked] = useState(false)
   const [voiceDialogOpen, setVoiceDialogOpen] = useState(false)
@@ -1048,6 +1102,24 @@ export function AgentPanel({
       })
       .finally(() => {
         if (!cancelled) setWebStatusChecked(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [active, projectRoot])
+
+  useEffect(() => {
+    if (!active || !projectRoot) return
+    let cancelled = false
+    void getMcpServers()
+      .then((next) => {
+        if (!cancelled) setMcpServers(next)
+      })
+      .catch(() => {
+        if (!cancelled) setMcpServers(null)
+      })
+      .finally(() => {
+        if (!cancelled) setMcpServersChecked(true)
       })
     return () => {
       cancelled = true
@@ -1804,6 +1876,24 @@ export function AgentPanel({
               Configure
             </button>
           </div>
+          <div className="agent-web-row">
+            <span
+              className={`agent-web-status${
+                !mcpServers && mcpServersChecked ? ' is-warning' : ''
+              }`}
+            >
+              <Plug size={12} aria-hidden="true" />
+              {mcpServersLabel(mcpServers, mcpServersChecked)}
+            </span>
+            <button
+              type="button"
+              className="agent-web-configure"
+              aria-label="Configure agent MCP servers"
+              onClick={() => setMcpDialogOpen(true)}
+            >
+              Configure
+            </button>
+          </div>
           <div className="agent-web-row agent-voice-row">
             <span
               className={`agent-web-status${
@@ -1840,6 +1930,13 @@ export function AgentPanel({
             open
             onOpenChange={setWebDialogOpen}
             onStatusChange={setWebStatus}
+          />
+        ) : null}
+        {mcpDialogOpen ? (
+          <McpServersDialog
+            open
+            onOpenChange={setMcpDialogOpen}
+            onServersChange={setMcpServers}
           />
         ) : null}
         {voiceDialogOpen ? (

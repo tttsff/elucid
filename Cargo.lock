@@ -1450,6 +1450,7 @@ dependencies = [
  "engine-http",
  "engine-languages",
  "engine-launch",
+ "engine-mcp",
  "engine-noca",
  "engine-plugin",
  "engine-remote",

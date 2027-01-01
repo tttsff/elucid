@@ -6,6 +6,9 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **External MCP servers for the coding agent:** add a local program or a remote HTTPS server, test it, read every tool description, approve the server, and turn it on. No server is configured by default. Secrets stay in the system keyring. Every tool call waits for approval, and a changed description hides the tools until the server is approved again.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

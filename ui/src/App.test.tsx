@@ -234,6 +234,7 @@ vi.mock('./api', () => ({
   getLaunchProjectPath: vi.fn().mockResolvedValue(null),
   clearLaunchProjectPath: vi.fn().mockResolvedValue(undefined),
   onProjectOpenRequest: vi.fn().mockResolvedValue(() => undefined),
+  getMcpServers: vi.fn().mockResolvedValue([]),
   getWebStatus: vi.fn().mockResolvedValue({
     enabled: false,
     searchEnabled: false,
