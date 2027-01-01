@@ -5,7 +5,12 @@ import { readPayload } from '../api'
 import { StoryPane } from './StoryPane'
 import type { Action, SourceRef, Step, Story, StoryStep } from '../types'
 
-vi.mock('../api', () => ({ readPayload: vi.fn() }))
+vi.mock('../api', () => ({
+  readPayload: vi.fn(),
+  getStoryExport: vi.fn(),
+  setStoryExport: vi.fn(),
+  rotateStoryExportKey: vi.fn(),
+}))
 const mockReadPayload = vi.mocked(readPayload)
 
 function ref(
@@ -486,10 +491,26 @@ describe('StoryPane', () => {
     )
     expect(screen.getByText('Open a project to begin')).toBeInTheDocument()
     expect(screen.getByText(/Choose a local project folder/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Other agents' })).not.toBeInTheDocument()
     await user.click(
       screen.getByRole('button', { name: 'Choose a project folder' }),
     )
     expect(onFocusProject).toHaveBeenCalled()
+  })
+
+  it('offers Story access for other agents when a project is open', () => {
+    render(
+      <StoryPane
+        actions={[action]}
+        selectedActionId={action.id}
+        story={story}
+        selectedStepId={null}
+        projectOpen
+        onSelectAction={() => undefined}
+        onSelectStep={() => undefined}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Other agents' })).toBeInTheDocument()
   })
 
   it('offers the selected action and step to the agent', async () => {

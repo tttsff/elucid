@@ -24,13 +24,14 @@ use engine::{
     SkillDeleteRequest, SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination,
     SkillImportPreview, SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest,
     SkillTrustCurrentEntry, SkillUpdateRequest, SkillsOverview, SourceContent, StoryComparison,
-    StructureOverview, SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo,
-    TerminalOpenRequest, TerminalResult, TestCancelResult, TestCatalogReport, TestRunId,
-    TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo,
-    TestWatchStopResult, TinyAsrStatus, UcmNode, VoiceAudio, VoiceCaptureInfo, VoiceIdEnrollment,
-    VoiceIdStatus, VoiceInputDevice, VoiceLiveEvent, VoiceOutcome, VoicePhase, VoiceRecordingLevel,
-    VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus,
-    WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
+    StoryExportStatus, StructureOverview, SymbolContext, TerminalCommand, TerminalEvent,
+    TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult, TestCatalogReport,
+    TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent, TestWatchId,
+    TestWatchInfo, TestWatchStopResult, TinyAsrStatus, UcmNode, VoiceAudio, VoiceCaptureInfo,
+    VoiceIdEnrollment, VoiceIdStatus, VoiceInputDevice, VoiceLiveEvent, VoiceOutcome, VoicePhase,
+    VoiceRecordingLevel, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript,
+    WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences,
+    WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, SpanId, Story};
 use engine_noca::{NocaApproval, NocaAuditEntry, NocaTarget, NocaTargetProvider, NocaTask};
@@ -1226,6 +1227,35 @@ pub async fn set_python_tracing_enabled(
 ) -> Result<bool, String> {
     engine
         .set_python_tracing_enabled(enabled)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn story_export_status(engine: State<'_, Engine>) -> Result<StoryExportStatus, String> {
+    engine
+        .story_export_status()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn set_story_export_enabled(
+    engine: State<'_, Engine>,
+    enabled: bool,
+) -> Result<StoryExportStatus, String> {
+    engine
+        .set_story_export_enabled(enabled)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn rotate_story_export_key(
+    engine: State<'_, Engine>,
+) -> Result<StoryExportStatus, String> {
+    engine
+        .rotate_story_export_key()
         .await
         .map_err(|error| error.to_string())
 }

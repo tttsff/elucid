@@ -47,6 +47,7 @@ mod shell_integration;
 mod skills;
 mod source_fallback;
 mod staging;
+mod story_export;
 mod story_test;
 mod structure;
 mod testing;
@@ -195,6 +196,10 @@ pub use skills::{
 pub use staging::{
     SkillTokenRegistry, StagedCandidate, StagingError, copy_verified_tree_to_staging,
     is_safe_token, remove_staging_dir,
+};
+pub use story_export::{
+    StoryExportStatus, default_story_data_dir, run_story_cli, run_story_mcp_stdio,
+    story_mcp_data_dir, story_mcp_project,
 };
 pub use story_test::{StoryTestPreview, StoryTestPreviewRequest, StoryTestSaveRequest};
 pub use structure::{StructureFile, StructureOverview};

@@ -190,7 +190,7 @@ pub struct Engine {
 
 pub(crate) struct EngineInner {
     _instance_lock: std::fs::File,
-    store: Arc<Store>,
+    pub(crate) store: Arc<Store>,
     pub(crate) data_dir: PathBuf,
     test_service: Arc<TestService>,
     editor_lsp: Arc<EditorLspService>,
@@ -218,6 +218,7 @@ pub(crate) struct EngineInner {
     adapters: Arc<AdapterRegistry>,
     node_tracing: StdMutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
     python_tracing: StdMutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
+    pub(crate) story_export: Arc<crate::story_export::StoryExportRuntime>,
     skill_tokens: Arc<crate::staging::SkillTokenRegistry>,
     memory_tokens: Arc<crate::memory_import::MemoryTokenRegistry>,
     path_selection: Arc<crate::selection::PathSelectionService>,
@@ -374,6 +375,7 @@ impl Drop for EngineInner {
         self.search.wake_idle();
         self.test_service.signal_shutdown();
         let _ = self.debug.stop();
+        self.story_export.signal_shutdown();
     }
 }
 
@@ -656,6 +658,7 @@ impl Engine {
                 adapters,
                 node_tracing: StdMutex::new(None),
                 python_tracing: StdMutex::new(None),
+                story_export: Arc::new(crate::story_export::StoryExportRuntime::new()),
                 skill_tokens,
                 memory_tokens,
                 path_selection,
@@ -1044,6 +1047,9 @@ impl Engine {
         }
         self.ensure_watcher().await;
         spawn_index_worker(Arc::clone(&self.inner), job, root, policy, cache, lsp);
+        if let Err(error) = self.sync_story_export().await {
+            eprintln!("engine: story export did not start: {error}");
+        }
         Ok(summary)
     }
 

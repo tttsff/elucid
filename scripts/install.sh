@@ -179,6 +179,8 @@ Commands:
   update       Download and install the latest release
   uninstall    Remove the installed app and this command
   version      Print the installed version
+  stories      Read masked Stories when another-agent access is on
+  stories-mcp  MCP server that other agents start to read Stories
   help         Show this help
 USAGE
     ;;
@@ -187,6 +189,16 @@ USAGE
     if [ "$PLATFORM" != macos ] && [ -d "$DATA_DIR" ]; then rmdir "$DATA_DIR" 2>/dev/null || true; fi
     rm -f "$BIN_DIR/elucid"
     echo "elucid: removed $LAUNCH and $BIN_DIR/elucid"
+    ;;
+  stories|stories-mcp)
+    # MCP and the JSON reader need this process's stdin and stdout.
+    # `open -a` would detach them from the other agent.
+    [ -e "$LAUNCH" ] || { echo "elucid: installed app not found at $LAUNCH; run: elucid update" >&2; exit 1; }
+    if [ "$PLATFORM" = macos ]; then
+      exec "$LAUNCH/Contents/MacOS/elucid" "$@"
+    else
+      exec "$LAUNCH" "$@"
+    fi
     ;;
   *)
     [ -e "$LAUNCH" ] || { echo "elucid: installed app not found at $LAUNCH; run: elucid update" >&2; exit 1; }

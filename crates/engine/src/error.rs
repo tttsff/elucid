@@ -93,6 +93,8 @@ pub enum EngineError {
     Daemon(String),
     #[error("agent: {0}")]
     Agent(String),
+    #[error("story export: {0}")]
+    StoryExport(String),
     #[error("memory: {0}")]
     Memory(#[from] MemoryError),
     #[error("session recall: {0}")]

@@ -18,6 +18,8 @@ in `~/.local/bin`:
 elucid            # start Elucid
 elucid update     # download and install the latest release
 elucid --version  # print the installed version
+elucid stories list --project /path/to/project
+                  # read masked Stories for another agent, when access is on
 elucid uninstall  # remove the app and the command
 ```
 
