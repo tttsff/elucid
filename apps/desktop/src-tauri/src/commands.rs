@@ -3248,6 +3248,42 @@ pub fn agent_approve(
 }
 
 #[tauri::command]
+pub fn agent_allow_command_for_session(
+    engine: State<'_, Engine>,
+    call_id: String,
+) -> Result<engine::SessionCommandRule, String> {
+    engine
+        .agent_allow_command_for_session(&call_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn agent_session_command_rules(
+    engine: State<'_, Engine>,
+    session_id: String,
+) -> Result<Vec<engine::SessionCommandRule>, String> {
+    engine
+        .agent_session_command_rules(&session_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn agent_revoke_session_command_rule(
+    engine: State<'_, Engine>,
+    session_id: String,
+    rule_id: String,
+) -> Result<bool, String> {
+    engine
+        .agent_revoke_session_command_rule(&session_id, &rule_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn agent_sandbox_status(engine: State<'_, Engine>) -> engine::SandboxStatus {
+    engine.agent_sandbox_status()
+}
+
+#[tauri::command]
 pub fn agent_cancel(engine: State<'_, Engine>) {
     engine.agent_cancel();
 }
