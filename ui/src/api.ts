@@ -1239,8 +1239,12 @@ export function getAgentSandboxStatus(): Promise<AgentSandboxStatus> {
   return invoke<AgentSandboxStatus>('agent_sandbox_status')
 }
 
-export function cancelAgent(): Promise<void> {
-  return invoke<void>('agent_cancel')
+export function cancelAgent(sessionId?: string): Promise<void> {
+  return invoke<void>('agent_cancel', sessionId ? { sessionId } : {})
+}
+
+export function applyAgentWorkspace(sessionId: string): Promise<string[]> {
+  return invoke<string[]>('agent_apply_workspace', { sessionId })
 }
 
 

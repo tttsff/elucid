@@ -469,7 +469,7 @@ impl Engine {
             "arguments": arguments,
             "transport": transport_label(&tool.transport),
         });
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         match self
@@ -496,7 +496,7 @@ impl Engine {
                 );
             }
         }
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         // Re-check the live definition so a change after the prompt still stops the call.
@@ -550,7 +550,7 @@ impl Engine {
             .call_tool(&tool.tool.name, arguments.clone(), AGENT_TOOL_OUTPUT_LIMIT)
             .await;
         connection.close().await;
-        if context.runtime.is_cancelled() {
+        if context.runtime.is_cancelled(context.session_id) {
             return tool_cancelled(summary);
         }
         match result {

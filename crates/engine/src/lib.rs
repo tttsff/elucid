@@ -7,6 +7,7 @@ mod agent_skills;
 mod agent_story;
 mod agent_usage;
 mod agent_voice;
+mod agent_workspace;
 mod ai;
 mod api;
 mod attachments;

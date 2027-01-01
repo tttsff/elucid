@@ -3467,8 +3467,22 @@ pub fn agent_sandbox_status(engine: State<'_, Engine>) -> engine::SandboxStatus 
 }
 
 #[tauri::command]
-pub fn agent_cancel(engine: State<'_, Engine>) {
-    engine.agent_cancel();
+pub fn agent_cancel(engine: State<'_, Engine>, session_id: Option<String>) {
+    match session_id.as_deref().filter(|id| !id.is_empty()) {
+        Some(session_id) => engine.agent_cancel_session(session_id),
+        None => engine.agent_cancel(),
+    }
+}
+
+#[tauri::command]
+pub async fn agent_apply_workspace(
+    engine: State<'_, Engine>,
+    session_id: String,
+) -> Result<Vec<String>, String> {
+    engine
+        .agent_apply_workspace(&session_id)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

@@ -210,6 +210,7 @@ pub fn run() -> tauri::Result<()> {
             commands::agent_restore_file_change,
             commands::agent_restore_session_changes,
             commands::agent_cancel,
+            commands::agent_apply_workspace,
             commands::pin_remote_host,
             commands::revoke_remote_host,
             commands::connect_remote_host,
