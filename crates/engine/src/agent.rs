@@ -6160,15 +6160,15 @@ mod tests {
         }
 
         let build = agent_tools(AgentMode::Build, true, true, false);
-        assert_eq!(build.len(), 19);
+        assert_eq!(build.len(), 22);
         assert!(!build.iter().any(|tool| tool.name == "skill"));
         let build_with_skills = agent_tools(AgentMode::Build, true, true, true);
-        assert_eq!(build_with_skills.len(), 20);
+        assert_eq!(build_with_skills.len(), 23);
         assert!(build_with_skills.iter().any(|tool| tool.name == "skill"));
         assert!(build.iter().any(|tool| tool.name == "run_tests"));
         for mode in [AgentMode::Ask, AgentMode::Plan] {
             let tools = agent_tools(mode, true, true, true);
-            assert_eq!(tools.len(), 13);
+            assert_eq!(tools.len(), 16);
             assert!(
                 !tools.iter().any(|tool| tool.name == "run_tests"),
                 "{mode:?}"

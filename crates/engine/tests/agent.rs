@@ -452,6 +452,78 @@ async fn ask_agent_reads_a_file_and_answers_with_the_tool_result_in_context() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn ask_agent_reads_a_masked_story_without_approval() {
+    let answers = vec![
+        tool_answer("I will check the recorded Story.", "read_story", json!({})),
+        "The query failed.".to_owned(),
+    ];
+    let (root, engine, stub, session_id) = setup(AgentMode::Ask, answers).await;
+    let action: engine_domain::Action = serde_json::from_value(json!({
+        "id": "01ARZ3NDEKTSV4RRFFQ69G5FA1",
+        "sessionId": "01ARZ3NDEKTSV4RRFFQ69G5FAX",
+        "kind": "ui",
+        "label": "Click Load order",
+        "trigger": null,
+        "rootTraceIds": [],
+        "startedAtMs": 1000,
+        "endedAtMs": 1020,
+        "durationMs": 20,
+        "status": "failed",
+        "sourceRefs": [],
+    }))
+    .unwrap();
+    let step: engine_domain::Step = serde_json::from_value(json!({
+        "id": "0000000000000001",
+        "traceId": "0123456789abcdef0123456789abcdef",
+        "actionId": "01ARZ3NDEKTSV4RRFFQ69G5FA1",
+        "parentId": null,
+        "kind": "http_server",
+        "stage": "backend",
+        "name": "GET /api/orders",
+        "service": null,
+        "status": "error",
+        "error": "upstream refused kund@example.com with password=hunter2-long",
+        "startedAtMs": 1001,
+        "durationMs": 3,
+        "attributes": {"http.request.body": "body-value"},
+        "source": null,
+        "sourceResolution": "unknown",
+        "callSite": null,
+        "frames": [],
+    }))
+    .unwrap();
+    let store = engine_store::Store::open(&root.path().join("data")).unwrap();
+    let project = root.path().join("project").canonicalize().unwrap();
+    store.insert_action_for_project(&action, &project).unwrap();
+    store.insert_step(&step).unwrap();
+
+    let (events, result) = drive_turn(&engine, &session_id, "Why did it fail?", None).await;
+    result.unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::ApprovalRequested { .. })),
+        "reading a Story must not require approval"
+    );
+
+    let sent = serde_json::to_string(&*stub.requests.lock().unwrap()).unwrap();
+    assert!(sent.contains("upstream refused"), "{sent}");
+    for hidden in ["kund@example.com", "hunter2", "body-value"] {
+        assert!(!sent.contains(hidden), "{hidden} reached the provider");
+    }
+    let messages = engine.agent_session(&session_id).await.unwrap().messages;
+    let tool = messages
+        .iter()
+        .find(|message| message.role == "tool")
+        .unwrap();
+    assert_eq!(tool.metadata["status"], json!("ok"), "{}", tool.content);
+    assert_eq!(
+        tool.metadata["sentTo"],
+        json!({"provider": "Agent test provider", "remote": false})
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn build_agent_writes_a_file_only_after_approval_and_snapshots_the_change() {
     let answers = vec![
         tool_answer(

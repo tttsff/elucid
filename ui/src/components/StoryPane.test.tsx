@@ -491,4 +491,33 @@ describe('StoryPane', () => {
     )
     expect(onFocusProject).toHaveBeenCalled()
   })
+
+  it('offers the selected action and step to the agent', async () => {
+    const onSendToAgent = vi.fn()
+    const user = userEvent.setup()
+    const props = {
+      actions: [action],
+      selectedActionId: action.id,
+      story,
+      selectedStepId: story.steps[0].step.id,
+      onSelectAction: () => undefined,
+      onSelectStep: () => undefined,
+    }
+    const { rerender } = render(
+      <StoryPane {...props} onSendToAgent={onSendToAgent} />,
+    )
+    await user.click(screen.getByRole('button', { name: 'Send to agent' }))
+    expect(onSendToAgent).toHaveBeenLastCalledWith({
+      kind: 'action',
+      actionId: action.id,
+    })
+    await user.click(screen.getByRole('button', { name: 'Send step to agent' }))
+    expect(onSendToAgent).toHaveBeenLastCalledWith({
+      kind: 'step',
+      actionId: action.id,
+      stepId: story.steps[0].step.id,
+    })
+    rerender(<StoryPane {...props} />)
+    expect(screen.queryByText('Send to agent')).not.toBeInTheDocument()
+  })
 })
