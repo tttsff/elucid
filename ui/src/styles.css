@@ -16882,10 +16882,16 @@ input[type="radio"] {
 .resume-card {
   padding: 16px 20px;
 }
-/* A scroll container here would let the grid row collapse the card to nothing. */
+/* A definite min-height lets the stacked grid row shrink this card to its padding. */
 .start-mode-grid .workspace-onboarding {
-  min-height: 0;
+  flex: 0 0 auto;
+  min-height: auto;
+  height: auto;
   overflow: visible;
+}
+.start-mode-grid .onboarding-card {
+  height: auto;
+  min-height: 100%;
 }
 .start-mode-grid .onboarding-steps {
   display: flex;
