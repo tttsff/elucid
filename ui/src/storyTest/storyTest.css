@@ -1,0 +1,44 @@
+.story-test-dialog {
+  width: min(760px, calc(100vw - 28px));
+}
+
+.story-test-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.story-test-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.story-test-controls label,
+.story-test-value {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+}
+
+.story-test-check {
+  flex-direction: row;
+  align-items: center;
+}
+
+.story-test-note,
+.story-test-error {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.story-test-error {
+  color: var(--ink-danger);
+}
+
+.story-test-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

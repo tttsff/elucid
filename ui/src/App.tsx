@@ -69,6 +69,7 @@ import { SearchOverlay } from './components/SearchOverlay'
 import { StartForm } from './components/StartForm'
 import { CollapsedPaneStrip } from './components/PaneChrome'
 import { StoryPane } from './components/StoryPane'
+import { StoryTestDialog } from './storyTest/StoryTestDialog'
 import { WorkspaceOnboarding } from './components/WorkspaceOnboarding'
 import { VoiceModeCard } from './components/VoiceModeCard'
 import { enterVoiceWindowMode, exitVoiceWindowMode } from './voice/voiceWindow'
@@ -276,6 +277,7 @@ export default function App() {
   const [launchMode, setLaunchMode] = useState<LaunchMode>('plan')
   const [preferDetectedLaunch, setPreferDetectedLaunch] = useState(false)
   const [launchSettingsOpen, setLaunchSettingsOpen] = useState(false)
+  const [storyTestActionId, setStoryTestActionId] = useState<string | null>(null)
   const [summary, setSummary] = useState<ProjectSummary | null>(null)
   const [workspaceSession, setWorkspaceSession] = useState<WorkspaceSession | null>(null)
   const [session, setSession] = useState<SessionInfo | null>(null)
@@ -2497,6 +2499,7 @@ export default function App() {
                   setAiTarget(target)
                   setAiOpen(true)
                 }}
+                onCreateTest={(actionId) => setStoryTestActionId(actionId)}
                 onCollapse={() => collapsePane('story')}
                 collapseDisabled={openPaneCount <= 1}
                 hidden={collapsedPanes.story}
@@ -2622,6 +2625,17 @@ export default function App() {
           </>
         )}
       </main> : null}
+      <StoryTestDialog
+        open={storyTestActionId !== null}
+        actionId={storyTestActionId}
+        actionLabel={
+          actions.find((action) => action.id === storyTestActionId)?.label ?? null
+        }
+        onOpenChange={(open) => {
+          if (!open) setStoryTestActionId(null)
+        }}
+        onOpenFile={openFileInEditor}
+      />
       <LaunchSettingsDialog
         open={launchSettingsOpen}
         onOpenChange={setLaunchSettingsOpen}
