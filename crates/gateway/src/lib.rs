@@ -157,7 +157,9 @@ pub async fn start_gateway(
     }
     let target_origin = validate_preview_target(&config.preview_target)?;
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
+        // Only connecting is bounded: a previewed app may stream a response
+        // (server-sent events, downloads) for as long as it likes.
+        .connect_timeout(Duration::from_secs(5))
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .build()
@@ -504,6 +506,7 @@ mod tests {
             .route("/echo", axum::routing::any(upstream_echo))
             .route("/cors", get(upstream_cors))
             .route("/socket", get(upstream_socket))
+            .route("/events", get(upstream_events))
             .fallback(upstream_fallback)
             .with_state(Arc::clone(&state));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -960,6 +963,49 @@ mod tests {
                 assert_ne!(value["host"], preview_origin);
             }
         }
+    }
+
+    async fn upstream_events() -> Response {
+        let stream = futures_util::stream::unfold(0u8, |sent| async move {
+            if sent >= 3 {
+                return None;
+            }
+            if sent > 0 {
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+            }
+            let chunk = Bytes::from(format!("data: event-{sent}\n\n"));
+            Some((Ok::<_, std::convert::Infallible>(chunk), sent + 1))
+        });
+        Response::builder()
+            .header(header::CONTENT_TYPE, "text/event-stream")
+            .body(Body::from_stream(stream))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn preview_streams_server_sent_events_as_they_arrive() {
+        let (target, _) = start_upstream().await;
+        let (handle, _rx) = start_test_gateway(&target).await;
+        let client = test_client();
+        let began = std::time::Instant::now();
+        let mut response = client
+            .get(format!("{}events", handle.preview_url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let first = timeout(Duration::from_secs(1), response.chunk())
+            .await
+            .expect("the first event arrives before the stream ends")
+            .unwrap()
+            .expect("first chunk");
+        assert_eq!(&first[..], b"data: event-0\n\n");
+        assert!(began.elapsed() < Duration::from_millis(1400));
+        let mut rest = Vec::new();
+        while let Some(chunk) = response.chunk().await.unwrap() {
+            rest.extend_from_slice(&chunk);
+        }
+        assert_eq!(rest, b"data: event-1\n\ndata: event-2\n\n");
     }
 
     #[tokio::test]
