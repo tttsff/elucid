@@ -2429,12 +2429,12 @@ describe('AgentPanel', () => {
       session('session-1'),
       { ...session('session-2'), title: 'Second session' },
     ])
-    let resolveTurn: (() => void) | undefined
+    const finishers: Array<() => void> = []
     mockSendAgentMessage.mockImplementation(async (request, onEvent) => {
       const message = addMessage(request.sessionId, 'user', request.prompt)
       onEvent({ type: 'message', message })
       await new Promise<void>((resolve) => {
-        resolveTurn = resolve
+        finishers.push(resolve)
       })
       onEvent({ type: 'done', sessionId: request.sessionId })
     })
@@ -2448,6 +2448,14 @@ describe('AgentPanel', () => {
     await user.click(screen.getByRole('button', { name: 'New agent session' }))
     await waitFor(() => expect(mockCreateAgentSession).toHaveBeenCalled())
     expect(await screen.findByLabelText('Agent message')).toBeEnabled()
+    const secondPrompt = screen.getByLabelText('Agent message')
+    await user.type(secondPrompt, 'Second task')
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(
+      await screen.findByText(
+        '2 agents are running. Each extra session uses its own copy of the project.',
+      ),
+    ).toBeInTheDocument()
     await user.selectOptions(screen.getByLabelText('Agent session'), 'session-1')
     expect(await screen.findByRole('button', { name: 'Stop agent' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Stop agent' }))
@@ -2455,7 +2463,7 @@ describe('AgentPanel', () => {
     await user.selectOptions(screen.getByLabelText('Agent session'), 'session-2')
     expect(await screen.findByLabelText('Agent message')).toBeEnabled()
     await act(async () => {
-      resolveTurn?.()
+      for (const finish of finishers) finish()
     })
   })
 

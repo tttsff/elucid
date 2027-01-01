@@ -4299,7 +4299,7 @@
 .agent-parallel-status,
 .agent-workspace-copy {
   margin: 0 12px 8px;
-  color: var(--muted, #5c6570);
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 

@@ -1097,11 +1097,16 @@ export function AgentPanel({
       .then((next) => {
         if (cancelled || listRequestRef.current !== request) return
         setSessions(next)
-        setRunningIds((current) =>
-          current.length > 0
-            ? current
-            : next.filter((item) => item.running).map((item) => item.id),
-        )
+        setRunningIds((current) => {
+          const backend = next
+            .filter((item) => item.running)
+            .map((item) => item.id)
+          return Array.from(new Set([...current, ...backend]))
+        })
+        setSession((current) => {
+          if (!current) return current
+          return next.find((item) => item.id === current.id) ?? current
+        })
         setSessionsLoaded(true)
         setSelectedId((current) => {
           if (current && next.some((item) => item.id === current)) {
@@ -1592,6 +1597,7 @@ export function AgentPanel({
     setRunningIds((current) =>
       current.includes(turnId) ? current : [...current, turnId],
     )
+    setSessionListRevision((current) => current + 1)
     liveRef.current.set(turnId, { streaming: '', approval: null })
     setCancelling(false)
     setError(null)
@@ -1673,6 +1679,7 @@ export function AgentPanel({
             live.approval = event
             liveRef.current.set(turnId, live)
             if (viewing) setPendingApproval(event)
+            setSessionListRevision((current) => current + 1)
           } else if (event.type === 'usage') {
             if (viewing) setUsage(event.usage)
           } else if (event.type === 'done') {
