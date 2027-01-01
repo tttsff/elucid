@@ -6,6 +6,16 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Voice mode:** a spoken yes is heard once the approval question has been read; a reply that fails no longer leaves the conversation "speaking"; "repeat" repeats the last answer; a microphone that is not back yet is tried again; a typed command while paused leaves listening paused; the wake word alone is not queued while the agent works; falling asleep drops a waiting approval; what was read in the background is shown as what the user said; a question ending in "for", "that", "på" or "det" no longer waits 1.2 s; starting voice mode twice can no longer leave a microphone open; a reply cut off while its next sentence starts no longer plays that sentence; the echo of the first sentence is recognized when the next is queued before it is heard; lost speakers no longer leave the reply hanging; a microphone that gives only silence is pointed out.
+- **Spoken yes or no:** a yes word inside another sentence ("go back", "is that ok") no longer approves.
+- **Reading aloud:** long replies are read sentence by sentence, so a reply of several thousand characters no longer fails after 20 s; on Windows the reply is passed to the system voice without being written into a PowerShell script, the voice follows the language, and no console window opens.
+- **Language:** on macOS and Windows the system language and country are read from the system, so Swedish speech is preferred on a Swedish Mac or PC.
+- **Spoken web reading:** every redirect is checked like the first address, and the connection only reaches the addresses that were checked.
+- **Routines and reminders:** letters that change length in lowercase ("ẞ", "İ") no longer break "when I say … do …" or "remind me to … in 50 minutes"; "every day at 9" stays at 9 when the clocks change.
+- **macOS:** the app says why it uses the microphone and the camera, so macOS asks instead of ending the app.
+- **Dictation:** a recording that ran a moment past one minute is kept, and samples that are not numbers are cleaned.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

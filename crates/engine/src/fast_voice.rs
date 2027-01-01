@@ -398,24 +398,34 @@ impl FastVoice {
             .clear();
     }
 
-    /// Mono samples and their rate.
+    /// Mono samples and their rate. A long text is read sentence by sentence,
+    /// so that no sentence takes longer than the voice is given.
     pub fn speak(&self, text: &str, language: &str) -> Result<(Vec<f32>, u32), EngineError> {
-        // One sentence is one line for Piper.
-        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        if text.is_empty() {
-            return Ok((Vec::new(), 22_050));
+        let mut sound: Vec<f32> = Vec::new();
+        let mut rate = 22_050;
+        for piece in pieces(text) {
+            let (samples, piece_rate) = self.speak_one(&piece, language)?;
+            if !sound.is_empty() && piece_rate != rate {
+                sound = engine_speech::resample_mono(&sound, rate, piece_rate)?;
+            }
+            rate = piece_rate;
+            sound.extend(samples);
         }
+        Ok((sound, rate))
+    }
+
+    fn speak_one(&self, text: &str, language: &str) -> Result<(Vec<f32>, u32), EngineError> {
         let path = sound_folder().join(format!(
             "elucid-voice-{}-{}.wav",
             std::process::id(),
             self.serial.fetch_add(1, Ordering::Relaxed)
         ));
         let spoken = if cfg!(target_os = "windows") {
-            say_windows(&text, &path)
+            say_windows(text, voice_language(language), &path)
         } else if cfg!(target_os = "macos") {
-            say(&text, voice_language(language), &path)
+            say(text, voice_language(language), &path)
         } else {
-            self.piper(&text, voice_language(language), &path)
+            self.piper(text, voice_language(language), &path)
         };
         let sound = spoken.and_then(|()| Ok(fs::read(&path)?));
         let _ = fs::remove_file(&path);
@@ -484,6 +494,54 @@ impl FastVoice {
     }
 }
 
+/// Longest piece read at once: well within what the voice reads in its time.
+const PIECE_CHARS: usize = 300;
+
+/// A text cut into sentences, and a sentence that is too long at its commas
+/// or spaces. One piece is one line for Piper.
+fn pieces(text: &str) -> Vec<String> {
+    let mut pieces = Vec::new();
+    let mut piece = String::new();
+    let flush = |piece: &mut String, pieces: &mut Vec<String>| {
+        let clean = piece.split_whitespace().collect::<Vec<_>>().join(" ");
+        if clean.chars().any(char::is_alphanumeric) {
+            pieces.push(clean);
+        }
+        piece.clear();
+    };
+    let chars = text.chars().collect::<Vec<_>>();
+    for (at, c) in chars.iter().enumerate() {
+        piece.push(*c);
+        let ends = matches!(c, '.' | '!' | '?' | '…' | '\n')
+            && chars.get(at + 1).is_none_or(|next| next.is_whitespace());
+        if ends {
+            flush(&mut piece, &mut pieces);
+        }
+    }
+    flush(&mut piece, &mut pieces);
+    let mut out = Vec::new();
+    for piece in pieces {
+        let mut rest = piece.as_str();
+        while rest.chars().count() > PIECE_CHARS {
+            let head = rest
+                .char_indices()
+                .nth(PIECE_CHARS)
+                .map_or(rest.len(), |(at, _)| at);
+            let cut = rest[..head]
+                .rfind([',', ';', ':'])
+                .map(|at| at + 1)
+                .or_else(|| rest[..head].rfind(' '))
+                .unwrap_or(head);
+            out.push(rest[..cut].trim().to_owned());
+            rest = rest[cut..].trim_start();
+        }
+        if !rest.is_empty() {
+            out.push(rest.to_owned());
+        }
+    }
+    out
+}
+
 /// In memory where there is such a place: a reply never touches the disk.
 fn sound_folder() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR")
@@ -492,14 +550,32 @@ fn sound_folder() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
-fn say_windows(text: &str, out: &Path) -> Result<(), EngineError> {
-    let escaped_text = text.replace('\'', "''");
-    let escaped_path = out.to_string_lossy().replace('\'', "''");
-    let ps = format!(
-        "Add-Type -AssemblyName System.Speech;          $s=New-Object System.Speech.Synthesis.SpeechSynthesizer;          $s.SetOutputToWaveFile('{escaped_path}');          $s.Speak('{escaped_text}');          $s.Dispose()"
-    );
-    let status = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+/// The text and the file go in the environment: PowerShell takes ‘ ’ ‚ ‛ as
+/// quotes as well as ', so text written into the script could end its string
+/// and run as code, and an ordinary apostrophe could break the sentence.
+const WINDOWS_SPEAK: &str = "Add-Type -AssemblyName System.Speech; \
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
+try { $s.SelectVoiceByHints('NotSet', 'NotSet', 0, [Globalization.CultureInfo]::new($env:ELUCID_SPEAK_LANGUAGE)) } catch {}; \
+$s.SetOutputToWaveFile($env:ELUCID_SPEAK_FILE); \
+$s.Speak($env:ELUCID_SPEAK_TEXT); \
+$s.Dispose()";
+
+fn say_windows(text: &str, language: &str, out: &Path) -> Result<(), EngineError> {
+    let mut command = Command::new("powershell.exe");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // No console window flashes up for each sentence.
+        command.creation_flags(0x0800_0000);
+    }
+    let status = command
+        .args(["-NoProfile", "-NonInteractive", "-Command", WINDOWS_SPEAK])
+        .env("ELUCID_SPEAK_TEXT", text)
+        .env(
+            "ELUCID_SPEAK_LANGUAGE",
+            if language == "sv" { "sv-SE" } else { "en-US" },
+        )
+        .env("ELUCID_SPEAK_FILE", out)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -593,6 +669,42 @@ mod tests {
         assert_eq!(voice.status().state, FastVoiceState::Missing);
         assert!(voice.speak("Hej", "sv").is_err());
         assert!(!folder.path().join("models").exists());
+    }
+
+    #[test]
+    fn a_long_reply_is_read_sentence_by_sentence() {
+        assert_eq!(
+            pieces("Stockholm is the capital.\nIt has many islands! Right?"),
+            [
+                "Stockholm is the capital.",
+                "It has many islands!",
+                "Right?"
+            ]
+        );
+        assert_eq!(pieces("  "), Vec::<String>::new());
+        assert_eq!(
+            pieces("3.5 is not a sentence end"),
+            ["3.5 is not a sentence end"]
+        );
+        let long = format!("{} and {}", "word ".repeat(80), "more ".repeat(80));
+        let cut = pieces(&long);
+        assert!(cut.len() > 1);
+        assert!(cut.iter().all(|piece| piece.chars().count() <= PIECE_CHARS));
+        assert_eq!(
+            cut.join(" "),
+            long.split_whitespace().collect::<Vec<_>>().join(" ")
+        );
+        let commas = format!("{}, {}", "åäö ".repeat(70).trim(), "slut");
+        let cut = pieces(&commas);
+        assert!(cut.iter().all(|piece| piece.chars().count() <= PIECE_CHARS));
+    }
+
+    #[test]
+    fn the_windows_voice_never_sees_the_reply_as_code() {
+        // Only the fixed script is code; the reply is read from the environment.
+        assert!(WINDOWS_SPEAK.contains("$s.Speak($env:ELUCID_SPEAK_TEXT)"));
+        assert!(WINDOWS_SPEAK.contains("$s.SetOutputToWaveFile($env:ELUCID_SPEAK_FILE)"));
+        assert!(!WINDOWS_SPEAK.contains("Speak('"));
     }
 
     /// Needs the real files: `ELUCID_TEST_DATA_DIR=~/.local/share/dev.engine.desktop`.
