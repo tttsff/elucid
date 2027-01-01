@@ -419,6 +419,55 @@ fn daemon_ipc_supports_run_session_lifecycle() {
 }
 
 #[test]
+fn daemon_start_passes_extra_env_to_the_child() {
+    let _serial = serial();
+    use engine_domain::SessionId;
+    use serde_json::json;
+
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project");
+    fs::create_dir_all(&root).unwrap();
+    let marker = root.join("otlp-endpoint.txt");
+    let mut plan = daemon_test_run_plan();
+    plan.nodes[0].command.args = vec![
+        "-c".into(),
+        format!(
+            "printf '%s' \"$ENGINE_OTLP_ENDPOINT\" > '{}'; echo ready; sleep 60",
+            marker.display()
+        ),
+    ];
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let session_id = SessionId::generate();
+    let started = daemon
+        .request_payload(
+            "startRunSession",
+            json!({
+                "plan": plan,
+                "root": root,
+                "sessionId": session_id.to_string(),
+                "extraEnv": { "ENGINE_OTLP_ENDPOINT": "http://127.0.0.1:9/v1/traces" }
+            }),
+        )
+        .unwrap();
+    assert!(started.ok, "start failed: {:?}", started.error);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut seen = String::new();
+    while std::time::Instant::now() < deadline {
+        seen = fs::read_to_string(&marker).unwrap_or_default();
+        if !seen.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = daemon.request_payload(
+        "stopRunSession",
+        json!({ "sessionId": session_id.to_string() }),
+    );
+    daemon.stop().unwrap();
+    assert_eq!(seen, "http://127.0.0.1:9/v1/traces");
+}
+
+#[test]
 fn daemon_ipc_supports_plugin_trust_and_capabilities() {
     let _serial = serial();
     use serde_json::json;

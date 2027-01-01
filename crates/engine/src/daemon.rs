@@ -104,7 +104,9 @@ struct RunSessionStartPayload {
     root: PathBuf,
     #[serde(rename = "sessionId")]
     session_id: SessionId,
-    #[serde(default)]
+    /// The desktop sends camelCase. Without this rename the OTLP endpoint and
+    /// token never reach the launched process, so a Story stops at the browser.
+    #[serde(default, rename = "extraEnv")]
     extra_env: BTreeMap<String, String>,
 }
 
