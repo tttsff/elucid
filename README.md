@@ -216,7 +216,7 @@ writes the files while a live local playground refreshes in real time.
 | **Shell & any local file** | Full `bash -lc` (PowerShell on Windows) and read/write anywhere on disk, with or without a project |
 | **OCR button clicking** | Built-in `screen_text` finds logical `(x, y)` coordinates on scaled displays |
 | **Routines & watchers** | Zero-token custom routines + Wayland/macOS/Windows window, OCR and PID watchers |
-| **Local AI + BYOK** | MiniCPM-o 5.5 Uncensored + TinyASR + Piper + WeSpeaker, current uncensored agent GGUFs (Qwen4, Qwen3.8, Muse-Glimmer, Gemma 4, Inkling, DeepSeek-V4-Pro) with hardware recommendation and managed llama-server, or Anthropic / OpenAI / Gemini / DeepSeek / Kimi / MiniMax / Qwen / GLM / OpenRouter / Ollama / LM Studio |
+| **Local AI + BYOK** | MiniCPM-o 5.5 Uncensored + TinyASR + Piper + WeSpeaker, current uncensored agent GGUFs (Qwen4, Qwen3.8, Muse-Glimmer, Gemma 4, Inkling, DeepSeek-V4-Pro, NVIDIA Dory 2.0 4B) with pinned vision projectors (mmproj), hardware recommendation and managed llama-server, or Anthropic / OpenAI / Gemini / DeepSeek / Kimi / MiniMax / Qwen / GLM / OpenRouter / Ollama / LM Studio |
 | **Bilingual voice** | English and Swedish built in (plus 75 recognition languages) |
 | **Full coding workspace** | Live UI-to-DB Story tracing, hybrid code search, editor, Git diff and commits, API client, terminal & tests |
 
@@ -254,18 +254,31 @@ writes the files while a live local playground refreshes in real time.
 - **Phone & messaging.** Work fully from your phone through Telegram, Discord, Slack,
   Matrix/Element, Mattermost, Rocket.Chat, Zulip, ntfy, IRC or a token-protected
   bridge/webhook (WhatsApp, Signal, iMessage, …). Messages run in real Elucid agent
-  sessions with projects, slash commands, pairing codes, approval buttons and image
-  prompts for vision models. See [docs/messaging.md](docs/messaging.md).
+  sessions with projects, slash commands, pairing codes, approval buttons, image
+  prompts for vision models, `/schedule` + `/tasks` scheduled agent runs and
+  result delivery back to the chat. See [docs/messaging.md](docs/messaging.md).
 - **Permission modes & project actions.** Choose **Supervised**, **Auto-accept
   edits** or **Full access** per agent session (also from the phone with
   `/permissions`), and share named project actions in a checked-in
   `elucid.json` with one-click run, captured output and preview links. See
   [docs/project-actions.md](docs/project-actions.md).
-- **Local uncensored models.** Models & AI shows a hardware recommendation and
-  one-click download/use for current uncensored GGUF models (Qwen4 35B-A3B,
-  Qwen3.8 27B, Muse-Glimmer 1.5 30B, Gemma 4 26B-A4B/12B, Inkling 2 Mini,
-  DeepSeek-V4-Pro Qwen3.5 9B/4B) with pinned SHA-256, quant selection, a managed
-  llama-server and an automatic local AI provider. See
+- **Parallel subagents.** The native agent's `run_subagents` tool starts up to
+  three read-only subagents at once with fresh context and only the read-only
+  project/web tools, then returns combined findings with file references. See
+  [docs/subagents.md](docs/subagents.md).
+- **Scheduled agent tasks.** Create read-only agent prompts that run once,
+  daily, on weekdays or weekly from the Agent panel clock icon, or from a phone
+  chat with `/schedule every weekday at 9 | Review open TODOs` and `/tasks`.
+  Each run saves a normal `Scheduled: …` session, keeps run history, sends a
+  desktop notification and delivers the answer back to the chat that created
+  it. See [docs/scheduled-agent-tasks.md](docs/scheduled-agent-tasks.md).
+- **Local uncensored models with vision.** Models & AI shows a hardware
+  recommendation and one-click download/use for nine uncensored GGUF families
+  and 32 quants (Qwen4 35B-A3B, Qwen3.8 27B, Muse-Glimmer 1.5 30B, Gemma 4
+  26B-A4B/12B, Inkling 2 Mini, DeepSeek-V4-Pro Qwen3.5 9B/4B and NVIDIA Dory
+  2.0 4B) with pinned SHA-256, quant selection, a managed llama-server,
+  automatic local AI provider and pinned `mmproj` vision projectors so local
+  models can read screenshots and photos. See
   [docs/local-models.md](docs/local-models.md).
 - **Accessible & fast.** Command palette, remappable keymap, dark/light/high-contrast themes,
   focus-trapped dialogs and an automated axe-core accessibility suite.
@@ -397,6 +410,7 @@ Use local models, hosted APIs, or both. API keys live exclusively in the OS keyc
 | [Piper](https://github.com/rhasspy/piper) | Low-latency streaming TTS (EN & SV) | On-device (Linux; system voices on macOS & Windows) |
 | [WeSpeaker ResNet34](https://huggingface.co/onnx-community/wespeaker-voxceleb-resnet34-LM) | Optional Voice ID (26 MB, fingerprint only) | On-device |
 | [MiniCPM-o 5.5 Uncensored](https://huggingface.co/AtomicChat/MiniCPM-o-5_5-Uncensored-GGUF) | Local omni chat, vision & speech · six quants, recommended from your hardware | On-device ([guide](docs/local-omni-voice.md)) |
+| Local uncensored agent models | Qwen4 35B-A3B, Qwen3.8 27B, Muse-Glimmer 1.5, Gemma 4, Inkling 2 Mini, DeepSeek-V4-Pro 9B/4B, NVIDIA Dory 2.0 4B · 32 quants · vision via mmproj | On-device ([guide](docs/local-models.md)) |
 | [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) | Hybrid semantic code search | On-device |
 | Anthropic / OpenAI / Gemini / OpenRouter / xAI / Mistral / Groq / Together / Perplexity | Cloud models | Your key |
 | DeepSeek / Moonshot Kimi / MiniMax / Alibaba Qwen / Zhipu GLM / ByteDance Doubao / Baidu ERNIE / 01.AI Yi / SiliconFlow / Tencent Hunyuan / iFlytek Spark | Chinese cloud models (OpenAI-compatible) | Your key |

@@ -6,6 +6,20 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2027-01-02
+
+### Added
+- **Parallel read-only subagents (`run_subagents`):** the native agent can start up to 3 fresh-context subagents at once with only read-only project/web tools (`read_file`, `list_files`, `search_project`, and enabled `web_search`/`web_open`/`web_snapshot`). Each has at most 8 tool rounds and 4000-character prompts; writes, shell commands, web actions, nested subagents and approvals are impossible by construction, disallowed tool calls are rejected, usage is metered on the session, cancellation stops in-flight subagents, and findings return as one bounded tool result with per-subagent status and metadata. Docs: `docs/subagents.md`.
+- **Scheduled agent tasks:** persistent once/daily/weekdays/weekly read-only agent prompts with a **Scheduled agent tasks** dialog in the Agent panel (create, next run, last status, Run now, Remove, recent runs) and phone commands `/schedule <when> | <prompt>`, `/tasks` and `/tasks cancel <id>`. Runs claim tasks before execution, open the task's project if needed, save a normal Ask-mode session titled `Scheduled: …`, keep the last 50 runs with output and errors, send a desktop notification, and deliver the title + answer back to the originating chat (or record a delivery error). Remote default providers require explicit consent in the UI; tasks run while Elucid is open. Docs: `docs/scheduled-agent-tasks.md`.
+- **Local vision via pinned mmproj projectors:** all eight existing local uncensored model families now include their exact-size, SHA-256-pinned `mmproj` file (e.g. 0.37 GB for DeepSeek 4B, 0.18 GB for Gemma 4 12B). Downloads are resume-safe and verified with the quant, llama-server receives `--mmproj`, and the OpenAI-compatible local provider accepts image data URLs for Agent, Voice Code and chat-app images. The Models & AI card shows a **Vision** badge and projector size.
+- **NVIDIA Dory 2.0 4B Uncensored:** new ninth local model family (OpenMDW-1.1, abliterated) with Q4_K_M, Q5_K_M, Q6_K and Q8_0 quants, pinned hashes and size notes; requires a recent `llama.cpp` build with Dory 2.0 support.
+- **Research snapshot and docs:** `docs/trends-2027.md` compares the newest harnesses (jcode, ECC, Omnigent, Lody, dsh-Go, ACP, herdr, Emdash, NanoClaw/OpenClaw, Qwen Code/Claude Code/Codex/OpenCode), reviews the January 2027 model landscape and lists remaining gaps (ACP/meta-harness, structured `ask_user`, shared memory, model failover, headless daemon, live sharing, MCP elicitation/import).
+
+### Tests
+- New live engine integrations: `agent_tasks_live` (one-off and recurring runs, session history, run-now, removal, invalid schedules), `subagents_live` (real concurrent HTTP provider requests, real file reads, write refusal with no approvals or file change, invalid task list), and a Telegram `/schedule` + `/tasks` run with outbound chat delivery in `messaging_live`.
+- Real local-model live test upgraded: downloads DeepSeek-V4-Pro-Qwen3.5 4B Q3_K_M plus its 0.37 GB Q8_0 projector, verifies both hashes, asks the model for `OK`, sends a generated red PNG through `image_url` and expects `red`, then runs a full agent Ask turn with that image attached and verifies the answer.
+- UI tests added for `ScheduledTasksDialog` (list/run/remove and remote-consent scheduling) and the local Vision badge; existing UI suites stay green.
+
 ## [0.10.0] - 2027-01-02
 
 ### Added

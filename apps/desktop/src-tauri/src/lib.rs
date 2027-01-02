@@ -121,6 +121,23 @@ pub fn run() -> tauri::Result<()> {
                             }
                         }
                     });
+                    // Scheduled agent tasks run on their own while the app is open.
+                    let task_engine = engine.clone();
+                    let task_app = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        loop {
+                            tokio::time::sleep(Duration::from_secs(5)).await;
+                            let engine = task_engine.clone();
+                            let handle = task_app.clone();
+                            tauri::async_runtime::spawn(async move {
+                                let fired = engine.run_due_agent_tasks().await;
+                                for event in fired {
+                                    let _ =
+                                        tauri::Emitter::emit(&handle, "agent-task-fired", event);
+                                }
+                            });
+                        }
+                    });
                     app.manage(engine);
                     app.manage(commands::StartupStatus { error: None });
                 }
@@ -456,6 +473,11 @@ pub fn run() -> tauri::Result<()> {
             commands::voice_id_set_enabled,
             commands::list_schedules,
             commands::remove_schedule,
+            commands::agent_tasks,
+            commands::agent_task_runs,
+            commands::agent_task_add,
+            commands::agent_task_remove,
+            commands::agent_task_run_now,
             commands::list_routines,
             commands::add_routine,
             commands::remove_routine,

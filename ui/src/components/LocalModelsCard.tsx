@@ -238,8 +238,9 @@ export function LocalModelsCard({ onApplied }: LocalModelsCardProps) {
           <h3 className="omni-model-title">Local uncensored models</h3>
           <p className="omni-model-subtitle">
             Pick a current uncensored GGUF model and run it fully on this
-            computer with llama-server. No cloud key or internet connection is
-            needed after download.
+            computer with llama-server. Models marked Vision include an image
+            projector (mmproj) so the agent can see screenshots and photos. No
+            cloud key or internet connection is needed after download.
           </p>
         </div>
       </div>
@@ -424,6 +425,14 @@ export function LocalModelsCard({ onApplied }: LocalModelsCardProps) {
                 <div className="local-model-head">
                   <h4 className="omni-model-title">{model.name}</h4>
                   <span className="search-model-loaded">{model.params}</span>
+                  {model.vision ? (
+                    <span
+                      className="search-model-loaded"
+                      title={`Includes an image projector (${formatBytes(model.visionBytes)}) for vision input.`}
+                    >
+                      Vision · {formatBytes(model.visionBytes)}
+                    </span>
+                  ) : null}
                 </div>
                 <p className="omni-model-subtitle">{model.description}</p>
                 <p className="local-model-source">

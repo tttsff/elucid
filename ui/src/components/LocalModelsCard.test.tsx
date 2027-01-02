@@ -66,6 +66,8 @@ function makeStatus(
         license: 'Apache-2.0',
         params: '12B',
         contextTokens: 32768,
+        vision: true,
+        visionBytes: 175115328,
         quants: [
           {
             id: 'q4-k-m',
@@ -160,5 +162,13 @@ describe('LocalModelsCard', () => {
     const stop = await screen.findByRole('button', { name: 'Stop local model' })
     await user.click(stop)
     await waitFor(() => expect(mockStop).toHaveBeenCalled())
+  })
+
+  it('shows the vision projector on multimodal local models', async () => {
+    render(<LocalModelsCard />)
+    const card = await screen.findByLabelText(
+      'Local model Test Uncensored 12B',
+    )
+    expect(within(card).getByText('Vision · 167 MB')).toBeInTheDocument()
   })
 })

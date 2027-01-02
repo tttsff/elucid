@@ -594,3 +594,143 @@ async fn bridge_http_inbound_and_outbox_round_trip() {
     assert!(answer.contains("Hello from mobile!"));
     engine.messaging_set_enabled(false).await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn telegram_schedule_command_runs_task_and_replies_to_chat() {
+    let (telegram, telegram_state) = spawn_telegram().await;
+    let (provider, provider_state) =
+        spawn_provider_with(vec!["Scheduled phone digest: all clear.".to_owned()]).await;
+
+    let data = tempdir().unwrap();
+    let project = tempdir().unwrap();
+    std::fs::write(project.path().join("TODO.md"), "- ship 0.11\n").unwrap();
+    let engine = Engine::new(&data.path().join("data")).unwrap();
+    engine.open_project(project.path()).await.unwrap();
+    engine
+        .ai_save_provider(AiProviderInput {
+            id: Some("local-test".to_owned()),
+            name: "Local test".to_owned(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: provider.base.clone(),
+            model: "local-test-model".to_owned(),
+            timeout_ms: 5_000,
+            context_tokens: 16_000,
+            is_default: true,
+        })
+        .unwrap();
+    let mut settings = std::collections::BTreeMap::new();
+    settings.insert("bot_token".to_owned(), "123:test-token".to_owned());
+    settings.insert("allowed_users".to_owned(), "42".to_owned());
+    settings.insert("api_base".to_owned(), telegram.base.clone());
+    engine
+        .messaging_save_platform(
+            "telegram",
+            MessagingPlatformInput {
+                enabled: true,
+                settings,
+            },
+        )
+        .await
+        .unwrap();
+    engine.messaging_set_enabled(true).await.unwrap();
+    wait_until("telegram adapter connected", Duration::from_secs(5), || {
+        engine
+            .messaging_status()
+            .platforms
+            .iter()
+            .find(|platform| platform.id == "telegram")
+            .is_some_and(|platform| platform.state == "connected")
+    })
+    .await;
+
+    {
+        let mut state = telegram_state.lock().unwrap();
+        state.updates.push_back(incoming_update(
+            1,
+            20,
+            42,
+            77,
+            "/schedule every weekday at 9 | Review open TODOs and summarize them",
+        ));
+    }
+    wait_until("schedule confirmation", Duration::from_secs(10), || {
+        sent_texts(&telegram_state)
+            .iter()
+            .any(|text| text.contains("Scheduled") && text.contains("every weekday at 9"))
+    })
+    .await;
+    let tasks = engine.list_agent_tasks().unwrap();
+    assert_eq!(tasks.len(), 1);
+    let task = &tasks[0];
+    assert_eq!(task.when, "every weekday at 9");
+    assert_eq!(task.prompt, "Review open TODOs and summarize them");
+    assert_eq!(task.repeat, "weekdays");
+    let delivery = task.deliver_to.clone().expect("delivery target saved");
+    assert_eq!(delivery.platform, "telegram");
+    assert_eq!(delivery.conversation_id, "77");
+
+    let fired = engine.run_due_agent_tasks_at(task.next_at_ms + 1_000).await;
+    assert_eq!(fired.len(), 1, "{fired:?}");
+    assert_eq!(fired[0].status, "ok", "{fired:?}");
+    assert_eq!(fired[0].output, "Scheduled phone digest: all clear.");
+    wait_until(
+        "scheduled result delivered to chat",
+        Duration::from_secs(10),
+        || {
+            sent_texts(&telegram_state)
+                .iter()
+                .any(|text| text.contains("Scheduled phone digest: all clear."))
+        },
+    )
+    .await;
+    assert!(
+        sent_texts(&telegram_state)
+            .iter()
+            .any(|text| text.contains("Review open TODOs and summarize them")),
+        "delivery includes the task title"
+    );
+    {
+        let state = provider_state.lock().unwrap();
+        let serialized = serde_json::to_string(&state.requests).unwrap();
+        assert!(
+            serialized.contains("Review open TODOs and summarize them"),
+            "{serialized}"
+        );
+    }
+    // Recurring tasks stay scheduled and advance their next run.
+    let remaining = engine.list_agent_tasks().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert!(remaining[0].next_at_ms > task.next_at_ms + 1_000);
+    assert_eq!(remaining[0].last_status.as_deref(), Some("ok"));
+
+    {
+        let mut state = telegram_state.lock().unwrap();
+        state
+            .updates
+            .push_back(incoming_update(2, 21, 42, 77, "/tasks"));
+    }
+    wait_until("tasks list", Duration::from_secs(10), || {
+        sent_texts(&telegram_state).iter().any(|text| {
+            text.contains("Scheduled agent tasks (1)") && text.contains("every weekday at 9")
+        })
+    })
+    .await;
+    {
+        let mut state = telegram_state.lock().unwrap();
+        state.updates.push_back(incoming_update(
+            3,
+            22,
+            42,
+            77,
+            &format!("/tasks cancel {}", &remaining[0].id[..8]),
+        ));
+    }
+    wait_until("task removal", Duration::from_secs(10), || {
+        sent_texts(&telegram_state)
+            .iter()
+            .any(|text| text.contains("Removed scheduled task"))
+    })
+    .await;
+    assert!(engine.list_agent_tasks().unwrap().is_empty());
+    engine.messaging_set_enabled(false).await.unwrap();
+}

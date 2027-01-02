@@ -1793,6 +1793,8 @@ export type LocalModelView = {
   license: string
   params: string
   contextTokens: number
+  vision: boolean
+  visionBytes: number
   quants: LocalQuantView[]
 }
 
@@ -1851,4 +1853,82 @@ export function setLocalModelBinaryPath(
   path: string,
 ): Promise<LocalModelsStatus> {
   return invoke<LocalModelsStatus>('local_model_set_binary_path', { path })
+}
+
+export type AgentTaskDelivery = {
+  platform: string
+  conversationId: string
+}
+
+export type AgentTask = {
+  id: string
+  title: string
+  prompt: string
+  projectRoot: string
+  when: string
+  repeat: 'once' | 'daily' | 'weekdays' | 'weekly'
+  weekday: number | null
+  hour: number | null
+  minute: number | null
+  delayMinutes: number | null
+  nextAtMs: number
+  createdAtMs: number
+  lastRunAtMs: number | null
+  lastStatus: string | null
+  lastError: string | null
+  lastSessionId: string | null
+  deliverTo: AgentTaskDelivery | null
+  profileId: string | null
+  consentRemote: boolean
+}
+
+export type AgentTaskInput = {
+  title: string
+  prompt: string
+  when: string
+  profileId?: string | null
+  consentRemote: boolean
+  deliverTo?: AgentTaskDelivery | null
+}
+
+export type AgentTaskRun = {
+  id: string
+  taskId: string
+  title: string
+  prompt: string
+  projectRoot: string
+  atMs: number
+  status: 'ok' | 'error' | 'cancelled'
+  output: string
+  error: string | null
+  sessionId: string | null
+  deliveryError: string | null
+}
+
+export function getAgentTasks(): Promise<AgentTask[]> {
+  return invoke<AgentTask[]>('agent_tasks')
+}
+
+export function getAgentTaskRuns(): Promise<AgentTaskRun[]> {
+  return invoke<AgentTaskRun[]>('agent_task_runs')
+}
+
+export function addAgentTask(input: AgentTaskInput): Promise<AgentTask> {
+  return invoke<AgentTask>('agent_task_add', { input })
+}
+
+export function removeAgentTask(id: string): Promise<boolean> {
+  return invoke<boolean>('agent_task_remove', { id })
+}
+
+export function runAgentTaskNow(id: string): Promise<AgentTaskRun> {
+  return invoke<AgentTaskRun>('agent_task_run_now', { id })
+}
+
+export function onAgentTaskFired(
+  handler: (run: AgentTaskRun) => void,
+): Promise<UnlistenFn> {
+  return listen<AgentTaskRun>('agent-task-fired', (event) =>
+    handler(event.payload),
+  )
 }

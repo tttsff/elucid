@@ -844,7 +844,7 @@ struct AgentToolSpec {
     search: bool,
 }
 
-const AGENT_TOOLS: [AgentToolSpec; 23] = [
+const AGENT_TOOLS: [AgentToolSpec; 24] = [
     AgentToolSpec {
         name: "read_file",
         description: "Read a UTF-8 text file from the open project. Prefer this over shell commands for reading source.",
@@ -1052,6 +1052,15 @@ const AGENT_TOOLS: [AgentToolSpec; 23] = [
         web: false,
         search: false,
     },
+    AgentToolSpec {
+        name: "run_subagents",
+        description: "Run up to 3 read-only subagents in parallel, each with fresh context, to research separate parts of the project or web and return findings with file references. Subagents cannot write files, run commands, use web actions or ask the user. Use for independent parallel investigation or a fresh-context review before answering.",
+        arguments: "{\"tasks\":[{\"title\":\"Short label\",\"prompt\":\"Self-contained question or task\"}]} (1-3 tasks; each prompt at most 4000 characters)",
+        build_only: false,
+        writes_or_executes: false,
+        web: false,
+        search: false,
+    },
 ];
 
 pub(crate) fn tool_writes_or_executes(name: &str) -> bool {
@@ -1076,6 +1085,29 @@ fn agent_tools(
                 && (mode.allows_mutations() || !tool.build_only)
                 && (tool.name != "skill" || skills_available)
         })
+        .collect()
+}
+
+/// The read-only tools a subagent may use in the current turn.
+pub(crate) fn subagent_tools(
+    web_enabled: bool,
+    search_enabled: bool,
+) -> Vec<(&'static str, &'static str, &'static str)> {
+    AGENT_TOOLS
+        .iter()
+        .filter(|tool| {
+            matches!(
+                tool.name,
+                "read_file"
+                    | "list_files"
+                    | "search_project"
+                    | "web_search"
+                    | "web_open"
+                    | "web_snapshot"
+            ) && (!tool.web || web_enabled)
+                && (!tool.search || search_enabled)
+        })
+        .map(|tool| (tool.name, tool.description, tool.arguments))
         .collect()
 }
 
@@ -1501,6 +1533,26 @@ pub(crate) fn tool_summary(name: &str, arguments: &Value) -> String {
                 _ => "Web page action".to_owned(),
             }
         }
+        "run_subagents" => {
+            let tasks = arguments.get("tasks").and_then(Value::as_array);
+            let count = tasks.map_or(0, Vec::len);
+            let titles = tasks
+                .map(|tasks| {
+                    tasks
+                        .iter()
+                        .filter_map(|task| task.get("title").and_then(Value::as_str))
+                        .filter(|title| !title.trim().is_empty())
+                        .take(2)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            if titles.is_empty() {
+                format!("Run {count} subagents")
+            } else {
+                format!("Run {count} subagents: {titles}")
+            }
+        }
         "skill" => format!(
             "Load skill {}",
             arguments
@@ -1822,6 +1874,8 @@ pub(crate) struct AgentToolContext<'a> {
     pub turn: Option<&'a AgentTurnContext>,
     pub workspace_port: Option<u16>,
     pub isolated: bool,
+    pub profile: &'a ProviderProfile,
+    pub key: Option<&'a str>,
 }
 
 pub(crate) fn tool_error(summary: impl Into<String>, content: impl Into<String>) -> ToolOutcome {
@@ -2055,6 +2109,7 @@ impl Engine {
                 }
                 Err(error) => tool_error("Read run logs failed", error.to_string()),
             },
+            "run_subagents" => Box::pin(self.agent_run_subagents(context, arguments)).await,
             _ => tool_error(
                 format!("{} unavailable", tool_summary(name, arguments)),
                 format!("The tool {name} is not available."),
@@ -4057,6 +4112,8 @@ impl Engine {
                         turn: Some(&turn),
                         workspace_port,
                         isolated,
+                        profile: &profile,
+                        key: key.as_deref(),
                     };
                     let refused = voice
                         .then(|| crate::agent_voice::voice_tool_error(&name, has_project))
@@ -6548,7 +6605,7 @@ mod tests {
     }
     #[test]
     fn agent_tool_registry_exposes_test_tools_and_summaries() {
-        assert_eq!(AGENT_TOOLS.len(), 23);
+        assert_eq!(AGENT_TOOLS.len(), 24);
         let names = AGENT_TOOLS.iter().map(|tool| tool.name).collect::<Vec<_>>();
         assert_eq!(
             names,
@@ -6576,6 +6633,7 @@ mod tests {
                 "list_stories",
                 "read_story",
                 "read_run_logs",
+                "run_subagents",
             ]
         );
         let unique = names.iter().copied().collect::<BTreeSet<_>>();
@@ -6632,15 +6690,15 @@ mod tests {
         }
 
         let build = agent_tools(AgentMode::Build, true, true, false);
-        assert_eq!(build.len(), 22);
+        assert_eq!(build.len(), 23);
         assert!(!build.iter().any(|tool| tool.name == "skill"));
         let build_with_skills = agent_tools(AgentMode::Build, true, true, true);
-        assert_eq!(build_with_skills.len(), 23);
+        assert_eq!(build_with_skills.len(), 24);
         assert!(build_with_skills.iter().any(|tool| tool.name == "skill"));
         assert!(build.iter().any(|tool| tool.name == "run_tests"));
         for mode in [AgentMode::Ask, AgentMode::Plan] {
             let tools = agent_tools(mode, true, true, true);
-            assert_eq!(tools.len(), 16);
+            assert_eq!(tools.len(), 17);
             assert!(
                 !tools.iter().any(|tool| tool.name == "run_tests"),
                 "{mode:?}"
@@ -7853,6 +7911,16 @@ mod tests {
         browser: &'a ObscuraBrowser,
         project_root: &'a Path,
     ) -> AgentToolContext<'a> {
+        static TEST_PROFILE: std::sync::OnceLock<ProviderProfile> = std::sync::OnceLock::new();
+        let profile = TEST_PROFILE.get_or_init(|| ProviderProfile {
+            id: "agent-test".to_owned(),
+            name: "Agent test".to_owned(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: "http://127.0.0.1:1/v1".to_owned(),
+            model: "agent-test-model".to_owned(),
+            timeout_ms: 5_000,
+            context_tokens: 32_000,
+        });
         AgentToolContext {
             runtime,
             session_id: "session-1",
@@ -7866,6 +7934,8 @@ mod tests {
             turn: None,
             workspace_port: None,
             isolated: false,
+            profile,
+            key: None,
         }
     }
 

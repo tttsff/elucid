@@ -13,27 +13,32 @@ connection is needed after the model is downloaded.
 Every entry is pinned to a Hugging Face revision and exact file sizes + SHA-256
 hashes (`crates/engine/src/local_models.rs`):
 
-| Model | Params | Quants offered | License |
-| --- | --- | --- | --- |
-| Qwen4 35B-A3B Uncensored | 35B · 3B active | Q8_0, Q4_K_M, IQ3_S | Apache-2.0 |
-| Qwen3.8 27B Uncensored | 27B | Q8_0, Q5_K_M, Q4_K_M, IQ4_XS | Apache-2.0 |
-| Muse-Glimmer 1.5 30B Uncensored | 30B | Q8_0, Q5_K_M, Q4_K_M, Q3_K_M | Apache-2.0 |
-| Gemma 4 26B A4B Uncensored | 26B · 4B active | Q8_0, Q5_K_M, Q4_K_M, Q3_K_M | Gemma 4 license |
-| Gemma 4 12B Uncensored | 12B | Q8_0, Q6_K, Q4_K_M | Gemma 4 license |
-| Inkling 2 Mini Uncensored | Mini | Q8_0, AD Q4_K, AD IQ2_M | Apache-2.0 |
-| DeepSeek-V4-Pro Qwen3.5 9B Uncensored | 9B | Q8_0, Q6_K, Q4_K_M, Q3_K_M | Apache-2.0 |
-| DeepSeek-V4-Pro Qwen3.5 4B Uncensored | 4B | Q8_0, Q4_K_M, Q3_K_M | Apache-2.0 |
+| Model | Params | Quants offered | Vision | License |
+| --- | --- | --- | --- | --- |
+| Qwen4 35B-A3B Uncensored | 35B · 3B active | Q8_0, Q4_K_M, IQ3_S | F16 mmproj (0.90 GB) | Apache-2.0 |
+| Qwen3.8 27B Uncensored | 27B | Q8_0, Q5_K_M, Q4_K_M, IQ4_XS | F16 mmproj (0.93 GB) | Apache-2.0 |
+| Muse-Glimmer 1.5 30B Uncensored | 30B | Q8_0, Q5_K_M, Q4_K_M, Q3_K_M | F16 mmproj (3.85 GB) | Apache-2.0 |
+| Gemma 4 26B A4B Uncensored | 26B · 4B active | Q8_0, Q5_K_M, Q4_K_M, Q3_K_M | BF16 mmproj (1.19 GB) | Gemma 4 license |
+| Gemma 4 12B Uncensored | 12B | Q8_0, Q6_K, Q4_K_M | BF16 mmproj (0.18 GB) | Gemma 4 license |
+| Inkling 2 Mini Uncensored | Mini | Q8_0, AD Q4_K, AD IQ2_M | F16 mmproj (0.64 GB) | Apache-2.0 |
+| DeepSeek-V4-Pro Qwen3.5 9B Uncensored | 9B | Q8_0, Q6_K, Q4_K_M, Q3_K_M | Q8_0 mmproj (0.62 GB) | Apache-2.0 |
+| DeepSeek-V4-Pro Qwen3.5 4B Uncensored | 4B | Q8_0, Q4_K_M, Q3_K_M | Q8_0 mmproj (0.37 GB) | Apache-2.0 |
+| NVIDIA Dory 2.0 4B Uncensored | 4B | Q4_K_M, Q5_K_M, Q6_K, Q8_0 | text only | OpenMDW-1.1 |
 
-Sizes range from about 2.2 GB (DeepSeek 4B Q3_K_M) to about 60 GB
-(Qwen4 35B Q8_0). The catalog shows the source repository, license, context
-size (32K safe default), quant notes and whether a quant fits this computer.
+Nine families and 32 quants. Sizes range from about 2.7 GB (DeepSeek 4B Q3_K_M
+including its projector, or Dory 2.0 Q4_K_M) to about 60 GB (Qwen4 35B Q8_0).
+The catalog shows the source repository, license, context size (32K safe
+default), vision projector size, quant notes and whether a quant fits this
+computer. NVIDIA Dory 2.0 4B needs a recent `llama.cpp` build with Dory 2.0
+support; if the installed `llama-server` is older, its startup error and log
+tail are shown and another model can be selected.
 
 ## Hardware recommendation
 
 The card reads CPU, RAM, GPU/VRAM (including unified memory on AMD APUs and
 Apple Silicon) and free disk space with the same hardware probe as the local
-voice model. A quant fits when its file bytes plus 2 GiB memory headroom fit the
-usable memory (dedicated VRAM, unified GPU memory or RAM) and its bytes plus
+voice model. A quant fits when its weight bytes plus the shared vision projector (when
+present) plus 2 GiB memory headroom fit the usable memory (dedicated VRAM, unified GPU memory or RAM) and its bytes plus
 2 GiB disk headroom fit free disk. Elucid recommends the first (newest/flagship)
 model that has a fitting quant and the highest-quality quant of that model that
 fits. On small machines it falls through to the 4B models; if nothing fits it
@@ -63,7 +68,10 @@ Elucid looks for it in this order:
 
 Elucid starts it on `127.0.0.1` with the first free port in `19096–19127`, 32K
 context and full GPU layer offload (`--n-gpu-layers 999`; llama.cpp falls back
-to CPU when no GPU backend is available). stdout/stderr go to
+to CPU when no GPU backend is available). Models with a vision projector also
+receive `--mmproj <path>`; the OpenAI-compatible provider then accepts
+`image_url` data URLs, so screenshots and photos work in the Agent panel, Voice
+Code and from chat apps. stdout/stderr go to
 `<Elucid data dir>/models/local-uncensored/llama-server.log`. A monitor thread
 polls `/health` and marks the server ready; if the process exits or times out
 after 300 seconds the error and log tail are shown.
@@ -79,9 +87,11 @@ it is default.
 ## Live test
 
 The ignored integration test downloads the real DeepSeek-V4-Pro-Qwen3.5 4B
-Q3_K_M model, verifies its hash, starts `llama-server`, checks the generated
-local provider, asks the model directly, and runs one complete Elucid agent
-turn with it:
+Q3_K_M model plus its 0.37 GB Q8_0 vision projector, verifies both hashes,
+starts `llama-server`, checks the generated local provider, asks the model
+directly for `OK`, sends a generated red PNG through OpenAI-style
+`image_url` input and expects `red`, then runs a complete Elucid agent Ask
+turn with that image attached and expects a red answer:
 
 ```bash
 cargo test -p engine --test local_models_live -- --ignored --nocapture

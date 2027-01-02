@@ -4388,6 +4388,48 @@ pub fn voice_id_set_enabled(
 }
 
 #[tauri::command]
+pub fn agent_tasks(engine: State<'_, Engine>) -> Result<Vec<engine::AgentTask>, String> {
+    engine.list_agent_tasks().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn agent_task_runs(engine: State<'_, Engine>) -> Result<Vec<engine::AgentTaskRun>, String> {
+    engine.agent_task_runs().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_task_add(
+    engine: State<'_, Engine>,
+    input: engine::AgentTaskInput,
+) -> Result<engine::AgentTask, String> {
+    let root = engine
+        .active_project_root()
+        .await
+        .ok_or_else(|| "Open a project before scheduling an agent task.".to_owned())?;
+    engine
+        .add_agent_task(input, &root)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn agent_task_remove(engine: State<'_, Engine>, id: String) -> Result<bool, String> {
+    engine
+        .remove_agent_task(&id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_task_run_now(
+    engine: State<'_, Engine>,
+    id: String,
+) -> Result<engine::AgentTaskRun, String> {
+    engine
+        .agent_task_run_now(&id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn list_schedules(engine: State<'_, Engine>) -> Result<Vec<Schedule>, String> {
     engine.list_schedules().map_err(|error| error.to_string())
 }

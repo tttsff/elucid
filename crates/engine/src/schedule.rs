@@ -80,7 +80,7 @@ impl LocalNow {
     }
 }
 
-fn local_now_from_epoch(epoch_ms: i64) -> Option<LocalNow> {
+pub(crate) fn local_now_from_epoch(epoch_ms: i64) -> Option<LocalNow> {
     let seconds = epoch_ms.div_euclid(1000);
     if cfg!(target_os = "windows") {
         let out = engine_env::command("powershell.exe")
@@ -165,7 +165,7 @@ const DAY_MS: i64 = 86_400_000;
 
 /// The next moment a schedule of this kind should run by the clock on the wall,
 /// also when the clocks change in between.
-fn next_run(parsed: &ParsedSchedule, now: LocalNow) -> i64 {
+pub(crate) fn next_run(parsed: &ParsedSchedule, now: LocalNow) -> i64 {
     next_run_by(parsed, now, local_now_from_epoch)
 }
 

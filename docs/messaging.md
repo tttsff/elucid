@@ -56,12 +56,18 @@ with owner-only permissions. Pairing grants and chat/session bindings live in
 | `/mode [ask\|plan\|build]` | Show or change the session mode. |
 | `/stop` | Interrupt the running turn. |
 | `/approve [code]`, `/deny [code]` | Resolve a pending tool approval. |
+| `/schedule <when> \| <prompt>` | Create a read-only scheduled agent task in the current project and send its result back to this chat (e.g. `/schedule every weekday at 9 \| Review open TODOs`). |
+| `/tasks` | List scheduled agent tasks with schedule, delivery target and last status. |
+| `/tasks cancel <id>` | Remove a scheduled task; a unique id prefix is enough. |
 | `/reset` | Unlink the chat's session; the next message starts a new one. |
 
 Any non-command message runs an agent turn. While a turn is running, new
 messages are queued and run in order; `/stop` interrupts the current turn.
 Images sent to the bot are attached to the agent request, so local vision
-models such as MiniCPM-o and cloud vision providers can see them.
+models (including Local uncensored models with a pinned mmproj projector and
+MiniCPM-o) and cloud vision providers can see them. Scheduled agent tasks run
+in Ask mode while Elucid is open and deliver their answer back to the chat; see
+[docs/scheduled-agent-tasks.md](scheduled-agent-tasks.md).
 
 ## Bridge protocol
 

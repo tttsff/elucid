@@ -5,6 +5,8 @@ mod agent_memory;
 mod agent_sandbox;
 mod agent_skills;
 mod agent_story;
+mod agent_subagents;
+mod agent_tasks;
 mod agent_usage;
 mod agent_voice;
 mod agent_workspace;
@@ -74,6 +76,7 @@ pub use agent_context::{
     AgentContextItem, AgentContextPreview, AgentContextPreviewItem, AgentContextPreviewLimits,
 };
 pub use agent_sandbox::{SandboxStatus, sandbox_status};
+pub use agent_tasks::{AgentTask, AgentTaskDelivery, AgentTaskInput, AgentTaskRun};
 pub use agent_usage::{AgentContextFill, AgentUsageView};
 pub use ai::{
     AiAnswerView, AiExplainRequest, AiKeyStatus, AiPreview, AiPreviewRequest, AiProviderInput,

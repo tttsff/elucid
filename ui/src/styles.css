@@ -19384,3 +19384,26 @@ input[type="radio"] {
 .project-action-result pre.is-error {
   color: var(--danger, #d9534f);
 }
+
+.scheduled-task-prompt {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+
+.scheduled-task-prompt:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.scheduled-task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

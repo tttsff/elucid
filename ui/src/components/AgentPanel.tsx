@@ -4,6 +4,7 @@ import { AgentCommandRules, SessionRuleApproval } from './AgentCommandRules'
 import {
   Bot,
   CircleAlert,
+  Clock,
   FilePenLine,
   FileText,
   FlaskConical,
@@ -82,6 +83,7 @@ import { SpeakButton } from './SpeakButton'
 import { VoiceSettingsDialog } from './VoiceSettingsDialog'
 import { WebAccessDialog } from './WebAccessDialog'
 import { McpServersDialog } from './McpServersDialog'
+import { ScheduledTasksDialog } from './ScheduledTasksDialog'
 import { SkillPicker } from './SkillPicker'
 import { AgentReply } from './AgentReply'
 import { AgentSentStory } from './AgentStoryContext'
@@ -1027,6 +1029,7 @@ export function AgentPanel({
   const [mcpServers, setMcpServers] = useState<McpServerView[] | null>(null)
   const [mcpServersChecked, setMcpServersChecked] = useState(false)
   const [mcpDialogOpen, setMcpDialogOpen] = useState(false)
+  const [scheduledDialogOpen, setScheduledDialogOpen] = useState(false)
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null)
   const [voiceStatusChecked, setVoiceStatusChecked] = useState(false)
   const [voiceDialogOpen, setVoiceDialogOpen] = useState(false)
@@ -2091,6 +2094,15 @@ export function AgentPanel({
             >
               <Settings2 size={13} aria-hidden="true" />
             </button>
+            <button
+              type="button"
+              className="agent-settings-button"
+              aria-label="Scheduled agent tasks"
+              title="Scheduled agent tasks"
+              onClick={() => setScheduledDialogOpen(true)}
+            >
+              <Clock size={13} aria-hidden="true" />
+            </button>
           </div>
         </div>
         <p className="agent-mode-help">{modeDescription(mode)}</p>
@@ -2229,6 +2241,13 @@ export function AgentPanel({
             open
             onOpenChange={setMcpDialogOpen}
             onServersChange={setMcpServers}
+          />
+        ) : null}
+        {scheduledDialogOpen ? (
+          <ScheduledTasksDialog
+            open
+            onOpenChange={setScheduledDialogOpen}
+            projectRoot={projectRoot}
           />
         ) : null}
         {voiceDialogOpen ? (

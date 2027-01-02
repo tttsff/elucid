@@ -133,6 +133,44 @@ async fn downloads_verifies_and_runs_an_uncensored_local_agent_model() {
     eprintln!("direct model reply: {direct:?}");
     assert!(direct.to_ascii_uppercase().contains("OK"), "{body}");
 
+    // The catalog quant also fetches the model's mmproj projector, so the
+    // same local server must understand OpenAI-style image_url input.
+    const RED_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAMklEQVR4nGP4z8BAU0Rb00ctGA2i0VQ0mg9Gi4rR0nS0PhitMkdbFaPtotGm43/q5QMAMsP8LqKijEUAAAAASUVORK5CYII=";
+    let image_data_url = format!("data:image/png;base64,{RED_PNG}");
+    let vision_response = client
+        .post(format!("{endpoint}/chat/completions"))
+        .json(&json!({
+            "model": model_id,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Look at this image. What is its main color? Answer with one word: red, green, or blue."},
+                    {"type": "image_url", "image_url": {"url": image_data_url}}
+                ]
+            }],
+            "max_tokens": 32,
+            "temperature": 0
+        }))
+        .timeout(Duration::from_secs(240))
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        vision_response.status().is_success(),
+        "vision provider request failed: {}",
+        vision_response.status()
+    );
+    let vision_body: Value = vision_response.json().await.unwrap();
+    let vision_reply = vision_body
+        .pointer("/choices/0/message/content")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    eprintln!("direct vision reply: {vision_reply:?}");
+    assert!(
+        vision_reply.to_ascii_lowercase().contains("red"),
+        "{vision_body}"
+    );
+
     let session = engine
         .agent_create_session(AgentSessionCreateRequest {
             mode: AgentMode::Ask,
@@ -142,12 +180,12 @@ async fn downloads_verifies_and_runs_an_uncensored_local_agent_model() {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let request = AgentSendRequest {
         session_id: session.id.clone(),
-        prompt: "Reply with exactly OK. Do not call any tools.".to_owned(),
+        prompt: "Look at the attached image. Which color is it? Reply with one word.".to_owned(),
         profile_id: None,
         consent_remote: true,
         skill_activations: Vec::new(),
         context_items: Vec::new(),
-        images: Vec::new(),
+        images: vec![image_data_url.clone()],
     };
     let send_engine = engine.clone();
     let send_task = tokio::spawn(async move { send_engine.agent_send(request, tx).await });
@@ -175,7 +213,10 @@ async fn downloads_verifies_and_runs_an_uncensored_local_agent_model() {
     assert!(failed.is_none(), "agent error: {failed:?}");
     let final_text = final_text.expect("agent produced a final answer");
     eprintln!("agent reply: {final_text:?}");
-    assert!(!final_text.trim().is_empty());
+    assert!(
+        final_text.to_ascii_lowercase().contains("red"),
+        "agent vision reply: {final_text:?}"
+    );
 
     let stopped = engine.local_model_stop().unwrap();
     assert_eq!(stopped.server.state, "stopped");

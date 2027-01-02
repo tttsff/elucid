@@ -161,6 +161,7 @@ struct MessagingInner {
     state: PersistedState,
     running: bool,
     handles: HashMap<String, Vec<tokio::task::AbortHandle>>,
+    adapters: HashMap<String, Arc<dyn MessagingAdapter>>,
     statuses: HashMap<String, PlatformRuntimeStatus>,
     logs: VecDeque<MessagingLogView>,
 }
@@ -197,6 +198,7 @@ impl MessagingRuntime {
                 state,
                 running: false,
                 handles: HashMap::new(),
+                adapters: HashMap::new(),
                 statuses: HashMap::new(),
                 logs,
             }),
@@ -429,6 +431,14 @@ impl MessagingRuntime {
         (true, platforms)
     }
 
+    fn register_adapter(&self, platform: &str, adapter: Arc<dyn MessagingAdapter>) {
+        self.lock().adapters.insert(platform.to_owned(), adapter);
+    }
+
+    fn adapter(&self, platform: &str) -> Option<Arc<dyn MessagingAdapter>> {
+        self.lock().adapters.get(platform).cloned()
+    }
+
     fn register_running(&self, platform: &str, handles: Vec<tokio::task::AbortHandle>) {
         let mut inner = self.lock();
         inner.handles.insert(platform.to_owned(), handles);
@@ -445,6 +455,7 @@ impl MessagingRuntime {
         let mut inner = self.lock();
         inner.running = true;
         inner.handles.clear();
+        inner.adapters.clear();
         inner.statuses.clear();
         let enabled_platforms = inner
             .config
@@ -471,6 +482,7 @@ impl MessagingRuntime {
                 handle.abort();
             }
         }
+        inner.adapters.clear();
         inner.running = false;
         for status in inner.statuses.values_mut() {
             status.state = "stopped".to_owned();
@@ -876,6 +888,36 @@ impl Engine {
         self.messaging_runtime().stop_all();
     }
 
+    /// Send a proactive message to a chat on a running messaging platform.
+    pub async fn messaging_send_text(
+        &self,
+        platform: &str,
+        conversation_id: &str,
+        text: &str,
+    ) -> Result<(), EngineError> {
+        let adapter = self
+            .messaging_runtime()
+            .adapter(platform)
+            .ok_or_else(|| EngineError::Messaging(format!("{platform} is not connected")))?;
+        let limit = platform_message_limit(platform).min(4000);
+        let chunks = split_message(text, limit);
+        if chunks.is_empty() {
+            return Ok(());
+        }
+        for chunk in chunks {
+            adapter
+                .send(OutboundMessage {
+                    conversation_id: conversation_id.to_owned(),
+                    text: chunk,
+                    buttons: Vec::new(),
+                    reply_to: None,
+                })
+                .await
+                .map_err(EngineError::Messaging)?;
+        }
+        Ok(())
+    }
+
     pub async fn messaging_restart(&self) -> Result<MessagingStatusView, EngineError> {
         let runtime = self.messaging_runtime();
         runtime.stop_all();
@@ -887,6 +929,7 @@ impl Engine {
         for (platform, settings) in plan {
             match build_adapter(&platform, &settings) {
                 Ok(adapter) => {
+                    runtime.register_adapter(&platform, Arc::clone(&adapter));
                     let handles = self.spawn_platform(&platform, adapter);
                     runtime.register_running(&platform, handles);
                     runtime.log(&platform, "info", "Adapter starting");
@@ -1546,6 +1589,8 @@ fn command_help() -> String {
 /stop — interrupt the current turn\n\
 /approve [code] — approve a pending tool call\n\
 /deny [code] — deny a pending tool call\n\
+/schedule <when> | <prompt> — run a read-only agent task on a schedule and send the result here (e.g. /schedule every weekday at 9 | Review open TODOs)\n\
+/tasks — list scheduled agent tasks; /tasks cancel <id> removes one\n\
 /reset — unlink this chat's session (next message starts a new one)"
         .to_owned()
 }
@@ -2165,6 +2210,144 @@ async fn handle_command(
                     )
                     .await;
                 }
+            }
+        }
+        "schedule" => {
+            let Some(root) = engine.active_project_root().await else {
+                send_text(
+                    adapter,
+                    conversation,
+                    "Open a project first with /open /path/to/project, then schedule the task.",
+                )
+                .await;
+                return Ok(());
+            };
+            let Some((when, prompt)) = args.split_once('|') else {
+                send_text(
+                    adapter,
+                    conversation,
+                    "Usage: /schedule <when> | <what the agent should do>\nExample: /schedule every weekday at 9 | Review open TODOs and recent changes\nSchedules: in 30 minutes · at 15:30 · every day at 09:00 · every weekday at 9 · every monday at 9",
+                )
+                .await;
+                return Ok(());
+            };
+            let when = when.trim();
+            let prompt = prompt.trim();
+            if when.is_empty() || prompt.is_empty() {
+                send_text(
+                    adapter,
+                    conversation,
+                    "Use both parts: /schedule every weekday at 9 | Review open TODOs",
+                )
+                .await;
+                return Ok(());
+            }
+            let profile_id = runtime
+                .binding(platform, conversation)
+                .and_then(|binding| binding.profile_id);
+            match engine.add_agent_task(
+                crate::agent_tasks::AgentTaskInput {
+                    title: String::new(),
+                    prompt: prompt.to_owned(),
+                    when: when.to_owned(),
+                    profile_id,
+                    consent_remote: true,
+                    deliver_to: Some(crate::agent_tasks::AgentTaskDelivery {
+                        platform: platform.to_owned(),
+                        conversation_id: conversation.clone(),
+                    }),
+                },
+                &root,
+            ) {
+                Ok(task) => {
+                    send_text(
+                        adapter,
+                        conversation,
+                        &format!(
+                            "⏰ Scheduled \"{}\" — {}.\nI will run it read-only and send the result back to this chat.",
+                            task.title, task.when
+                        ),
+                    )
+                    .await;
+                }
+                Err(error) => {
+                    send_text(adapter, conversation, &format!("❌ {error}")).await;
+                }
+            }
+        }
+        "tasks" => {
+            let tasks = engine
+                .list_agent_tasks()
+                .map_err(|error| error.to_string())?;
+            let trimmed = args.trim();
+            if let Some(id) = trimmed
+                .strip_prefix("cancel ")
+                .or_else(|| trimmed.strip_prefix("remove "))
+            {
+                let id = id.trim();
+                let Some(task) = tasks
+                    .iter()
+                    .find(|task| task.id == id || task.id.starts_with(id))
+                else {
+                    send_text(adapter, conversation, "No scheduled task has that id.").await;
+                    return Ok(());
+                };
+                engine
+                    .remove_agent_task(&task.id)
+                    .map_err(|error| error.to_string())?;
+                send_text(
+                    adapter,
+                    conversation,
+                    &format!(
+                        "🗑️ Removed scheduled task \"{}\" ({}).",
+                        task.title, task.when
+                    ),
+                )
+                .await;
+            } else if !trimmed.is_empty() {
+                send_text(
+                    adapter,
+                    conversation,
+                    "Usage: /tasks (list) or /tasks cancel <id>",
+                )
+                .await;
+            } else if tasks.is_empty() {
+                send_text(
+                    adapter,
+                    conversation,
+                    "No scheduled agent tasks yet. Create one with /schedule every weekday at 9 | Review open TODOs",
+                )
+                .await;
+            } else {
+                let lines = tasks
+                    .iter()
+                    .take(15)
+                    .map(|task| {
+                        let delivery = if task.deliver_to.is_some() {
+                            "sends result here"
+                        } else {
+                            "desktop notification"
+                        };
+                        format!(
+                            "• {} — {}\n  {} · id {} · last: {}",
+                            task.title,
+                            task.when,
+                            delivery,
+                            short_id(&task.id),
+                            task.last_status.as_deref().unwrap_or("never run")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                send_text(
+                    adapter,
+                    conversation,
+                    &truncate_chars(
+                        &format!("Scheduled agent tasks ({}):\n{lines}", tasks.len()),
+                        platform_message_limit(platform),
+                    ),
+                )
+                .await;
             }
         }
         "reset" => {

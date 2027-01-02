@@ -41,9 +41,22 @@ pub struct LocalQuant {
     pub files: &'static [LocalModelFile],
 }
 
-impl LocalQuant {
-    pub fn total_bytes(&self) -> u64 {
-        self.files.iter().map(|file| file.bytes).sum()
+impl LocalModel {
+    /// Every file needed for one quant: its weight files plus the shared
+    /// vision projector when the model has one.
+    pub fn files_for_quant<'a>(
+        &'a self,
+        quant: &'a LocalQuant,
+    ) -> impl Iterator<Item = &'a LocalModelFile> {
+        quant.files.iter().chain(self.vision.iter())
+    }
+
+    pub fn quant_total_bytes(&self, quant: &LocalQuant) -> u64 {
+        self.files_for_quant(quant).map(|file| file.bytes).sum()
+    }
+
+    pub fn has_vision(&self) -> bool {
+        self.vision.is_some()
     }
 }
 
@@ -57,6 +70,8 @@ pub struct LocalModel {
     pub context_tokens: u32,
     pub repo: &'static str,
     pub revision: &'static str,
+    /// Optional multimodal projector (mmproj) that lets a text GGUF see images.
+    pub vision: Option<LocalModelFile>,
     pub quants: &'static [LocalQuant],
 }
 
@@ -71,6 +86,11 @@ pub const LOCAL_MODELS: &[LocalModel] = &[
         context_tokens: 32_768,
         repo: "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
         revision: "5c806d5813624c54d62b49fdc89c80c8b067510e",
+        vision: Some(LocalModelFile {
+            path: "mmproj-Qwen4-35B-A3B-F16.gguf",
+            bytes: 899283104,
+            sha256: "2cbab98319622627295d8bc182e79e504e5417c868633119fe1c0037561f1855",
+        }),
         quants: &[
             LocalQuant {
                 id: "q8-0",
@@ -135,6 +155,11 @@ pub const LOCAL_MODELS: &[LocalModel] = &[
         context_tokens: 32_768,
         repo: "JonathanColetti/Qwen3.8-27B-Uncensored-GGUF",
         revision: "45d0fc0ad6cfcf9eeee6008ddaea925536409b18",
+        vision: Some(LocalModelFile {
+            path: "mmproj-Qwen3.8-27B-Uncensored-F16.gguf",
+            bytes: 927606912,
+            sha256: "5ac423f8a29059dc24e51bc6a43e9380dcd57a9347f28b62591e0b3f60b7081c",
+        }),
         quants: &[
             LocalQuant {
                 id: "q8-0",
@@ -188,6 +213,11 @@ pub const LOCAL_MODELS: &[LocalModel] = &[
         context_tokens: 32_768,
         repo: "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
         revision: "374efede686a35eda293590226a672b71c10d2a2",
+        vision: Some(LocalModelFile {
+            path: "mmproj-Muse-Glimmer-1.5-30B-Uncensored-F16.gguf",
+            bytes: 3849174048,
+            sha256: "c59b3318db3e93dda9c60a651b4fcbff81451540946b5ee46ea1dfe1a8d146c7",
+        }),
         quants: &[
             LocalQuant {
                 id: "q8-0",
@@ -241,6 +271,11 @@ pub const LOCAL_MODELS: &[LocalModel] = &[
         context_tokens: 32_768,
         repo: "llmfan46/gemma-4-26B-A4B-it-ultra-uncensored-heretic-GGUF",
         revision: "382b5e6e0009dcb51be50c8301aeb1512442c449",
+        vision: Some(LocalModelFile {
+            path: "gemma-4-26B-A4B-it-mmproj-BF16.gguf",
+            bytes: 1194828000,
+            sha256: "b3ee6c97d5a5bb1ae9eb93bf14c1d1b51a0179a45ac1076b195931814c759e1e",
+        }),
         quants: &[
             LocalQuant {
                 id: "q8-0",
@@ -294,6 +329,11 @@ pub const LOCAL_MODELS: &[LocalModel] = &[
         context_tokens: 32_768,
         repo: "llmfan46/gemma-4-12B-it-uncensored-heretic-GGUF",
         revision: "ced175ef8b93b1a26797c863ad19a933df581685",
+        vision: Some(LocalModelFile {
+            path: "gemma-4-12B-it-uncensored-heretic-mmproj-BF16.gguf",
+            bytes: 175115328,
+            sha256: "260bf379fb313557642b51f55699530cf76d3b76555ca84b7ac7434873512cef",
+        }),
         quants: &[
             LocalQuant {
                 id: "q8-0",
@@ -337,6 +377,11 @@ pub const LOCAL_MODELS: &[LocalModel] = &[
         context_tokens: 32_768,
         repo: "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
         revision: "a1bdae364aa5bcb98ea30e74834cda71ab3f2626",
+        vision: Some(LocalModelFile {
+            path: "mmproj-Inkling-2-Mini-Uncensored-F16.gguf",
+            bytes: 639348448,
+            sha256: "5a72e0b6e2bef13c3f455f4edb85df0c752b92ff76ab46af879eae088163efe6",
+        }),
         quants: &[
             LocalQuant {
                 id: "q8-0",
@@ -380,6 +425,11 @@ pub const LOCAL_MODELS: &[LocalModel] = &[
         context_tokens: 32_768,
         repo: "mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF",
         revision: "a713868aa6cd2df2225dee8f77d1b8b07414d742",
+        vision: Some(LocalModelFile {
+            path: "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.mmproj-Q8_0.gguf",
+            bytes: 624230112,
+            sha256: "21b2f36f6a4fd8302b68ebd4fc81cd62e12acaa0d6034a24e2dd6817cd5ce643",
+        }),
         quants: &[
             LocalQuant {
                 id: "q8-0",
@@ -433,6 +483,11 @@ pub const LOCAL_MODELS: &[LocalModel] = &[
         context_tokens: 32_768,
         repo: "mradermacher/DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic-GGUF",
         revision: "8b9d295420a253e789ab41c3f6099d06a0a492be",
+        vision: Some(LocalModelFile {
+            path: "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.mmproj-Q8_0.gguf",
+            bytes: 366895008,
+            sha256: "8213ca8a0b3fa60d0c592af4d8acc7b7fce79927629eade8563e8a35fb0a6972",
+        }),
         quants: &[
             LocalQuant {
                 id: "q8-0",
@@ -462,6 +517,60 @@ pub const LOCAL_MODELS: &[LocalModel] = &[
                     path: "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q3_K_M.gguf",
                     bytes: 2318809152,
                     sha256: "cdf56f772febcbbde7b282c75b697500a87841ed9f3f0086f970995f5be4225d",
+                }],
+            },
+        ],
+    },
+    LocalModel {
+        id: "dory2-4b-abliterated",
+        name: "NVIDIA Dory 2.0 4B Uncensored",
+        description: "NVIDIA Nemotron Labs Dory 2.0 4B looped transformer, abliterated. Strong reasoning and coding benchmarks for a 4B model; needs a recent llama.cpp build with Dory 2.0 support.",
+        source: "javiermtinez/NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-GGUF · abliterated",
+        license: "OpenMDW-1.1",
+        params: "4B",
+        context_tokens: 32_768,
+        repo: "javiermtinez/NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-GGUF",
+        revision: "fbc996281c0a52aa97324f6904eefc15e14827fb",
+        vision: None,
+        quants: &[
+            LocalQuant {
+                id: "q4-k-m",
+                label: "Q4_K_M",
+                note: "Recommended balance of quality and size.",
+                files: &[LocalModelFile {
+                    path: "NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.gguf",
+                    bytes: 2693928128,
+                    sha256: "db5385bfb08b0341a4fa6017387dad723045fb3a8e636f030cbdcf5315d14462",
+                }],
+            },
+            LocalQuant {
+                id: "q5-k-m",
+                label: "Q5_K_M",
+                note: "High quality with a smaller memory footprint.",
+                files: &[LocalModelFile {
+                    path: "NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q5_K_M.gguf",
+                    bytes: 3031299264,
+                    sha256: "0f7709e1eafc3fa7f7e77e3be0fa648ce60dfd9d175780be2fa7140d052d293a",
+                }],
+            },
+            LocalQuant {
+                id: "q6-k",
+                label: "Q6_K",
+                note: "Very close to full quality in a smaller file.",
+                files: &[LocalModelFile {
+                    path: "NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q6_K.gguf",
+                    bytes: 3389756096,
+                    sha256: "1253edfe620f2d38e0f4e67c31d84eb22d21e5771d7ee5b3f8303c92bb6bb365",
+                }],
+            },
+            LocalQuant {
+                id: "q8-0",
+                label: "Q8_0",
+                note: "Highest fidelity; needs the most memory and disk.",
+                files: &[LocalModelFile {
+                    path: "NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q8_0.gguf",
+                    bytes: 4386247872,
+                    sha256: "24310ec44f3585bc79a2bccd576d98ab4f96fd9fe7219d7ad5bfdd3bc994df42",
                 }],
             },
         ],
@@ -507,6 +616,8 @@ pub struct LocalModelView {
     pub license: String,
     pub params: String,
     pub context_tokens: u32,
+    pub vision: bool,
+    pub vision_bytes: u64,
     pub quants: Vec<LocalQuantView>,
 }
 
@@ -777,14 +888,59 @@ fn llama_server_health(port: u16) -> bool {
         .is_ok_and(|response| response.status().is_success())
 }
 
+fn local_server_args(
+    model: &LocalModel,
+    quant: &LocalQuant,
+    directory: &Path,
+    port: u16,
+    reasoning_budget: bool,
+) -> Vec<std::ffi::OsString> {
+    let main_file = directory.join(
+        quant
+            .files
+            .first()
+            .expect("quant has at least one weight file")
+            .path,
+    );
+    let mut args: Vec<std::ffi::OsString> = vec![
+        "--model".into(),
+        main_file.into_os_string(),
+        "--host".into(),
+        "127.0.0.1".into(),
+        "--port".into(),
+        port.to_string().into(),
+        "--ctx-size".into(),
+        model.context_tokens.to_string().into(),
+        "--n-gpu-layers".into(),
+        "999".into(),
+        "--alias".into(),
+        model.id.into(),
+    ];
+    if let Some(vision) = &model.vision {
+        args.push("--mmproj".into());
+        args.push(directory.join(vision.path).into_os_string());
+    }
+    // reasoning models otherwise spend the whole agent token budget in
+    // reasoning_content, which leaves the visible answer empty.
+    if reasoning_budget {
+        args.push("--reasoning-budget".into());
+        args.push("0".into());
+    }
+    args
+}
+
 fn recommend_quant(
     model: &'static LocalModel,
     usable_memory: u64,
     disk_free: u64,
 ) -> (&'static LocalQuant, bool) {
     let fits = |quant: &LocalQuant| {
-        quant.total_bytes().saturating_add(MEMORY_HEADROOM) <= usable_memory
-            && (disk_free == 0 || quant.total_bytes().saturating_add(DISK_HEADROOM) <= disk_free)
+        model
+            .quant_total_bytes(quant)
+            .saturating_add(MEMORY_HEADROOM)
+            <= usable_memory
+            && (disk_free == 0
+                || model.quant_total_bytes(quant).saturating_add(DISK_HEADROOM) <= disk_free)
     };
     if let Some(quant) = model.quants.iter().find(|quant| fits(quant)) {
         return (quant, true);
@@ -812,7 +968,7 @@ fn recommend_model(
                     "{} · {} ({}) fits this computer. {}",
                     model.name,
                     quant.label,
-                    format_gb(quant.total_bytes()),
+                    format_gb(model.quant_total_bytes(quant)),
                     quant.note
                 ),
             );
@@ -822,7 +978,7 @@ fn recommend_model(
         .last()
         .expect("the local model catalog is not empty");
     let (quant, _) = recommend_quant(smallest_model, usable_memory, disk_free);
-    let total = quant.total_bytes();
+    let total = smallest_model.quant_total_bytes(quant);
     let reason = if disk_free > 0 && total.saturating_add(DISK_HEADROOM) > disk_free {
         format!(
             "Only {} of disk space is free; free space before downloading {} · {} ({}).",
@@ -886,7 +1042,7 @@ impl LocalModelsRuntime {
         if content.trim() != marker_text(model) {
             return false;
         }
-        quant.files.iter().all(|file| {
+        model.files_for_quant(quant).all(|file| {
             fs::metadata(directory.join(file.path))
                 .is_ok_and(|metadata| metadata.len() == file.bytes)
         })
@@ -898,7 +1054,7 @@ impl LocalModelsRuntime {
             return Ok(());
         }
         let directory = self.quant_dir(model.id, quant.id);
-        for file in quant.files {
+        for file in model.files_for_quant(quant) {
             verify_quant_file(&directory.join(file.path), file)?;
         }
         fs::write(directory.join(".verified"), marker_text(model))
@@ -999,7 +1155,7 @@ impl LocalModelsRuntime {
             .build()
             .map_err(|error| EngineError::LocalModels(format!("HTTP client failed: {error}")))?;
         let mut completed = 0_u64;
-        for file in quant.files {
+        for file in model.files_for_quant(quant) {
             let final_path = directory.join(file.path);
             if final_path.is_file()
                 && fs::metadata(&final_path).is_ok_and(|metadata| metadata.len() == file.bytes)
@@ -1228,17 +1384,20 @@ impl LocalModelsRuntime {
                 .map(|quant| {
                     let key = quant_key(model.id, quant.id);
                     let downloaded = self.is_installed_fast(model, quant);
-                    let fit_memory = quant.total_bytes().saturating_add(MEMORY_HEADROOM)
+                    let fit_memory = model
+                        .quant_total_bytes(quant)
+                        .saturating_add(MEMORY_HEADROOM)
                         <= hardware.usable_memory_bytes;
                     let fit_disk = hardware.disk_free_bytes == 0
-                        || quant.total_bytes().saturating_add(DISK_HEADROOM)
+                        || model.quant_total_bytes(quant).saturating_add(DISK_HEADROOM)
                             <= hardware.disk_free_bytes;
                     let mut state = if downloaded {
                         "ready".to_owned()
                     } else {
                         "missing".to_owned()
                     };
-                    let mut bytes_downloaded = if downloaded { quant.total_bytes() } else { 0 };
+                    let quant_total = model.quant_total_bytes(quant);
+                    let mut bytes_downloaded = if downloaded { quant_total } else { 0 };
                     let mut error = errors.get(&key).cloned();
                     if let Some(slot) = &active
                         && slot.key == key
@@ -1253,7 +1412,7 @@ impl LocalModelsRuntime {
                         id: quant.id.to_owned(),
                         label: quant.label.to_owned(),
                         note: quant.note.to_owned(),
-                        total_bytes: quant.total_bytes(),
+                        total_bytes: quant_total,
                         downloaded,
                         recommended: model_recommended.id == quant.id,
                         fit_memory,
@@ -1272,6 +1431,8 @@ impl LocalModelsRuntime {
                 license: model.license.to_owned(),
                 params: model.params.to_owned(),
                 context_tokens: model.context_tokens,
+                vision: model.has_vision(),
+                vision_bytes: model.vision.as_ref().map_or(0, |file| file.bytes),
                 quants,
             });
         }
@@ -1280,7 +1441,7 @@ impl LocalModelsRuntime {
             model_name: rec_model.name.to_owned(),
             quant_id: rec_quant.id.to_owned(),
             quant_label: rec_quant.label.to_owned(),
-            total_bytes: rec_quant.total_bytes(),
+            total_bytes: rec_model.quant_total_bytes(rec_quant),
             reason,
             downloaded: self.is_installed_fast(rec_model, rec_quant),
         };
@@ -1356,13 +1517,6 @@ impl LocalModelsRuntime {
         }
         let port = Self::free_port()?;
         let directory = self.quant_dir(model.id, quant.id);
-        let main_file = directory.join(
-            quant
-                .files
-                .first()
-                .ok_or_else(|| EngineError::LocalModels("quant has no files".to_owned()))?
-                .path,
-        );
         let log_path = self
             .data_dir
             .join("models")
@@ -1377,23 +1531,9 @@ impl LocalModelsRuntime {
             .open(&log_path)?;
         let log_error = log_handle.try_clone()?;
         let mut command = engine_env::command(&binary);
-        command
-            .arg("--model")
-            .arg(&main_file)
-            .arg("--host")
-            .arg("127.0.0.1")
-            .arg("--port")
-            .arg(port.to_string())
-            .arg("--ctx-size")
-            .arg(model.context_tokens.to_string())
-            .arg("--n-gpu-layers")
-            .arg("999")
-            .arg("--alias")
-            .arg(model.id);
-        // reasoning models otherwise spend the whole agent token budget in
-        // reasoning_content, which leaves the visible answer empty.
-        if llama_server_supports_reasoning_budget(&binary) {
-            command.arg("--reasoning-budget").arg("0");
+        let reasoning_budget = llama_server_supports_reasoning_budget(&binary);
+        for arg in local_server_args(model, quant, &directory, port, reasoning_budget) {
+            command.arg(arg);
         }
         command
             .stdin(Stdio::null())
@@ -1670,14 +1810,23 @@ mod tests {
                 let key = quant_key(model.id, quant.id);
                 assert!(quant_keys.insert(key.clone()), "duplicate quant {key}");
                 assert!(!quant.files.is_empty());
-                for file in quant.files {
+                for file in model.files_for_quant(quant) {
                     assert_eq!(file.sha256.len(), 64, "{}", file.path);
                     assert!(file.sha256.chars().all(|ch| ch.is_ascii_hexdigit()));
                     assert!(file.bytes > 0);
                 }
+                assert!(
+                    model.quant_total_bytes(quant)
+                        >= quant.files.iter().map(|f| f.bytes).sum::<u64>()
+                );
             }
         }
-        assert!(LOCAL_MODELS.len() >= 8);
+        assert!(LOCAL_MODELS.len() >= 9);
+        let vision_models = LOCAL_MODELS
+            .iter()
+            .filter(|model| model.has_vision())
+            .count();
+        assert!(vision_models >= 8);
     }
 
     #[test]
@@ -1687,10 +1836,46 @@ mod tests {
         assert_eq!(model_low.id, "deepseek-v4-pro-qwen3.5-4b");
         assert_eq!(quant_low.id, "q4-k-m");
         let (model_mid, _, _) = recommend_model(16 * 1024 * 1024 * 1024, 100 * 1024 * 1024 * 1024);
-        assert_eq!(model_mid.id, "muse-glimmer-1.5-30b");
+        assert_eq!(model_mid.id, "gemma-4-26b-a4b-heretic");
         let (model_high, quant_high, _) =
             recommend_model(128 * 1024 * 1024 * 1024, 1000 * 1024 * 1024 * 1024);
         assert_eq!(model_high.id, "qwen4-35b-a3b");
         assert_eq!(quant_high.id, "q8-0");
+    }
+
+    #[test]
+    fn launch_args_add_mmproj_only_when_the_model_sees_images() {
+        let vision_model = local_model("deepseek-v4-pro-qwen3.5-4b").unwrap();
+        let vision_quant = local_quant(vision_model, "q3-k-m").unwrap();
+        let args = local_server_args(
+            vision_model,
+            vision_quant,
+            Path::new("/models/ds4"),
+            19100,
+            true,
+        )
+        .into_iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+        let mmproj = args
+            .windows(2)
+            .find(|pair| pair[0] == "--mmproj")
+            .expect("--mmproj flag");
+        assert!(
+            mmproj[1].ends_with("DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.mmproj-Q8_0.gguf")
+        );
+        assert!(args.iter().any(|arg| arg == "--reasoning-budget"));
+
+        let text_model = local_model("dory2-4b-abliterated").unwrap();
+        let text_quant = local_quant(text_model, "q4-k-m").unwrap();
+        let text_args = local_server_args(
+            text_model,
+            text_quant,
+            Path::new("/models/dory"),
+            19101,
+            false,
+        );
+        assert!(!text_args.iter().any(|arg| arg == "--mmproj"));
+        assert!(!text_args.iter().any(|arg| arg == "--reasoning-budget"));
     }
 }
