@@ -38,6 +38,7 @@ mod messaging;
 mod omni;
 mod patching;
 mod pipeline;
+mod project_config;
 mod pty;
 mod recall;
 mod replace;
@@ -64,8 +65,9 @@ mod web;
 mod workspace;
 
 pub use agent::{
-    AgentApprovalDecision, AgentFileChangeView, AgentMessageView, AgentMode, AgentSendRequest,
-    AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView, AgentStreamEvent,
+    AgentApprovalDecision, AgentFileChangeView, AgentMessageView, AgentMode, AgentPermissionMode,
+    AgentSendRequest, AgentSessionCreateRequest, AgentSessionDetail, AgentSessionView,
+    AgentStreamEvent,
 };
 pub use agent_command_rules::{RuleBlock, SessionCommandRule, describe_command};
 pub use agent_context::{
@@ -173,6 +175,9 @@ pub use omni::{
 pub use patching::{
     AgentChangeSetDecision, AgentChangeSetDecisionOutcome, AgentChangeSetResult,
     AgentChangeSetView, ChangeHunkView, PatchFileRequest, TextEditInput,
+};
+pub use project_config::{
+    PROJECT_CONFIG_FILE, ProjectActionRunView, ProjectActionView, ProjectConfigView,
 };
 pub use pty::{TerminalEvent, TerminalEventEnvelope, TerminalInfo, TerminalOpenRequest};
 pub use recall::{

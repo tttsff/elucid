@@ -46,6 +46,7 @@ import {
   sendAgentMessage,
   skillsOverview,
   setAgentMode,
+  setAgentPermissionMode,
   startVoiceRecording,
   stopVoiceRecording,
 } from '../api'
@@ -61,6 +62,7 @@ import type {
   AgentContextItem,
   AgentMessageView,
   AgentMode,
+  AgentPermissionMode,
   AgentSessionView,
   AgentStreamEvent,
   AgentTestScopeDetails,
@@ -85,6 +87,7 @@ import { AgentReply } from './AgentReply'
 import { AgentSentStory } from './AgentStoryContext'
 import { AgentTurnEvidence } from './AgentTurnEvidence'
 import { AgentUsageMeter } from './AgentUsageMeter'
+import { ProjectActionsBar } from './ProjectActionsBar'
 import { ElucidPanel } from './ElucidPanel'
 import { contextExtensions } from '../agent/contextExtensions'
 import { isImeKey } from '../imeComposition'
@@ -953,6 +956,17 @@ function modeDescription(mode: AgentMode): string {
 
 const MODES: AgentMode[] = ['ask', 'plan', 'build']
 
+function permissionDescription(mode: AgentPermissionMode): string {
+  switch (mode) {
+    case 'auto_accept_edits':
+      return 'File writes save automatically; commands and other tools still ask for approval.'
+    case 'full_access':
+      return 'Every tool runs without approval prompts. Use only in projects and providers you trust.'
+    default:
+      return 'Every file write, command and other tool call asks for your approval.'
+  }
+}
+
 export function AgentPanel({
   projectRoot,
   active,
@@ -974,6 +988,7 @@ export function AgentPanel({
   const [fileChanges, setFileChanges] = useState<AgentFileChangeView[]>([])
   const [usage, setUsage] = useState<AgentUsage | null>(null)
   const [mode, setMode] = useState<AgentMode>('build')
+  const [permissionMode, setPermissionMode] = useState<AgentPermissionMode>('supervised')
   const [providers, setProviders] = useState<AiProvider[]>([])
   const [providersLoaded, setProvidersLoaded] = useState(false)
   const [providerError, setProviderError] = useState<string | null>(null)
@@ -1000,6 +1015,7 @@ export function AgentPanel({
   const [notice, setNotice] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [modeBusy, setModeBusy] = useState(false)
+  const [permissionBusy, setPermissionBusy] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const [copiedSession, setCopiedSession] = useState(false)
@@ -1257,6 +1273,7 @@ export function AgentPanel({
         setFileChanges(detail.fileChanges)
         setUsage(detail.usage ?? null)
         if (modeRequestRef.current === modeRequest) setMode(detail.session.mode)
+        setPermissionMode(detail.session.permissionMode ?? 'supervised')
         setLoadedDetailId(selectedId)
         setDeleteConfirm(false)
         setRestoreAllConfirm(false)
@@ -1368,6 +1385,7 @@ export function AgentPanel({
       ])
       setSelectedId(created.id)
       setSession(created)
+      setPermissionMode(created.permissionMode ?? 'supervised')
       setVoiceTranscript(null)
       setVoiceError(null)
       setMessages([])
@@ -1434,6 +1452,7 @@ export function AgentPanel({
     setVoiceTranscript(null)
     setVoiceError(null)
     setMode(next?.mode ?? mode)
+    setPermissionMode(next?.permissionMode ?? 'supervised')
     setMessages([])
     setFileChanges([])
     setLoadedDetailId(null)
@@ -1469,6 +1488,38 @@ export function AgentPanel({
       setError(errorMessage(reason))
     } finally {
       setModeBusy(false)
+    }
+  }
+
+  async function choosePermissionMode(nextMode: AgentPermissionMode) {
+    if (
+      running ||
+      detailLoading ||
+      permissionBusy ||
+      nextMode === permissionMode
+    ) {
+      return
+    }
+    if (!session) {
+      setPermissionMode(nextMode)
+      return
+    }
+    const previous = permissionMode
+    setPermissionMode(nextMode)
+    setPermissionBusy(true)
+    setError(null)
+    try {
+      const updated = await setAgentPermissionMode(session.id, nextMode)
+      setSession(updated)
+      setPermissionMode(updated.permissionMode ?? nextMode)
+      setSessions((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      )
+    } catch (reason: unknown) {
+      setPermissionMode(previous)
+      setError(errorMessage(reason))
+    } finally {
+      setPermissionBusy(false)
     }
   }
 
@@ -1986,6 +2037,29 @@ export function AgentPanel({
               </button>
             ))}
           </div>
+          <label className="agent-permission-select">
+            <span>Permissions</span>
+            <select
+              aria-label="Tool permissions"
+              value={permissionMode}
+              disabled={
+                running ||
+                detailLoading ||
+                creating ||
+                permissionBusy ||
+                voiceBusy
+              }
+              onChange={(event) =>
+                void choosePermissionMode(
+                  event.target.value as AgentPermissionMode,
+                )
+              }
+            >
+              <option value="supervised">Supervised</option>
+              <option value="auto_accept_edits">Auto-accept edits</option>
+              <option value="full_access">Full access</option>
+            </select>
+          </label>
           <div className="agent-provider">
             {!providersLoaded ? (
               <span className="agent-provider-loading">
@@ -2020,6 +2094,13 @@ export function AgentPanel({
           </div>
         </div>
         <p className="agent-mode-help">{modeDescription(mode)}</p>
+        <p className="agent-permission-help">
+          {permissionDescription(permissionMode)}
+        </p>
+        <ProjectActionsBar
+          projectRoot={projectRoot}
+          disabled={running || creating}
+        />
         {runningIds.length > 1 ? (
           <p className="agent-parallel-status" role="status">
             {runningIds.length} agents are running. Each extra session uses its

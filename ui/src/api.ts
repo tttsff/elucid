@@ -21,6 +21,7 @@ import type {
   AgentDeleteCounts,
   AgentFileChangeView,
   AgentMode,
+  AgentPermissionMode,
   AgentProfileRecord,
   AgentSendRequest,
   AgentSessionDetail,
@@ -1193,6 +1194,56 @@ export function setAgentMode(
   mode: AgentMode,
 ): Promise<AgentSessionView> {
   return invoke<AgentSessionView>('agent_set_mode', { sessionId, mode })
+}
+
+export function setAgentPermissionMode(
+  sessionId: string,
+  permissionMode: AgentPermissionMode,
+): Promise<AgentSessionView> {
+  return invoke<AgentSessionView>('agent_set_permission_mode', {
+    sessionId,
+    permissionMode,
+  })
+}
+
+export type ProjectActionView = {
+  id: string
+  name: string
+  command: string
+  icon: string
+  previewUrl: string | null
+}
+
+export type ProjectConfigView = {
+  path: string
+  exists: boolean
+  error: string | null
+  actions: ProjectActionView[]
+  defaultPermissionMode: AgentPermissionMode | null
+}
+
+export type ProjectActionRunView = {
+  actionId: string
+  name: string
+  success: boolean
+  exitCode: number | null
+  timedOut: boolean
+  stdout: string
+  stderr: string
+  stdoutTruncated: boolean
+  stderrTruncated: boolean
+  durationMs: number
+  previewUrl: string | null
+}
+
+export function getProjectConfig(): Promise<ProjectConfigView> {
+  return invoke<ProjectConfigView>('project_config')
+}
+
+export function runProjectAction(
+  actionId: string,
+): Promise<ProjectActionRunView> {
+  return invoke<ProjectActionRunView>('run_project_action', { actionId })
 }
 
 export function deleteAgentSession(sessionId: string): Promise<boolean> {

@@ -318,13 +318,25 @@ async fn telegram_round_trip_session_commands_and_pairing() {
     })
     .await;
     assert_eq!(engine.agent_sessions().await.unwrap().len(), 2);
+    {
+        let mut state = telegram_state.lock().unwrap();
+        state
+            .updates
+            .push_back(incoming_update(4, 15, 42, 77, "/permissions edits"));
+    }
+    wait_until("permissions command", Duration::from_secs(10), || {
+        sent_texts(&telegram_state)
+            .iter()
+            .any(|text| text.contains("Permissions set to auto-accept edits"))
+    })
+    .await;
 
     // An unknown sender gets a pairing code; approving it grants access.
     {
         let mut state = telegram_state.lock().unwrap();
         state
             .updates
-            .push_back(incoming_update(4, 13, 99, 88, "hello from another phone"));
+            .push_back(incoming_update(5, 13, 99, 88, "hello from another phone"));
     }
     wait_until("pairing code reply", Duration::from_secs(10), || {
         sent_texts(&telegram_state)
@@ -361,7 +373,7 @@ async fn telegram_round_trip_session_commands_and_pairing() {
         let mut state = telegram_state.lock().unwrap();
         state
             .updates
-            .push_back(incoming_update(5, 14, 99, 88, "now I can work too"));
+            .push_back(incoming_update(6, 14, 99, 88, "now I can work too"));
     }
     wait_until("paired second user reply", Duration::from_secs(15), || {
         sent_texts(&telegram_state)

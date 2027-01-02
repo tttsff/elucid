@@ -23,6 +23,7 @@ import {
   sendAgentMessage,
   skillsOverview,
   setAgentMode,
+  setAgentPermissionMode,
   startVoiceRecording,
   stopVoiceRecording,
 } from '../api'
@@ -33,6 +34,7 @@ import type {
   AgentFileChangeView,
   AgentMessageView,
   AgentMode,
+  AgentPermissionMode,
 
   AgentRunTestsDetails,
   AgentSessionView,
@@ -86,6 +88,16 @@ vi.mock('../api', () => ({
     },
   }),
   setAgentMode: vi.fn(),
+  setAgentPermissionMode: vi.fn(),
+  getProjectConfig: vi.fn().mockResolvedValue({
+    path: '',
+    exists: false,
+    error: null,
+    actions: [],
+    defaultPermissionMode: null,
+  }),
+  runProjectAction: vi.fn(),
+  openExternal: vi.fn().mockResolvedValue(undefined),
   setWebSettings: vi.fn(),
   getVoiceStatus: vi.fn().mockResolvedValue({
     settings: {
@@ -134,6 +146,7 @@ const mockRestoreAgentFileChange = vi.mocked(restoreAgentFileChange)
 const mockRestoreAgentSessionChanges = vi.mocked(restoreAgentSessionChanges)
 const mockSendAgentMessage = vi.mocked(sendAgentMessage)
 const mockSetAgentMode = vi.mocked(setAgentMode)
+const mockSetAgentPermissionMode = vi.mocked(setAgentPermissionMode)
 const mockGetWebStatus = vi.mocked(getWebStatus)
 const mockGetVoiceStatus = vi.mocked(getVoiceStatus)
 const mockStartVoiceRecording = vi.mocked(startVoiceRecording)
@@ -327,6 +340,14 @@ function installBackend(initialSessions: AgentSessionView[] = []) {
     updated.mode = mode
     return { ...updated }
   })
+  mockSetAgentPermissionMode.mockImplementation(
+    async (sessionId: string, permissionMode: AgentPermissionMode) => {
+      const updated = sessions.find((item) => item.id === sessionId)
+      if (!updated) throw new Error('session not found')
+      updated.permissionMode = permissionMode
+      return { ...updated }
+    },
+  )
   mockDeleteAgentSession.mockImplementation(async (sessionId: string) => {
     sessions = sessions.filter((item) => item.id !== sessionId)
     messages.delete(sessionId)
@@ -965,6 +986,22 @@ describe('AgentPanel', () => {
     expect(screen.getByRole('button', { name: 'Build' })).toHaveAttribute(
       'aria-pressed',
       'true',
+    )
+  })
+
+  it('switches tool permissions through the engine command', async () => {
+    const user = userEvent.setup()
+    installBackend([session('session-1', 'build')])
+    renderPanel()
+    await waitForReady()
+    const select = await screen.findByLabelText('Tool permissions')
+    expect(select).toHaveValue('supervised')
+    await user.selectOptions(select, 'auto_accept_edits')
+    await waitFor(() =>
+      expect(mockSetAgentPermissionMode).toHaveBeenCalledWith(
+        'session-1',
+        'auto_accept_edits',
+      ),
     )
   })
 

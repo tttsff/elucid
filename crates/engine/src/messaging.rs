@@ -1844,12 +1844,13 @@ async fn handle_command(
                             truncate_chars(&detail.session.title, 60)
                         ));
                         lines.push(format!(
-                            "⚙️ Mode: {} · Model: {} · Running: {}",
+                            "⚙️ Mode: {} · Permissions: {} · Model: {} · Running: {}",
                             match detail.session.mode {
                                 AgentMode::Ask => "ask",
                                 AgentMode::Plan => "plan",
                                 AgentMode::Build => "build",
                             },
+                            permission_label(detail.session.permission_mode),
                             model,
                             detail.session.running
                         ));
@@ -1914,6 +1915,53 @@ async fn handle_command(
                 adapter,
                 conversation,
                 &format!("Mode set to {}.", args.trim().to_ascii_lowercase()),
+            )
+            .await;
+        }
+        "permissions" => {
+            let binding = runtime
+                .binding(platform, conversation)
+                .ok_or_else(|| "No session yet. Send a message or /new first.".to_owned())?;
+            if args.is_empty() {
+                let detail = engine
+                    .agent_session(&binding.session_id)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                send_text(
+                    adapter,
+                    conversation,
+                    &format!(
+                        "Permissions: {}. Use `/permissions supervised|edits|full` (edits auto-accepts file writes; full also skips command approvals).",
+                        permission_label(detail.session.permission_mode)
+                    ),
+                )
+                .await;
+                return Ok(());
+            }
+            if is_conversation_running(state, conversation) {
+                return Err("A turn is still running. Send /stop first.".to_owned());
+            }
+            let mode = crate::project_config::parse_permission_mode(args)
+                .ok_or_else(|| "Use supervised, edits or full.".to_owned())?;
+            let updated = engine
+                .agent_set_permission_mode(&binding.session_id, mode)
+                .await
+                .map_err(|error| error.to_string())?;
+            send_text(
+                adapter,
+                conversation,
+                &format!(
+                    "Permissions set to {}.{}",
+                    permission_label(updated.permission_mode),
+                    if matches!(
+                        updated.permission_mode,
+                        crate::agent::AgentPermissionMode::FullAccess
+                    ) {
+                        " ⚠️ Tools will run without approval in this session."
+                    } else {
+                        ""
+                    }
+                ),
             )
             .await;
         }
@@ -2150,6 +2198,14 @@ fn is_conversation_running(state: &Arc<PlatformState>, conversation_id: &str) ->
 
 fn short_id(id: &str) -> &str {
     &id[..id.len().min(8)]
+}
+
+fn permission_label(mode: crate::agent::AgentPermissionMode) -> &'static str {
+    match mode {
+        crate::agent::AgentPermissionMode::Supervised => "supervised",
+        crate::agent::AgentPermissionMode::AutoAcceptEdits => "auto-accept edits",
+        crate::agent::AgentPermissionMode::FullAccess => "full access",
+    }
 }
 
 // Keep the async mutex import meaningful for future per-conversation locks.

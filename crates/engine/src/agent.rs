@@ -172,6 +172,35 @@ impl AgentMode {
     }
 }
 
+/// How much the agent may do without asking in one session. Supervised is the
+/// default; AutoAcceptEdits saves file writes without prompting; FullAccess
+/// also runs commands and other mutating tools without approval.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentPermissionMode {
+    Supervised,
+    AutoAcceptEdits,
+    FullAccess,
+}
+
+impl AgentPermissionMode {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Supervised => "supervised",
+            Self::AutoAcceptEdits => "auto_accept_edits",
+            Self::FullAccess => "full_access",
+        }
+    }
+
+    pub(crate) fn from_db(value: &str) -> Self {
+        match value {
+            "auto_accept_edits" => Self::AutoAcceptEdits,
+            "full_access" => Self::FullAccess,
+            _ => Self::Supervised,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSessionView {
@@ -179,6 +208,7 @@ pub struct AgentSessionView {
     pub project_root: String,
     pub title: String,
     pub mode: AgentMode,
+    pub permission_mode: AgentPermissionMode,
     pub provider_id: Option<String>,
     pub model: Option<String>,
     pub created_at_ms: i64,
@@ -517,6 +547,7 @@ fn session_view(record: AgentSessionRecord) -> AgentSessionView {
         project_root: record.project_root,
         title: record.title,
         mode: AgentMode::from_db(&record.mode),
+        permission_mode: AgentPermissionMode::Supervised,
         provider_id: record.provider_id,
         model: record.model,
         created_at_ms: record.created_at_ms,
@@ -576,8 +607,10 @@ impl Engine {
         record: AgentSessionRecord,
         runtime: &AgentRuntime,
     ) -> Result<AgentSessionView, EngineError> {
+        let session_id = record.id.clone();
         let workspace = self.agent_store().agent_workspace(&record.id)?;
         let mut view = session_view(record);
+        view.permission_mode = self.agent_permission_mode_for(&session_id);
         view.running = runtime.session_is_active(&view.id);
         if let Some(workspace) = workspace {
             view.workspace_root = Some(workspace.workspace_root);
@@ -699,6 +732,40 @@ impl Engine {
             updated_at_ms: now,
         };
         self.agent_store().insert_agent_session(&session)?;
+        let permission_mode = crate::project_config::default_permission_mode(root);
+        if permission_mode != AgentPermissionMode::Supervised {
+            let _ = self.agent_store().set_app_setting(
+                &format!("agent.permission.{}", session.id),
+                permission_mode.as_str(),
+            );
+        }
+        self.session_view_for(session, &self.agent_runtime())
+    }
+
+    pub(crate) fn agent_permission_mode_for(&self, session_id: &str) -> AgentPermissionMode {
+        self.agent_store()
+            .app_setting(&format!("agent.permission.{session_id}"))
+            .ok()
+            .flatten()
+            .map(|value| AgentPermissionMode::from_db(&value))
+            .unwrap_or(AgentPermissionMode::Supervised)
+    }
+
+    pub async fn agent_set_permission_mode(
+        &self,
+        session_id: &str,
+        permission_mode: AgentPermissionMode,
+    ) -> Result<AgentSessionView, EngineError> {
+        if self.agent_runtime().session_is_active(session_id) {
+            return Err(EngineError::Agent(
+                "an agent turn is already running".to_owned(),
+            ));
+        }
+        let (session, _) = self.agent_project_session(session_id).await?;
+        self.agent_store().set_app_setting(
+            &format!("agent.permission.{}", session.id),
+            permission_mode.as_str(),
+        )?;
         self.session_view_for(session, &self.agent_runtime())
     }
 
@@ -1747,6 +1814,7 @@ pub(crate) struct AgentToolContext<'a> {
     pub session_id: &'a str,
     pub project_root: &'a Path,
     pub mode: AgentMode,
+    pub permission_mode: AgentPermissionMode,
     pub sink: &'a UnboundedSender<AgentStreamEvent>,
     pub browser: &'a ObscuraBrowser,
     pub web_enabled: bool,
@@ -1849,6 +1917,17 @@ impl Engine {
         details: Value,
         diff: Option<String>,
     ) -> ApprovalOutcome {
+        if context.runtime.is_cancelled(context.session_id) {
+            return ApprovalOutcome::Cancelled;
+        }
+        if matches!(context.permission_mode, AgentPermissionMode::FullAccess)
+            || (matches!(
+                context.permission_mode,
+                AgentPermissionMode::AutoAcceptEdits
+            ) && tool == "write_file")
+        {
+            return ApprovalOutcome::Approved;
+        }
         let Some(receiver) = context
             .runtime
             .approval_receiver(context.session_id, call_id)
@@ -3970,6 +4049,7 @@ impl Engine {
                         session_id: &session.id,
                         project_root: &root,
                         mode,
+                        permission_mode: self.agent_permission_mode_for(&session.id),
                         sink: &sink,
                         browser: &browser,
                         web_enabled,
@@ -7778,6 +7858,7 @@ mod tests {
             session_id: "session-1",
             project_root,
             mode: AgentMode::Build,
+            permission_mode: AgentPermissionMode::Supervised,
             sink,
             browser,
             web_enabled: false,

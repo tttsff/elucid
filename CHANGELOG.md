@@ -6,6 +6,13 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-02
+
+### Added
+- **Permission modes per agent session:** choose **Supervised** (ask for every file write and command, default), **Auto-accept edits** (file writes save automatically; commands and other tools still ask) or **Full access** (no approval prompts for the session) from the Agent panel, or from the phone gateway with `/permissions supervised|edits|full`. Modes are stored per session and shown in `/status`; existing path/sandbox rules still apply and Full access warns clearly.
+- **Project actions in `elucid.json`:** check a file into the project root with up to 50 named shell actions (`name`, `command`, optional `id`, `icon`, `previewUrl`) and an optional `defaultPermissionMode` inherited by new sessions. The Agent panel shows an **Actions** row with one-click run, 120-second timeout (killing the process group on timeout), bounded stdout/stderr, exit code, duration and an **Open preview** button. Invalid config is reported explicitly instead of being ignored.
+- **Docs and tests:** `docs/project-actions.md` documents the schema, permission table, security notes and credits; live integration tests cover config parsing/running, inherited default mode, auto-accepted writes without approval, supervised denial leaving files intact, full-access command execution without prompts and messaging `/permissions`; UI tests cover the permission selector and actions bar.
+
 ## [0.9.0] - 2027-01-02
 
 ### Added

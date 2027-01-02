@@ -2,36 +2,37 @@ use engine::{
     AgentApprovalDecision, AgentAttachmentRequest, AgentChangeSetDecision,
     AgentChangeSetDecisionOutcome, AgentChangeSetResult, AgentChangeSetView, AgentContextItem,
     AgentContextPreview, AgentDataUsage, AgentDeleteCounts, AgentFileChangeView, AgentMode,
-    AgentProfileRecord, AgentSendRequest, AgentSessionCreateRequest, AgentSessionDetail,
-    AgentSessionView, AgentStreamEvent, AiExplainRequest, AiPreview, AiPreviewRequest,
-    AiProviderInput, AiProviderView, AiStreamEvent, ApiHttpResponse, ApiOpenApiImport,
-    ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiRequestImport, ApiRunInput, ApiRunResult,
-    ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput, ApiWorkspaceView, BackgroundRead,
-    Capabilities, DaemonClient, DaemonResponse, EditorLspDiagnosticSnapshot,
-    EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent, Engine, FastVoiceStatus,
-    FileWriteRequest, GitCommandOutput, GitCommitResult, GitGutterView, GitIdentity,
-    GitTrustPreview, GitTrustRecord, GitWriteState, IndexReport, IndexStatus, LanguageServerStatus,
-    LanguageServerUpdate, LocalDataStatus, LocalModelsStatusView, LspTrustDecision, ManualStart,
-    McpServerInput, McpServerView, McpTestResult, MediaOpenResult, MemoryClear, MemoryClearReport,
-    MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
-    MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
-    MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
-    MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
-    MessagingPlatformInput, MessagingStatusView, OmniModelStatus, OmniRuntimeSettings,
-    OmniRuntimeStatus, PatchFileRequest, PathSelectionToken, Payload, ProjectSummary,
-    RepeatedQuery, ReplacePrepareRequest, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
-    Schedule, ScreenCapture, SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead,
-    SessionSearchResponse, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail,
-    SkillExportRequest, SkillExportResult, SkillImportDestination, SkillImportPreview,
-    SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry,
-    SkillUpdateRequest, SkillsOverview, SourceContent, StoryComparison, StoryExportStatus,
-    StructureOverview, SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo,
-    TerminalOpenRequest, TerminalResult, TestCancelResult, TestCatalogReport, TestRunId,
-    TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo,
-    TestWatchStopResult, TinyAsrStatus, UcmNode, VoiceAudio, VoiceCaptureInfo, VoiceIdEnrollment,
-    VoiceIdStatus, VoiceInputDevice, VoiceLiveEvent, VoiceOutcome, VoicePhase, VoiceRecordingLevel,
-    VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus,
-    WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
+    AgentPermissionMode, AgentProfileRecord, AgentSendRequest, AgentSessionCreateRequest,
+    AgentSessionDetail, AgentSessionView, AgentStreamEvent, AiExplainRequest, AiPreview,
+    AiPreviewRequest, AiProviderInput, AiProviderView, AiStreamEvent, ApiHttpResponse,
+    ApiOpenApiImport, ApiOriginGrant, ApiPrepareInput, ApiPreparedView, ApiRequestImport,
+    ApiRunInput, ApiRunResult, ApiSecretStatus, ApiSpecView, ApiWorkspaceSaveInput,
+    ApiWorkspaceView, BackgroundRead, Capabilities, DaemonClient, DaemonResponse,
+    EditorLspDiagnosticSnapshot, EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent,
+    Engine, FastVoiceStatus, FileWriteRequest, GitCommandOutput, GitCommitResult, GitGutterView,
+    GitIdentity, GitTrustPreview, GitTrustRecord, GitWriteState, IndexReport, IndexStatus,
+    LanguageServerStatus, LanguageServerUpdate, LocalDataStatus, LocalModelsStatusView,
+    LspTrustDecision, ManualStart, McpServerInput, McpServerView, McpTestResult, MediaOpenResult,
+    MemoryClear, MemoryClearReport, MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView,
+    MemoryExportResult, MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview,
+    MemoryImportResult, MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch,
+    MemoryProposalRecord, MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings,
+    MemorySettingsUpdate, MessagingPlatformInput, MessagingStatusView, OmniModelStatus,
+    OmniRuntimeSettings, OmniRuntimeStatus, PatchFileRequest, PathSelectionToken, Payload,
+    ProjectActionRunView, ProjectConfigView, ProjectSummary, RepeatedQuery, ReplacePrepareRequest,
+    RetentionPolicy, RunPlan, RunPlanView, SavedFile, Schedule, ScreenCapture, SearchRequest,
+    SearchResponse, SearchStatus, SessionInfo, SessionRead, SessionSearchResponse,
+    SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail, SkillExportRequest,
+    SkillExportResult, SkillImportDestination, SkillImportPreview, SkillPreview, SkillRootRecord,
+    SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry, SkillUpdateRequest,
+    SkillsOverview, SourceContent, StoryComparison, StoryExportStatus, StructureOverview,
+    SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo, TerminalOpenRequest,
+    TerminalResult, TestCancelResult, TestCatalogReport, TestRunId, TestRunInfo, TestRunRecord,
+    TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo, TestWatchStopResult,
+    TinyAsrStatus, UcmNode, VoiceAudio, VoiceCaptureInfo, VoiceIdEnrollment, VoiceIdStatus,
+    VoiceInputDevice, VoiceLiveEvent, VoiceOutcome, VoicePhase, VoiceRecordingLevel, VoiceSettings,
+    VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus, WorkspaceEvent,
+    WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, SpanId, Story};
 use engine_elucid::{
@@ -3112,6 +3113,37 @@ pub async fn agent_set_mode(
 ) -> Result<AgentSessionView, String> {
     engine
         .agent_set_mode(&session_id, mode)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_set_permission_mode(
+    engine: State<'_, Engine>,
+    session_id: String,
+    permission_mode: AgentPermissionMode,
+) -> Result<AgentSessionView, String> {
+    engine
+        .agent_set_permission_mode(&session_id, permission_mode)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn project_config(engine: State<'_, Engine>) -> Result<ProjectConfigView, String> {
+    engine
+        .project_config()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn run_project_action(
+    engine: State<'_, Engine>,
+    action_id: String,
+) -> Result<ProjectActionRunView, String> {
+    engine
+        .run_project_action(&action_id)
         .await
         .map_err(|error| error.to_string())
 }

@@ -256,6 +256,11 @@ writes the files while a live local playground refreshes in real time.
   bridge/webhook (WhatsApp, Signal, iMessage, …). Messages run in real Elucid agent
   sessions with projects, slash commands, pairing codes, approval buttons and image
   prompts for vision models. See [docs/messaging.md](docs/messaging.md).
+- **Permission modes & project actions.** Choose **Supervised**, **Auto-accept
+  edits** or **Full access** per agent session (also from the phone with
+  `/permissions`), and share named project actions in a checked-in
+  `elucid.json` with one-click run, captured output and preview links. See
+  [docs/project-actions.md](docs/project-actions.md).
 - **Local uncensored models.** Models & AI shows a hardware recommendation and
   one-click download/use for current uncensored GGUF models (Qwen4 35B-A3B,
   Qwen3.8 27B, Muse-Glimmer 1.5 30B, Gemma 4 26B-A4B/12B, Inkling 2 Mini,

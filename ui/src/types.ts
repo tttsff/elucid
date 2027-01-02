@@ -996,11 +996,17 @@ export type Diagnostics = Record<string, unknown>
 
 export type AgentMode = 'ask' | 'plan' | 'build'
 
+export type AgentPermissionMode =
+  | 'supervised'
+  | 'auto_accept_edits'
+  | 'full_access'
+
 export type AgentSessionView = {
   id: string
   projectRoot: string
   title: string
   mode: AgentMode
+  permissionMode?: AgentPermissionMode
   providerId: string | null
   model: string | null
   createdAtMs: number
