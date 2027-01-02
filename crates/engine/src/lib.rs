@@ -154,7 +154,8 @@ pub use memory_import::{
     MemoryProjectRef, MemoryStagingCounts, MemoryTokenRegistry,
 };
 pub use omni::{
-    OmniModelState, OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, ScreenCapture,
+    HardwareInfo, OmniModelState, OmniModelStatus, OmniQuantView, OmniRuntimeSettings,
+    OmniRuntimeStatus, ScreenCapture,
 };
 pub use patching::{
     AgentChangeSetDecision, AgentChangeSetDecisionOutcome, AgentChangeSetResult,

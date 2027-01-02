@@ -1029,7 +1029,7 @@ fn agent_tool(
 }
 
 #[derive(Debug)]
-enum ParsedAgentResponse {
+pub(crate) enum ParsedAgentResponse {
     Final(String),
     Tool {
         text: String,
@@ -1079,7 +1079,7 @@ fn visible_text_end(raw: &str) -> usize {
     raw.len()
 }
 
-fn parse_agent_response(raw: &str) -> ParsedAgentResponse {
+pub(crate) fn parse_agent_response(raw: &str) -> ParsedAgentResponse {
     if let Some(position) = raw.find(TOOL_FENCE) {
         let rest = &raw[position + TOOL_FENCE.len()..];
         let fenced = match rest.find("```") {
@@ -1892,7 +1892,7 @@ impl Engine {
         }
     }
 
-    async fn execute_agent_tool(
+    pub(crate) async fn execute_agent_tool(
         &self,
         context: &AgentToolContext<'_>,
         call_id: &str,
@@ -3528,12 +3528,18 @@ impl Engine {
         }
         let turn_id = Uuid::new_v4().to_string();
         let turn_started_ms = now_ms();
+        let coding_label = if voice {
+            self.voice_coding_label()
+        } else {
+            None
+        };
         let mut turn = if voice {
             let system = crate::agent_voice::voice_system_prompt(
                 &root,
                 has_project,
                 web_enabled,
                 search_enabled,
+                coding_label.as_deref(),
             );
             self.build_voice_turn_context(&root, system, &prompt, &turn_id, turn_started_ms)
                 .await?
@@ -3949,6 +3955,9 @@ impl Engine {
                         refused
                     } else if voice && name == "desktop_control" {
                         self.agent_desktop_control(&arguments).await
+                    } else if voice && name == "delegate_coding" {
+                        self.voice_delegate_coding(&context, &call_id, &arguments, has_project)
+                            .await
                     } else if voice && crate::agent_voice::is_voice_computer_tool(&name) {
                         self.agent_voice_computer_tool(&context, &call_id, &name, &arguments)
                             .await

@@ -7,6 +7,7 @@ import {
   getOmniModelStatus,
   getOmniRuntimeStatus,
   getSearchStatus,
+  getSystemHardware,
   getTinyAsrStatus,
   prepareSearchModel,
   saveAiProvider,
@@ -28,6 +29,8 @@ vi.mock('../api', () => ({
   prepareSearchModel: vi.fn(),
   getOmniModelStatus: vi.fn(),
   prepareOmniModel: vi.fn(),
+  setOmniQuant: vi.fn(),
+  getSystemHardware: vi.fn(),
   applyOmniModelDirectory: vi.fn(),
   getOmniRuntimeSettings: vi.fn().mockResolvedValue({
     binaryPath: '', bridgePort: 8088, omniPort: 19095, threads: 8, contextSize: 65536, gpuLayers: 99,
@@ -78,17 +81,30 @@ const searchStatus = {
   message: null,
 } as unknown as SearchStatus
 
+const omniQuants = [
+  {
+    id: 'q4-k-m',
+    label: 'Q4_K_M',
+    file: 'MiniCPM-o-5_5-Uncensored-Q4_K_M.gguf',
+    bytes: 22_138_536_896,
+    totalBytes: 25_635_700_736,
+    note: 'Recommended default for voice and video.',
+  },
+]
 const readyOmni = {
   state: 'ready' as const,
-  bytesDownloaded: 24_663_248_616,
-  totalBytes: 24_663_248_616,
+  bytesDownloaded: 25_635_700_736,
+  totalBytes: 25_635_700_736,
   error: null,
-  directory: '/data/models/minicpm-o-5-5',
+  directory: '/home/elam/models/minicpm-o-5-5',
   modelId: 'minicpm-o-5.5',
-  name: 'MiniCPM-o 5.5',
+  name: 'MiniCPM-o 5.5 Uncensored',
   license: 'Apache-2.0',
-  source: 'openbmb/MiniCPM-o-5_5-gguf · Q4_K_M + vision/audio/TTS',
-  version: 'openbmb/MiniCPM-o-5_5-gguf@409762fc',
+  source: 'AtomicChat/MiniCPM-o-5_5-Uncensored-GGUF · uncensored · voice, vision and TTS',
+  version: 'AtomicChat/MiniCPM-o-5_5-Uncensored-GGUF@fc09d3d9',
+  quant: 'q4-k-m',
+  sharedBytes: 3_497_163_840,
+  quants: omniQuants,
 }
 
 const tinyReady: TinyAsrStatus = {
@@ -115,6 +131,12 @@ beforeEach(() => {
   vi.mocked(getAiProviders).mockResolvedValue([])
   vi.mocked(getSearchStatus).mockResolvedValue(searchStatus)
   vi.mocked(getOmniModelStatus).mockResolvedValue(readyOmni)
+  vi.mocked(getSystemHardware).mockResolvedValue({
+    cpu: 'Test CPU', cores: 8, memoryBytes: 32 * 1024 ** 3, gpu: null,
+    gpuMemoryBytes: 0, unified: false, usableMemoryBytes: 32 * 1024 ** 3,
+    diskFreeBytes: 100 * 1024 ** 3, recommendedQuant: 'q4-k-m',
+    recommendation: 'Q4_K_M fits this computer.',
+  })
   vi.mocked(getOmniRuntimeStatus).mockResolvedValue({
     state: 'stopped',
     ready: false,
@@ -141,6 +163,32 @@ beforeEach(() => {
 })
 
 describe('ModelsDialog', () => {
+
+  it('offers Chinese and other provider presets with their API defaults', async () => {
+    render(<ModelsDialog open onOpenChange={() => undefined} />)
+    for (const label of [
+      'DeepSeek',
+      'Moonshot Kimi',
+      'MiniMax',
+      'Alibaba Qwen (DashScope)',
+      'Zhipu GLM (Z.ai)',
+      'ByteDance Doubao (Ark)',
+      'Baidu ERNIE (Qianfan)',
+      '01.AI Yi',
+      'SiliconFlow',
+      'Tencent Hunyuan',
+      'iFlytek Spark',
+      'xAI (Grok)',
+      'Mistral',
+      'Groq',
+    ]) {
+      expect(await screen.findByRole('button', { name: label })).toBeInTheDocument()
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'DeepSeek' }))
+    expect(screen.getByLabelText('Base URL')).toHaveValue('https://api.deepseek.com/v1')
+    expect(screen.getByLabelText('Model')).toHaveValue('deepseek-chat')
+  })
+
   it('lists download links and models and sets up local voice in one click', async () => {
     const onStartVoice = vi.fn()
     render(<ModelsDialog open onOpenChange={() => undefined} onStartVoice={onStartVoice} />)

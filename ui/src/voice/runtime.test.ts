@@ -148,6 +148,12 @@ describe('voice runtime', () => {
     expect(approvalQuestion('computer_input', { action: 'type', text: 'freehand' }, 'sv')).toContain('freehand')
     expect(approvalQuestion('computer_input', { action: 'click', x: 100, y: 200 }, 'en')).toContain('click')
     expect(approvalQuestion('window_action', { action: 'close', target: 'librewolf' }, 'sv')).toContain('librewolf')
+    expect(
+      approvalQuestion('delegate_coding', { kind: 'delegateCoding', provider: 'DeepSeek', model: 'deepseek-chat' }, 'en'),
+    ).toBe('Shall I send this coding task to DeepSeek (deepseek-chat)?')
+    expect(
+      approvalQuestion('delegate_coding', { kind: 'delegateCoding', provider: 'DeepSeek', model: 'deepseek-chat' }, 'sv'),
+    ).toBe('Ska jag skicka den här koduppgiften till DeepSeek (deepseek-chat)?')
   })
 
   it('allows prose mentioning file: or data: while blocking file:// URIs', () => {

@@ -5044,6 +5044,56 @@ async fn voice_works_without_a_project_and_never_reaches_files() {
 }
 
 #[tokio::test]
+async fn voice_delegates_coding_to_the_selected_model() {
+    let answers = vec![
+        tool_answer(
+            "I will hand this to the coding model.",
+            "delegate_coding",
+            json!({"task": "Read src/app.js and summarize it."}),
+        ),
+        tool_answer(
+            "Let me read it.",
+            "read_file",
+            json!({"path": "src/app.js"}),
+        ),
+        "The app logs 'agent fixture'.".to_owned(),
+        "The coding model says the app logs 'agent fixture'.".to_owned(),
+    ];
+    let (_root, engine, stub, _) = setup(AgentMode::Build, answers).await;
+    let mut settings = engine.voice_settings().unwrap();
+    settings.coding_provider_id = "agent-test".to_owned();
+    settings.coding_model = "agent-test-model".to_owned();
+    engine.set_voice_settings(settings).unwrap();
+    let session = engine.agent_create_voice_session().await.unwrap();
+    let events = drive_voice(
+        &engine,
+        &session.id,
+        "Have the coding model summarize src/app.js",
+        None,
+    )
+    .await;
+    assert!(matches!(events.last(), Some(AgentStreamEvent::Done { .. })));
+    let requests = stub.requests.lock().unwrap();
+    assert_eq!(requests.len(), 4, "{requests:?}");
+    let voice_system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(voice_system.contains("- delegate_coding "));
+    assert!(voice_system.contains("Agent test provider (agent-test-model)"));
+    let delegate_system = requests[1]["messages"][0]["content"].as_str().unwrap();
+    assert!(delegate_system.contains("coding model"));
+    assert!(delegate_system.contains("- read_file "));
+    assert!(
+        requests[1]["messages"]
+            .to_string()
+            .contains("Read src/app.js")
+    );
+    let delegate_after_read = requests[2]["messages"].to_string();
+    assert!(delegate_after_read.contains("agent fixture"));
+    let voice_after_delegate = requests[3]["messages"].to_string();
+    assert!(voice_after_delegate.contains("Tools used:"));
+    assert!(voice_after_delegate.contains("The app logs 'agent fixture'."));
+}
+
+#[tokio::test]
 async fn a_voice_session_belongs_to_the_project_it_started_in() {
     let (_root, engine, stub, _) =
         setup(AgentMode::Build, vec!["It logs a line.".to_owned()]).await;

@@ -402,6 +402,8 @@ pub fn run() -> tauri::Result<()> {
             commands::omni_model_status,
             commands::prepare_omni_model,
             commands::use_omni_model_directory,
+            commands::set_omni_quant,
+            commands::system_hardware,
             commands::omni_runtime_settings,
             commands::set_omni_runtime_settings,
             commands::omni_runtime_status,

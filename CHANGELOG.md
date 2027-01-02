@@ -6,6 +6,18 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-02
+
+### Added
+- **Voice coding delegation:** pick a local or API model under **Voice setup → Coding tasks**. When you ask for code in an open project, the voice model can call `delegate_coding`; the coding model reads and edits project files and runs commands through the normal approval flow (remote providers also ask before the task is sent), then returns a short summary that voice mode speaks.
+- **MiniCPM-o 5.5 Uncensored quants:** the local omni model now comes from `AtomicChat/MiniCPM-o-5_5-Uncensored-GGUF` with six standard quants (AD Q5_K_M, Q4_K_M default, AD IQ3_S, GSQ-RCO IQ3_S, AD IQ2_M, GSQ-RCO IQ2_M), pinned sizes and SHA-256. Voice, vision, TTS and Token2Wav files are shared between quants and reused; the bridge launches the selected quant file.
+- **Hardware recommendation:** the Models & AI card reads CPU, RAM, GPU/VRAM (including unified memory on AMD APUs and Apple Silicon) and free disk space, recommends the quant that fits, and lets you choose another quant with sizes and notes.
+- **More AI providers:** presets for DeepSeek, Moonshot Kimi, MiniMax, Alibaba Qwen (DashScope), Zhipu GLM, ByteDance Doubao (Ark), Baidu ERNIE (Qianfan), 01.AI Yi, SiliconFlow, Tencent Hunyuan, iFlytek Spark, xAI (Grok), Mistral, Groq, Together AI and Perplexity.
+
+### Changed
+- A missing quant file is shown as "Not downloaded" (with a download button) instead of a failed model error, and changing the quant requires the local voice engine to be stopped.
+- The Models & AI description and README list the new providers and the uncensored quants.
+
 ## [0.4.2] - 2027-01-02
 
 ### Fixed

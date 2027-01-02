@@ -3936,6 +3936,29 @@ pub async fn use_omni_model_directory(
 }
 
 #[tauri::command]
+pub async fn set_omni_quant(
+    engine: State<'_, Engine>,
+    quant: String,
+) -> Result<OmniModelStatus, String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .set_omni_quant(&quant)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn system_hardware(engine: State<'_, Engine>) -> Result<engine::HardwareInfo, String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || engine.system_hardware())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn omni_runtime_settings(engine: State<'_, Engine>) -> Result<OmniRuntimeSettings, String> {
     Ok(engine.omni_runtime_settings())
 }

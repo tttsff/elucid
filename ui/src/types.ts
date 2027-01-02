@@ -1502,6 +1502,10 @@ export type VoiceSettings = {
   wakeWord?: string
   /** Minutes of talk after the wake word before it waits again. */
   wakeMinutes?: number
+  /** Provider that coding tasks are delegated to; empty turns delegation off. */
+  codingProviderId?: string
+  /** Optional model override for delegated coding tasks. */
+  codingModel?: string
 }
 
 export type VoiceInputBackend = {
@@ -2926,6 +2930,15 @@ export type AgentDeleteCounts = Partial<{
 
 export type OmniModelState = 'missing' | 'downloading' | 'verifying' | 'ready' | 'failed'
 
+export type OmniQuantView = {
+  id: string
+  label: string
+  file: string
+  bytes: number
+  totalBytes: number
+  note: string
+}
+
 export type OmniModelStatus = {
   state: OmniModelState
   bytesDownloaded: number
@@ -2937,6 +2950,22 @@ export type OmniModelStatus = {
   license: string
   source: string
   version: string
+  quant: string
+  sharedBytes: number
+  quants: OmniQuantView[]
+}
+
+export type SystemHardware = {
+  cpu: string
+  cores: number
+  memoryBytes: number
+  gpu: string | null
+  gpuMemoryBytes: number
+  unified: boolean
+  usableMemoryBytes: number
+  diskFreeBytes: number
+  recommendedQuant: string
+  recommendation: string
 }
 
 export type OmniRuntimeSettings = {

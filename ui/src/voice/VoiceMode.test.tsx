@@ -194,7 +194,7 @@ describe('VoiceMode', () => {
       onEvent({ type: 'done', sessionId: 'session-1' })
     })
     render(<VoiceMode onExit={() => undefined} onStart={() => undefined} />)
-    expect(await screen.findByText('Local · local model · qwen')).toBeInTheDocument()
+    expect((await screen.findAllByText('Local · local model · qwen')).length).toBeGreaterThan(0)
     fireEvent.change(screen.getByLabelText('Transcript or type a command'), {
       target: { value: 'What is 17 times 23?' },
     })

@@ -23,20 +23,29 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use sysinfo::{Disks, System};
 
-pub const OMNI_MODEL_REPOSITORY: &str = "openbmb/MiniCPM-o-5_5-gguf";
-pub const OMNI_MODEL_REVISION: &str = "409762fc4236f3ed9b1e32bbcd68522a6ca4817f";
+pub const OMNI_MODEL_REPOSITORY: &str = "AtomicChat/MiniCPM-o-5_5-Uncensored-GGUF";
+pub const OMNI_MODEL_REVISION: &str = "fc09d3d98a786a359c1198fa726736a7c0adfd9d";
 pub const OMNI_MODEL_ID: &str = "minicpm-o-5.5";
 pub const OMNI_PROVIDER_NAME: &str = "Local MiniCPM-o 5.5";
-pub const OMNI_MODEL_NAME: &str = "MiniCPM-o 5.5";
+pub const OMNI_MODEL_NAME: &str = "MiniCPM-o 5.5 Uncensored";
 pub const OMNI_MODEL_LICENSE: &str = "Apache-2.0";
-pub const OMNI_MODEL_SOURCE: &str = "openbmb/MiniCPM-o-5_5-gguf · Q4_K_M + vision/audio/TTS";
+pub const OMNI_MODEL_SOURCE: &str =
+    "AtomicChat/MiniCPM-o-5_5-Uncensored-GGUF · uncensored · voice, vision and TTS";
 const OMNI_RUNTIME_SETTINGS_KEY: &str = "voice.omni.runtime.v1";
 const OMNI_MODEL_DIRECTORY_SETTING: &str = "voice.omni.model_directory.v1";
+const OMNI_QUANT_SETTING_KEY: &str = "voice.omni.quant.v1";
 const BRIDGE_SCRIPT: &str = include_str!("../bridge/omni_bridge.py");
 const DEFAULT_BRIDGE_PORT: u16 = 8088;
 const DEFAULT_OMNI_PORT: u16 = 19095;
 const DOWNLOAD_PROGRESS_STEP: u64 = 512 * 1024;
+pub const DEFAULT_OMNI_QUANT: &str = "q4-k-m";
+/// Room left for the KV cache, compute buffers and speech modules.
+const OMNI_MEMORY_HEADROOM: u64 = 2 * 1024 * 1024 * 1024;
+/// Room left for temporary download files on the model disk.
+const OMNI_DISK_HEADROOM: u64 = 2 * 1024 * 1024 * 1024;
+const GIB: u64 = 1024 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OmniModelFile {
@@ -45,13 +54,9 @@ pub struct OmniModelFile {
     pub sha256: &'static str,
 }
 
-/// The complete MiniCPM-o 5.5 omni stack (LLM + vision + audio + TTS + Token2Wav).
-pub const OMNI_MODEL_FILES: &[OmniModelFile] = &[
-    OmniModelFile {
-        path: "MiniCPM-o-5_5-Q4_K_M.gguf",
-        bytes: 21_166_323_776,
-        sha256: "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
-    },
+/// Shared MiniCPM-o 5.5 files used by every language-model quant: the vision
+/// encoder, audio encoder, TTS model and Token2Wav vocoder.
+pub const OMNI_SHARED_FILES: &[OmniModelFile] = &[
     OmniModelFile {
         path: "audio/MiniCPM-o-5_5-audio-F16.gguf",
         bytes: 630_791_392,
@@ -99,8 +104,98 @@ pub const OMNI_MODEL_FILES: &[OmniModelFile] = &[
     },
 ];
 
-pub fn omni_model_total_bytes() -> u64 {
-    OMNI_MODEL_FILES.iter().map(|file| file.bytes).sum()
+/// One selectable uncensored language-model quant from AtomicChat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OmniQuant {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub file: &'static str,
+    pub bytes: u64,
+    pub sha256: &'static str,
+    pub note: &'static str,
+}
+
+/// Standard (non-LCO) quants, best quality first. The smallest ones are the
+/// fallbacks for computers with less memory.
+pub const OMNI_QUANTS: &[OmniQuant] = &[
+    OmniQuant {
+        id: "ad-q5-k-m",
+        label: "AD Q5_K_M",
+        file: "MiniCPM-o-5_5-Uncensored-AD-Q5_K_M.gguf",
+        bytes: 26_248_954_816,
+        sha256: "af548fd9b4dc7ad9d578ffc4c2e8782355f84bc201469004f2886c306217de00",
+        note: "Closest to the original model; needs the most memory.",
+    },
+    OmniQuant {
+        id: "q4-k-m",
+        label: "Q4_K_M",
+        file: "MiniCPM-o-5_5-Uncensored-Q4_K_M.gguf",
+        bytes: 22_138_536_896,
+        sha256: "9d3f1e2247cd8ab02600ecb09c3d9aadfa26f4f7bbb973a4a0e81133d4e9943d",
+        note: "Recommended default for voice and video.",
+    },
+    OmniQuant {
+        id: "ad-iq3-s",
+        label: "AD IQ3_S",
+        file: "MiniCPM-o-5_5-Uncensored-AD-IQ3_S.gguf",
+        bytes: 17_608_688_576,
+        sha256: "d42ce8702bf1859d6fe89ca45ad0ee30040a31cd4e2b6d4dc78c0ca9291815a3",
+        note: "Saves about 4.5 GB over Q4_K_M with close quality.",
+    },
+    OmniQuant {
+        id: "gsq-rco-iq3-s",
+        label: "GSQ-RCO IQ3_S",
+        file: "MiniCPM-o-5_5-Uncensored-GSQ-RCO-IQ3_S.gguf",
+        bytes: 17_418_095_552,
+        sha256: "5edf4f2bbe9d81d7e00233f3583eb26811448b63bc430c1ff6b26f79ba4bef57",
+        note: "Smaller IQ3 alternative; slightly lower fidelity than AD.",
+    },
+    OmniQuant {
+        id: "ad-iq2-m",
+        label: "AD IQ2_M",
+        file: "MiniCPM-o-5_5-Uncensored-AD-IQ2_M.gguf",
+        bytes: 13_666_042_816,
+        sha256: "a8462da475f56646f0f41429092266ce2c348e78138170cf14f7714251869c3a",
+        note: "Smallest standard file that still handles voice well.",
+    },
+    OmniQuant {
+        id: "gsq-rco-iq2-m",
+        label: "GSQ-RCO IQ2_M",
+        file: "MiniCPM-o-5_5-Uncensored-GSQ-RCO-IQ2_M.gguf",
+        bytes: 13_475_449_792,
+        sha256: "87bf8d828f27d15523290ac5dd394ad76cf487c57d9febd6acee4d67dc13c1dc",
+        note: "Smallest standard file; best for text, less steady in voice.",
+    },
+];
+
+pub fn omni_quant(id: &str) -> &'static OmniQuant {
+    OMNI_QUANTS
+        .iter()
+        .find(|quant| quant.id == id)
+        .or_else(|| {
+            OMNI_QUANTS
+                .iter()
+                .find(|quant| quant.id == DEFAULT_OMNI_QUANT)
+        })
+        .expect("the default quant is in the manifest")
+}
+
+pub fn omni_shared_bytes() -> u64 {
+    OMNI_SHARED_FILES.iter().map(|file| file.bytes).sum()
+}
+
+pub fn omni_quant_total_bytes(quant: &OmniQuant) -> u64 {
+    omni_shared_bytes().saturating_add(quant.bytes)
+}
+
+fn omni_manifest(quant: &OmniQuant) -> Vec<OmniModelFile> {
+    let mut files = OMNI_SHARED_FILES.to_vec();
+    files.push(OmniModelFile {
+        path: quant.file,
+        bytes: quant.bytes,
+        sha256: quant.sha256,
+    });
+    files
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,6 +221,37 @@ pub struct OmniModelStatus {
     pub license: String,
     pub source: String,
     pub version: String,
+    pub quant: String,
+    pub shared_bytes: u64,
+    pub quants: Vec<OmniQuantView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmniQuantView {
+    pub id: String,
+    pub label: String,
+    pub file: String,
+    pub bytes: u64,
+    pub total_bytes: u64,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HardwareInfo {
+    pub cpu: String,
+    pub cores: u32,
+    pub memory_bytes: u64,
+    /// Dedicated VRAM or unified GPU memory, when it can be read.
+    pub gpu: Option<String>,
+    pub gpu_memory_bytes: u64,
+    pub unified: bool,
+    /// Memory the recommendation was based on (VRAM, unified memory or RAM).
+    pub usable_memory_bytes: u64,
+    pub disk_free_bytes: u64,
+    pub recommended_quant: String,
+    pub recommendation: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -192,6 +318,7 @@ pub struct OmniRuntime {
     data_dir: PathBuf,
     store: Arc<Store>,
     cache_dir: PathBuf,
+    quant: Mutex<String>,
     model: Mutex<ModelSlot>,
     model_op: Mutex<()>,
     runtime: Mutex<RuntimeSlot>,
@@ -285,17 +412,17 @@ fn verify_omni_file(path: &Path, file: &OmniModelFile) -> Result<(), EngineError
     Ok(())
 }
 
-pub fn verify_omni_model_directory(directory: &Path) -> Result<(), EngineError> {
-    for file in OMNI_MODEL_FILES {
-        verify_omni_file(&directory.join(file.path), file)?;
+pub fn verify_omni_model_directory(directory: &Path, quant_id: &str) -> Result<(), EngineError> {
+    for file in omni_manifest(omni_quant(quant_id)) {
+        verify_omni_file(&directory.join(file.path), &file)?;
     }
     Ok(())
 }
 
 /// Fast startup check: every manifest file exists with the expected length. Full
 /// sha256 verification runs on downloads and on an explicit directory choice.
-fn check_omni_model_layout(directory: &Path) -> Result<(), EngineError> {
-    for file in OMNI_MODEL_FILES {
+fn check_omni_model_layout(directory: &Path, quant: &OmniQuant) -> Result<(), EngineError> {
+    for file in omni_manifest(quant) {
         let path = directory.join(file.path);
         let metadata = fs::metadata(&path).map_err(|error| {
             EngineError::Omni(format!(
@@ -395,13 +522,344 @@ fn endpoint_for(bridge_port: u16) -> String {
     format!("http://127.0.0.1:{bridge_port}/v1")
 }
 
+fn format_gib(bytes: u64) -> String {
+    if bytes == 0 {
+        return "0 GB".to_owned();
+    }
+    let gib = bytes as f64 / GIB as f64;
+    if gib >= 10.0 {
+        format!("{gib:.0} GB")
+    } else {
+        format!("{gib:.1} GB")
+    }
+}
+
+fn nvidia_smi_gpu() -> Option<(String, u64)> {
+    let output = engine_env::command("nvidia-smi")
+        .args([
+            "--query-gpu=name,memory.total",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let mut parts = line.splitn(2, ',');
+        let name = parts.next()?.trim().to_owned();
+        let mib = parts.next()?.trim().parse::<u64>().ok()?;
+        if mib > 0 && !name.is_empty() {
+            return Some((name, mib * 1024 * 1024));
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn lspci_gpu_name() -> Option<String> {
+    let output = engine_env::command("lspci").output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let lower = line.to_ascii_lowercase();
+        if !lower.contains("vga compatible controller")
+            && !lower.contains("display controller")
+            && !lower.contains("3d controller")
+        {
+            continue;
+        }
+        if let Some(index) = line.find("controller: ") {
+            let name = line[index + "controller: ".len()..].trim();
+            if !name.is_empty() {
+                return Some(name.to_owned());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn linux_gpu() -> Option<(String, u64, u64)> {
+    let entries = fs::read_dir("/sys/class/drm").ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("card") || name.contains('-') {
+            continue;
+        }
+        let device = entry.path().join("device");
+        let read_number = |file: &str| -> u64 {
+            fs::read_to_string(device.join(file))
+                .ok()
+                .and_then(|value| value.trim().parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        let vram = read_number("mem_info_vram_total");
+        let gtt = read_number("mem_info_gtt_total");
+        if vram == 0 && gtt == 0 {
+            continue;
+        }
+        let vendor = fs::read_to_string(device.join("vendor"))
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        let mut label = fs::read_to_string(device.join("product_name"))
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        if label.is_empty() {
+            label = lspci_gpu_name().unwrap_or_else(|| {
+                if vendor == "0x1002" {
+                    "AMD GPU".to_owned()
+                } else if vendor == "0x10de" {
+                    "NVIDIA GPU".to_owned()
+                } else if vendor == "0x8086" {
+                    "Intel GPU".to_owned()
+                } else {
+                    "GPU".to_owned()
+                }
+            });
+        }
+        return Some((label, vram, gtt));
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn windows_gpu() -> Option<(String, u64)> {
+    if let Some(found) = nvidia_smi_gpu() {
+        return Some(found);
+    }
+    let output = engine_env::command("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-CimInstance Win32_VideoController | Select-Object -First 1 -ExpandProperty Name",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (!name.is_empty()).then_some((name, 0))
+}
+
+struct DetectedGpu {
+    name: String,
+    /// VRAM, or unified memory the GPU can use.
+    memory: u64,
+    unified: bool,
+}
+
+fn detect_gpu(memory_bytes: u64) -> Option<DetectedGpu> {
+    #[cfg(target_os = "linux")]
+    {
+        if let Some((name, vram)) = nvidia_smi_gpu() {
+            return Some(DetectedGpu {
+                name,
+                memory: vram,
+                unified: false,
+            });
+        }
+        let (name, vram, gtt) = linux_gpu()?;
+        let lower = name.to_ascii_lowercase();
+        // APUs (AMD Strix Halo / integrated Radeon and Intel graphics) share
+        // system memory; their tiny dedicated VRAM is not the real budget.
+        let integrated = lower.contains("intel")
+            || lower.contains("radeon graphics")
+            || lower.contains("radeon 8")
+            || (vram > 0 && vram < 8 * GIB && gtt >= 16 * GIB);
+        if integrated {
+            let unified = if gtt > 0 {
+                memory_bytes.min(vram.saturating_add(gtt))
+            } else {
+                memory_bytes
+            };
+            return Some(DetectedGpu {
+                name,
+                memory: unified.max(vram),
+                unified: true,
+            });
+        }
+        if vram > 0 {
+            return Some(DetectedGpu {
+                name,
+                memory: vram,
+                unified: false,
+            });
+        }
+        None
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let (name, vram) = windows_gpu()?;
+        let lower = name.to_ascii_lowercase();
+        let unified = vram == 0 || lower.contains("intel");
+        return Some(DetectedGpu {
+            name,
+            memory: if unified { memory_bytes } else { vram },
+            unified,
+        });
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if cfg!(target_arch = "aarch64") {
+            return Some(DetectedGpu {
+                name: "Apple GPU".to_owned(),
+                memory: memory_bytes,
+                unified: true,
+            });
+        }
+        let _ = (nvidia_smi_gpu, memory_bytes);
+        return None;
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    {
+        let _ = memory_bytes;
+        None
+    }
+}
+
+fn disk_free_bytes(data_dir: &Path) -> u64 {
+    let path = fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+    let Ok(disks) = Disks::new_with_refreshed_list() else {
+        return 0;
+    };
+    let mut best: Option<(usize, u64)> = None;
+    for disk in &disks {
+        let mount = disk.mount_point();
+        let mount_path = fs::canonicalize(mount).unwrap_or_else(|_| mount.to_path_buf());
+        if !path.starts_with(&mount_path) {
+            continue;
+        }
+        let length = mount_path.as_os_str().len();
+        if best.is_none_or(|(current, _)| length > current) {
+            best = Some((length, disk.available_space()));
+        }
+    }
+    best.map(|(_, bytes)| bytes).unwrap_or(0)
+}
+
+fn recommend_quant(usable_memory: u64, disk_free: u64) -> (String, String) {
+    let fits_memory = |quant: &OmniQuant| {
+        omni_quant_total_bytes(quant).saturating_add(OMNI_MEMORY_HEADROOM) <= usable_memory
+    };
+    let fits_disk = |quant: &OmniQuant| {
+        disk_free == 0
+            || omni_quant_total_bytes(quant).saturating_add(OMNI_DISK_HEADROOM) <= disk_free
+    };
+    for quant in OMNI_QUANTS {
+        if fits_memory(quant) && fits_disk(quant) {
+            return (
+                quant.id.to_owned(),
+                format!(
+                    "{} ({} with voice and vision) fits this computer. {}",
+                    quant.label,
+                    format_gib(omni_quant_total_bytes(quant)),
+                    quant.note
+                ),
+            );
+        }
+    }
+    let smallest = OMNI_QUANTS.last().expect("the manifest has quants");
+    let total = format_gib(omni_quant_total_bytes(smallest));
+    let reason = if !fits_disk(smallest) && disk_free > 0 {
+        format!(
+            "Only {} of disk space is free; free space before downloading {} ({} with voice and vision).",
+            format_gib(disk_free),
+            smallest.label,
+            total
+        )
+    } else if !fits_memory(smallest) {
+        format!(
+            "Only {} of usable memory was detected. {} ({} with voice and vision) is the smallest standard quant and may run slowly or need CPU offloading.",
+            format_gib(usable_memory),
+            smallest.label,
+            total
+        )
+    } else {
+        format!(
+            "{} ({} with voice and vision) is the safest choice for this computer.",
+            smallest.label, total
+        )
+    };
+    (smallest.id.to_owned(), reason)
+}
+
+/// Read this computer's CPU, memory, GPU and free disk space, then recommend a
+/// MiniCPM-o quant that fits.
+pub fn system_hardware(data_dir: &Path) -> HardwareInfo {
+    let (cpu, cores, memory_bytes) = match System::new() {
+        Ok(mut system) => {
+            system.refresh_memory();
+            system.refresh_cpu_all();
+            let cpu = system
+                .cpus()
+                .first()
+                .map(|cpu| cpu.brand().trim().to_owned())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| "CPU".to_owned());
+            let cores = u32::try_from(system.cpus().len()).unwrap_or(0);
+            (cpu, cores, system.total_memory())
+        }
+        Err(_) => (
+            "CPU".to_owned(),
+            std::thread::available_parallelism()
+                .map(|count| count.get() as u32)
+                .unwrap_or(1),
+            0,
+        ),
+    };
+    let gpu = detect_gpu(memory_bytes);
+    let (gpu_name, gpu_memory_bytes, unified) = match gpu {
+        Some(gpu) => (Some(gpu.name), gpu.memory, gpu.unified),
+        None => (None, 0, false),
+    };
+    let usable_memory_bytes = if gpu_memory_bytes > 0 && (unified || gpu_memory_bytes >= 6 * GIB) {
+        gpu_memory_bytes
+    } else {
+        memory_bytes
+    };
+    let disk_free = disk_free_bytes(data_dir);
+    let (recommended_quant, recommendation) = recommend_quant(usable_memory_bytes, disk_free);
+    HardwareInfo {
+        cpu,
+        cores,
+        memory_bytes,
+        gpu: gpu_name,
+        gpu_memory_bytes,
+        unified,
+        usable_memory_bytes,
+        disk_free_bytes: disk_free,
+        recommended_quant,
+        recommendation,
+    }
+}
+
+fn stored_quant(store: &Store) -> String {
+    store
+        .app_setting(OMNI_QUANT_SETTING_KEY)
+        .ok()
+        .flatten()
+        .map(|value| value.trim().to_owned())
+        .filter(|id| OMNI_QUANTS.iter().any(|quant| quant.id == id))
+        .unwrap_or_else(|| DEFAULT_OMNI_QUANT.to_owned())
+}
+
 impl OmniRuntime {
     pub fn new(data_dir: &Path, store: Arc<Store>) -> Self {
         let cache_dir = data_dir.join("models").join("minicpm-o-5-5");
+        let quant = stored_quant(&store);
         let runtime = Self {
             data_dir: data_dir.to_path_buf(),
             store,
             cache_dir,
+            quant: Mutex::new(quant),
             model: Mutex::new(ModelSlot {
                 state: OmniModelState::Missing,
                 bytes: 0,
@@ -419,41 +877,55 @@ impl OmniRuntime {
         runtime
     }
 
-    fn adopt(&self) {
-        let persisted = self
-            .store
+    pub fn selected_quant(&self) -> &'static OmniQuant {
+        let id = self
+            .quant
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        omni_quant(&id)
+    }
+
+    fn adopted_directory(&self) -> Option<PathBuf> {
+        self.store
             .app_setting(OMNI_MODEL_DIRECTORY_SETTING)
             .ok()
-            .flatten();
-        if let Some(directory) = persisted.as_deref().map(PathBuf::from) {
-            let result = check_omni_model_layout(&directory);
-            let mut slot = self.model.lock().unwrap_or_else(|error| error.into_inner());
-            slot.directory = Some(directory);
-            match result {
-                Ok(()) => {
-                    slot.state = OmniModelState::Ready;
-                    slot.bytes = omni_model_total_bytes();
-                    slot.error = None;
-                }
-                Err(error) => {
-                    slot.state = OmniModelState::Failed;
-                    slot.bytes = 0;
-                    slot.error = Some(error.to_string());
-                }
-            }
+            .flatten()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    }
+
+    /// Re-check the selected quant in the configured directory (or the cache).
+    /// `missing_state` keeps a not-yet-downloaded quant as "missing" instead of
+    /// "failed" so the UI offers a download rather than an error.
+    fn refresh_model_slot(&self, missing_state: bool) {
+        let quant = self.selected_quant();
+        let persisted = self.adopted_directory();
+        let exists = persisted.is_some() || self.cache_dir.exists();
+        let target = persisted.unwrap_or_else(|| self.cache_dir.clone());
+        let mut slot = self.model.lock().unwrap_or_else(|error| error.into_inner());
+        if !exists {
+            slot.state = OmniModelState::Missing;
+            slot.bytes = 0;
+            slot.error = None;
+            slot.directory = None;
             return;
         }
-        if self.cache_dir.exists() {
-            match check_omni_model_layout(&self.cache_dir) {
-                Ok(()) => {
-                    let mut slot = self.model.lock().unwrap_or_else(|error| error.into_inner());
-                    slot.state = OmniModelState::Ready;
-                    slot.bytes = omni_model_total_bytes();
+        slot.directory = Some(target.clone());
+        match check_omni_model_layout(&target, quant) {
+            Ok(()) => {
+                slot.state = OmniModelState::Ready;
+                slot.bytes = omni_quant_total_bytes(quant);
+                slot.error = None;
+            }
+            Err(error) => {
+                slot.bytes = 0;
+                let missing_file = error.to_string().contains("is missing or unreadable");
+                if missing_state || missing_file {
+                    slot.state = OmniModelState::Missing;
                     slot.error = None;
-                    slot.directory = Some(self.cache_dir.clone());
-                }
-                Err(error) => {
-                    let mut slot = self.model.lock().unwrap_or_else(|error| error.into_inner());
+                } else {
                     slot.state = OmniModelState::Failed;
                     slot.error = Some(error.to_string());
                 }
@@ -461,12 +933,31 @@ impl OmniRuntime {
         }
     }
 
+    fn adopt(&self) {
+        self.refresh_model_slot(false);
+    }
+
+    fn quant_views() -> Vec<OmniQuantView> {
+        OMNI_QUANTS
+            .iter()
+            .map(|quant| OmniQuantView {
+                id: quant.id.to_owned(),
+                label: quant.label.to_owned(),
+                file: quant.file.to_owned(),
+                bytes: quant.bytes,
+                total_bytes: omni_quant_total_bytes(quant),
+                note: quant.note.to_owned(),
+            })
+            .collect()
+    }
+
     pub fn model_status(&self) -> OmniModelStatus {
+        let quant = self.selected_quant();
         let slot = self.model.lock().unwrap_or_else(|error| error.into_inner());
         OmniModelStatus {
             state: slot.state,
             bytes_downloaded: slot.bytes,
-            total_bytes: omni_model_total_bytes(),
+            total_bytes: omni_quant_total_bytes(quant),
             error: slot.error.clone(),
             directory: slot
                 .directory
@@ -477,7 +968,43 @@ impl OmniRuntime {
             license: OMNI_MODEL_LICENSE.to_owned(),
             source: OMNI_MODEL_SOURCE.to_owned(),
             version: format!("{OMNI_MODEL_REPOSITORY}@{OMNI_MODEL_REVISION}"),
+            quant: quant.id.to_owned(),
+            shared_bytes: omni_shared_bytes(),
+            quants: Self::quant_views(),
         }
+    }
+
+    /// Choose a quant. The active engine must be stopped first so it never
+    /// keeps a language file the model status no longer describes.
+    pub fn set_quant(&self, id: &str) -> Result<OmniModelStatus, EngineError> {
+        let Some(quant) = OMNI_QUANTS.iter().find(|quant| quant.id == id) else {
+            return Err(EngineError::Omni(format!("unknown MiniCPM-o quant: {id}")));
+        };
+        let current = self.selected_quant().id;
+        if current == quant.id {
+            return Ok(self.model_status());
+        }
+        let running = {
+            let mut slot = self
+                .runtime
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if let Some(child) = slot.child.as_mut() {
+                child.try_wait().ok().flatten().is_none()
+            } else {
+                false
+            }
+        };
+        if running || bridge_health(self.settings().bridge_port) == Ok(true) {
+            return Err(EngineError::Omni(
+                "stop the local voice engine before changing the model quant".to_owned(),
+            ));
+        }
+        self.store
+            .set_app_setting(OMNI_QUANT_SETTING_KEY, quant.id)?;
+        *self.quant.lock().unwrap_or_else(|error| error.into_inner()) = quant.id.to_owned();
+        self.refresh_model_slot(true);
+        Ok(self.model_status())
     }
 
     fn set_progress(&self, bytes: u64) {
@@ -513,9 +1040,27 @@ impl OmniRuntime {
             .model_op
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if self.model_status().state == OmniModelState::Ready
-            && check_omni_model_layout(&self.cache_dir).is_ok()
+        let quant = self.selected_quant();
         {
+            let slot = self.model.lock().unwrap_or_else(|error| error.into_inner());
+            if slot.state == OmniModelState::Ready
+                && let Some(directory) = &slot.directory
+                && check_omni_model_layout(directory, quant).is_ok()
+            {
+                return Ok(directory.clone());
+            }
+        }
+        if check_omni_model_layout(&self.cache_dir, quant).is_ok() {
+            let mut slot = self.model.lock().unwrap_or_else(|error| error.into_inner());
+            slot.state = OmniModelState::Ready;
+            slot.bytes = omni_quant_total_bytes(quant);
+            slot.error = None;
+            slot.directory = Some(self.cache_dir.clone());
+            drop(slot);
+            let _ = self.store.set_app_setting(
+                OMNI_MODEL_DIRECTORY_SETTING,
+                &self.cache_dir.to_string_lossy(),
+            );
             return Ok(self.cache_dir.clone());
         }
         fs::create_dir_all(&self.cache_dir)?;
@@ -544,18 +1089,18 @@ impl OmniRuntime {
             slot.error = None;
             slot.directory = None;
         }
-        for file in OMNI_MODEL_FILES {
+        for file in omni_manifest(quant) {
             let final_path = self.cache_dir.join(file.path);
-            if verify_omni_file(&final_path, file).is_ok() {
+            if verify_omni_file(&final_path, &file).is_ok() {
                 completed = completed.saturating_add(file.bytes);
                 self.set_progress(completed);
                 continue;
             }
-            if let Err(error) = self.download_one(&client, file, completed) {
+            if let Err(error) = self.download_one(&client, &file, completed) {
                 self.mark_failed(&error);
                 return Err(error);
             }
-            if let Err(error) = verify_omni_file(&final_path, file) {
+            if let Err(error) = verify_omni_file(&final_path, &file) {
                 self.mark_failed(&error);
                 return Err(error);
             }
@@ -566,17 +1111,21 @@ impl OmniRuntime {
             let mut slot = self.model.lock().unwrap_or_else(|error| error.into_inner());
             slot.state = OmniModelState::Verifying;
         }
-        if let Err(error) = verify_omni_model_directory(&self.cache_dir) {
+        if let Err(error) = verify_omni_model_directory(&self.cache_dir, quant.id) {
             self.mark_failed(&error);
             return Err(error);
         }
         {
             let mut slot = self.model.lock().unwrap_or_else(|error| error.into_inner());
             slot.state = OmniModelState::Ready;
-            slot.bytes = omni_model_total_bytes();
+            slot.bytes = omni_quant_total_bytes(quant);
             slot.error = None;
             slot.directory = Some(self.cache_dir.clone());
         }
+        let _ = self.store.set_app_setting(
+            OMNI_MODEL_DIRECTORY_SETTING,
+            &self.cache_dir.to_string_lossy(),
+        );
         Ok(self.cache_dir.clone())
     }
 
@@ -650,13 +1199,14 @@ impl OmniRuntime {
     }
 
     pub fn use_directory(&self, directory: &Path) -> Result<(), EngineError> {
-        verify_omni_model_directory(directory)?;
+        let quant = self.selected_quant();
+        verify_omni_model_directory(directory, quant.id)?;
         let encoded = directory.to_string_lossy().into_owned();
         self.store
             .set_app_setting(OMNI_MODEL_DIRECTORY_SETTING, &encoded)?;
         let mut slot = self.model.lock().unwrap_or_else(|error| error.into_inner());
         slot.state = OmniModelState::Ready;
-        slot.bytes = omni_model_total_bytes();
+        slot.bytes = omni_quant_total_bytes(quant);
         slot.error = None;
         slot.directory = Some(directory.to_path_buf());
         Ok(())
@@ -850,6 +1400,8 @@ impl OmniRuntime {
             .arg(settings.binary_path.trim())
             .arg("--model-dir")
             .arg(&model_directory)
+            .arg("--model-file")
+            .arg(self.selected_quant().file)
             .arg("--omni-port")
             .arg(settings.omni_port.to_string())
             .arg("--ctx")
@@ -1098,6 +1650,14 @@ impl Engine {
         self.inner_omni_runtime().status()
     }
 
+    pub fn set_omni_quant(&self, id: &str) -> Result<OmniModelStatus, EngineError> {
+        self.inner_omni_runtime().set_quant(id)
+    }
+
+    pub fn system_hardware(&self) -> HardwareInfo {
+        system_hardware(&self.inner_omni_runtime().data_dir)
+    }
+
     pub fn omni_runtime_start(&self) -> Result<OmniRuntimeStatus, EngineError> {
         self.inner_omni_runtime().start()
     }
@@ -1158,7 +1718,7 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::{BRIDGE_SCRIPT, python_bridge_command};
+    use super::*;
 
     #[test]
     fn bridge_command_drops_inherited_python_environment() {
@@ -1190,5 +1750,53 @@ mod tests {
             "bridge --help failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+
+    #[test]
+    fn every_quant_has_a_unique_id_and_a_pinned_file() {
+        let mut ids: Vec<&str> = OMNI_QUANTS.iter().map(|quant| quant.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), OMNI_QUANTS.len());
+        assert!(
+            OMNI_QUANTS
+                .iter()
+                .any(|quant| quant.id == DEFAULT_OMNI_QUANT)
+        );
+        for quant in OMNI_QUANTS {
+            assert!(quant.file.ends_with(".gguf"));
+            assert_eq!(quant.sha256.len(), 64);
+            assert!(quant.bytes > 10 * GIB);
+        }
+        assert_eq!(omni_shared_bytes(), 3_497_163_840);
+        assert_eq!(omni_quant("missing").id, DEFAULT_OMNI_QUANT);
+    }
+
+    #[test]
+    fn this_computer_gets_a_valid_recommendation() {
+        let hardware = system_hardware(Path::new("/tmp"));
+        assert!(!hardware.cpu.is_empty());
+        assert!(!hardware.recommendation.is_empty());
+        assert!(
+            OMNI_QUANTS
+                .iter()
+                .any(|quant| quant.id == hardware.recommended_quant)
+        );
+    }
+
+    #[test]
+    fn memory_picks_the_best_quant_that_fits() {
+        let plenty = 128 * GIB;
+        assert_eq!(recommend_quant(plenty, 400 * GIB).0, "ad-q5-k-m");
+        assert_eq!(recommend_quant(32 * GIB, plenty).0, "ad-q5-k-m");
+        assert_eq!(recommend_quant(28 * GIB, plenty).0, "q4-k-m");
+        assert_eq!(recommend_quant(24 * GIB, plenty).0, "ad-iq3-s");
+        assert_eq!(recommend_quant(20 * GIB, plenty).0, "ad-iq2-m");
+        assert_eq!(recommend_quant(16 * GIB, plenty).0, "gsq-rco-iq2-m");
+        // A small disk downgrades the choice even on a strong computer.
+        assert_eq!(recommend_quant(plenty, 20 * GIB).0, "ad-iq2-m");
+        assert_eq!(recommend_quant(plenty, 17 * GIB).0, "gsq-rco-iq2-m");
+        // Unknown disk space (0) does not block a memory-based choice.
+        assert_eq!(recommend_quant(plenty, 0).0, "ad-q5-k-m");
     }
 }

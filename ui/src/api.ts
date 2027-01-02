@@ -1,6 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type {
+  SystemHardware,
   Action,
   AgentApprovalDecision,
   AgentAttachmentRequest,
@@ -806,6 +807,14 @@ export function prepareOmniModel(): Promise<OmniModelStatus> {
 
 export function applyOmniModelDirectory(path: string): Promise<OmniModelStatus> {
   return invoke<OmniModelStatus>('use_omni_model_directory', { path })
+}
+
+export function setOmniQuant(quant: string): Promise<OmniModelStatus> {
+  return invoke<OmniModelStatus>('set_omni_quant', { quant })
+}
+
+export function getSystemHardware(): Promise<SystemHardware> {
+  return invoke<SystemHardware>('system_hardware')
 }
 
 export function getOmniRuntimeSettings(): Promise<OmniRuntimeSettings> {

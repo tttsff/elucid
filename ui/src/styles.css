@@ -15937,6 +15937,52 @@ input[type="radio"] {
   gap: 8px;
 }
 
+.omni-quant {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+}
+
+.omni-quant select {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.75rem;
+}
+
+.omni-quant select:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 1px;
+}
+
+.omni-hardware {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--signal) 26%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--signal) 6%, transparent);
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.omni-hardware p {
+  margin: 0;
+}
+
+.omni-hardware strong {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
 .omni-engine-state {
   display: flex;
   flex-wrap: wrap;
@@ -16146,6 +16192,13 @@ input[type="radio"] {
 
 .models-dialog .search-directory-row {
   flex-wrap: wrap;
+}
+
+.voice-coding-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
 }
 
 .voice-mode-grid label > .ai-inline-button {

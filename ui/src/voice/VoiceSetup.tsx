@@ -86,6 +86,7 @@ export function VoiceSetup({
   const voice = useVoice({ onExit, startModel: false })
   const { conversation, state, status, provider, preferences } = voice
   const [models, setModels] = useState<string[]>([])
+  const [codingModels, setCodingModels] = useState<string[]>([])
   const [draft, setDraft] = useState('')
   const [modelError, setModelError] = useState<string | null>(null)
   const [setupError, setSetupError] = useState<string | null>(null)
@@ -104,6 +105,9 @@ export function VoiceSetup({
   const providerId = provider?.id ?? null
 
   const settings = status?.settings
+  const codingProviderId = settings?.codingProviderId ?? ''
+  const codingProvider = voice.providers.find((item) => item.id === codingProviderId) ?? null
+  const codingModelValue = settings?.codingModel || codingProvider?.model || ''
   const wakeWord = settings?.wakeWord ?? ''
   const wakeEnabled = wakeWord !== ''
   useEffect(() => {
@@ -254,6 +258,20 @@ export function VoiceSetup({
     }
   }, [providerId])
 
+  useEffect(() => {
+    setCodingModels([])
+    if (!codingProviderId) return
+    let over = false
+    listAiModels(codingProviderId)
+      .then((next) => {
+        if (!over) setCodingModels(next)
+      })
+      .catch(() => undefined)
+    return () => {
+      over = true
+    }
+  }, [codingProviderId])
+
   useEffect(
     () => () => {
       void conversation.stop()
@@ -402,6 +420,70 @@ export function VoiceSetup({
             />
             Allow remote speech and AI APIs until Elucid closes
           </label>
+        </div>
+      </div>
+
+      <div className="voice-mode-section">
+        <div className="section-head">
+          <p className="section-kicker">Coding tasks</p>
+          <h2 className="section-title">Delegate coding to another model</h2>
+        </div>
+        <div className="voice-mode-grid">
+          <label>
+            Coding model
+            <select
+              className="control-input"
+              value={codingProviderId}
+              onChange={(event) => {
+                const id = event.target.value
+                const chosen = voice.providers.find((item) => item.id === id)
+                void updateSettings({ codingProviderId: id, codingModel: chosen?.model ?? '' })
+              }}
+            >
+              <option value="">Off — use the voice model</option>
+              {voice.providers.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {providerLabel(item)}
+                </option>
+              ))}
+            </select>
+            {onOpenModels ? (
+              <button type="button" className="ai-inline-button" onClick={onOpenModels}>
+                Connect a local or paid coding model…
+              </button>
+            ) : null}
+          </label>
+          <label>
+            Model
+            <select
+              className="control-input"
+              value={codingModelValue}
+              onChange={(event) => void updateSettings({ codingModel: event.target.value })}
+              disabled={!codingProvider}
+            >
+              {codingModels.length > 0 ? (
+                <>
+                  {codingModels.includes(codingModelValue) ? null : (
+                    <option value={codingModelValue}>{codingModelValue || 'Default'}</option>
+                  )}
+                  {codingModels.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </>
+              ) : (
+                <option value={codingProvider?.model ?? ''}>
+                  {codingProvider?.model || 'Default'}
+                </option>
+              )}
+            </select>
+          </label>
+          <p className="ai-muted voice-coding-note">
+            When you ask Elucid to write or change code in an open project, the voice model can
+            hand the task to this model. It reads and edits files and runs commands with your
+            approval. Local models stay on this computer; API models need the remote consent above.
+          </p>
         </div>
       </div>
 

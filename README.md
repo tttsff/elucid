@@ -117,6 +117,12 @@ you want.
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <h3>Delegate coding to another model</h3>
+      Choose a local or API model under <strong>Voice setup → Coding tasks</strong>. When you ask
+      for code in an open project, the voice model hands the task to that model, which reads and
+      edits files and runs commands with your approval, then reports back in a short spoken summary.
+    </td>
+    <td width="50%" valign="top">
       <h3>Real-time live camera vision</h3>
       Click the <strong>Video</strong> icon right in the floating voice bar to stream live video
       from your webcam (5 fps, zero capture lag). Elucid sees what you hold up in real time,
@@ -165,7 +171,7 @@ you want.
 | **Shell & any local file** | Full `bash -lc` (PowerShell on Windows) and read/write anywhere on disk, with or without a project |
 | **OCR button clicking** | Built-in `screen_text` finds logical `(x, y)` coordinates on scaled displays |
 | **Routines & watchers** | Zero-token custom routines + Wayland/macOS/Windows window, OCR and PID watchers |
-| **Local AI + BYOK** | MiniCPM-o 5.5 + TinyASR + Piper + WeSpeaker, or Anthropic / OpenAI / Gemini / OpenRouter / Ollama / LM Studio |
+| **Local AI + BYOK** | MiniCPM-o 5.5 Uncensored (six quants, hardware-based recommendation) + TinyASR + Piper + WeSpeaker, or Anthropic / OpenAI / Gemini / DeepSeek / Kimi / MiniMax / Qwen / GLM / OpenRouter / Ollama / LM Studio |
 | **Bilingual voice** | English and Swedish built in (plus 75 recognition languages) |
 | **Full coding workspace** | Live UI-to-DB Story tracing, hybrid code search, editor, Git diff and commits, API client, terminal & tests |
 
@@ -236,10 +242,10 @@ irm https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.ps1 | i
 **Option B: manual download:**
 
 1. Open the [latest release](https://github.com/tttsff/elucid/releases/latest).
-2. Download **`Elucid_0.4.2_x64-setup.exe`** (recommended, ~42 MB) or **`Elucid_0.4.2_x64_en-US.msi`** (~60 MB).
+2. Download **`Elucid_0.5.0_x64-setup.exe`** (recommended, ~42 MB) or **`Elucid_0.5.0_x64_en-US.msi`** (~60 MB).
 3. *(Optional)* Verify the checksum against `SHA256SUMS`:
    ```powershell
-   Get-FileHash .\Elucid_0.4.2_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\Elucid_0.5.0_x64-setup.exe -Algorithm SHA256
    ```
 4. Run the installer and launch **Elucid** from the Start Menu. You can also pass a project
    folder (`Elucid.exe C:\path\to\project`) or `--voice` to open voice mode directly.
@@ -306,7 +312,7 @@ See [docs/install-prompt.md](docs/install-prompt.md) for the full guide.
 <details>
 <summary><strong>Installer overrides &amp; macOS notes</strong></summary>
 
-- Pin a version with `ELUCID_VERSION=v0.4.2`, change paths with `ELUCID_DIR`,
+- Pin a version with `ELUCID_VERSION=v0.5.0`, change paths with `ELUCID_DIR`,
   `ELUCID_DATA_DIR` or `ELUCID_APP_DIR`, or install from a fork with `ELUCID_REPO=owner/repo`.
 - **macOS:** Release builds are currently unsigned (Control-click → Open also works).
   TinyASR works out of the box; build `llama-omni-server` with Metal following
@@ -329,9 +335,17 @@ Use local models, hosted APIs, or both. API keys live exclusively in the OS keyc
 | [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) | Fast in-process STT (75 languages) | On-device |
 | [Piper](https://github.com/rhasspy/piper) | Low-latency streaming TTS (EN & SV) | On-device (Linux; system voices on macOS & Windows) |
 | [WeSpeaker ResNet34](https://huggingface.co/onnx-community/wespeaker-voxceleb-resnet34-LM) | Optional Voice ID (26 MB, fingerprint only) | On-device |
-| [MiniCPM-o 5.5](https://huggingface.co/openbmb/MiniCPM-o-5_5-gguf) | Local omni chat, vision & speech | On-device ([guide](docs/local-omni-voice.md)) |
+| [MiniCPM-o 5.5 Uncensored](https://huggingface.co/AtomicChat/MiniCPM-o-5_5-Uncensored-GGUF) | Local omni chat, vision & speech · six quants, recommended from your hardware | On-device ([guide](docs/local-omni-voice.md)) |
 | [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) | Hybrid semantic code search | On-device |
-| Anthropic / OpenAI / Gemini / OpenRouter / Ollama / LM Studio | Cloud or local OpenAI-compatible models | Your key / endpoint |
+| Anthropic / OpenAI / Gemini / OpenRouter / xAI / Mistral / Groq / Together / Perplexity | Cloud models | Your key |
+| DeepSeek / Moonshot Kimi / MiniMax / Alibaba Qwen / Zhipu GLM / ByteDance Doubao / Baidu ERNIE / 01.AI Yi / SiliconFlow / Tencent Hunyuan / iFlytek Spark | Chinese cloud models (OpenAI-compatible) | Your key |
+| Ollama / LM Studio / llama.cpp / Strata / custom | Local OpenAI-compatible servers | Your endpoint |
+
+**Hardware-based MiniCPM choice.** Elucid reads the CPU, RAM, GPU memory (including unified
+memory on AMD APUs and Apple Silicon) and free disk space, then recommends the best quant that
+fits — from AD Q5_K_M (closest to the original) through the Q4_K_M default to AD/GSQ-RCO IQ2_M
+for smaller machines. Pick another quant in the Models & AI card at any time; voice, vision,
+TTS and Token2Wav files are shared between quants and reused.
 
 ---
 

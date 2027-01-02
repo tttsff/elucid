@@ -40,6 +40,12 @@ pub struct VoiceSettings {
     pub wake_word: String,
     /// Minutes of talk after a wake word before it listens for it again.
     pub wake_minutes: u32,
+    /// Provider that coding tasks are delegated to ("" disables delegation).
+    #[serde(default)]
+    pub coding_provider_id: String,
+    /// Optional model override for delegated coding tasks ("" uses the provider model).
+    #[serde(default)]
+    pub coding_model: String,
 }
 
 impl Default for VoiceSettings {
@@ -60,6 +66,8 @@ impl Default for VoiceSettings {
             include_screen: false,
             wake_word: "elucid".to_owned(),
             wake_minutes: 5,
+            coding_provider_id: String::new(),
+            coding_model: String::new(),
         }
     }
 }
@@ -487,6 +495,8 @@ fn validate_voice_settings(mut settings: VoiceSettings) -> Result<VoiceSettings,
     settings.tts_model = settings.tts_model.trim().to_owned();
     settings.tts_voice = settings.tts_voice.trim().to_owned();
     settings.tts_format = settings.tts_format.trim().to_ascii_lowercase();
+    settings.coding_provider_id = settings.coding_provider_id.trim().to_owned();
+    settings.coding_model = settings.coding_model.trim().to_owned();
     settings.input_backend = settings.input_backend.trim().to_ascii_lowercase();
     if settings.input_backend.is_empty() {
         settings.input_backend = "auto".to_owned();

@@ -222,6 +222,14 @@ export function approvalQuestion(tool: string, details: unknown, language: strin
       ? ask(`Shall I run ${command}?`, `Ska jag köra ${command}?`)
       : ask('Shall I run this shell command?', 'Ska jag köra det här shellkommandot?')
   }
+  if (tool === 'delegate_coding') {
+    const provider = field(details, 'provider')
+    const model = field(details, 'model')
+    const target = provider && model ? `${provider} (${model})` : provider || model
+    return target
+      ? ask(`Shall I send this coding task to ${target}?`, `Ska jag skicka den här koduppgiften till ${target}?`)
+      : ask('Shall I send this coding task to the coding model?', 'Ska jag skicka den här koduppgiften till kodmodellen?')
+  }
   if (tool === 'read_local_file' && file) {
     return ask(`Shall I read ${file}?`, `Ska jag läsa ${file}?`)
   }

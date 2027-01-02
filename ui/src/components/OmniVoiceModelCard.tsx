@@ -15,7 +15,9 @@ import {
   getOmniModelStatus,
   getOmniRuntimeSettings,
   getOmniRuntimeStatus,
+  getSystemHardware,
   prepareOmniModel,
+  setOmniQuant,
   setOmniRuntimeSettings,
   startOmniRuntime,
   stopOmniRuntime,
@@ -28,6 +30,7 @@ import type {
   OmniModelStatus,
   OmniRuntimeSettings,
   OmniRuntimeStatus,
+  SystemHardware,
   VoiceStatus,
 } from '../types'
 
@@ -57,7 +60,7 @@ function errorMessage(error: unknown): string {
   return 'The engine reported an unexpected error.'
 }
 
-type BusyAction = 'model' | 'directory' | 'engine' | 'apply' | null
+type BusyAction = 'model' | 'directory' | 'engine' | 'apply' | 'quant' | null
 
 export function OmniVoiceModelCard({
   onApplied,
@@ -67,6 +70,7 @@ export function OmniVoiceModelCard({
   const [model, setModel] = useState<OmniModelStatus | null>(null)
   const [runtime, setRuntime] = useState<OmniRuntimeStatus | null>(null)
   const [settings, setSettings] = useState<OmniRuntimeSettings | null>(null)
+  const [hardware, setHardware] = useState<SystemHardware | null>(null)
   const [directory, setDirectory] = useState('')
   const [binaryPath, setBinaryPath] = useState('')
   const [busy, setBusy] = useState<BusyAction>(null)
@@ -75,14 +79,16 @@ export function OmniVoiceModelCard({
 
   const reload = useCallback(async () => {
     try {
-      const [nextModel, nextRuntime, nextSettings] = await Promise.all([
+      const [nextModel, nextRuntime, nextSettings, nextHardware] = await Promise.all([
         getOmniModelStatus(),
         getOmniRuntimeStatus(),
         getOmniRuntimeSettings(),
+        getSystemHardware().catch(() => null),
       ])
       setModel(nextModel)
       setRuntime(nextRuntime)
       setSettings(nextSettings)
+      setHardware(nextHardware)
       setDirectory((current) => current || nextModel.directory || '')
       setBinaryPath((current) => current || nextSettings.binaryPath || '')
     } catch (reason) {
@@ -116,6 +122,20 @@ export function OmniVoiceModelCard({
     } catch (reason) {
       setActionError(errorMessage(reason))
       void reload()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const changeQuant = async (quant: string) => {
+    if (!quant || quant === model?.quant) return
+    setBusy('quant')
+    setActionError(null)
+    setNotice(null)
+    try {
+      setModel(await setOmniQuant(quant))
+    } catch (reason) {
+      setActionError(errorMessage(reason))
     } finally {
       setBusy(null)
     }
@@ -219,6 +239,11 @@ export function OmniVoiceModelCard({
     model && model.totalBytes > 0
       ? Math.min(100, Math.round((model.bytesDownloaded / model.totalBytes) * 100))
       : 0
+  const selectedQuant = model?.quants.find((quant) => quant.id === model.quant)
+  const recommendedQuant = model?.quants.find(
+    (quant) => quant.id === hardware?.recommendedQuant,
+  )
+  const engineBusy = runtime?.state === 'starting' || runtime?.state === 'ready'
 
   return (
     <div className="omni-model" aria-label="MiniCPM-o 5.5 voice model">
@@ -243,7 +268,7 @@ export function OmniVoiceModelCard({
             <div>
               <h3 className="omni-model-title">MiniCPM-o 5.5</h3>
               <p className="omni-model-subtitle">
-                Omni voice model · sees, listens and speaks
+                Uncensored omni voice model · sees, listens and speaks
               </p>
             </div>
           </div>
@@ -290,6 +315,57 @@ export function OmniVoiceModelCard({
               <CircleAlert size={15} aria-hidden="true" />
               {model.error}
             </p>
+          ) : null}
+
+          {model && model.quants.length > 0 ? (
+            <div className="omni-quant">
+              <label htmlFor="omni-model-quant">Model quant</label>
+              <select
+                id="omni-model-quant"
+                value={model.quant}
+                disabled={!model || busy !== null || modelActive || engineBusy}
+                onChange={(event) => void changeQuant(event.target.value)}
+              >
+                {model.quants.map((quant) => (
+                  <option key={quant.id} value={quant.id}>
+                    {quant.label} · {formatBytes(quant.totalBytes)}
+                    {quant.id === hardware?.recommendedQuant ? ' · Recommended' : ''}
+                  </option>
+                ))}
+              </select>
+              {selectedQuant ? (
+                <p className="omni-model-subtitle">
+                  {selectedQuant.note}
+                  {engineBusy ? ' Stop the local engine to change the quant.' : ''}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {hardware ? (
+            <div className="omni-hardware" aria-label="Computer recommendation">
+              <p>
+                <strong>This computer:</strong> {hardware.cpu}
+                {hardware.cores > 0 ? ` (${hardware.cores} threads)` : ''} ·{' '}
+                {formatBytes(hardware.memoryBytes)} RAM
+                {hardware.gpu
+                  ? ` · ${hardware.gpu}${
+                      hardware.unified
+                        ? ` (${formatBytes(hardware.gpuMemoryBytes)} unified)`
+                        : hardware.gpuMemoryBytes > 0
+                          ? ` (${formatBytes(hardware.gpuMemoryBytes)} VRAM)`
+                          : ''
+                    }`
+                  : ''}{' '}
+                · {formatBytes(hardware.diskFreeBytes)} free disk
+              </p>
+              <p>
+                <strong>Recommended:</strong> {hardware.recommendation}
+                {recommendedQuant && recommendedQuant.id !== model?.quant
+                  ? ` (You have ${selectedQuant?.label ?? model?.quant} selected.)`
+                  : ''}
+              </p>
+            </div>
           ) : null}
 
           {model && state !== 'ready' && state !== 'downloading' && state !== 'verifying' ? (

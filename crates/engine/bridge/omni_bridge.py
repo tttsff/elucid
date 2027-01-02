@@ -689,10 +689,14 @@ def wait_for_engine(url: str, timeout: float = 900.0) -> bool:
     return False
 
 
-def spawn_omni_engine(binary: str, model_dir: str, port: int, ctx: int, threads: int, ngl: int, log_path: str):
+def spawn_omni_engine(binary: str, model_dir: str, model_file: str, port: int, ctx: int, threads: int, ngl: int, log_path: str):
     """Start llama-omni-server in the background with the MiniCPM-o 5.5 weights."""
     global OMNI_ENGINE_PROC
-    model_path = os.path.join(model_dir, "MiniCPM-o-5_5-Q4_K_M.gguf")
+    name = os.path.basename(model_file or "")
+    if not name or name != model_file or not name.endswith(".gguf"):
+        sys.stderr.write(f"[bridge] invalid model file name: {model_file!r}\n")
+        return None
+    model_path = os.path.join(model_dir, name)
     if not os.path.isfile(model_path):
         sys.stderr.write(f"[bridge] model file missing: {model_path}\n")
         return None
@@ -1102,6 +1106,7 @@ def main() -> None:
     parser.add_argument("--model", default=MODEL_ID)
     parser.add_argument("--omni-server-bin", default="")
     parser.add_argument("--model-dir", default="")
+    parser.add_argument("--model-file", default="MiniCPM-o-5_5-Uncensored-Q4_K_M.gguf")
     parser.add_argument("--omni-port", type=int, default=19095)
     parser.add_argument("--ctx", type=int, default=16384)
     parser.add_argument("--threads", type=int, default=8)
@@ -1122,6 +1127,7 @@ def main() -> None:
         spawn_omni_engine(
             args.omni_server_bin,
             args.model_dir,
+            args.model_file,
             args.omni_port,
             args.ctx,
             args.threads,

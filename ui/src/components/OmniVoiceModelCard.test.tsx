@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   getOmniModelStatus,
   getOmniRuntimeSettings,
   getOmniRuntimeStatus,
+  getSystemHardware,
   prepareOmniModel,
+  setOmniQuant,
   applyOmniForVoice,
 } from '../api'
 import { OmniVoiceModelCard } from './OmniVoiceModelCard'
@@ -12,6 +14,7 @@ import type {
   OmniModelStatus,
   OmniRuntimeSettings,
   OmniRuntimeStatus,
+  SystemHardware,
   VoiceStatus,
 } from '../types'
 
@@ -19,6 +22,8 @@ vi.mock('../api', () => ({
   getOmniModelStatus: vi.fn(),
   getOmniRuntimeStatus: vi.fn(),
   getOmniRuntimeSettings: vi.fn(),
+  getSystemHardware: vi.fn(),
+  setOmniQuant: vi.fn(),
   prepareOmniModel: vi.fn(),
   applyOmniModelDirectory: vi.fn(),
   setOmniRuntimeSettings: vi.fn(),
@@ -27,23 +32,58 @@ vi.mock('../api', () => ({
   applyOmniForVoice: vi.fn(),
 }))
 
+const quants = [
+  {
+    id: 'q4-k-m',
+    label: 'Q4_K_M',
+    file: 'MiniCPM-o-5_5-Uncensored-Q4_K_M.gguf',
+    bytes: 22_138_536_896,
+    totalBytes: 25_635_700_736,
+    note: 'Recommended default for voice and video.',
+  },
+  {
+    id: 'ad-iq3-s',
+    label: 'AD IQ3_S',
+    file: 'MiniCPM-o-5_5-Uncensored-AD-IQ3_S.gguf',
+    bytes: 17_608_688_576,
+    totalBytes: 21_105_852_416,
+    note: 'Saves about 4.5 GB over Q4_K_M with close quality.',
+  },
+]
+
+const hardware: SystemHardware = {
+  cpu: 'Test CPU',
+  cores: 16,
+  memoryBytes: 64 * 1024 ** 3,
+  gpu: 'Test GPU',
+  gpuMemoryBytes: 16 * 1024 ** 3,
+  unified: false,
+  usableMemoryBytes: 16 * 1024 ** 3,
+  diskFreeBytes: 200 * 1024 ** 3,
+  recommendedQuant: 'q4-k-m',
+  recommendation: 'Q4_K_M (25.6 GB with voice and vision) fits this computer.',
+}
+
 const missingModel: OmniModelStatus = {
   state: 'missing',
   bytesDownloaded: 0,
-  totalBytes: 24_663_248_616,
+  totalBytes: 25_635_700_736,
   error: null,
   directory: null,
   modelId: 'minicpm-o-5.5',
-  name: 'MiniCPM-o 5.5',
+  name: 'MiniCPM-o 5.5 Uncensored',
   license: 'Apache-2.0',
-  source: 'openbmb/MiniCPM-o-5_5-gguf · Q4_K_M + vision/audio/TTS',
-  version: 'openbmb/MiniCPM-o-5_5-gguf@409762fc',
+  source: 'AtomicChat/MiniCPM-o-5_5-Uncensored-GGUF · uncensored · voice, vision and TTS',
+  version: 'AtomicChat/MiniCPM-o-5_5-Uncensored-GGUF@fc09d3d9',
+  quant: 'q4-k-m',
+  sharedBytes: 3_497_163_840,
+  quants,
 }
 
 const readyModel: OmniModelStatus = {
   ...missingModel,
   state: 'ready',
-  bytesDownloaded: 24_663_248_616,
+  bytesDownloaded: 25_635_700_736,
   directory: '/home/elam/models/minicpm-o-5-5',
 }
 
@@ -74,8 +114,24 @@ describe('OmniVoiceModelCard', () => {
     vi.mocked(getOmniModelStatus).mockResolvedValue(missingModel)
     vi.mocked(getOmniRuntimeStatus).mockResolvedValue(runtime('stopped', missingModel))
     vi.mocked(getOmniRuntimeSettings).mockResolvedValue(settings)
+    vi.mocked(getSystemHardware).mockResolvedValue(hardware)
+    vi.mocked(setOmniQuant).mockResolvedValue({ ...missingModel, quant: 'ad-iq3-s' })
     vi.mocked(prepareOmniModel).mockResolvedValue(readyModel)
     vi.mocked(applyOmniForVoice).mockResolvedValue({} as VoiceStatus)
+  })
+
+
+  it('shows the hardware recommendation and changes the quant', async () => {
+    render(<OmniVoiceModelCard />)
+    const hardware = await screen.findByLabelText('Computer recommendation')
+    expect(hardware).toHaveTextContent('Test CPU')
+    expect(hardware).toHaveTextContent('Q4_K_M (25.6 GB with voice and vision) fits this computer.')
+    const select = await screen.findByLabelText('Model quant')
+    expect(select).toHaveValue('q4-k-m')
+    expect(within(select).getByRole('option', { name: /Q4_K_M.*Recommended/ })).toBeInTheDocument()
+    fireEvent.change(select, { target: { value: 'ad-iq3-s' } })
+    await waitFor(() => expect(setOmniQuant).toHaveBeenCalledWith('ad-iq3-s'))
+    await waitFor(() => expect(select).toHaveValue('ad-iq3-s'))
   })
 
   it('offers the model download when the weights are missing', async () => {

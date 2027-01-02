@@ -1,4 +1,4 @@
-# Local omni voice model (MiniCPM-o 5.5)
+# Local omni voice model (MiniCPM-o 5.5 Uncensored)
 
 Elucid can download and run the local **MiniCPM-o 5.5** omni model so voice mode can
 see the screen, listen, answer and speak through one model. The option lives in
@@ -7,16 +7,23 @@ see the screen, listen, answer and speak through one model. The option lives in
 ## What the app does
 
 1. **Model download** (`engine::omni`): downloads the pinned GGUF stack from
-   `openbmb/MiniCPM-o-5_5-gguf@409762fc4236f3ed9b1e32bbcd68522a6ca4817f`
-   (Q4_K_M LLM + vision + audio + TTS + Token2Wav, 24.7 GB) into
+   `AtomicChat/MiniCPM-o-5_5-Uncensored-GGUF@fc09d3d98a786a359c1198fa726736a7c0adfd9d`.
+   Six standard language-model quants are selectable (`AD Q5_K_M`, `Q4_K_M` default,
+   `AD IQ3_S`, `GSQ-RCO IQ3_S`, `AD IQ2_M`, `GSQ-RCO IQ2_M`); the vision, audio, TTS and
+   Token2Wav files are shared between quants. Total size is 17.0 GB (GSQ-RCO IQ2_M) to
+   29.7 GB (AD Q5_K_M) with voice and vision. Everything goes into
    `<app data>/models/minicpm-o-5-5/`, verified by size and sha256, with progress.
-   An existing folder can be chosen with **Use directory** (full sha256 check).
+   Elucid reads CPU, RAM, GPU/VRAM (including unified APU/Apple memory) and free disk
+   space and recommends the best quant that fits; the quant can be changed in the
+   Models & AI card. An existing folder can be chosen with **Use directory** (full sha256
+   check for the selected quant).
 2. **Local engine** (`OmniRuntime`): starts `llama-omni-server` (from
    [llama.cpp-omni](https://github.com/tc-mb/llama.cpp-omni)) behind a bundled
    stdlib-only Python bridge (`crates/engine/bridge/omni_bridge.py`, written to
    `<app data>/omni/omni_bridge.py`). The engine binary path is auto-detected or
    set in the card. Logs go to `<app data>/omni/omni.log`.
-3. **OpenAI-compatible bridge** (loopback only, default `127.0.0.1:8088`):
+3. **OpenAI-compatible bridge** (loopback only, default `127.0.0.1:8088`; the
+   selected quant file is passed with `--model-file`):
    - `GET /health`, `GET /v1/models`
    - `POST /v1/chat/completions`: text, `image_url` (vision) and `input_audio`;
      streaming or not
@@ -195,7 +202,7 @@ The first time Elucid opens without any configured AI provider it shows **Models
 | Model | Size | Link |
 | --- | --- | --- |
 | EmbeddingGemma 2 (code search) | 314 MB | <https://huggingface.co/google/embeddinggemma-2> (ONNX: <https://huggingface.co/onnx-community/embeddinggemma-2-ONNX>) |
-| MiniCPM-o 5.5 (local voice: see, listen, speak) | 24.7 GB | <https://huggingface.co/openbmb/MiniCPM-o-5_5-gguf> |
+| MiniCPM-o 5.5 Uncensored (local voice: see, listen, speak) | 17.0–29.7 GB depending on quant | <https://huggingface.co/AtomicChat/MiniCPM-o-5_5-Uncensored-GGUF> |
 | TinyASR (local speech-to-text, 75 languages) | ≈78 MB default packs | <https://huggingface.co/TelegramMessenger/TinyASR> |
 
 ## Linux and macOS
