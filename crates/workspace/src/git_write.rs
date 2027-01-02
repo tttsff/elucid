@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -893,7 +893,7 @@ impl GitWriteService {
         if !root.is_absolute() {
             return Err(GitError::InvalidPath("project root must be absolute".into()).into());
         }
-        let mut command = Command::new(&self.executable);
+        let mut command = engine_env::command(&self.executable);
         command.arg("-C").arg(root).args(["--no-pager"]);
         command.args(["-c", "core.fsmonitor=false"]);
         command

@@ -145,7 +145,7 @@ impl PythonAdapter {
 
     fn python_version(&self) -> Option<(u64, u64, u64)> {
         let python = self.paths.python.as_ref()?;
-        let output = std::process::Command::new(python)
+        let output = engine_env::command(python)
             .args(["-c", "import sys; print('%d.%d.%d' % sys.version_info[:3])"])
             .stdin(std::process::Stdio::null())
             .output()

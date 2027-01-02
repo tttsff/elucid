@@ -9,6 +9,7 @@ members = [
     "crates/code",
     "crates/debug",
     "crates/domain",
+    "crates/env",
     "crates/engine",
     "crates/evidence",
     "crates/gateway",

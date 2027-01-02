@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+engine-env = { path = "../env" }
 engine-domain = { path = "../domain" }
 engine-launch = { path = "../launch" }
 flate2 = "1"

@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdin, Command, Stdio};
+use std::process::{ChildStdin, Stdio};
 use std::str::FromStr;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
@@ -248,7 +248,7 @@ impl LspClient {
         let resolved_program = resolve_program(program, Some(&root), path_env)
             .map_err(|error| LspError::Spawn(error.to_string()))?;
         let environment = ChildEnvironment::build(&root, path_env);
-        let mut process = Command::new(&resolved_program);
+        let mut process = engine_env::command(&resolved_program);
         environment.apply(&mut process);
         process
             .args(&command[1..])

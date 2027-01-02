@@ -15,7 +15,7 @@ use std::fs;
 use std::io::Write;
 use std::net::TcpListener;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 const WORKTREE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -607,7 +607,7 @@ fn changed_paths(git: &Path, root: &Path, base_oid: &str) -> Result<Vec<String>,
 }
 
 fn git_stdout(git: &Path, cwd: &Path, hooks: &Path, args: &[&str]) -> Result<String, EngineError> {
-    let mut command = Command::new(git);
+    let mut command = engine_env::command(git);
     command
         .arg("-c")
         .arg(format!("core.hooksPath={}", hooks.display()))

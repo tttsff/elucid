@@ -28,7 +28,7 @@ use nix::unistd::Pid;
 use std::io::Read;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -394,7 +394,7 @@ impl ProcessRunner {
             return Err(TestError::Cancelled);
         }
         let cwd = command.cwd.canonicalize()?;
-        let mut spawn = Command::new(&command.program);
+        let mut spawn = engine_env::command(&command.program);
         spawn
             .args(&command.args)
             .current_dir(&cwd)
@@ -884,7 +884,7 @@ fn group_exists(_pgid: u32) -> bool {
 
 #[cfg(not(unix))]
 fn signal_group(pgid: u32, _signal: Signal) -> Result<(), TestError> {
-    let _ = Command::new("taskkill")
+    let _ = engine_env::command("taskkill")
         .args(["/PID", &pgid.to_string(), "/T", "/F"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

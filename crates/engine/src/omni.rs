@@ -356,7 +356,7 @@ fn detect_engine_binary() -> String {
 }
 
 fn python_bridge_command() -> Command {
-    let mut command = Command::new(python_executable());
+    let mut command = engine_env::command(python_executable());
     // AppImage runtimes export PYTHONHOME/PYTHONPATH pointing at the mount,
     // which has no Python standard library; the bridge is stdlib-only so the
     // system interpreter must start with its own defaults.
@@ -919,7 +919,7 @@ const SCREEN_WIDTH: u32 = 1280;
 /// Name and logical width of the screen the user is at, where the desktop tells.
 fn focused_screen() -> Option<(String, f64)> {
     std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
-    let output = Command::new("hyprctl")
+    let output = engine_env::command("hyprctl")
         .args(["-j", "monitors"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -963,7 +963,7 @@ fn capture_screen() -> Result<ScreenCapture, EngineError> {
             std::process::id(),
             Instant::now().elapsed().as_nanos()
         ));
-        let output = Command::new("screencapture")
+        let output = engine_env::command("screencapture")
             .args(["-x", "-t", "png"])
             .arg(&temp)
             .stdin(Stdio::null())
@@ -1019,7 +1019,7 @@ fn capture_screen() -> Result<ScreenCapture, EngineError> {
         plain("scrot", &["-o", "-"]),
     ]);
     for (program, args) in attempts {
-        let Ok(output) = Command::new(program)
+        let Ok(output) = engine_env::command(program)
             .args(&args)
             .stdin(Stdio::null())
             .stderr(Stdio::null())

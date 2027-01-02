@@ -21,7 +21,6 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::Command as ProcessCommand;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -465,6 +464,11 @@ impl SessionDaemon {
 
     pub fn socket_path(&self) -> &Path {
         &self.socket_path
+    }
+
+    /// Whether a client asked the daemon to stop (the process main loop exits).
+    pub fn shutdown_requested(&self) -> bool {
+        self.shutdown.load(Ordering::SeqCst)
     }
 
     pub fn token_path(&self) -> &Path {
@@ -970,8 +974,20 @@ fn handle_request(mut stream: UnixStream, request: DaemonRequest, context: &Daem
         );
         return;
     }
+    let shutting_down = request.command == "shutdown";
     let response = handle_daemon_command(request, context);
     write_response(&mut stream, response);
+    if shutting_down {
+        // The accept loop is blocked on the next connection; wake it so it can
+        // notice the shutdown flag and let the process exit cleanly.
+        let socket = context.data_dir.join("session-daemon.sock");
+        let _ = thread::Builder::new()
+            .name("elucid-daemon-shutdown-wake".into())
+            .spawn(move || {
+                thread::sleep(Duration::from_millis(20));
+                let _ = UnixStream::connect(socket);
+            });
+    }
 }
 
 fn handle_subscription(
@@ -1065,7 +1081,21 @@ fn elucid_mcp(context: &DaemonContext, payload: ElucidMcpPayload) -> DaemonRespo
 
 fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> DaemonResponse {
     match request.command.as_str() {
-        "ping" => DaemonResponse::success(serde_json::json!({ "status": "ready" })),
+        "ping" => {
+            let executable = std::env::current_exe()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            DaemonResponse::success(serde_json::json!({
+                "status": "ready",
+                "pid": std::process::id(),
+                "executable": executable,
+                "version": std::env::var("ELUCID_APP_VERSION").unwrap_or_default(),
+            }))
+        }
+        "shutdown" => {
+            context.shutdown.store(true, Ordering::SeqCst);
+            DaemonResponse::success(serde_json::json!({ "status": "stopping" }))
+        }
         "openTerminal" => {
             let Some(payload) = request
                 .payload
@@ -1312,7 +1342,7 @@ fn handle_daemon_command(request: DaemonRequest, context: &DaemonContext) -> Dae
                 let program = command
                     .program
                     .ok_or_else(|| "plugin command has no executable".to_owned())?;
-                let output = ProcessCommand::new(program)
+                let output = engine_env::command(program)
                     .args(&command.args)
                     .current_dir(&root)
                     .output()

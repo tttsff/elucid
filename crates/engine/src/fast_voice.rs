@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
@@ -308,7 +308,7 @@ impl FastVoice {
             let unpacked = self.folder.join("unpacking");
             let _ = fs::remove_dir_all(&unpacked);
             fs::create_dir_all(&unpacked)?;
-            let status = Command::new("tar")
+            let status = engine_env::command("tar")
                 .arg("-xzf")
                 .arg(&packed)
                 .arg("-C")
@@ -462,7 +462,7 @@ impl FastVoice {
     }
 
     fn start(&self, language: &str) -> Result<Piper, EngineError> {
-        let mut child = Command::new(self.binary())
+        let mut child = engine_env::command(self.binary())
             .arg("--model")
             .arg(self.folder.join(format!("{language}.onnx")))
             .args(["--json-input", "--quiet", "--sentence_silence", "0.12"])
@@ -561,7 +561,7 @@ $s.Speak($env:ELUCID_SPEAK_TEXT); \
 $s.Dispose()";
 
 fn say_windows(text: &str, language: &str, out: &Path) -> Result<(), EngineError> {
-    let mut command = Command::new("powershell.exe");
+    let mut command = engine_env::command("powershell.exe");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -592,7 +592,7 @@ fn say_windows(text: &str, language: &str, out: &Path) -> Result<(), EngineError
 
 fn say(text: &str, language: &str, path: &Path) -> Result<(), EngineError> {
     let speak = |voice: Option<&str>| {
-        let mut command = Command::new("say");
+        let mut command = engine_env::command("say");
         if let Some(voice) = voice {
             command.args(["-v", voice]);
         }

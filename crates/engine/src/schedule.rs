@@ -83,7 +83,7 @@ impl LocalNow {
 fn local_now_from_epoch(epoch_ms: i64) -> Option<LocalNow> {
     let seconds = epoch_ms.div_euclid(1000);
     if cfg!(target_os = "windows") {
-        let out = std::process::Command::new("powershell.exe")
+        let out = engine_env::command("powershell.exe")
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -123,7 +123,7 @@ fn local_now_from_epoch(epoch_ms: i64) -> Option<LocalNow> {
         vec!["-r".to_owned(), seconds.to_string(), "+%H %M %u".to_owned()],
     ];
     for args in attempts {
-        let Ok(output) = std::process::Command::new("date").args(&args).output() else {
+        let Ok(output) = engine_env::command("date").args(&args).output() else {
             continue;
         };
         if !output.status.success() {

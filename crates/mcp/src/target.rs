@@ -194,7 +194,12 @@ fn program_names(command: &str) -> Vec<String> {
 /// PATH plus the usual install folders: an app started from a desktop icon
 /// often gets a PATH without Homebrew, npm or uv.
 fn search_path() -> OsString {
-    let current = std::env::var_os("PATH").unwrap_or_default();
+    let inherited = std::env::var_os("PATH").unwrap_or_default();
+    let current = match engine_env::clean_value(&inherited) {
+        engine_env::Cleanup::Keep => inherited,
+        engine_env::Cleanup::Remove => OsString::new(),
+        engine_env::Cleanup::Set(cleaned) => cleaned,
+    };
     let mut directories = std::env::split_paths(&current).collect::<Vec<_>>();
     if cfg!(unix) {
         let extra = [

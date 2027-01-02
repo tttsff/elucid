@@ -830,9 +830,8 @@ describe('TerminalWorkspace', () => {
     await waitFor(() =>
       expect(screen.queryByRole('tab')).toBeNull(),
     )
-    expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: 'New terminal' }),
-    )
+    const newTerminal = screen.getByRole('button', { name: 'New terminal' })
+    await waitFor(() => expect(document.activeElement).toBe(newTerminal))
   })
 
   it('shows saved dormant terminal history and starts a fresh shell from it', async () => {

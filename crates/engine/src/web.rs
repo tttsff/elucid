@@ -289,6 +289,16 @@ fn is_executable_file(path: &Path) -> bool {
 }
 
 fn apply_safe_environment(command: &mut Command, workspace: Option<&Path>, search_enabled: bool) {
+    for (name, value) in engine_env::appimage_cleanup() {
+        match value {
+            Some(value) => {
+                command.env(name, value);
+            }
+            None => {
+                command.env_remove(name);
+            }
+        }
+    }
     command.env_clear();
     for key in ["PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR"] {
         if let Some(value) = std::env::var_os(key) {

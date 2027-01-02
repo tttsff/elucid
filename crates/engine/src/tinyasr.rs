@@ -1035,7 +1035,7 @@ fn system_locale() -> String {
         return locale;
     }
     let ask = |program: &str, args: &[&str]| {
-        std::process::Command::new(program)
+        engine_env::command(program)
             .args(args)
             .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

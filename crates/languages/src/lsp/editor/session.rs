@@ -15,7 +15,7 @@ use process_wrap::std::ChildWrapper;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{ChildStdin, ChildStdout, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -155,7 +155,7 @@ impl EditorSession {
         )
         .map_err(|error| error.to_string())?;
         let environment = ChildEnvironment::build(&root, std::env::var_os("PATH").as_deref());
-        let mut process = Command::new(&program);
+        let mut process = engine_env::command(&program);
         environment.apply(&mut process);
         process
             .args(&start.command[1..])

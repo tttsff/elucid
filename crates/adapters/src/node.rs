@@ -146,7 +146,7 @@ impl NodeAdapter {
 
     fn node_version(&self) -> Option<(u64, u64, u64)> {
         let node = self.paths.node.as_ref()?;
-        let output = std::process::Command::new(node)
+        let output = engine_env::command(node)
             .arg("--version")
             .stdin(std::process::Stdio::null())
             .output()

@@ -6,6 +6,15 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **AppImage tools:** programs started by Elucid inside the Linux AppImage (screen OCR, terminals, Git, test runners, language servers, Python, opening a browser or folder) no longer inherit the AppImage's `LD_LIBRARY_PATH`/`PATH`/Python/GTK variables. System programs such as `tesseract` failed to load the bundled libraries and screen reading returned no text; it now works, and an OCR failure is reported instead of looking like a blank screen.
+- **Voice mode echo:** when a reply starts playing while somebody is already talking, the recognizer's transcript no longer contains the reply's own words; the echoed stretch is removed and the reply is stopped, so the agent hears only what the person said.
+- **Models & AI:** opening the dialog no longer fails its status request with a runtime panic ("Cannot drop a runtime in a context where blocking is not allowed") just because a local voice engine check was made from an async command. An installed MiniCPM-o model now shows **Ready** instead of "Not downloaded", and a model card that is still loading or unavailable no longer offers a 22 GB download.
+- **Closing the window:** Elucid now always exits and stops the running session; previously the shutdown task could panic on the same blocking voice-engine check and leave an invisible Elucid process behind.
+- **Session daemon after an update:** a daemon left from an older version or an earlier AppImage mount is stopped and replaced on the next start, so terminals and tools use the current binary and environment. The daemon now reports its executable and app version, and answers a `shutdown` request.
+- **Voice commands:** "opening …" is understood like "open …", so a recognizer result such as "Opening YouTube" still opens the site.
+- **Bottom panel tabs:** labels such as "Test Results" stay on one line instead of wrapping and making the tab bar uneven.
+
 ## [0.4.1] - 2027-01-02
 
 ### Fixed

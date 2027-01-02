@@ -7,7 +7,7 @@
 //! keeps asking. Windows has no sandbox in this version.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -51,7 +51,7 @@ fn find_on_path(name: &str, fallbacks: &[&str]) -> Option<PathBuf> {
 
 /// Runs `program args` with a timeout and returns whether it exited with 0.
 fn probe(program: &Path, args: &[String]) -> bool {
-    let Ok(mut child) = Command::new(program)
+    let Ok(mut child) = engine_env::command(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -377,7 +377,7 @@ mod tests {
         let sandboxed = sandbox_command(project, "/bin/sh", &["-c".to_owned(), script.to_owned()])
             .expect("sandbox")
             .expect("linux has a sandbox backend");
-        let output = Command::new(&sandboxed.program)
+        let output = engine_env::command(&sandboxed.program)
             .args(&sandboxed.args)
             .current_dir(project)
             .output()

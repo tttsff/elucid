@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::process::Command;
+
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -70,7 +70,7 @@ impl SshTransport for SshClientTransport {
         }
         let entry = format!("{} {} {}\n", host, pin.algorithm, pin.key);
         std::fs::write(&self.known_hosts, entry)?;
-        let output = Command::new(&self.ssh_binary)
+        let output = engine_env::command(&self.ssh_binary)
             .args([
                 "-o",
                 "BatchMode=yes",

@@ -9,6 +9,7 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+engine-env = { path = "../../../crates/env" }
 engine = { path = "../../../crates/engine" }
 engine-adapters = { path = "../../../crates/adapters" }
 engine-domain = { path = "../../../crates/domain" }

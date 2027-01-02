@@ -635,7 +635,7 @@ impl SupervisedSession {
         let node = &self.nodes[index].node;
         let base_args = compose_base_args(&node.command.args);
         let env = self.node_env(index);
-        let mut command = Command::new(&node.command.program);
+        let mut command = engine_env::command(&node.command.program);
         command
             .args(&base_args)
             .args(["ps", "--services", "--status", "running"])
@@ -660,7 +660,7 @@ impl SupervisedSession {
         // service, including services without a host port, so ask the Compose
         // engine for the complete service list and track ownership for all of
         // them.
-        let mut config_command = Command::new(&node.command.program);
+        let mut config_command = engine_env::command(&node.command.program);
         config_command
             .args(&base_args)
             .args(["config", "--services"])
@@ -706,7 +706,7 @@ impl SupervisedSession {
         let node = &self.nodes[index].node;
         let base_args = compose_base_args(&node.command.args);
         let env = self.node_env(index);
-        let mut command = Command::new(&node.command.program);
+        let mut command = engine_env::command(&node.command.program);
         command
             .args(&base_args)
             .arg("stop")
@@ -987,7 +987,7 @@ fn bounded_output(
                 }
                 #[cfg(not(unix))]
                 {
-                    let _ = Command::new("taskkill")
+                    let _ = engine_env::command("taskkill")
                         .args(["/PID", &child.id().to_string(), "/T", "/F"])
                         .stdin(Stdio::null())
                         .stdout(Stdio::null())

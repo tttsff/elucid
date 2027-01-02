@@ -18,6 +18,30 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
 }
 
 #[test]
+fn ping_reports_the_running_daemon_and_shutdown_stops_it() {
+    let _serial = serial();
+    let dir = tempdir().unwrap();
+    let daemon = SessionDaemon::start(dir.path()).unwrap();
+    let ping = daemon.request("ping").unwrap();
+    assert_eq!(ping.result["status"], "ready");
+    assert!(ping.result["pid"].as_u64().unwrap_or(0) > 0);
+    assert!(
+        !ping.result["executable"]
+            .as_str()
+            .unwrap_or_default()
+            .is_empty()
+    );
+    let shutdown = daemon.request("shutdown").unwrap();
+    assert!(shutdown.ok);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !daemon.shutdown_requested() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(daemon.shutdown_requested());
+    daemon.stop().unwrap();
+}
+
+#[test]
 fn daemon_authenticates_the_owner_and_rejects_a_wrong_token() {
     let _serial = serial();
     let dir = tempdir().unwrap();

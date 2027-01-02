@@ -6,7 +6,6 @@ use crate::safety::ElucidSafetyGate;
 use crate::{ElucidError, ElucidTaskState};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::process::Command;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -62,7 +61,7 @@ impl ElucidComputerRuntime {
     }
 
     fn run(&self, payload: &str) -> Result<std::process::Output, ElucidError> {
-        Command::new(&self.binary)
+        engine_env::command(&self.binary)
             .arg(payload)
             .output()
             .map_err(|error| ElucidError::Runtime(error.to_string()))

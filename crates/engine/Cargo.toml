@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+engine-env = { path = "../env" }
 engine-adapter-api = { path = "../adapter-api" }
 engine-code = { path = "../code" }
 engine-domain = { path = "../domain" }

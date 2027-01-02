@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+engine-env = { path = "../env" }
 http = "1"
 rmcp = { version = "3.17.1", default-features = false, features = ["client", "reqwest", "transport-child-process", "transport-streamable-http-client-reqwest"] }
 serde = { version = "1", features = ["derive"] }

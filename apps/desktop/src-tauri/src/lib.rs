@@ -521,14 +521,6 @@ fn configure_daemon<R: tauri::Runtime>(
 ) -> Option<DaemonClient> {
     #[cfg(unix)]
     {
-        if let Ok(client) = DaemonClient::connect(data_dir)
-            && client
-                .request("ping", None)
-                .map(|response| response.ok)
-                .unwrap_or(false)
-        {
-            return Some(client);
-        }
         let binary = std::env::var_os("ELUCID_DAEMON_BIN")
             .map(PathBuf::from)
             .or_else(|| {
@@ -548,12 +540,35 @@ fn configure_daemon<R: tauri::Runtime>(
                     })
                     .filter(|path| path.is_file())
             })?;
+        if let Ok(client) = DaemonClient::connect(data_dir)
+            && let Ok(response) = client.request("ping", None)
+            && response.ok
+        {
+            let running = response
+                .result
+                .get("executable")
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
+            let version = response
+                .result
+                .get("version")
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
+            if daemon_executable_matches(running, &binary) && version == env!("CARGO_PKG_VERSION") {
+                return Some(client);
+            }
+            // The daemon outlives app restarts, but an updated app must not keep
+            // a daemon from an earlier version (typically an old AppImage mount
+            // with its library and Python environment still attached).
+            stop_mismatched_daemon(data_dir, &client);
+        }
         let mut command = Command::new(binary);
         command
             .arg(data_dir)
+            .env("ELUCID_APP_VERSION", env!("CARGO_PKG_VERSION"))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        engine::strip_appimage_python_env(&mut command);
+        engine_env::sanitize(&mut command);
         let mut child = command.spawn().ok()?;
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
@@ -577,6 +592,88 @@ fn configure_daemon<R: tauri::Runtime>(
         let _ = (app, data_dir);
         None
     }
+}
+
+#[cfg(unix)]
+fn daemon_executable_matches(running: &str, binary: &Path) -> bool {
+    let running = running.trim();
+    if running.is_empty() {
+        return false;
+    }
+    let running = Path::new(running);
+    if running == binary {
+        return true;
+    }
+    match (running.canonicalize(), binary.canonicalize()) {
+        (Ok(running), Ok(binary)) => running == binary,
+        _ => false,
+    }
+}
+
+#[cfg(unix)]
+fn daemon_ping_ok(data_dir: &Path) -> bool {
+    DaemonClient::connect(data_dir)
+        .and_then(|client| client.request("ping", None))
+        .map(|response| response.ok)
+        .unwrap_or(false)
+}
+
+#[cfg(unix)]
+fn stop_mismatched_daemon(data_dir: &Path, client: &DaemonClient) {
+    if let Ok(response) = client.request("shutdown", None)
+        && response.ok
+    {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if !daemon_ping_ok(data_dir) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    // Daemons from versions before the shutdown command only answer ping.
+    // Find the process by its exact data-directory argument and ask it to
+    // stop; never match a daemon serving another data directory.
+    #[cfg(unix)]
+    if let Some(pid) = daemon_pid_for_data_dir(data_dir) {
+        let _ = engine_env::command("kill")
+            .arg("-TERM")
+            .arg(pid.to_string())
+            .status();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if daemon_pid_for_data_dir(data_dir).is_none() && !daemon_ping_ok(data_dir) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+#[cfg(unix)]
+fn daemon_pid_for_data_dir(data_dir: &Path) -> Option<u32> {
+    let output = engine_env::command("ps")
+        .args(["-axo", "pid=,args="])
+        .output()
+        .ok()?;
+    let wanted = format!("engine-daemon {}", data_dir.display());
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let line = line.trim();
+        if !line.ends_with(&wanted) {
+            continue;
+        }
+        let Some(pid) = line
+            .split_whitespace()
+            .next()
+            .and_then(|value| value.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if pid != std::process::id() {
+            return Some(pid);
+        }
+    }
+    None
 }
 
 fn workspace_root() -> PathBuf {
@@ -620,7 +717,12 @@ fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: 
     let engine = engine.inner().clone();
     let app_handle = app_handle.clone();
     tauri::async_runtime::spawn(async move {
-        engine.close_all_terminals();
+        // Everything that blocks (daemon socket, blocking HTTP health checks,
+        // process shutdown) runs on the blocking pool: dropping a blocking HTTP
+        // client inside an async task panics and would leave Elucid alive
+        // without a window.
+        let closing = engine.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || closing.close_all_terminals()).await;
         engine.agent_cancel();
         if !engine.wait_for_agent_idle(Duration::from_secs(5)).await {
             eprintln!("elucid: the active agent turn did not stop within 5s during shutdown");
@@ -634,9 +736,13 @@ fn handle_run_event<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>, event: 
         if let Err(error) = engine.stop_session().await {
             eprintln!("elucid: failed to stop the active session during shutdown: {error}");
         }
-        engine.camera_live_stop();
+        let stopping = engine.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            stopping.camera_live_stop();
+            let _ = stopping.omni_runtime_stop();
+        })
+        .await;
         let _ = engine.voice_live_stop().await;
-        let _ = engine.omni_runtime_stop();
         app_handle.exit(0);
     });
 }

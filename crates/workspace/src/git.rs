@@ -2,7 +2,7 @@ use crate::git_trust::{GitTrustError, GitTrustStore};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -144,7 +144,7 @@ impl GitService {
         project_root: &Path,
         args: Vec<String>,
     ) -> Result<GitCommandOutput, GitError> {
-        let mut command = Command::new(&self.executable);
+        let mut command = engine_env::command(&self.executable);
         command
             .args(args)
             .current_dir(project_root)

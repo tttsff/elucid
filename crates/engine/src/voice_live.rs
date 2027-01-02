@@ -651,6 +651,151 @@ fn beyond_reply(heard: &str, reply: &str) -> String {
         .join(" ")
 }
 
+/// Cut the part of a transcript that is the spoken reply coming back through
+/// the microphone. The recognizer often returns `reply tail + the new words`
+/// when somebody talks over a reply before the echo canceller has learned the
+/// room; the echoed stretch is removed so only what the person said remains.
+fn strip_reply_echo(heard: &str, reply: &str) -> String {
+    let heard_words: Vec<&str> = heard.split_whitespace().collect();
+    if heard_words.len() < 4 || reply.trim().is_empty() {
+        return heard.to_owned();
+    }
+    let heard_keys: Vec<String> = heard_words.iter().map(|word| word_key(word)).collect();
+    let reply_keys: Vec<String> = reply.split_whitespace().map(word_key).collect();
+    let letters_in = |words: &[&str]| -> usize {
+        words
+            .iter()
+            .map(|word| word_key(word).chars().count())
+            .sum()
+    };
+    let echo_prefix = |start_reply: usize| -> usize {
+        // Greedy in-order match from `start_reply`, allowing up to two
+        // unrecognised words inside the echo (the recognizer drops or adds a
+        // small word in a sentence).
+        let mut ri = start_reply;
+        let mut end = 1;
+        let mut matched = 1;
+        let mut skipped = 0;
+        for (k, key) in heard_keys.iter().enumerate().skip(1) {
+            if let Some(offset) = reply_keys[ri..]
+                .iter()
+                .position(|reply_key| word_matches(key, reply_key))
+            {
+                ri += offset + 1;
+                end = k + 1;
+                matched += 1;
+                skipped = 0;
+            } else {
+                skipped += 1;
+                if skipped > 2 {
+                    break;
+                }
+            }
+        }
+        if matched >= 2 && end < heard_words.len() && letters_in(&heard_words[..end]) >= 10 {
+            end
+        } else {
+            0
+        }
+    };
+    let mut best_prefix = 0;
+    for (j, reply_key) in reply_keys.iter().enumerate() {
+        if word_matches(&heard_keys[0], reply_key) {
+            let end = echo_prefix(j);
+            if end > best_prefix {
+                best_prefix = end;
+            }
+        }
+    }
+    if best_prefix > 0 {
+        let rest: Vec<&str> = heard_words[best_prefix..].to_vec();
+        return rest.join(" ");
+    }
+    // The reply may instead have come in after the person's words: match from
+    // the end of the transcript backwards.
+    let mut best_suffix = heard_words.len();
+    for (j, reply_key) in reply_keys.iter().enumerate() {
+        if !word_matches(
+            heard_keys.last().map(String::as_str).unwrap_or(""),
+            reply_key,
+        ) {
+            continue;
+        }
+        let mut ri = j;
+        let mut start = heard_words.len() - 1;
+        let mut matched = 1;
+        let mut skipped = 0;
+        for k in (0..heard_words.len() - 1).rev() {
+            let found = (0..ri)
+                .rev()
+                .find(|place| word_matches(&heard_keys[k], &reply_keys[*place]));
+            if let Some(place) = found {
+                ri = place;
+                start = k;
+                matched += 1;
+                skipped = 0;
+            } else {
+                skipped += 1;
+                if skipped > 2 {
+                    break;
+                }
+            }
+        }
+        if matched >= 2
+            && start > 0
+            && start < best_suffix
+            && letters_in(&heard_words[start..]) >= 10
+        {
+            best_suffix = start;
+        }
+    }
+    if best_suffix < heard_words.len() {
+        return heard_words[..best_suffix].join(" ");
+    }
+    heard.to_owned()
+}
+
+/// Lowercase letters and digits of one word (apostrophes and punctuation out).
+fn word_key(word: &str) -> String {
+    word.chars()
+        .filter(|letter| letter.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn word_matches(heard: &str, reply: &str) -> bool {
+    if heard.is_empty() || reply.is_empty() {
+        return false;
+    }
+    if heard == reply {
+        return true;
+    }
+    let (a, b) = (heard.chars().count(), reply.chars().count());
+    let distance = char_edit_distance(heard, reply);
+    let longest = a.max(b);
+    (longest >= 5 && distance <= 2) || (longest == 4 && distance <= 1)
+}
+
+fn char_edit_distance(left: &str, right: &str) -> usize {
+    let (left, right) = (
+        left.chars().collect::<Vec<_>>(),
+        right.chars().collect::<Vec<_>>(),
+    );
+    let mut row: Vec<usize> = (0..=right.len()).collect();
+    for (at, a) in left.iter().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = at + 1;
+        for (place, b) in right.iter().enumerate() {
+            let above = row[place + 1];
+            row[place + 1] = (diagonal + usize::from(a != b))
+                .min(above + 1)
+                .min(row[place] + 1);
+            diagonal = above;
+        }
+    }
+    row[right.len()]
+}
+
 /// Stop and cancel still count when voice ID is on, whoever said them.
 fn stops_for_anyone(desktop: &Desktop, text: &str) -> bool {
     asks_for_quiet(text)
@@ -1325,6 +1470,35 @@ impl Listener {
             }
         };
         let mut text = text.trim().trim_end_matches("...").trim().to_owned();
+        // A reply can start playing after the listener already began hearing
+        // somebody, so a transcript that started outside `over_reply` can still
+        // contain the reply's own voice. Compare with what was being spoken
+        // now, not only what the state was when the sentence began.
+        let speaking_now = self.shared.speaking.load(Ordering::SeqCst);
+        let reply_now = self.shared.reply().clone();
+        if (over_reply || speaking_now || self.shared.just_ended())
+            && !reply_now.is_empty()
+            && is_own_voice(&text, &reply_now)
+        {
+            self.shared.set_gain(1.0);
+            self.shared.emit(VoiceLiveEvent::Nothing);
+            return Ok(());
+        }
+        if (over_reply || speaking_now)
+            && !reply_now.is_empty()
+            && !asks_for_quiet(&text)
+            && !stops_for_anyone(&self.desktop, &text)
+        {
+            let cleaned = strip_reply_echo(&text, &reply_now);
+            if cleaned != text {
+                if cleaned.trim().is_empty() {
+                    self.shared.set_gain(1.0);
+                    self.shared.emit(VoiceLiveEvent::Nothing);
+                    return Ok(());
+                }
+                text = cleaned;
+            }
+        }
         if text.is_empty() || asks_for_quiet(&stopped_by) && words(&text).len() < 4 {
             // Mixed with the end of the reply the last pass may lose what the
             // reply was stopped for.
@@ -1436,7 +1610,7 @@ impl Listener {
                 }
             }
         }
-        if over_reply {
+        if over_reply || speaking_now {
             self.shared.hush(true);
         }
         self.shared.set_gain(1.0);
@@ -2075,6 +2249,21 @@ mod tests {
         assert!(!is_own_voice("hur många bor i Lund", reply));
         assert!(!is_own_voice("", reply));
         assert_eq!(beyond_reply("known for, stop its", reply), "stop");
+        assert_eq!(
+            strip_reply_echo(
+                "What would you like me to do? Press the reject all button.",
+                "I'm not sure what you mean by opening you two. Could you clarify what you'd like me to do?"
+            ),
+            "Press the reject all button."
+        );
+        assert_eq!(strip_reply_echo("Open YouTube", reply), "Open YouTube");
+        assert_eq!(
+            strip_reply_echo(
+                "Press the reject all button the capital of Sweden is Stockholm",
+                reply
+            ),
+            "Press the reject all button"
+        );
         assert!(asks_for_quiet("Stop!"));
         assert!(asks_for_quiet("Okej, sluta prata nu"));
         assert!(!asks_for_quiet("stop the server on port 3000"));

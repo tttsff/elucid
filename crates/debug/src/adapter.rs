@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+
 use std::time::Duration;
 
 pub const ADAPTER_ID: &str = "js-debug";
@@ -108,7 +108,7 @@ fn mason_adapter() -> Option<PathBuf> {
 
 pub fn find_node() -> Result<NodeRuntime, DebugError> {
     let program = find_program("node").ok_or(DebugError::NodeMissing)?;
-    let output = Command::new(&program)
+    let output = engine_env::command(&program)
         .arg("--version")
         .output()
         .map_err(|_| DebugError::NodeMissing)?;

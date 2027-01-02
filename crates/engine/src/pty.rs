@@ -154,6 +154,16 @@ impl TerminalManager {
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
         command.env("SHELL", &shell);
+        for (key, value) in engine_env::appimage_cleanup() {
+            match value {
+                Some(value) => {
+                    command.env(key, value);
+                }
+                None => {
+                    command.env_remove(key);
+                }
+            }
+        }
         for (key, value) in &integration.env {
             command.env(key, value);
         }
@@ -376,7 +386,7 @@ fn terminate_terminal_session(
 ) {
     let _ = killer.kill();
     if let Some(pid) = shell_pid {
-        let _ = std::process::Command::new("taskkill")
+        let _ = engine_env::command("taskkill")
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .status();
     }

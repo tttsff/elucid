@@ -104,13 +104,54 @@ where
     open(url.as_str()).map_err(|error| format!("could not open the preview in a browser: {error}"))
 }
 
+/// Open a URL or a folder with the desktop's default application. The `open`
+/// crate provides the platform launchers; each one is sanitized first so a
+/// browser or file manager started from the AppImage is not handed the
+/// AppImage's bundled GTK/WebKit library paths.
+fn open_detached(target: impl AsRef<std::ffi::OsStr>) -> io::Result<()> {
+    let mut last_error = None;
+    for mut command in open::commands(target) {
+        engine_env::sanitize(&mut command);
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        match command.spawn() {
+            Ok(mut child) => {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
+                loop {
+                    match child.try_wait() {
+                        Ok(Some(status)) if status.success() => return Ok(()),
+                        Ok(Some(status)) => {
+                            last_error =
+                                Some(io::Error::other(format!("launcher exited with {status}")));
+                            break;
+                        }
+                        Ok(None) if std::time::Instant::now() >= deadline => {
+                            std::thread::spawn(move || {
+                                let _ = child.wait();
+                            });
+                            return Ok(());
+                        }
+                        Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => last_error = Some(error),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no opener found")))
+}
+
 type VoiceWindowGeometry = Option<(PhysicalSize<u32>, PhysicalPosition<i32>, u8)>;
 
 static VOICE_WINDOW_GEOMETRY: Mutex<VoiceWindowGeometry> = Mutex::new(None);
 
 /// Run a Lua snippet in the running Hyprland instance.
 fn hyprland_repl(script: &str) -> Option<String> {
-    let output = std::process::Command::new("hyprctl")
+    let output = engine_env::command("hyprctl")
         .arg("repl")
         .arg(script)
         .output()
@@ -1898,7 +1939,7 @@ fn validate_documentation_url(raw: &str) -> Result<Url, String> {
 #[tauri::command]
 pub async fn open_documentation_url(url: String) -> Result<(), String> {
     let url = validate_documentation_url(&url)?;
-    tauri::async_runtime::spawn_blocking(move || open::that_detached(url.as_str()))
+    tauri::async_runtime::spawn_blocking(move || open_detached(url.as_str()))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| format!("could not open the documentation link: {error}"))
@@ -1922,7 +1963,7 @@ pub async fn open_external(engine: State<'_, Engine>, url: String) -> Result<(),
         return Err("only the current live session preview URL may be opened".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        open_preview_url_with(&url, |target| open::that_detached(target))
+        open_preview_url_with(&url, |target| open_detached(target))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -3880,13 +3921,18 @@ pub async fn prepare_omni_model(engine: State<'_, Engine>) -> Result<OmniModelSt
 }
 
 #[tauri::command]
-pub fn use_omni_model_directory(
+pub async fn use_omni_model_directory(
     engine: State<'_, Engine>,
     path: String,
 ) -> Result<OmniModelStatus, String> {
-    engine
-        .use_omni_model_directory(std::path::Path::new(&path))
-        .map_err(|error| error.to_string())
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .use_omni_model_directory(std::path::Path::new(&path))
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -3906,28 +3952,46 @@ pub fn set_omni_runtime_settings(
 
 #[tauri::command]
 pub async fn omni_runtime_status(engine: State<'_, Engine>) -> Result<OmniRuntimeStatus, String> {
-    Ok(engine.omni_runtime_status())
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || engine.omni_runtime_status())
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub async fn omni_runtime_start(engine: State<'_, Engine>) -> Result<OmniRuntimeStatus, String> {
-    engine
-        .omni_runtime_start()
-        .map_err(|error| error.to_string())
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .omni_runtime_start()
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 pub async fn omni_runtime_stop(engine: State<'_, Engine>) -> Result<OmniRuntimeStatus, String> {
-    engine
-        .omni_runtime_stop()
-        .map_err(|error| error.to_string())
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .omni_runtime_stop()
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-pub fn omni_use_for_voice(engine: State<'_, Engine>) -> Result<VoiceStatus, String> {
-    engine
-        .omni_use_for_voice()
-        .map_err(|error| error.to_string())
+pub async fn omni_use_for_voice(engine: State<'_, Engine>) -> Result<VoiceStatus, String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .omni_use_for_voice()
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -5041,7 +5105,7 @@ pub async fn skill_reveal(engine: State<'_, Engine>, key: String) -> Result<(), 
         .skill_reveal(&key)
         .await
         .map_err(|error| error.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || open::that_detached(path))
+    tauri::async_runtime::spawn_blocking(move || open_detached(path))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| format!("could not reveal the skill folder: {error}"))

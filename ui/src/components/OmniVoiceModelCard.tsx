@@ -206,6 +206,15 @@ export function OmniVoiceModelCard({
   }
 
   const state = model?.state ?? 'missing'
+  // Until the status has loaded, do not claim the model is missing: it may be
+  // downloaded already and a failed status request must not offer a 22 GB
+  // download again.
+  const displayState = model ? state : actionError ? 'failed' : 'downloading'
+  const statusLabel = model
+    ? MODEL_LABELS[state]
+    : actionError
+      ? 'Unavailable'
+      : 'Checking…'
   const percent =
     model && model.totalBytes > 0
       ? Math.min(100, Math.round((model.bytesDownloaded / model.totalBytes) * 100))
@@ -213,6 +222,18 @@ export function OmniVoiceModelCard({
 
   return (
     <div className="omni-model" aria-label="MiniCPM-o 5.5 voice model">
+      {notice ? (
+        <p className="omni-model-notice" role="status">
+          <CircleCheck size={14} aria-hidden="true" />
+          {notice}
+        </p>
+      ) : null}
+      {actionError ? (
+        <p className="search-banner is-error" role="alert">
+          <CircleAlert size={15} aria-hidden="true" />
+          {actionError}
+        </p>
+      ) : null}
       <div className="omni-model-columns">
         <div className="omni-model-block">
           <div className="omni-model-block-head">
@@ -228,15 +249,18 @@ export function OmniVoiceModelCard({
           </div>
 
           <div className="search-model-state">
-            <span className={`search-model-badge is-${state}`} data-state={state}>
-              {state === 'ready' ? (
+            <span
+              className={`search-model-badge is-${displayState}`}
+              data-state={displayState}
+            >
+              {displayState === 'ready' ? (
                 <CircleCheck size={14} aria-hidden="true" />
-              ) : state === 'downloading' || state === 'verifying' ? (
+              ) : displayState === 'downloading' || displayState === 'verifying' ? (
                 <LoaderCircle size={14} aria-hidden="true" className="index-spin" />
               ) : (
                 <Download size={14} aria-hidden="true" />
               )}
-              {MODEL_LABELS[state]}
+              {statusLabel}
             </span>
             {model ? (
               <span className="search-model-loaded">{formatBytes(model.totalBytes)}</span>
@@ -268,7 +292,7 @@ export function OmniVoiceModelCard({
             </p>
           ) : null}
 
-          {state !== 'ready' && state !== 'downloading' && state !== 'verifying' ? (
+          {model && state !== 'ready' && state !== 'downloading' && state !== 'verifying' ? (
             <div className="omni-model-actions">
               <Button
                 variant="secondary"
@@ -443,18 +467,6 @@ export function OmniVoiceModelCard({
         </div>
       </div>
 
-      {notice ? (
-        <p className="omni-model-notice" role="status">
-          <CircleCheck size={14} aria-hidden="true" />
-          {notice}
-        </p>
-      ) : null}
-      {actionError ? (
-        <p className="search-banner is-error" role="alert">
-          <CircleAlert size={15} aria-hidden="true" />
-          {actionError}
-        </p>
-      ) : null}
     </div>
   )
 }

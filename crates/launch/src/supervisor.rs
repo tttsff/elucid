@@ -14,7 +14,7 @@ use std::io::{BufRead, BufReader, Read};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -224,7 +224,7 @@ pub fn start_node_process(
     data_dir: &Path,
 ) -> Result<RunningProcess, LaunchError> {
     let cwd = spec.cwd.canonicalize()?;
-    let mut command = Command::new(&spec.program);
+    let mut command = engine_env::command(&spec.program);
     command
         .args(&spec.args)
         .current_dir(&cwd)
@@ -679,7 +679,7 @@ fn reap_or_gone(pid_raw: i32) -> bool {
 
 #[cfg(not(unix))]
 fn terminate_group(pgid: u32, _force: bool) -> Result<(), LaunchError> {
-    let _ = Command::new("taskkill")
+    let _ = engine_env::command("taskkill")
         .args(["/PID", &pgid.to_string(), "/T", "/F"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

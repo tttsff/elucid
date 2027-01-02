@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -129,7 +129,7 @@ fn on_hyprland() -> bool {
 }
 
 fn run_output(program: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(program)
+    let out = engine_env::command(program)
         .args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -144,7 +144,7 @@ fn hyprland(script: &str) -> Result<String, String> {
     if !on_hyprland() {
         return Err("Hyprland window control is not available on this desktop.".to_owned());
     }
-    let out = Command::new("hyprctl")
+    let out = engine_env::command("hyprctl")
         .args(["repl", script])
         .stdin(Stdio::null())
         .output()
@@ -243,7 +243,7 @@ pub(crate) fn run_shell_command(
             .unwrap_or(DEFAULT_SHELL_TIMEOUT_SECS)
             .clamp(1, MAX_SHELL_TIMEOUT_SECS),
     );
-    let mut cmd = Command::new(shell);
+    let mut cmd = engine_env::command(shell);
     cmd.args([flag, command])
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -317,14 +317,14 @@ fn kill_process_tree(child: &mut std::process::Child) {
     #[cfg(unix)]
     {
         if let Ok(pid) = i32::try_from(child.id()) {
-            let _ = Command::new("kill")
+            let _ = engine_env::command("kill")
                 .args(["-TERM", "--", &format!("-{pid}")])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status();
             std::thread::sleep(Duration::from_millis(120));
-            let _ = Command::new("kill")
+            let _ = engine_env::command("kill")
                 .args(["-KILL", "--", &format!("-{pid}")])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -502,7 +502,7 @@ pub(crate) fn compute_desktop_bounds(monitors: &[MonitorRect]) -> DesktopBounds 
 
 #[cfg(target_os = "windows")]
 fn run_powershell(script: &str) -> Result<String, String> {
-    let out = Command::new("powershell.exe")
+    let out = engine_env::command("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .stdin(Stdio::null())
         .output()
@@ -899,7 +899,7 @@ pub(crate) fn window_action(
         }
         _ => {
             return Err(format!(
-                "Unknown window_action '{action}'. Use focus, close, fullscreen, maximize, float, move_workspace, move, or resize."
+                "Unknown window_action '{action}'. Use focus, close, fullscreen, maximize, float, move_workspace, move, or resize. To click a visible button use click_text; to click at a position use computer_input."
             ));
         }
     };
@@ -939,7 +939,7 @@ pub(crate) fn clipboard_get() -> Result<String, String> {
             .ok_or_else(|| "Could not read clipboard via pbpaste.".to_owned());
     }
     if std::env::var_os("WAYLAND_DISPLAY").is_some() && on_path("wl-paste").is_some() {
-        let out = Command::new("wl-paste")
+        let out = engine_env::command("wl-paste")
             .args(["--no-newline"])
             .stdin(Stdio::null())
             .output()
@@ -963,7 +963,7 @@ pub(crate) fn clipboard_get() -> Result<String, String> {
 pub(crate) fn clipboard_set(text: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        let mut child = Command::new("powershell.exe")
+        let mut child = engine_env::command("powershell.exe")
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -996,7 +996,7 @@ pub(crate) fn clipboard_set(text: &str) -> Result<(), String> {
     } else {
         return Err("No clipboard tool found (need wl-copy, xclip, or pbcopy).".to_owned());
     };
-    let mut child = Command::new(program)
+    let mut child = engine_env::command(program)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -1293,7 +1293,7 @@ fn detect_and_ocr_buttons(
     let dw: usize = 720;
     let dh: usize =
         ((u64::from(img_h) * dw as u64) / u64::from(img_w).max(1)).clamp(120, 720) as usize;
-    let out = match Command::new(&ffmpeg)
+    let out = match engine_env::command(&ffmpeg)
         .args([
             "-loglevel",
             "error",
@@ -1458,7 +1458,7 @@ fn detect_and_ocr_buttons(
                              [r][g]blend=all_mode=darken[rg];[rg][b]blend=all_mode=darken,negate,\
                              eq=contrast=1.4:brightness=0.12,pad=iw+28:ih+28:14:14:white"
                         );
-                        Command::new(ff)
+                        engine_env::command(ff)
                             .args(["-y", "-loglevel", "error", "-i", img_path, "-lavfi", &lavfi, &crop_str])
                             .stdin(Stdio::null())
                             .status()
@@ -1468,7 +1468,7 @@ fn detect_and_ocr_buttons(
                         let vf = format!(
                             "crop={iw}:{ih}:{ix}:{iy},format=gray,eq=contrast=1.3:brightness=0.08,pad=iw+28:ih+28:14:14:white"
                         );
-                        Command::new(ff)
+                        engine_env::command(ff)
                             .args(["-y", "-loglevel", "error", "-i", img_path, "-vf", &vf, &crop_str])
                             .stdin(Stdio::null())
                             .status()
@@ -1479,7 +1479,7 @@ fn detect_and_ocr_buttons(
                         let _ = std::fs::remove_file(&crop_path);
                         return None;
                     }
-                    let text = Command::new(tess)
+                    let text = engine_env::command(tess)
                         .args([&crop_str, "stdout", "-l", "eng", "--psm", "7", "-c", "tessedit_do_invert=0"])
                         .stdin(Stdio::null())
                         .output()
@@ -1554,13 +1554,13 @@ pub(crate) fn screen_text(
     let captured = win_capture_png(&tmp_str);
     #[cfg(not(target_os = "windows"))]
     let captured = if cfg!(target_os = "macos") {
-        Command::new("screencapture")
+        engine_env::command("screencapture")
             .args(["-x", &tmp_str])
             .status()
             .map_err(|e| format!("screencapture failed: {e}"))?
             .success()
     } else {
-        Command::new("grim")
+        engine_env::command("grim")
             .args([&tmp_str])
             .status()
             .map_err(|e| format!("grim failed: {e}"))?
@@ -1576,7 +1576,7 @@ pub(crate) fn screen_text(
     };
 
     let run_tess = |img_path: &str, psm: &str| -> Result<Vec<ScreenTextItem>, String> {
-        let out = Command::new(&tesseract)
+        let out = engine_env::command(&tesseract)
             .args([img_path, "stdout", "-l", "eng", "--psm", psm, "tsv"])
             .stdin(Stdio::null())
             .output()
@@ -1589,7 +1589,14 @@ pub(crate) fn screen_text(
     };
 
     // Pass 1: PSM 3 preserves prose paragraphs (high line_words) while reading normal text.
-    let mut items = run_tess(&tmp_str, "3").unwrap_or_default();
+    let mut ocr_error = None;
+    let mut items = match run_tess(&tmp_str, "3") {
+        Ok(items) => items,
+        Err(error) => {
+            ocr_error = Some(error);
+            Vec::new()
+        }
+    };
 
     // Pass 2: Pure-Rust button-pill detector + parallel per-button PSM-7 OCR finds colored,
     // dark, and gray buttons (e.g. orange "I Accept", blue "Sign in", gray "Reject all").
@@ -1608,6 +1615,17 @@ pub(crate) fn screen_text(
         }
     }
     let _ = std::fs::remove_file(&tmp);
+    if items.is_empty()
+        && let Some(error) = ocr_error
+    {
+        let error = error.trim();
+        let error = if error.chars().count() > 240 {
+            error.chars().take(240).collect::<String>()
+        } else {
+            error.to_owned()
+        };
+        return Err(format!("screen text OCR failed: {error}"));
+    }
 
     // Offset by virtual desktop min_x/min_y and drop hits inside Elucid's own window.
     let self_rects = self_window_rects();
@@ -1858,7 +1876,7 @@ print("OK")
 fn run_uinput(payload: &Value) -> Result<(), String> {
     let python =
         on_path("python3").ok_or_else(|| "python3 is required for /dev/uinput.".to_owned())?;
-    let mut child = Command::new(python)
+    let mut child = engine_env::command(python)
         .args(["-c", UINPUT_PYTHON_HELPER])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1992,7 +2010,7 @@ pub(crate) fn send_key_combo(combo: &str) -> Result<String, String> {
                 other => other.to_owned(),
             });
         }
-        let status = Command::new("wtype")
+        let status = engine_env::command("wtype")
             .args(&args)
             .status()
             .map_err(|e| format!("wtype failed: {e}"))?;
@@ -2007,7 +2025,7 @@ pub(crate) fn send_key_combo(combo: &str) -> Result<String, String> {
             .cloned()
             .collect::<Vec<_>>()
             .join("+");
-        let status = Command::new("xdotool")
+        let status = engine_env::command("xdotool")
             .args(["key", &xcombo])
             .status()
             .map_err(|e| format!("xdotool failed: {e}"))?;
@@ -2081,7 +2099,7 @@ pub(crate) fn type_text(text: &str, press_enter: bool) -> Result<String, String>
             }
             pasted?;
         } else if std::env::var_os("WAYLAND_DISPLAY").is_some() && on_path("wtype").is_some() {
-            let status = Command::new("wtype")
+            let status = engine_env::command("wtype")
                 .args(["--", text])
                 .status()
                 .map_err(|e| format!("wtype failed: {e}"))?;
@@ -2089,7 +2107,7 @@ pub(crate) fn type_text(text: &str, press_enter: bool) -> Result<String, String>
                 return Err("wtype failed to type text.".to_owned());
             }
         } else if std::env::var_os("DISPLAY").is_some() && on_path("xdotool").is_some() {
-            let status = Command::new("xdotool")
+            let status = engine_env::command("xdotool")
                 .args(["type", "--clearmodifiers", "--", text])
                 .status()
                 .map_err(|e| format!("xdotool failed: {e}"))?;
@@ -2260,14 +2278,14 @@ pub(crate) fn screen_fingerprint() -> Option<Vec<u8>> {
     let ok = win_capture_png(&tmp_str);
     #[cfg(not(target_os = "windows"))]
     let ok = if cfg!(target_os = "macos") {
-        Command::new("screencapture")
+        engine_env::command("screencapture")
             .args(["-x", &tmp_str])
             .stdin(Stdio::null())
             .status()
             .map(|s| s.success())
             .unwrap_or(false)
     } else {
-        Command::new("grim")
+        engine_env::command("grim")
             .args(["-s", "0.25", &tmp_str])
             .stdin(Stdio::null())
             .status()
@@ -2278,7 +2296,7 @@ pub(crate) fn screen_fingerprint() -> Option<Vec<u8>> {
         let _ = std::fs::remove_file(&tmp);
         return None;
     }
-    let out = Command::new(ffmpeg)
+    let out = engine_env::command(ffmpeg)
         .args([
             "-loglevel",
             "error",
@@ -2774,7 +2792,7 @@ pub fn list_cameras() -> Vec<CameraDevice> {
         let Some(ffmpeg) = on_path("ffmpeg").or_else(|| on_path("ffmpeg.exe")) else {
             return Vec::new();
         };
-        let out = Command::new(ffmpeg)
+        let out = engine_env::command(ffmpeg)
             .args(["-list_devices", "true", "-f", "dshow", "-i", "dummy"])
             .stdin(Stdio::null())
             .output()
@@ -2916,7 +2934,7 @@ pub fn capture_camera(preferred_device: Option<&str>) -> Result<CameraCapture, S
         "4",
         &tmp_str,
     ]);
-    let ok = Command::new(&ffmpeg)
+    let ok = engine_env::command(&ffmpeg)
         .args(&args)
         .stdin(Stdio::null())
         .output()
@@ -2940,7 +2958,7 @@ pub fn capture_camera(preferred_device: Option<&str>) -> Result<CameraCapture, S
             "4",
             &tmp_str,
         ]);
-        let out = Command::new(&ffmpeg)
+        let out = engine_env::command(&ffmpeg)
             .args(&fallback)
             .stdin(Stdio::null())
             .output()
@@ -3300,7 +3318,7 @@ impl CameraLive {
             "-".to_owned(),
         ]);
 
-        let mut child = Command::new(&ffmpeg)
+        let mut child = engine_env::command(&ffmpeg)
             .args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

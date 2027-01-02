@@ -36,7 +36,7 @@ mod unix_main {
             "engine-daemon listening on {}",
             daemon.socket_path().display()
         );
-        while !stop.load(Ordering::SeqCst) {
+        while !stop.load(Ordering::SeqCst) && !daemon.shutdown_requested() {
             thread::sleep(Duration::from_millis(100));
         }
         daemon.stop()?;

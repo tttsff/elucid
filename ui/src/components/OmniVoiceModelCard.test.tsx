@@ -86,6 +86,30 @@ describe('OmniVoiceModelCard', () => {
     expect(await screen.findByText('Ready')).toBeInTheDocument()
   })
 
+
+  it('shows a checking state instead of offering a download while status loads', async () => {
+    let resolveStatus: (value: OmniModelStatus) => void = () => {}
+    vi.mocked(getOmniModelStatus).mockReturnValue(
+      new Promise<OmniModelStatus>((resolve) => {
+        resolveStatus = resolve
+      }),
+    )
+    render(<OmniVoiceModelCard />)
+    expect(screen.getByText('Checking…')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Download model/ })).not.toBeInTheDocument()
+    resolveStatus(readyModel)
+    expect(await screen.findByText('Ready')).toBeInTheDocument()
+    expect(screen.queryByText('Not downloaded')).not.toBeInTheDocument()
+  })
+
+  it('shows a failed status request without offering a download', async () => {
+    vi.mocked(getOmniModelStatus).mockRejectedValue(new Error('status unavailable'))
+    render(<OmniVoiceModelCard />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('status unavailable')
+    expect(screen.getByText('Unavailable')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Download model/ })).not.toBeInTheDocument()
+  })
+
   it('applies the local omni provider when the engine is ready', async () => {
     vi.mocked(getOmniModelStatus).mockResolvedValue(readyModel)
     vi.mocked(getOmniRuntimeStatus).mockResolvedValue(runtime('ready', readyModel))

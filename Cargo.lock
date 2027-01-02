@@ -1379,6 +1379,7 @@ dependencies = [
  "engine-adapters",
  "engine-domain",
  "engine-elucid",
+ "engine-env",
  "engine-plugin",
  "engine-remote",
  "engine-search",
@@ -1448,6 +1449,7 @@ dependencies = [
  "engine-debug",
  "engine-domain",
  "engine-elucid",
+ "engine-env",
  "engine-evidence",
  "engine-gateway",
  "engine-http",
@@ -1509,6 +1511,7 @@ dependencies = [
  "engine-adapter-api",
  "engine-code",
  "engine-domain",
+ "engine-env",
  "engine-launch",
  "engine-ucm",
  "roxmltree",
@@ -1556,6 +1559,7 @@ name = "engine-debug"
 version = "0.1.0"
 dependencies = [
  "engine-domain",
+ "engine-env",
  "engine-launch",
  "flate2",
  "reqwest",
@@ -1582,11 +1586,16 @@ dependencies = [
 name = "engine-elucid"
 version = "0.1.0"
 dependencies = [
+ "engine-env",
  "serde",
  "serde_json",
  "thiserror 2.0.24",
  "uuid",
 ]
+
+[[package]]
+name = "engine-env"
+version = "0.1.0"
 
 [[package]]
 name = "engine-evidence"
@@ -1651,6 +1660,7 @@ dependencies = [
 name = "engine-languages"
 version = "0.1.0"
 dependencies = [
+ "engine-env",
  "engine-ucm",
  "lsp-types",
  "nix 0.32.0",
@@ -1684,6 +1694,7 @@ name = "engine-launch"
 version = "0.1.0"
 dependencies = [
  "engine-domain",
+ "engine-env",
  "nix 0.32.0",
  "reqwest",
  "serde",
@@ -1708,6 +1719,7 @@ dependencies = [
 name = "engine-mcp"
 version = "0.1.0"
 dependencies = [
+ "engine-env",
  "http",
  "rmcp",
  "serde",
@@ -1732,6 +1744,7 @@ dependencies = [
 name = "engine-remote"
 version = "0.1.0"
 dependencies = [
+ "engine-env",
  "serde",
  "tempfile",
  "thiserror 2.0.24",
@@ -1815,6 +1828,7 @@ dependencies = [
 name = "engine-testing"
 version = "0.1.0"
 dependencies = [
+ "engine-env",
  "nix 0.32.0",
  "serde",
  "serde_json",
@@ -1833,6 +1847,7 @@ dependencies = [
 name = "engine-workspace"
 version = "0.1.0"
 dependencies = [
+ "engine-env",
  "nix 0.32.0",
  "serde",
  "serde_json",

@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -821,6 +821,7 @@ fn open(text: &str, apps: &[DesktopApp]) -> Option<Step> {
     for lead in [
         "open up ",
         "open ",
+        "opening ",
         "launch ",
         "start up ",
         "start ",
@@ -1161,7 +1162,7 @@ fn app_of_kind(category: &str, apps: &[DesktopApp]) -> Option<DesktopApp> {
 }
 
 fn output(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program)
+    let output = engine_env::command(program)
         .args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -1401,7 +1402,7 @@ fn parse_entry(id: &str, text: &str) -> Option<DesktopApp> {
 /// Start a program that outlives this one. Its exit is waited for on a thread of
 /// its own, so that short-lived launchers do not stay behind as zombies.
 pub(crate) fn spawn_detached(program: &Path, args: &[String], cwd: &Path) -> Result<u32, String> {
-    let mut command = Command::new(program);
+    let mut command = engine_env::command(program);
     command
         .args(args)
         .current_dir(cwd)
@@ -1435,7 +1436,7 @@ pub(crate) fn notify(title: &str, body: &str) {
         // Still works on desktops with notify-send, and macOS has its own below.
     }
     if cfg!(target_os = "windows") {
-        let _ = Command::new("powershell.exe")
+        let _ = engine_env::command("powershell.exe")
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -1459,7 +1460,7 @@ pub(crate) fn notify(title: &str, body: &str) {
             escape(body),
             escape(title)
         );
-        let _ = Command::new("osascript")
+        let _ = engine_env::command("osascript")
             .args(["-e", &script])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -1468,7 +1469,7 @@ pub(crate) fn notify(title: &str, body: &str) {
         return;
     }
     if let Some(program) = on_path("notify-send") {
-        let _ = Command::new(program)
+        let _ = engine_env::command(program)
             .args(["-a", "Elucid", "--", title, body])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -2103,6 +2104,10 @@ mod tests {
         assert_eq!(opened("byt till kitty"), Some("switch kitty".into()));
         assert_eq!(
             opened("Öppna YouTube, tack."),
+            Some("https://www.youtube.com/".into())
+        );
+        assert_eq!(
+            opened("Opening YouTube"),
             Some("https://www.youtube.com/".into())
         );
         assert_eq!(
