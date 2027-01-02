@@ -24,6 +24,7 @@ members = [
     "crates/http",
     "crates/launch",
     "crates/mcp",
+    "crates/messaging",
     "crates/plugin",
     "crates/elucid",
     "crates/remote",

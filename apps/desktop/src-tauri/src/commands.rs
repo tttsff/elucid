@@ -17,21 +17,21 @@ use engine::{
     MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
     MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
     MemoryReviewDecision, MemoryReviewOutcome, MemoryScope, MemorySettings, MemorySettingsUpdate,
-    OmniModelStatus, OmniRuntimeSettings, OmniRuntimeStatus, PatchFileRequest, PathSelectionToken,
-    Payload, ProjectSummary, RepeatedQuery, ReplacePrepareRequest, RetentionPolicy, RunPlan,
-    RunPlanView, SavedFile, Schedule, ScreenCapture, SearchRequest, SearchResponse, SearchStatus,
-    SessionInfo, SessionRead, SessionSearchResponse, SkillCreateRequest, SkillCreateScope,
-    SkillDeleteRequest, SkillDetail, SkillExportRequest, SkillExportResult, SkillImportDestination,
-    SkillImportPreview, SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest,
-    SkillTrustCurrentEntry, SkillUpdateRequest, SkillsOverview, SourceContent, StoryComparison,
-    StoryExportStatus, StructureOverview, SymbolContext, TerminalCommand, TerminalEvent,
-    TerminalInfo, TerminalOpenRequest, TerminalResult, TestCancelResult, TestCatalogReport,
-    TestRunId, TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent, TestWatchId,
-    TestWatchInfo, TestWatchStopResult, TinyAsrStatus, UcmNode, VoiceAudio, VoiceCaptureInfo,
-    VoiceIdEnrollment, VoiceIdStatus, VoiceInputDevice, VoiceLiveEvent, VoiceOutcome, VoicePhase,
-    VoiceRecordingLevel, VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript,
-    WebSettings, WebStatus, WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences,
-    WorkspacePurgeReport,
+    MessagingPlatformInput, MessagingStatusView, OmniModelStatus, OmniRuntimeSettings,
+    OmniRuntimeStatus, PatchFileRequest, PathSelectionToken, Payload, ProjectSummary,
+    RepeatedQuery, ReplacePrepareRequest, RetentionPolicy, RunPlan, RunPlanView, SavedFile,
+    Schedule, ScreenCapture, SearchRequest, SearchResponse, SearchStatus, SessionInfo, SessionRead,
+    SessionSearchResponse, SkillCreateRequest, SkillCreateScope, SkillDeleteRequest, SkillDetail,
+    SkillExportRequest, SkillExportResult, SkillImportDestination, SkillImportPreview,
+    SkillPreview, SkillRootRecord, SkillRootScope, SkillRootsUpdateRequest, SkillTrustCurrentEntry,
+    SkillUpdateRequest, SkillsOverview, SourceContent, StoryComparison, StoryExportStatus,
+    StructureOverview, SymbolContext, TerminalCommand, TerminalEvent, TerminalInfo,
+    TerminalOpenRequest, TerminalResult, TestCancelResult, TestCatalogReport, TestRunId,
+    TestRunInfo, TestRunRecord, TestRunRequest, TestServiceEvent, TestWatchId, TestWatchInfo,
+    TestWatchStopResult, TinyAsrStatus, UcmNode, VoiceAudio, VoiceCaptureInfo, VoiceIdEnrollment,
+    VoiceIdStatus, VoiceInputDevice, VoiceLiveEvent, VoiceOutcome, VoicePhase, VoiceRecordingLevel,
+    VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript, WebSettings, WebStatus,
+    WorkspaceEvent, WorkspaceEventEnvelope, WorkspacePreferences, WorkspacePurgeReport,
 };
 use engine_domain::{Action, ActionId, SpanId, Story};
 use engine_elucid::{
@@ -3603,6 +3603,64 @@ pub async fn agent_restore_session_changes(
 ) -> Result<Vec<AgentFileChangeView>, String> {
     engine
         .agent_restore_session_changes(&session_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn messaging_status(engine: State<'_, Engine>) -> MessagingStatusView {
+    engine.messaging_status()
+}
+
+#[tauri::command]
+pub fn messaging_decide_pairing(
+    engine: State<'_, Engine>,
+    code: String,
+    approve: bool,
+) -> Result<MessagingStatusView, String> {
+    engine
+        .messaging_decide_pairing(&code, approve)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn messaging_revoke_user(
+    engine: State<'_, Engine>,
+    platform: String,
+    user_id: String,
+) -> Result<MessagingStatusView, String> {
+    engine
+        .messaging_revoke_user(&platform, &user_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn messaging_save_platform(
+    engine: State<'_, Engine>,
+    platform: String,
+    input: MessagingPlatformInput,
+) -> Result<MessagingStatusView, String> {
+    engine
+        .messaging_save_platform(&platform, input)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn messaging_set_enabled(
+    engine: State<'_, Engine>,
+    enabled: bool,
+) -> Result<MessagingStatusView, String> {
+    engine
+        .messaging_set_enabled(enabled)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn messaging_restart(engine: State<'_, Engine>) -> Result<MessagingStatusView, String> {
+    engine
+        .messaging_restart()
         .await
         .map_err(|error| error.to_string())
 }

@@ -33,6 +33,7 @@ mod mcp;
 mod media;
 mod memory;
 mod memory_import;
+mod messaging;
 mod omni;
 mod patching;
 mod pipeline;
@@ -155,6 +156,10 @@ pub use memory_import::{
     MemoryImportProjectMapping, MemoryImportResult, MemoryImportScopeEffect, MemoryImportService,
     MemoryImportTargetMapping, MemoryProfileDiff, MemoryProfileDiffLine, MemoryProfileDiffLineKind,
     MemoryProjectRef, MemoryStagingCounts, MemoryTokenRegistry,
+};
+pub use messaging::{
+    AllowedUserView, MessagingLogView, MessagingPairingView, MessagingPlatformInput,
+    MessagingPlatformView, MessagingStatusView, PendingPairingView,
 };
 pub use omni::{
     HardwareInfo, OmniModelState, OmniModelStatus, OmniQuantView, OmniRuntimeSettings,

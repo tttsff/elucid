@@ -6,6 +6,16 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-02
+
+### Added
+- **Phone & messaging gateway:** new **Phone & messaging** dialog under Tools & settings (and the command palette) connects Elucid to Telegram, Discord, Slack, Matrix/Element, Mattermost, Rocket.Chat, Zulip, ntfy, IRC and a local token-protected Bridge/Webhook endpoint for WhatsApp, Signal, iMessage, LINE or custom bridges.
+- **Full agent work from chat apps:** each chat is bound to a real Elucid agent session in an open project. Slash commands cover `/open`, `/new`, `/sessions`, `/resume`, `/status`, `/model`, `/mode`, `/stop`, `/approve`, `/deny`, `/reset`, `/whoami` and `/help`. Messages arriving during a turn are queued in order, typing indicators are shown where supported, and long replies are split without breaking Markdown code fences.
+- **Pairing and approvals on the phone:** optional per-platform user allowlists plus one-time 8-character pairing codes (1-hour expiry, rate limited) approved or revoked in the dialog. Tool approvals keep the desktop safety flow and appear as **Approve** / **Deny** buttons on Telegram, Discord and Slack, with `/approve` and `/deny` fallbacks on every platform.
+- **Photos and vision:** image attachments from Telegram, Discord, Slack, Matrix, Mattermost, Rocket.Chat, ntfy and the Bridge are downloaded, size-limited, sniffed and passed to the agent as vision images for local MiniCPM-o or cloud vision models.
+- **Durable gateway state and logs:** platform settings, secrets, pairing grants and chat-to-session bindings persist in owner-only files in the Elucid data dir; the dialog shows live connection state, recent logs and pending pairings. The gateway auto-starts with Elucid when enabled.
+- **Docs and tests:** `docs/messaging.md` covers every platform, commands and the Bridge HTTP protocol. Added live integration tests with fake Telegram and OpenAI-compatible servers covering round trips, slash commands, pairing, approval-button file writes, and Bridge HTTP inbound/outbox delivery.
+
 ## [0.7.0] - 2027-01-02
 
 ### Added

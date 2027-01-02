@@ -97,6 +97,10 @@ pub fn run() -> tauri::Result<()> {
                             daemon,
                         });
                     }
+                    let messaging = engine.clone();
+                    tauri::async_runtime::spawn(async move {
+                        messaging.messaging_autostart().await;
+                    });
                     // Things said for later run while the window is open.
                     let schedules = engine.clone();
                     let schedule_app = app.handle().clone();
@@ -198,6 +202,12 @@ pub fn run() -> tauri::Result<()> {
             commands::pick_memory_import_source,
             commands::pick_memory_export_destination,
             commands::agent_send,
+            commands::messaging_status,
+            commands::messaging_decide_pairing,
+            commands::messaging_revoke_user,
+            commands::messaging_save_platform,
+            commands::messaging_set_enabled,
+            commands::messaging_restart,
             commands::resolve_attachments,
             commands::agent_story_context,
             commands::preview_attachments,

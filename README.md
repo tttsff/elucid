@@ -251,6 +251,11 @@ writes the files while a live local playground refreshes in real time.
   safe links and command status.
 - **Plugins & remote hosts.** Capability-scoped daemon plugins (`plugin.json`) and SSH
   remote hosts verified with pinned host keys.
+- **Phone & messaging.** Work fully from your phone through Telegram, Discord, Slack,
+  Matrix/Element, Mattermost, Rocket.Chat, Zulip, ntfy, IRC or a token-protected
+  bridge/webhook (WhatsApp, Signal, iMessage, …). Messages run in real Elucid agent
+  sessions with projects, slash commands, pairing codes, approval buttons and image
+  prompts for vision models. See [docs/messaging.md](docs/messaging.md).
 - **Accessible & fast.** Command palette, remappable keymap, dark/light/high-contrast themes,
   focus-trapped dialogs and an automated axe-core accessibility suite.
 

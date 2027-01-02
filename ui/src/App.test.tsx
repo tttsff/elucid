@@ -3265,6 +3265,7 @@ describe('tools menu', () => {
       'Data & diagnostics',
       'Design & components',
       'Plugins & remote hosts',
+      'Phone & messaging',
       'Keyboard shortcuts?',
     ])
 

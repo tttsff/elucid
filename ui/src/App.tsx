@@ -31,6 +31,7 @@ import {
   PanelRightOpen,
   Search as SearchIcon,
   Settings,
+  Smartphone,
   Sparkles,
   Sun,
   Waypoints,
@@ -154,6 +155,12 @@ const ModelsDialog = lazy(() =>
 const PluginsRemoteDialog = lazy(() =>
   import('./components/PluginsRemoteDialog').then((module) => ({
     default: module.PluginsRemoteDialog,
+  })),
+)
+
+const MessagingDialog = lazy(() =>
+  import('./components/MessagingDialog').then((module) => ({
+    default: module.MessagingDialog,
   })),
 )
 
@@ -297,6 +304,7 @@ export default function App() {
   const [voiceCodeOpen, setVoiceCodeOpen] = useState(false)
   const [modelsOpen, setModelsOpen] = useState(false)
   const [pluginsOpen, setPluginsOpen] = useState(false)
+  const [messagingOpen, setMessagingOpen] = useState(false)
   const [pluginCommands, setPluginCommands] = useState<AppCommand[]>([])
   const pluginRuntimeRef = useRef<PluginRuntime | null>(null)
   const [searchMode, setSearchMode] = useState<'hybrid' | 'literal' | 'regex'>('hybrid')
@@ -1785,6 +1793,12 @@ export default function App() {
       shortcut: '',
       run: () => setPluginsOpen(true),
     },
+    {
+      id: 'messaging.open',
+      label: 'Open phone and messaging',
+      shortcut: '',
+      run: () => setMessagingOpen(true),
+    },
     ...pluginCommands,
     {
       id: 'view.code',
@@ -2329,6 +2343,12 @@ export default function App() {
                   onSelect: () => setPluginsOpen(true),
                 },
                 {
+                  id: 'messaging',
+                  label: 'Phone & messaging',
+                  icon: <Smartphone size={15} aria-hidden="true" />,
+                  onSelect: () => setMessagingOpen(true),
+                },
+                {
                   id: 'shortcuts',
                   label: 'Keyboard shortcuts',
                   icon: <Keyboard size={15} aria-hidden="true" />,
@@ -2869,6 +2889,12 @@ export default function App() {
           open={pluginsOpen}
           onOpenChange={setPluginsOpen}
           onCatalogChanged={() => void refreshPluginCommands()}
+        />
+      </OnceOpened>
+      <OnceOpened open={messagingOpen}>
+        <MessagingDialog
+          open={messagingOpen}
+          onOpenChange={setMessagingOpen}
         />
       </OnceOpened>
       <OnceOpened open={modelsOpen}>
