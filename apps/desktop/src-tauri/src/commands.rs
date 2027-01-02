@@ -11,8 +11,8 @@ use engine::{
     EditorLspEventEnvelope, EditorSessionCommand, EditorSessionEvent, Engine, FastVoiceStatus,
     FileWriteRequest, GitCommandOutput, GitCommitResult, GitGutterView, GitIdentity,
     GitTrustPreview, GitTrustRecord, GitWriteState, IndexReport, IndexStatus, LanguageServerStatus,
-    LanguageServerUpdate, LocalDataStatus, LspTrustDecision, ManualStart, McpServerInput,
-    McpServerView, McpTestResult, MediaOpenResult, MemoryClear, MemoryClearReport,
+    LanguageServerUpdate, LocalDataStatus, LocalModelsStatusView, LspTrustDecision, ManualStart,
+    McpServerInput, McpServerView, McpTestResult, MediaOpenResult, MemoryClear, MemoryClearReport,
     MemoryDeleteReport, MemoryEntryRecord, MemoryEntryView, MemoryExportResult,
     MemoryImportBatchView, MemoryImportOptions, MemoryImportPreview, MemoryImportResult,
     MemoryImportUndoOutcome, MemoryInput, MemoryOverview, MemoryPatch, MemoryProposalRecord,
@@ -3604,6 +3604,62 @@ pub async fn agent_restore_session_changes(
     engine
         .agent_restore_session_changes(&session_id)
         .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn local_models_status(
+    engine: State<'_, Engine>,
+) -> Result<LocalModelsStatusView, String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || engine.local_models_status())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn local_model_download(
+    engine: State<'_, Engine>,
+    model_id: String,
+    quant_id: String,
+) -> Result<LocalModelsStatusView, String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || engine.local_model_download(&model_id, &quant_id))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn local_model_set_binary_path(
+    engine: State<'_, Engine>,
+    path: String,
+) -> Result<LocalModelsStatusView, String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || engine.local_model_set_binary_path(&path))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn local_model_use(
+    engine: State<'_, Engine>,
+    model_id: String,
+    quant_id: String,
+) -> Result<LocalModelsStatusView, String> {
+    engine
+        .local_model_use(&model_id, &quant_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn local_model_stop(engine: State<'_, Engine>) -> Result<LocalModelsStatusView, String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || engine.local_model_stop())
+        .await
+        .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())
 }
 

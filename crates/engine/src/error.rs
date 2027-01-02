@@ -95,6 +95,8 @@ pub enum EngineError {
     Agent(String),
     #[error("messaging: {0}")]
     Messaging(String),
+    #[error("local model: {0}")]
+    LocalModels(String),
     #[error("story export: {0}")]
     StoryExport(String),
     #[error("memory: {0}")]

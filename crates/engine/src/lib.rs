@@ -29,6 +29,7 @@ mod form;
 mod git;
 mod index;
 mod local_data;
+mod local_models;
 mod mcp;
 mod media;
 mod memory;
@@ -141,6 +142,10 @@ pub use git::{EngineGitService, GitGutterView};
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
 pub use local_data::{
     LocalDataStatus, checkpoint_complete, redact_mutating_arguments, redact_mutating_tool_metadata,
+};
+pub use local_models::{
+    LOCAL_MODELS, LocalModelView, LocalModelsStatusView, LocalQuantView, LocalRecommendationView,
+    LocalServerView, local_model, local_quant,
 };
 pub use mcp::{McpSecretInput, McpServerInput, McpServerView, McpTestResult, McpToolChanges};
 pub use media::MediaOpenResult;

@@ -1,0 +1,88 @@
+# Local uncensored models
+
+Elucid can download and run current uncensored GGUF models entirely on your
+computer. Open **Models & AI → On-device models → Local uncensored models**, pick
+a model and quant, and use **Download & use recommended** (or **Use locally**
+after downloading). Elucid starts a managed `llama-server` on loopback and
+creates an OpenAI-compatible AI provider named **Local <model>**, ready for the
+Agent panel, Voice Code and the phone messaging gateway. No cloud key or network
+connection is needed after the model is downloaded.
+
+## Catalog
+
+Every entry is pinned to a Hugging Face revision and exact file sizes + SHA-256
+hashes (`crates/engine/src/local_models.rs`):
+
+| Model | Params | Quants offered | License |
+| --- | --- | --- | --- |
+| Qwen4 35B-A3B Uncensored | 35B · 3B active | Q8_0, Q4_K_M, IQ3_S | Apache-2.0 |
+| Qwen3.8 27B Uncensored | 27B | Q8_0, Q5_K_M, Q4_K_M, IQ4_XS | Apache-2.0 |
+| Muse-Glimmer 1.5 30B Uncensored | 30B | Q8_0, Q5_K_M, Q4_K_M, Q3_K_M | Apache-2.0 |
+| Gemma 4 26B A4B Uncensored | 26B · 4B active | Q8_0, Q5_K_M, Q4_K_M, Q3_K_M | Gemma 4 license |
+| Gemma 4 12B Uncensored | 12B | Q8_0, Q6_K, Q4_K_M | Gemma 4 license |
+| Inkling 2 Mini Uncensored | Mini | Q8_0, AD Q4_K, AD IQ2_M | Apache-2.0 |
+| DeepSeek-V4-Pro Qwen3.5 9B Uncensored | 9B | Q8_0, Q6_K, Q4_K_M, Q3_K_M | Apache-2.0 |
+| DeepSeek-V4-Pro Qwen3.5 4B Uncensored | 4B | Q8_0, Q4_K_M, Q3_K_M | Apache-2.0 |
+
+Sizes range from about 2.2 GB (DeepSeek 4B Q3_K_M) to about 60 GB
+(Qwen4 35B Q8_0). The catalog shows the source repository, license, context
+size (32K safe default), quant notes and whether a quant fits this computer.
+
+## Hardware recommendation
+
+The card reads CPU, RAM, GPU/VRAM (including unified memory on AMD APUs and
+Apple Silicon) and free disk space with the same hardware probe as the local
+voice model. A quant fits when its file bytes plus 2 GiB memory headroom fit the
+usable memory (dedicated VRAM, unified GPU memory or RAM) and its bytes plus
+2 GiB disk headroom fit free disk. Elucid recommends the first (newest/flagship)
+model that has a fitting quant and the highest-quality quant of that model that
+fits. On small machines it falls through to the 4B models; if nothing fits it
+names the smallest entry and explains why.
+
+## Download and verification
+
+Models are saved to
+`<Elucid data dir>/models/local-uncensored/<model-id>/<quant-id>/`. Downloads
+write a `.part` file, check HTTP size and stream SHA-256 while writing, rename
+to the final filename only after the hash matches, and write a `.verified`
+marker containing the pinned `repo@revision`. Progress is shown live. Only one
+download runs at a time. The status request is fast (size + marker check); the
+full SHA-256 is verified again when a model is started after an Elucid restart.
+
+## Running locally
+
+`llama-server` comes from [llama.cpp](https://github.com/ggml-org/llama.cpp).
+Elucid looks for it in this order:
+
+1. The **llama-server binary** path saved in the Local uncensored models card.
+2. `ELUCID_LLAMA_SERVER` or `LLAMA_SERVER` environment variables.
+3. `llama-server` (or `llama-server.exe`) on `PATH`.
+4. Common install folders (`/usr/bin`, `/usr/local/bin`, Homebrew, and
+   `~/Developer/llama.cpp/build/bin`, `~/llama.cpp/build/bin`, `~/.local/bin`,
+   `~/models/llama.cpp/build/bin`).
+
+Elucid starts it on `127.0.0.1` with the first free port in `19096–19127`, 32K
+context and full GPU layer offload (`--n-gpu-layers 999`; llama.cpp falls back
+to CPU when no GPU backend is available). stdout/stderr go to
+`<Elucid data dir>/models/local-uncensored/llama-server.log`. A monitor thread
+polls `/health` and marks the server ready; if the process exits or times out
+after 300 seconds the error and log tail are shown.
+
+Using a model creates or updates the AI provider **Local <model name>**
+(`OpenAI-compatible`, `http://127.0.0.1:<port>/v1`, model id = catalog id,
+600 s timeout, 32K context) and makes it the default. **Stop local model** stops
+the process and clears the active model, while the downloaded files stay for
+next time. When Elucid starts again, an active downloaded model is restarted
+automatically and the existing provider is repointed without changing whether
+it is default.
+
+## Live test
+
+The ignored integration test downloads the real DeepSeek-V4-Pro-Qwen3.5 4B
+Q3_K_M model, verifies its hash, starts `llama-server`, checks the generated
+local provider, asks the model directly, and runs one complete Elucid agent
+turn with it:
+
+```bash
+cargo test -p engine --test local_models_live -- --ignored --nocapture
+```

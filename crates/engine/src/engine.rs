@@ -215,6 +215,7 @@ pub(crate) struct EngineInner {
     api: Arc<ApiRuntime>,
     pub(crate) mcp: Arc<crate::mcp::McpRuntime>,
     pub(crate) messaging: Arc<crate::messaging::MessagingRuntime>,
+    pub(crate) local_models: Arc<crate::local_models::LocalModelsRuntime>,
     commit_lock: tokio::sync::Mutex<()>,
     adapters: Arc<AdapterRegistry>,
     node_tracing: StdMutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
@@ -625,6 +626,10 @@ impl Engine {
         let _ = path_selection.sweep(now_ms());
         let omni = Arc::new(OmniRuntime::new(data_dir, Arc::clone(&store)));
         let tinyasr = Arc::new(TinyAsrRuntime::new(data_dir));
+        let local_models = Arc::new(crate::local_models::LocalModelsRuntime::new(
+            data_dir,
+            Arc::clone(&store),
+        ));
         Ok(Self {
             inner: Arc::new(EngineInner {
                 _instance_lock: instance_lock,
@@ -656,6 +661,7 @@ impl Engine {
                 api: Arc::new(ApiRuntime::default()),
                 mcp: Arc::new(crate::mcp::McpRuntime::default()),
                 messaging: Arc::new(crate::messaging::MessagingRuntime::new(data_dir)),
+                local_models,
                 commit_lock: tokio::sync::Mutex::new(()),
                 adapters,
                 node_tracing: StdMutex::new(None),

@@ -216,7 +216,7 @@ writes the files while a live local playground refreshes in real time.
 | **Shell & any local file** | Full `bash -lc` (PowerShell on Windows) and read/write anywhere on disk, with or without a project |
 | **OCR button clicking** | Built-in `screen_text` finds logical `(x, y)` coordinates on scaled displays |
 | **Routines & watchers** | Zero-token custom routines + Wayland/macOS/Windows window, OCR and PID watchers |
-| **Local AI + BYOK** | MiniCPM-o 5.5 Uncensored (six quants, hardware-based recommendation) + TinyASR + Piper + WeSpeaker, or Anthropic / OpenAI / Gemini / DeepSeek / Kimi / MiniMax / Qwen / GLM / OpenRouter / Ollama / LM Studio |
+| **Local AI + BYOK** | MiniCPM-o 5.5 Uncensored + TinyASR + Piper + WeSpeaker, current uncensored agent GGUFs (Qwen4, Qwen3.8, Muse-Glimmer, Gemma 4, Inkling, DeepSeek-V4-Pro) with hardware recommendation and managed llama-server, or Anthropic / OpenAI / Gemini / DeepSeek / Kimi / MiniMax / Qwen / GLM / OpenRouter / Ollama / LM Studio |
 | **Bilingual voice** | English and Swedish built in (plus 75 recognition languages) |
 | **Full coding workspace** | Live UI-to-DB Story tracing, hybrid code search, editor, Git diff and commits, API client, terminal & tests |
 
@@ -256,6 +256,12 @@ writes the files while a live local playground refreshes in real time.
   bridge/webhook (WhatsApp, Signal, iMessage, …). Messages run in real Elucid agent
   sessions with projects, slash commands, pairing codes, approval buttons and image
   prompts for vision models. See [docs/messaging.md](docs/messaging.md).
+- **Local uncensored models.** Models & AI shows a hardware recommendation and
+  one-click download/use for current uncensored GGUF models (Qwen4 35B-A3B,
+  Qwen3.8 27B, Muse-Glimmer 1.5 30B, Gemma 4 26B-A4B/12B, Inkling 2 Mini,
+  DeepSeek-V4-Pro Qwen3.5 9B/4B) with pinned SHA-256, quant selection, a managed
+  llama-server and an automatic local AI provider. See
+  [docs/local-models.md](docs/local-models.md).
 - **Accessible & fast.** Command palette, remappable keymap, dark/light/high-contrast themes,
   focus-trapped dialogs and an automated axe-core accessibility suite.
 

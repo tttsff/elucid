@@ -1719,3 +1719,85 @@ export function exportForm(script: string, format: string, name?: string): Promi
 export function getFormSpec(): Promise<string> {
   return invoke<string>('form_spec')
 }
+
+export type LocalQuantView = {
+  id: string
+  label: string
+  note: string
+  totalBytes: number
+  downloaded: boolean
+  recommended: boolean
+  fitMemory: boolean
+  fitDisk: boolean
+  state: 'missing' | 'downloading' | 'verifying' | 'ready' | 'failed'
+  bytesDownloaded: number
+  error: string | null
+}
+
+export type LocalModelView = {
+  id: string
+  name: string
+  description: string
+  source: string
+  license: string
+  params: string
+  contextTokens: number
+  quants: LocalQuantView[]
+}
+
+export type LocalRecommendationView = {
+  modelId: string
+  modelName: string
+  quantId: string
+  quantLabel: string
+  totalBytes: number
+  reason: string
+  downloaded: boolean
+}
+
+export type LocalServerView = {
+  state: 'stopped' | 'starting' | 'ready' | 'failed'
+  modelId: string | null
+  modelName: string | null
+  quantId: string | null
+  port: number | null
+  endpoint: string | null
+  error: string | null
+  binaryPath: string | null
+  logPath: string
+}
+
+export type LocalModelsStatus = {
+  hardware: SystemHardware
+  recommendation: LocalRecommendationView
+  models: LocalModelView[]
+  server: LocalServerView
+}
+
+export function getLocalModelsStatus(): Promise<LocalModelsStatus> {
+  return invoke<LocalModelsStatus>('local_models_status')
+}
+
+export function downloadLocalModel(
+  modelId: string,
+  quantId: string,
+): Promise<LocalModelsStatus> {
+  return invoke<LocalModelsStatus>('local_model_download', { modelId, quantId })
+}
+
+export function applyLocalModel(
+  modelId: string,
+  quantId: string,
+): Promise<LocalModelsStatus> {
+  return invoke<LocalModelsStatus>('local_model_use', { modelId, quantId })
+}
+
+export function stopLocalModel(): Promise<LocalModelsStatus> {
+  return invoke<LocalModelsStatus>('local_model_stop')
+}
+
+export function setLocalModelBinaryPath(
+  path: string,
+): Promise<LocalModelsStatus> {
+  return invoke<LocalModelsStatus>('local_model_set_binary_path', { path })
+}

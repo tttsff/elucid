@@ -101,6 +101,10 @@ pub fn run() -> tauri::Result<()> {
                     tauri::async_runtime::spawn(async move {
                         messaging.messaging_autostart().await;
                     });
+                    let local_models = engine.clone();
+                    tauri::async_runtime::spawn(async move {
+                        local_models.local_models_autostart().await;
+                    });
                     // Things said for later run while the window is open.
                     let schedules = engine.clone();
                     let schedule_app = app.handle().clone();
@@ -202,6 +206,11 @@ pub fn run() -> tauri::Result<()> {
             commands::pick_memory_import_source,
             commands::pick_memory_export_destination,
             commands::agent_send,
+            commands::local_models_status,
+            commands::local_model_download,
+            commands::local_model_set_binary_path,
+            commands::local_model_use,
+            commands::local_model_stop,
             commands::messaging_status,
             commands::messaging_decide_pairing,
             commands::messaging_revoke_user,

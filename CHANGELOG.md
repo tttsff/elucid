@@ -6,6 +6,14 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-02
+
+### Added
+- **Local uncensored model picker and recommendation:** Models & AI now includes a **Local uncensored models** card with eight current uncensored GGUF families — Qwen4 35B-A3B, Qwen3.8 27B, Muse-Glimmer 1.5 30B, Gemma 4 26B-A4B, Gemma 4 12B, Inkling 2 Mini, DeepSeek-V4-Pro Qwen3.5 9B and 4B — and 28 quants from ~2.2 GB to ~60 GB.
+- **Hardware-based recommendation:** reads CPU, RAM, GPU/VRAM (including unified memory) and free disk, then recommends the best model and quant that fits with 2 GiB memory and disk headroom; each model shows per-quant fit hints, sizes, notes and a recommended quant.
+- **Verified one-click download and local runtime:** pinned Hugging Face revisions, exact file sizes and streaming SHA-256 verification, resumable-safe `.part` handling, live progress, and a managed `llama-server` runtime on loopback (auto-detected or user-configured binary path, health monitoring, log tail on failure). **Download & use** downloads, verifies, starts the server and creates/updates the **Local <model>** OpenAI-compatible provider as default; **Stop local model** stops the process and the active downloaded model restarts automatically on next launch.
+- **Docs and tests:** `docs/local-models.md`, catalog/recommendation unit tests, UI tests for the recommendation/download/use/stop flow, and an ignored live integration test that downloads a real 2.3 GB model, verifies it, starts llama-server, checks the provider and completes an Elucid agent turn fully locally.
+
 ## [0.8.0] - 2027-01-02
 
 ### Added

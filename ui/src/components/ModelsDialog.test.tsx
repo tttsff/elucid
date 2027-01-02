@@ -51,6 +51,29 @@ vi.mock('../api', () => ({
   speakText: vi.fn(),
   applyTinyAsrForVoice: vi.fn(),
   openExternal: vi.fn().mockResolvedValue(undefined),
+  getLocalModelsStatus: vi.fn().mockResolvedValue({
+    hardware: {
+      cpu: 'Test CPU', cores: 8, memoryBytes: 32 * 1024 ** 3, gpu: null,
+      gpuMemoryBytes: 0, unified: false, usableMemoryBytes: 32 * 1024 ** 3,
+      diskFreeBytes: 100 * 1024 ** 3, recommendedQuant: 'q4-k-m',
+      recommendation: 'Q4_K_M fits this computer.',
+    },
+    recommendation: {
+      modelId: 'test-model', modelName: 'Test Uncensored', quantId: 'q4-k-m',
+      quantLabel: 'Q4_K_M', totalBytes: 4 * 1024 ** 3,
+      reason: 'Fits this computer.', downloaded: false,
+    },
+    models: [],
+    server: {
+      state: 'stopped', modelId: null, modelName: null, quantId: null,
+      port: null, endpoint: null, error: null, binaryPath: '/usr/bin/llama-server',
+      logPath: '/tmp/llama-server.log',
+    },
+  }),
+  downloadLocalModel: vi.fn(),
+  applyLocalModel: vi.fn(),
+  stopLocalModel: vi.fn(),
+  setLocalModelBinaryPath: vi.fn(),
 }))
 
 const searchStatus = {

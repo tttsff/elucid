@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useState } from 'react'
 import { useDialogFocusReturn } from '../focusReturn'
 import { Button } from './ui/button'
+import { LocalModelsCard } from './LocalModelsCard'
 import { OmniVoiceModelCard } from './OmniVoiceModelCard'
 import { TinyAsrModelCard } from './TinyAsrModelCard'
 import { FastVoiceCard } from './FastVoiceCard'
@@ -693,8 +694,8 @@ export function ModelsDialog({
               <Dialog.Description className="keymap-description">
                 Download the on-device models or connect any AI model — a paid API (Anthropic,
                 OpenAI, Gemini, DeepSeek, Kimi, MiniMax, Qwen, GLM, OpenRouter and more) or a
-                local server (Ollama, LM Studio, llama.cpp, Strata). Everything is optional: pick
-                what you need.
+                local server (Ollama, LM Studio, llama.cpp, Strata) or a downloaded uncensored
+                local model. Everything is optional: pick what you need.
               </Dialog.Description>
             </div>
             <Dialog.Close className="palette-close" aria-label="Close models and AI">
@@ -873,6 +874,13 @@ export function ModelsDialog({
               />
 
               <FastVoiceCard />
+
+              <LocalModelsCard
+                onApplied={(name) => {
+                  setNotice(`${name} is now your local AI provider.`)
+                  void loadProviders()
+                }}
+              />
             </section>
 
             <section className="models-section" aria-label="AI model providers">
