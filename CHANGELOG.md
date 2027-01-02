@@ -6,6 +6,11 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2027-01-02
+
+### Fixed
+- **Local voice engine in the Linux AppImage:** the bundled bridge no longer inherits the AppImage runtime's `PYTHONHOME` and `PYTHONPATH`, which pointed at a mount without a Python standard library, so the local MiniCPM-o voice engine starts instead of exiting with status 1. The desktop app also removes those variables when it launches the session daemon, so terminal and Python commands started from the app work normally.
+
 ## [0.4.0] - 2027-01-01
 
 ### Changed
