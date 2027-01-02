@@ -18454,6 +18454,16 @@ input[type="radio"] {
   opacity: 0.9;
 }
 
+.vc-message-image {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  margin-bottom: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  object-fit: cover;
+}
+
 .vc-tool-tag {
   display: inline-block;
   margin-bottom: 3px;

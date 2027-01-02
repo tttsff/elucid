@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react'
 import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
+import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AlertTriangle,
   Box,
@@ -13,6 +14,8 @@ import {
   Code2,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   FolderOpen,
   History,
@@ -37,6 +40,7 @@ import {
 import {
   approveAgentTool,
   cancelAgent,
+  captureScreen,
   createAgentSession,
   createVoiceCodeSnapshot,
   evaluateForm,
@@ -73,6 +77,7 @@ import type {
 } from '../types'
 import { speakableText } from '../voice'
 import { readVoicePreferences, writeVoicePreferences } from '../voice/preferences'
+import { cropImageDataUrl, isVisionProvider, loadImage, previewCropRect } from './vision'
 import {
   approvalDecision,
   approvalQuestion,
@@ -93,6 +98,7 @@ type ChatEntry = {
   role: 'user' | 'assistant' | 'notice'
   text: string
   tool?: string
+  image?: string
 }
 
 type PendingApproval = {
@@ -185,6 +191,14 @@ export function VoiceCodeMode({
   const [partial, setPartial] = useState('')
   const [voiceError, setVoiceError] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
+  const [visionOverride, setVisionOverride] = useState<boolean | null>(() => {
+    try {
+      const saved = localStorage.getItem('elucid.voiceCode.vision.v1')
+      return saved === '1' ? true : saved === '0' ? false : null
+    } catch {
+      return null
+    }
+  })
   const [entries, setEntries] = useState<ChatEntry[]>([])
   const [streaming, setStreaming] = useState('')
   const [running, setRunning] = useState(false)
@@ -237,6 +251,7 @@ export function VoiceCodeMode({
 
   const provider = providers.find((item) => item.id === providerId) ?? null
   const projectRoot = project?.root ?? ''
+  const attachPreview = visionOverride ?? isVisionProvider(provider)
   providerRef.current = provider
   approvalRef.current = approval
   pickedRef.current = picked
@@ -528,6 +543,55 @@ export function VoiceCodeMode({
     }
   }, [handleVoiceEvent, listening, listeningBusy, preferences.consentRemote, voiceStatus])
 
+  const capturePreviewForModel = useCallback(async (): Promise<string | null> => {
+    if (tab === 'form' && form?.ok && form.renderPng) {
+      return `data:image/png;base64,${form.renderPng}`
+    }
+    const frame = iframeRef.current
+    if (preview?.indexHtml && frame) {
+      let shotUrl = ''
+      try {
+        const shot = await captureScreen()
+        shotUrl = shot.dataUrl
+        const rect = frame.getBoundingClientRect()
+        const windowHandle = getCurrentWindow()
+        const scale = await windowHandle.scaleFactor()
+        const inner = await windowHandle.innerPosition()
+        const monitor = await currentMonitor()
+        if (monitor) {
+          const image = await loadImage(shot.dataUrl)
+          const crop = previewCropRect(
+            rect,
+            inner,
+            monitor.position,
+            monitor.size,
+            monitor.scaleFactor || scale,
+            { width: image.naturalWidth, height: image.naturalHeight },
+          )
+          if (crop) return cropImageDataUrl(image, crop)
+        }
+        return shot.dataUrl
+      } catch {
+        if (shotUrl) return shotUrl
+        // Fall back to the 3D render below when the screenshot cannot be taken.
+      }
+    }
+    if (form?.ok && form.renderPng) {
+      return `data:image/png;base64,${form.renderPng}`
+    }
+    return null
+  }, [form, preview?.indexHtml, tab])
+
+  const toggleAttachPreview = useCallback(() => {
+    const next = !attachPreview
+    setVisionOverride(next)
+    try {
+      localStorage.setItem('elucid.voiceCode.vision.v1', next ? '1' : '0')
+    } catch {
+      // The toggle still works for this session.
+    }
+  }, [attachPreview])
+
   const sendPrompt = useCallback(
     async (raw: string, origin: 'typed' | 'voice' | 'queued' = 'typed') => {
       const prompt = raw.trim()
@@ -552,7 +616,11 @@ export function VoiceCodeMode({
       setError(null)
       setNotice(null)
       setConsoleErrors([])
-      pushEntry({ role: 'user', text: prompt })
+      let previewImage: string | null = null
+      if (attachPreview) {
+        previewImage = await capturePreviewForModel()
+      }
+      pushEntry({ role: 'user', text: prompt, image: previewImage ?? undefined })
       setRunning(true)
       runningRef.current = true
       setStreaming('')
@@ -588,7 +656,7 @@ export function VoiceCodeMode({
             consentRemote: preferences.consentRemote,
             skillActivations: [],
             contextItems: [],
-            images: [],
+            images: previewImage ? [previewImage] : [],
           },
           (event: AgentStreamEvent) => {
             if (event.type === 'delta') {
@@ -674,6 +742,8 @@ export function VoiceCodeMode({
       }
     },
     [
+      attachPreview,
+      capturePreviewForModel,
       loadSnapshots,
       preferences.consentRemote,
       preview,
@@ -1056,6 +1126,13 @@ export function VoiceCodeMode({
                 ) : null}
                 <div>
                   {entry.tool ? <span className="vc-tool-tag">{entry.tool}</span> : null}
+                  {entry.image ? (
+                    <img
+                      className="vc-message-image"
+                      src={entry.image}
+                      alt="Preview seen by the model"
+                    />
+                  ) : null}
                   <p>{entry.text}</p>
                 </div>
               </article>
@@ -1153,6 +1230,17 @@ export function VoiceCodeMode({
               >
                 {listening ? <Mic size={15} aria-hidden="true" /> : <MicOff size={15} aria-hidden="true" />}
               </button>
+              <button
+                type="button"
+                className={`vc-button${attachPreview ? ' is-active' : ''}`}
+                onClick={toggleAttachPreview}
+                aria-pressed={attachPreview}
+                title="Let the model see the current preview or 3D render (vision models such as Local MiniCPM-o 5.5)"
+              >
+                {attachPreview ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
+                See preview
+              </button>
+              <span className="vc-tabs-spacer" />
               {running ? (
                 <button
                   type="button"

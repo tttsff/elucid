@@ -242,6 +242,21 @@ describe('VoiceCodeMode', () => {
     expect(await screen.findByText('Tests pass.')).toBeInTheDocument()
   })
 
+
+  it('shows the preview toggle on by default for the local MiniCPM vision model', async () => {
+    vi.mocked(getAiProviders).mockResolvedValue([
+      { ...provider, id: 'omni', name: 'Local MiniCPM-o 5.5', model: 'minicpm-o-5.5' },
+    ])
+    renderWith()
+    await waitFor(() =>
+      expect(screen.getByLabelText('Voice Code AI provider')).toHaveValue('omni'),
+    )
+    const toggle = screen.getByRole('button', { name: /See preview/ })
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  })
+
   it('shows the 3D render, stats and exports the model', async () => {
     renderWith()
     fireEvent.click(await screen.findByRole('tab', { name: /3D/ }))

@@ -100,6 +100,11 @@ writes the files while a live local playground refreshes in real time.
   Voice mode (TinyASR), replies are read aloud, and you can answer *“yes”* / *“no”* to approval
   questions. A snapshot is kept before every change in **Timeline** so you can restore any
   earlier version.
+- **MiniCPM sees what is being built.** With a vision model such as Local MiniCPM-o 5.5, every
+  Voice Code request carries a screenshot of the live preview (or the exact 3D render on the 3D
+  tab), so you can say *“make that button blue”* or *“move the handle to the right”* and the
+  model looks at what is actually on screen. The **See preview** toggle controls it, and the
+  attached image is shown in the transcript.
 - **Built on Elucid Form**, a pure-Rust polyhedral 3D kernel and pipe-language evaluator
   integrated into the app (no Blender, no GPU needed). It runs entirely on this computer.
 
@@ -282,10 +287,10 @@ irm https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.ps1 | i
 **Option B: manual download:**
 
 1. Open the [latest release](https://github.com/tttsff/elucid/releases/latest).
-2. Download **`Elucid_0.6.0_x64-setup.exe`** (recommended, ~42 MB) or **`Elucid_0.6.0_x64_en-US.msi`** (~60 MB).
+2. Download **`Elucid_0.7.0_x64-setup.exe`** (recommended, ~42 MB) or **`Elucid_0.7.0_x64_en-US.msi`** (~60 MB).
 3. *(Optional)* Verify the checksum against `SHA256SUMS`:
    ```powershell
-   Get-FileHash .\Elucid_0.6.0_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\Elucid_0.7.0_x64-setup.exe -Algorithm SHA256
    ```
 4. Run the installer and launch **Elucid** from the Start Menu. You can also pass a project
    folder (`Elucid.exe C:\path\to\project`) or `--voice` to open voice mode directly.
@@ -352,7 +357,7 @@ See [docs/install-prompt.md](docs/install-prompt.md) for the full guide.
 <details>
 <summary><strong>Installer overrides &amp; macOS notes</strong></summary>
 
-- Pin a version with `ELUCID_VERSION=v0.6.0`, change paths with `ELUCID_DIR`,
+- Pin a version with `ELUCID_VERSION=v0.7.0`, change paths with `ELUCID_DIR`,
   `ELUCID_DATA_DIR` or `ELUCID_APP_DIR`, or install from a fork with `ELUCID_REPO=owner/repo`.
 - **macOS:** Release builds are currently unsigned (Control-click → Open also works).
   TinyASR works out of the box; build `llama-omni-server` with Metal following

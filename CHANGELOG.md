@@ -6,6 +6,12 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-02
+
+### Added
+- **MiniCPM can see what Voice Code builds:** every Voice Code request from a vision model (enabled by default for Local MiniCPM-o 5.5 and other vision providers, toggle with **See preview**) attaches a screenshot cropped to the live preview iframe, or the exact PNG studio render when the 3D tab is showing a Form model. The attached image is shown in the transcript, and the Voice Code prompt tells the model it is seeing the current preview.
+- **Preview vision helpers:** `ui/src/voiceCode/vision.ts` maps the iframe rectangle and the current monitor/window geometry onto the screenshot (including downscaled captures) and detects vision-capable providers, with unit tests.
+
 ## [0.6.0] - 2027-01-02
 
 ### Added
