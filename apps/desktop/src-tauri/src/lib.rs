@@ -548,12 +548,13 @@ fn configure_daemon<R: tauri::Runtime>(
                     })
                     .filter(|path| path.is_file())
             })?;
-        let mut child = Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .arg(data_dir)
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
+            .stderr(Stdio::null());
+        engine::strip_appimage_python_env(&mut command);
+        let mut child = command.spawn().ok()?;
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             if let Ok(client) = DaemonClient::connect(data_dir)

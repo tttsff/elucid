@@ -224,6 +224,58 @@ pub use workspace::{
     WorkspacePurgeReport, WorkspaceService,
 };
 
+/// AppImage runtimes export `PYTHONHOME` and `PYTHONPATH` pointing inside the
+/// AppImage mount. The mount has no Python standard library, so child `python3`
+/// processes (the voice bridge, Python instrumentation, terminal commands)
+/// abort with `ModuleNotFoundError: No module named 'encodings'`. Remove such
+/// values from a child command so the system Python is used instead.
+pub fn strip_appimage_python_env(command: &mut std::process::Command) {
+    let Some(appdir) = std::env::var_os("APPDIR") else {
+        return;
+    };
+    let appdir = std::path::PathBuf::from(appdir);
+    for name in ["PYTHONHOME", "PYTHONPATH"] {
+        let Some(value) = std::env::var_os(name) else {
+            continue;
+        };
+        if python_env_points_into(&appdir, &value) {
+            command.env_remove(name);
+        }
+    }
+}
+
+fn python_env_points_into(appdir: &std::path::Path, value: &std::ffi::OsStr) -> bool {
+    std::env::split_paths(value).any(|entry| entry.starts_with(appdir))
+}
+
+#[cfg(test)]
+mod appimage_env_tests {
+    use super::python_env_points_into;
+    use std::ffi::OsStr;
+    use std::path::Path;
+
+    #[test]
+    fn detects_appimage_polluted_python_env() {
+        let appdir = Path::new("/tmp/.mount_ElucidXXXX");
+        assert!(python_env_points_into(
+            appdir,
+            OsStr::new("/tmp/.mount_ElucidXXXX/usr/")
+        ));
+        assert!(python_env_points_into(
+            appdir,
+            OsStr::new("/tmp/.mount_ElucidXXXX/usr/share/pyshared/:")
+        ));
+        assert!(!python_env_points_into(
+            appdir,
+            OsStr::new("/usr/lib/python3.14")
+        ));
+        assert!(!python_env_points_into(
+            appdir,
+            OsStr::new("/tmp/elsewhere")
+        ));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

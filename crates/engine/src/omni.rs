@@ -355,6 +355,15 @@ fn detect_engine_binary() -> String {
         .unwrap_or_default()
 }
 
+fn python_bridge_command() -> Command {
+    let mut command = Command::new(python_executable());
+    // AppImage runtimes export PYTHONHOME/PYTHONPATH pointing at the mount,
+    // which has no Python standard library; the bridge is stdlib-only so the
+    // system interpreter must start with its own defaults.
+    command.env_remove("PYTHONHOME").env_remove("PYTHONPATH");
+    command
+}
+
 fn python_executable() -> String {
     std::env::var("ELUCID_PYTHON")
         .ok()
@@ -826,7 +835,7 @@ impl OmniRuntime {
             .append(true)
             .open(&log_path)?;
         let log_error = log_handle.try_clone()?;
-        let mut command = Command::new(python_executable());
+        let mut command = python_bridge_command();
         command
             .arg(&script)
             .arg("--host")
@@ -1144,5 +1153,42 @@ impl Engine {
 
     pub fn capture_screen(&self) -> Result<ScreenCapture, EngineError> {
         capture_screen()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BRIDGE_SCRIPT, python_bridge_command};
+
+    #[test]
+    fn bridge_command_drops_inherited_python_environment() {
+        let command = python_bridge_command();
+        let envs: Vec<_> = command.get_envs().collect();
+        assert!(
+            envs.iter()
+                .any(|(name, value)| *name == "PYTHONHOME" && value.is_none())
+        );
+        assert!(
+            envs.iter()
+                .any(|(name, value)| *name == "PYTHONPATH" && value.is_none())
+        );
+    }
+
+    #[test]
+    fn bridge_script_starts_through_the_bridge_command() {
+        let directory = tempfile::tempdir().unwrap();
+        let script = directory.path().join("omni_bridge.py");
+        std::fs::write(&script, BRIDGE_SCRIPT).unwrap();
+        let output = match python_bridge_command().arg(&script).arg("--help").output() {
+            Ok(output) => output,
+            // Environments without a system Python have nothing to start here.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(error) => panic!("could not start python3: {error}"),
+        };
+        assert!(
+            output.status.success(),
+            "bridge --help failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }
