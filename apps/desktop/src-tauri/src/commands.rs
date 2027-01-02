@@ -2208,6 +2208,138 @@ async fn symbol_context_core(engine: &Engine, node_id: String) -> Result<SymbolC
         .map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+pub async fn voice_code_new_project(
+    engine: State<'_, Engine>,
+    name: String,
+) -> Result<ProjectSummary, String> {
+    engine
+        .voice_code_new_project(&name)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_code_preview(
+    engine: State<'_, Engine>,
+) -> Result<engine::VoiceCodePreview, String> {
+    let root = engine
+        .active_project_root()
+        .await
+        .ok_or_else(|| "Open or create a project first.".to_owned())?;
+    tauri::async_runtime::spawn_blocking(move || engine::preview_info(&root))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn voice_code_snapshot(
+    engine: State<'_, Engine>,
+    label: String,
+) -> Result<engine::VoiceCodeSnapshot, String> {
+    let root = engine
+        .active_project_root()
+        .await
+        .ok_or_else(|| "Open or create a project first.".to_owned())?;
+    let data_dir = engine.data_dir().to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || engine::create_snapshot(&data_dir, &root, &label))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn voice_code_snapshots(
+    engine: State<'_, Engine>,
+) -> Result<Vec<engine::VoiceCodeSnapshot>, String> {
+    let Some(root) = engine.active_project_root().await else {
+        return Ok(Vec::new());
+    };
+    let data_dir = engine.data_dir().to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || engine::snapshots(&data_dir, &root))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn voice_code_restore_snapshot(
+    engine: State<'_, Engine>,
+    id: String,
+) -> Result<engine::VoiceCodeSnapshot, String> {
+    let root = engine
+        .active_project_root()
+        .await
+        .ok_or_else(|| "Open or create a project first.".to_owned())?;
+    let data_dir = engine.data_dir().to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || engine::restore_snapshot(&data_dir, &root, &id))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn voice_code_file(
+    engine: State<'_, Engine>,
+    path: String,
+) -> Result<engine::VoiceCodeFileContent, String> {
+    let root = engine
+        .active_project_root()
+        .await
+        .ok_or_else(|| "Open or create a project first.".to_owned())?;
+    tauri::async_runtime::spawn_blocking(move || engine::read_project_file(&root, &path))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn voice_code_write_form(
+    engine: State<'_, Engine>,
+    script: String,
+) -> Result<engine::VoiceCodePreview, String> {
+    let root = engine
+        .active_project_root()
+        .await
+        .ok_or_else(|| "Open or create a project first.".to_owned())?;
+    tauri::async_runtime::spawn_blocking(move || engine::write_form_script(&root, &script))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn form_preview(
+    script: String,
+    view: Option<String>,
+    size: Option<u32>,
+    mode: Option<String>,
+) -> Result<engine::FormPreview, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        engine::form_preview(&script, view.as_deref(), size, mode.as_deref())
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn form_export(
+    engine: State<'_, Engine>,
+    script: String,
+    format: String,
+    name: Option<String>,
+) -> Result<engine::FormExport, String> {
+    let root = engine
+        .active_project_root()
+        .await
+        .ok_or_else(|| "Open or create a project first.".to_owned())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        engine::form_export(&script, &root, &format, name.as_deref())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub fn form_spec() -> String {
+    engine::form_reference()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3294,6 +3426,21 @@ pub async fn agent_create_voice_session(
         .agent_create_voice_session()
         .await
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_send_voice_code(
+    engine: State<'_, Engine>,
+    request: AgentSendRequest,
+    channel: Channel<AgentStreamEvent>,
+) -> Result<(), String> {
+    let (sender, forwarding) = forward(channel);
+    let result = engine
+        .agent_send_voice_code(request, sender)
+        .await
+        .map_err(|error| error.to_string());
+    let _ = forwarding.await;
+    result
 }
 
 #[tauri::command]

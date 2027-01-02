@@ -16,6 +16,7 @@ import {
   Boxes,
   Braces,
   Brain,
+  Code2,
   Command as CommandIcon,
   Contrast,
   Database,
@@ -129,6 +130,12 @@ import {
 const VoiceMode = lazy(() =>
   import('./voice/VoiceMode').then((module) => ({
     default: module.VoiceMode,
+  })),
+)
+
+const VoiceCodeMode = lazy(() =>
+  import('./voiceCode/VoiceCodeMode').then((module) => ({
+    default: module.VoiceCodeMode,
   })),
 )
 
@@ -287,6 +294,7 @@ export default function App() {
   const voiceModeRef = useRef(voiceMode)
   voiceModeRef.current = voiceMode
   const [voiceSetup, setVoiceSetup] = useState(false)
+  const [voiceCodeOpen, setVoiceCodeOpen] = useState(false)
   const [modelsOpen, setModelsOpen] = useState(false)
   const [pluginsOpen, setPluginsOpen] = useState(false)
   const [pluginCommands, setPluginCommands] = useState<AppCommand[]>([])
@@ -1138,6 +1146,27 @@ export default function App() {
     }
   }
 
+  const openVoiceCode = () => {
+    setVoiceMode(false)
+    setVoiceSetup(false)
+    setVoiceCodeOpen(true)
+  }
+
+  const handleVoiceCodeProject = (opened: ProjectSummary) => {
+    setSummary(opened)
+    setProjectPath(opened.root)
+    rememberRecentProject(opened.root)
+    setWorkspaceSession(null)
+    setActions([])
+    setSelectedActionId(null)
+    setSelectedStepId(null)
+    setStory(null)
+    setRunPlanView(null)
+    setIndexStatus(null)
+    setStructureLocation(null)
+    setWorkspaceFileRevision((current) => current + 1)
+  }
+
   async function handleResumeWorkspace(candidate: WorkspaceSnapshotSummary) {
     const opened = await openProjectAt(candidate.projectRoot)
     if (!opened) return
@@ -1587,6 +1616,12 @@ export default function App() {
         setVoiceMode(false)
         setVoiceSetup(true)
       },
+    },
+    {
+      id: 'voice.code',
+      label: 'Open Voice Code (build apps and 3D models by voice)',
+      shortcut: '',
+      run: () => openVoiceCode(),
     },
     {
       id: 'ai.open',
@@ -2137,8 +2172,8 @@ export default function App() {
   }
 
   return (
-    <div className={`app-shell${zen ? ' is-zen' : ''}${voiceMode ? ' is-voice-mode' : ''}`}>
-      {!voiceMode ? <header
+    <div className={`app-shell${zen ? ' is-zen' : ''}${voiceMode ? ' is-voice-mode' : ''}${voiceCodeOpen ? ' is-voice-code' : ''}`}>
+      {!voiceMode && !voiceCodeOpen ? <header
         className="topbar"
         aria-label="Elucid workspace"
         hidden={zen}
@@ -2202,7 +2237,17 @@ export default function App() {
             <button
               type="button"
               className="topbar-action"
+              onClick={openVoiceCode}
+              aria-label="Voice Code"
+              title="Voice Code — build apps and 3D models by voice"
+            >
+              <Code2 size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="topbar-action"
               onClick={() => {
+                setVoiceCodeOpen(false)
                 setVoiceSetup(false)
                 setVoiceMode(true)
               }}
@@ -2337,7 +2382,21 @@ export default function App() {
           }}
         />
       ) : null}
-      {!voiceMode && !voiceSetup ? <main
+      {voiceCodeOpen ? (
+        <Suspense fallback={null}>
+          <VoiceCodeMode
+            onExit={() => setVoiceCodeOpen(false)}
+            project={summary}
+            onProjectChange={handleVoiceCodeProject}
+            onOpenModels={() => setModelsOpen(true)}
+            onOpenVoiceSetup={() => {
+              setVoiceCodeOpen(false)
+              setVoiceSetup(true)
+            }}
+          />
+        </Suspense>
+      ) : null}
+      {!voiceMode && !voiceSetup && !voiceCodeOpen ? <main
         className={workspaceClassName}
         style={{ '--workspace-columns': columns } as CSSProperties}
       >
@@ -2459,6 +2518,7 @@ export default function App() {
               />
               <VoiceModeCard
                 onOpen={() => {
+                  setVoiceCodeOpen(false)
                   setVoiceSetup(false)
                   setVoiceMode(true)
                 }}
@@ -2732,7 +2792,7 @@ export default function App() {
           }}
         />
       </OnceOpened>
-      <footer className="statusbar" aria-label="Status bar" hidden={zen || voiceMode || voiceSetup}>
+      <footer className="statusbar" aria-label="Status bar" hidden={zen || voiceMode || voiceSetup || voiceCodeOpen}>
         <span className={`status-mode${insertMode ? ' is-insert' : ''}`}>
           {insertMode ? 'INSERT' : 'NAVIGATE'}
         </span>

@@ -1,0 +1,13 @@
+[package]
+name = "elucid-form-lang"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "MIT"
+description = "Pipe language evaluator for the Elucid Form 3D modeling engine"
+
+[dependencies]
+elucid-form-core = { path = "../form-core" }
+serde_json = "1.0"
+
+[lints]

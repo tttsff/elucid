@@ -12,6 +12,8 @@ members = [
     "crates/env",
     "crates/engine",
     "crates/evidence",
+    "crates/form-core",
+    "crates/form-lang",
     "crates/gateway",
     "crates/languages",
     "crates/lsp-test-server",

@@ -74,3 +74,11 @@ The release SBOMs are in [sbom](sbom/README.md):
 - Full licence texts for every dependency are not collected into one bundle; their SPDX
   identifiers and versions are recorded in the notices and SBOM, and the original packages
   contain their licence files. Signed SBOM attestations are not produced yet.
+
+## Elucid Form engine
+
+`crates/form-core` and `crates/form-lang` include a fork of a third-party pure-Rust 3D
+modeling kernel and pipe-language evaluator under the MIT License. The original copyright
+notice and permission text are retained in `crates/form-core/LICENSE` and
+`crates/form-lang/LICENSE`; the crates, language name and user-facing strings were renamed
+and adapted for Elucid.

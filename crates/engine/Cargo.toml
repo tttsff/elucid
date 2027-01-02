@@ -10,6 +10,8 @@ engine-adapter-api = { path = "../adapter-api" }
 engine-code = { path = "../code" }
 engine-domain = { path = "../domain" }
 engine-evidence = { path = "../evidence" }
+elucid-form-core = { path = "../form-core" }
+elucid-form-lang = { path = "../form-lang" }
 engine-ai = { path = "../ai" }
 engine-gateway = { path = "../gateway" }
 engine-http = { path = "../http" }

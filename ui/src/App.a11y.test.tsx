@@ -259,9 +259,14 @@ describe('full App accessibility', () => {
       (control) => control.getAttribute('aria-label') ?? control.textContent?.trim(),
     )
 
-    expect(names.slice(0, 3)).toEqual(['Search project', 'Voice mode', 'AI explanations and settings'])
-    expect(names[3]).toMatch(/^Cycle theme \(current: /)
-    expect(names.slice(4)).toEqual([
+    expect(names.slice(0, 4)).toEqual([
+      'Search project',
+      'Voice Code',
+      'Voice mode',
+      'AI explanations and settings',
+    ])
+    expect(names[4]).toMatch(/^Cycle theme \(current: /)
+    expect(names.slice(5)).toEqual([
       'Tools and settings',
       'Open command palette',
       'Index',

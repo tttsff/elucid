@@ -6,6 +6,13 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-02
+
+### Added
+- **Voice Code Mode:** a full-window, Lovable-style builder opened from the top bar or command palette. Create a project with one click, pick a local or API coding model, and describe a website, app or 3D model by voice or text. The agent writes files while a live loopback playground refreshes beside the chat. Includes desktop/tablet/phone viewports, **Pick element** in the preview to reference a UI element in the next voice request, console-error capture with **Ask Elucid to fix**, automatically approved file writes inside the generated project (commands still ask), speech output and spoken yes/no approvals, a files browser, and **Timeline** snapshots taken before every change with one-click restore.
+- **Elucid Form 3D engine:** a pure-Rust polyhedral modeling kernel and pipe-language evaluator integrated into Elucid (`crates/form-core`, `crates/form-lang`). The Voice Code **3D** tab renders `model.form` live in quad/iso/front/back/left/right/top views and shaded/wire/section/scale styles, shows watertight/lint checks, part stats and warnings, provides an SVG technical blueprint and an editable script with **Save & render**, and exports GLB, GLTF, STL, OBJ, 3MF, STEP, SVG and PNG to `exports/`. Scripts cannot read local files from the model.
+- **Voice Code agent profile:** `agent_send_voice_code` appends Voice Code instructions and the Form language reference to a normal Build turn; `voice_code_new_project` creates projects under `~/Elucid Projects`; preview, snapshot, file and Form commands are exposed to the UI.
+
 ## [0.5.0] - 2027-01-02
 
 ### Added

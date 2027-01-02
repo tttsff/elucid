@@ -3065,3 +3065,65 @@ export type CameraLiveEvent =
       changeScore: number
     }
   | { type: 'stopped'; error: string | null }
+
+export type FormPartView = {
+  name: string
+  verts: number
+  faces: number
+  tris: number
+  watertight: boolean
+  nonManifoldEdges: number
+  volume: number
+  size: [number, number, number]
+  genus: number
+}
+
+export type FormPreview = {
+  ok: boolean
+  error: string | null
+  renderPng: string | null
+  blueprintSvg: string | null
+  observation: string
+  stats: unknown
+  lint: string | null
+  warnings: string[]
+  view: string
+  mode: string
+  parts: FormPartView[]
+}
+
+export type FormExport = {
+  format: string
+  path: string
+  bytes: number
+}
+
+export type VoiceCodeFile = {
+  path: string
+  bytes: number
+  modifiedMs: number
+  kind: string
+}
+
+export type VoiceCodePreview = {
+  url: string
+  revision: string
+  files: VoiceCodeFile[]
+  indexHtml: boolean
+  formFile: string | null
+  formScript: string | null
+}
+
+export type VoiceCodeFileContent = {
+  path: string
+  content: string
+  bytes: number
+  truncated: boolean
+}
+
+export type VoiceCodeSnapshot = {
+  id: string
+  label: string
+  createdAtMs: number
+  files: number
+}

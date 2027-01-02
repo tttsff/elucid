@@ -36,7 +36,7 @@ screen, shell, files, browser, windows and apps on **Linux (Wayland/Hyprland)**,
 
 ---
 
-## One app. Two superpowers.
+## One app. Three superpowers.
 
 1. **Hands-free voice computer control.** Say *“Elucid”* from any app (or press a hotkey bound
    to `elucid --voice`). It listens locally, clicks real buttons via OCR, types Swedish and
@@ -46,6 +46,12 @@ screen, shell, files, browser, windows and apps on **Linux (Wayland/Hyprland)**,
    preview and watch the real action flow from **UI → Network → Backend → Data** right beside
    the exact source lines, with hybrid code search, Git diff and commits, API client, terminal and Test
    Explorer built in.
+3. **Voice Code: describe an app or 3D model by voice and watch it build live.** Describe a
+   website, app or object; the coding model writes the files in real time while the live
+   playground refreshes beside you. Pick any element on the page and ask for a change, fix
+   console errors in one click, step back through snapshots, and build 3D parts, products or
+   scenes in the built-in Elucid Form studio with PNG/SVG previews and GLB/STL/3MF/STEP
+   export.
 
 Zero telemetry. Local models optional and sha256-verified. Bring your own API key whenever
 you want.
@@ -72,6 +78,40 @@ you want.
 | *“Öppna YouTube och sätt volymen på 40”* | Runs instantly in ~0.5 s with **no AI call** (rules in English and Swedish). |
 
 ---
+
+## Voice Code
+
+Open **Voice Code** from the top bar or the command palette. Create a new project (or open a
+folder), choose a local or API coding model, then speak or type what you want. Elucid's agent
+writes the files while a live local playground refreshes in real time.
+
+- **Live web playground.** A loopback server serves the generated project instantly with
+  desktop, tablet and phone viewports, reload, **Pick element** (click something in the preview
+  and say *“make this bigger”*), console error capture with **Ask Elucid to fix**, and an
+  **Open in browser** action. File writes inside the generated project are approved
+  automatically; shell commands and everything else still ask.
+- **3D modeling, built in.** Ask for a part, product or sculpture (*“make a 3D chess pawn”*,
+  *“a mug with a handle”*). The model writes `model.form` in the Elucid Form language and the
+  **3D** tab renders it live with quad/iso/front/back/left/right/top views, shaded/wire/section/
+  scale styles, an SVG technical blueprint, watertightness/lint checks, part statistics, an
+  editable script, and one-click GLB, GLTF, STL, OBJ, 3MF, STEP, SVG or PNG export to
+  `exports/`.
+- **Voice + text, spoken approvals.** The microphone uses the same local speech engine as
+  Voice mode (TinyASR), replies are read aloud, and you can answer *“yes”* / *“no”* to approval
+  questions. A snapshot is kept before every change in **Timeline** so you can restore any
+  earlier version.
+- **Built on Elucid Form**, a pure-Rust polyhedral 3D kernel and pipe-language evaluator
+  integrated into the app (no Blender, no GPU needed). It runs entirely on this computer.
+
+<div align="center">
+  <img src="docs/screenshots/voice-code.png" alt="Voice Code: voice transcript beside the live generated web preview" width="100%" />
+  <br />
+  <sub>Voice Code · describe it by voice, watch the live preview, ask for changes in real time</sub>
+  <br /><br />
+  <img src="docs/screenshots/voice-code-3d.png" alt="Voice Code 3D tab: studio render, geometry stats and GLB export" width="100%" />
+  <br />
+  <sub>Elucid Form 3D tab · studio render, watertight/lint checks, editable script and exports</sub>
+</div>
 
 ## Voice mode
 
@@ -242,10 +282,10 @@ irm https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.ps1 | i
 **Option B: manual download:**
 
 1. Open the [latest release](https://github.com/tttsff/elucid/releases/latest).
-2. Download **`Elucid_0.5.0_x64-setup.exe`** (recommended, ~42 MB) or **`Elucid_0.5.0_x64_en-US.msi`** (~60 MB).
+2. Download **`Elucid_0.6.0_x64-setup.exe`** (recommended, ~42 MB) or **`Elucid_0.6.0_x64_en-US.msi`** (~60 MB).
 3. *(Optional)* Verify the checksum against `SHA256SUMS`:
    ```powershell
-   Get-FileHash .\Elucid_0.5.0_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\Elucid_0.6.0_x64-setup.exe -Algorithm SHA256
    ```
 4. Run the installer and launch **Elucid** from the Start Menu. You can also pass a project
    folder (`Elucid.exe C:\path\to\project`) or `--voice` to open voice mode directly.
@@ -312,7 +352,7 @@ See [docs/install-prompt.md](docs/install-prompt.md) for the full guide.
 <details>
 <summary><strong>Installer overrides &amp; macOS notes</strong></summary>
 
-- Pin a version with `ELUCID_VERSION=v0.5.0`, change paths with `ELUCID_DIR`,
+- Pin a version with `ELUCID_VERSION=v0.6.0`, change paths with `ELUCID_DIR`,
   `ELUCID_DATA_DIR` or `ELUCID_APP_DIR`, or install from a fork with `ELUCID_REPO=owner/repo`.
 - **macOS:** Release builds are currently unsigned (Control-click → Open also works).
   TinyASR works out of the box; build `llama-omni-server` with Metal following
@@ -378,6 +418,8 @@ crates/engine            Core runtime: agent, voice, computer control, routines,
 crates/speech            Audio capture, playback and acoustic echo cancellation
 crates/store             SQLite store (WAL + busy_timeout)
 crates/ai                Provider clients (Anthropic, OpenAI, Gemini, OpenAI-compatible)
+crates/form-core         Pure-Rust 3D modeling kernel, renderer and exporters (Elucid Form)
+crates/form-lang         Elucid Form pipe-language evaluator
 crates/search            EmbeddingGemma 2 + BM25 hybrid code search
 crates/testing           Vitest / JUnit / CTRF discovery and runner
 crates/secrets           Secret scanning and redaction

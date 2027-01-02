@@ -1,6 +1,11 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type {
+  FormExport,
+  FormPreview,
+  VoiceCodeFileContent,
+  VoiceCodePreview,
+  VoiceCodeSnapshot,
   SystemHardware,
   Action,
   AgentApprovalDecision,
@@ -1659,4 +1664,58 @@ export async function startCameraLive(
 
 export function stopCameraLive(): Promise<void> {
   return invoke<void>('camera_live_stop')
+}
+
+export async function sendVoiceCodeMessage(
+  request: AgentSendRequest,
+  onEvent: (event: AgentStreamEvent) => void,
+): Promise<void> {
+  const channel = new Channel<AgentStreamEvent>()
+  channel.onmessage = onEvent
+  await invoke<void>('agent_send_voice_code', { request, channel })
+}
+
+export function voiceCodeNewProject(name: string): Promise<ProjectSummary> {
+  return invoke<ProjectSummary>('voice_code_new_project', { name })
+}
+
+export function getVoiceCodePreview(): Promise<VoiceCodePreview> {
+  return invoke<VoiceCodePreview>('voice_code_preview')
+}
+
+export function createVoiceCodeSnapshot(label: string): Promise<VoiceCodeSnapshot> {
+  return invoke<VoiceCodeSnapshot>('voice_code_snapshot', { label })
+}
+
+export function listVoiceCodeSnapshots(): Promise<VoiceCodeSnapshot[]> {
+  return invoke<VoiceCodeSnapshot[]>('voice_code_snapshots')
+}
+
+export function restoreVoiceCodeSnapshot(id: string): Promise<VoiceCodeSnapshot> {
+  return invoke<VoiceCodeSnapshot>('voice_code_restore_snapshot', { id })
+}
+
+export function readVoiceCodeFile(path: string): Promise<VoiceCodeFileContent> {
+  return invoke<VoiceCodeFileContent>('voice_code_file', { path })
+}
+
+export function writeVoiceCodeForm(script: string): Promise<VoiceCodePreview> {
+  return invoke<VoiceCodePreview>('voice_code_write_form', { script })
+}
+
+export function evaluateForm(
+  script: string,
+  view?: string,
+  size?: number,
+  mode?: string,
+): Promise<FormPreview> {
+  return invoke<FormPreview>('form_preview', { script, view, size, mode })
+}
+
+export function exportForm(script: string, format: string, name?: string): Promise<FormExport> {
+  return invoke<FormExport>('form_export', { script, format, name })
+}
+
+export function getFormSpec(): Promise<string> {
+  return invoke<string>('form_spec')
 }

@@ -3458,11 +3458,33 @@ impl Engine {
         self.agent_turn(request, sink, true).await
     }
 
+    /// One turn in Voice Code Mode: a normal Build turn with the Voice Code
+    /// instructions and the local Form language reference appended.
+    pub async fn agent_send_voice_code(
+        &self,
+        request: AgentSendRequest,
+        sink: UnboundedSender<AgentStreamEvent>,
+    ) -> Result<(), EngineError> {
+        let hint = crate::voice_code::agent_hint();
+        self.agent_turn_with_hint(request, sink, false, Some(&hint))
+            .await
+    }
+
     async fn agent_turn(
         &self,
         request: AgentSendRequest,
         sink: UnboundedSender<AgentStreamEvent>,
         voice: bool,
+    ) -> Result<(), EngineError> {
+        self.agent_turn_with_hint(request, sink, voice, None).await
+    }
+
+    async fn agent_turn_with_hint(
+        &self,
+        request: AgentSendRequest,
+        sink: UnboundedSender<AgentStreamEvent>,
+        voice: bool,
+        system_hint: Option<&str>,
     ) -> Result<(), EngineError> {
         let prompt = request.prompt.trim().to_owned();
         if prompt.is_empty() {
@@ -3558,6 +3580,14 @@ impl Engine {
             )
             .await?
         };
+        if let Some(hint) = system_hint
+            && !hint.trim().is_empty()
+        {
+            if !turn.system.trim().is_empty() {
+                turn.system.push_str("\n\n");
+            }
+            turn.system.push_str(hint);
+        }
         let existing_records = store.agent_messages(&session.id)?;
         let (activations, requested_skill_deliveries) = self.agent_user_skill_activations(
             &root,

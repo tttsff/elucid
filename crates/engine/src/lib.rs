@@ -25,6 +25,7 @@ mod editor_lsp;
 mod engine;
 mod error;
 mod fast_voice;
+mod form;
 mod git;
 mod index;
 mod local_data;
@@ -54,6 +55,7 @@ mod structure;
 mod testing;
 mod tinyasr;
 mod voice;
+mod voice_code;
 mod voice_id;
 mod voice_live;
 mod web;
@@ -133,6 +135,7 @@ pub use engine_workspace::git_trust::{GitTrustPreview, GitTrustRecord};
 pub use engine_workspace::git_write::{GitCommitResult, GitIdentity, GitWriteState};
 pub use error::EngineError;
 pub use fast_voice::{FastVoiceState, FastVoiceStatus};
+pub use form::{FormExport, FormPartView, FormPreview, form_export, form_preview, form_reference};
 pub use git::{EngineGitService, GitGutterView};
 pub use index::{IndexReport, IndexRunState, IndexStage, IndexStatus, ProviderStatus};
 pub use local_data::{
@@ -216,6 +219,11 @@ pub use tinyasr::{TinyAsrPackStatus, TinyAsrState, TinyAsrStatus, TinyAsrTranscr
 pub use voice::{
     VoiceAudio, VoiceCaptureInfo, VoiceInputBackend, VoiceInputDevice, VoiceRecordingLevel,
     VoiceSettings, VoiceSpeakRequest, VoiceStatus, VoiceTranscript,
+};
+pub use voice_code::{
+    VoiceCodeFile, VoiceCodeFileContent, VoiceCodePreview, VoiceCodeSnapshot, agent_hint,
+    create_snapshot, preview_info, read_project_file, restore_snapshot, snapshots,
+    write_form_script,
 };
 pub use voice_id::{VoiceIdEnrollment, VoiceIdModelState, VoiceIdStatus};
 pub use voice_live::{VoiceLiveEvent, VoiceOutcome, VoicePhase};
