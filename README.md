@@ -236,10 +236,10 @@ irm https://raw.githubusercontent.com/tttsff/elucid/main/scripts/install.ps1 | i
 **Option B: manual download:**
 
 1. Open the [latest release](https://github.com/tttsff/elucid/releases/latest).
-2. Download **`Elucid_0.4.1_x64-setup.exe`** (recommended, ~42 MB) or **`Elucid_0.4.1_x64_en-US.msi`** (~60 MB).
+2. Download **`Elucid_0.4.2_x64-setup.exe`** (recommended, ~42 MB) or **`Elucid_0.4.2_x64_en-US.msi`** (~60 MB).
 3. *(Optional)* Verify the checksum against `SHA256SUMS`:
    ```powershell
-   Get-FileHash .\Elucid_0.4.1_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\Elucid_0.4.2_x64-setup.exe -Algorithm SHA256
    ```
 4. Run the installer and launch **Elucid** from the Start Menu. You can also pass a project
    folder (`Elucid.exe C:\path\to\project`) or `--voice` to open voice mode directly.
@@ -306,7 +306,7 @@ See [docs/install-prompt.md](docs/install-prompt.md) for the full guide.
 <details>
 <summary><strong>Installer overrides &amp; macOS notes</strong></summary>
 
-- Pin a version with `ELUCID_VERSION=v0.4.1`, change paths with `ELUCID_DIR`,
+- Pin a version with `ELUCID_VERSION=v0.4.2`, change paths with `ELUCID_DIR`,
   `ELUCID_DATA_DIR` or `ELUCID_APP_DIR`, or install from a fork with `ELUCID_REPO=owner/repo`.
 - **macOS:** Release builds are currently unsigned (Control-click → Open also works).
   TinyASR works out of the box; build `llama-omni-server` with Metal following

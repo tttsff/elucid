@@ -6,6 +6,8 @@ All notable changes to Elucid are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2027-01-02
+
 ### Fixed
 - **AppImage tools:** programs started by Elucid inside the Linux AppImage (screen OCR, terminals, Git, test runners, language servers, Python, opening a browser or folder) no longer inherit the AppImage's `LD_LIBRARY_PATH`/`PATH`/Python/GTK variables. System programs such as `tesseract` failed to load the bundled libraries and screen reading returned no text; it now works, and an OCR failure is reported instead of looking like a blank screen.
 - **Voice mode echo:** when a reply starts playing while somebody is already talking, the recognizer's transcript no longer contains the reply's own words; the echoed stretch is removed and the reply is stopped, so the agent hears only what the person said.
